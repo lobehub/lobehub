@@ -525,6 +525,11 @@ const parseEntries = <T extends SteerQueueEntry>(raw: unknown): T[] => {
  * deployment requirement, so that is an outage, where the state is unknown.
  */
 export const steerQueue = {
+  /** Whether there is a Redis to queue in: not on a deployment without one, nor while it is away. */
+  async isAvailable(): Promise<boolean> {
+    return !!(await getPatientClient());
+  },
+
   /**
    * Adds an entry at the tail, waiting behind `operationId`. Retrying with an
    * entry id that is already queued is a no-op.

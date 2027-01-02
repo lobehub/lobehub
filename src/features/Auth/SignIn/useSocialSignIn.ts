@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { useBusinessSignin } from '@/business/client/hooks/useBusinessSignin';
@@ -20,6 +20,7 @@ export const useSocialSignIn = ({ spm = 'signin.social.click' }: { spm?: string 
     (s) => s.serverConfig.enableBusinessFeatures || false,
   );
   const [socialLoading, setSocialLoading] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
   /** Provider whose sign-in just failed; explained under the provider buttons */
   const [socialErrorProvider, setSocialErrorProvider] = useState<string | null>(null);
   // Read after mount, not during render: this page is prerendered, and a stored
@@ -46,17 +47,18 @@ export const useSocialSignIn = ({ spm = 'signin.social.click' }: { spm?: string 
   };
 
   const handleSocialSignIn = async (provider: string) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setSocialLoading(provider);
     setSocialErrorProvider(null);
     const normalizedProvider = normalizeProviderId(provider);
-    await trackLoginOrSignupClicked({
+    void trackLoginOrSignupClicked({
       provider: normalizedProvider,
       spm,
     });
 
     try {
       if (enableBusinessFeatures && !(await preSocialSigninCheck())) {
-        setSocialLoading(null);
         return;
       }
 
@@ -83,6 +85,7 @@ export const useSocialSignIn = ({ spm = 'signin.social.click' }: { spm?: string 
       console.error(`${normalizedProvider} sign in error:`, error);
       setSocialErrorProvider(provider);
     } finally {
+      inFlightRef.current = false;
       setSocialLoading(null);
     }
   };

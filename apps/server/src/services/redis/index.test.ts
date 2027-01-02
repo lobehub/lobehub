@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { redisService } from './index';
 
@@ -12,24 +12,114 @@ describe('Redis domain service', () => {
     set.mockResolvedValue('OK');
   });
 
-  it('isolates device answers by principal pool and preserves the requested freshness', async () => {
-    const fetch = vi.fn().mockResolvedValue({ arch: 'arm64' });
-    await redisService.deviceSystemInfo.remember(
-      { deviceId: 'd', userId: 'u', workspaceId: 'w' },
-      fetch,
-      1000,
-    );
-    expect(set).toHaveBeenCalledWith(
-      'device_system_info:v1:u:w:d',
-      JSON.stringify({ arch: 'arm64' }),
-      { px: 1000 },
-    );
-    get.mockResolvedValue(JSON.stringify({ arch: 'arm64' }));
-    await redisService.deviceSystemInfo.remember(
-      { deviceId: 'd', userId: 'u', workspaceId: 'w' },
-      fetch,
-    );
-    expect(fetch).toHaveBeenCalledTimes(1);
+  describe('what a device says about itself', () => {
+    const scope = { deviceId: 'd', userId: 'u', workspaceId: 'w' };
+    const key = 'device_system_info:v2:u:w:d';
+    const dayMs = 24 * 60 * 60 * 1000;
+    const now = new Date('2026-01-02T00:00:00Z').getTime();
+    const known = (ageMs: number, info?: object) =>
+      get.mockResolvedValue(JSON.stringify({ at: now - ageMs, info }));
+    /** A device that answers after a while. */
+    const device = (afterMs: number, info?: { arch: string }) =>
+      vi.fn(() => new Promise<any>((resolve) => void setTimeout(() => resolve(info), afterMs)));
+    /** The answer, and how long a send waited for it. */
+    const ask = async (fetch: () => Promise<any>, maxAgeMs?: number) => {
+      const answer = redisService.deviceSystemInfo
+        .remember(scope, fetch, maxAgeMs)
+        .then((info) => ({ info, waitedMs: Date.now() - now }));
+      await vi.runAllTimersAsync();
+      return answer;
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ now });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('is kept per principal pool, and asked for again when it is too old', async () => {
+      expect(await ask(device(100, { arch: 'arm64' }))).toEqual({
+        info: { arch: 'arm64' },
+        waitedMs: 100,
+      });
+      expect(get).toHaveBeenCalledWith(key);
+      expect(set).toHaveBeenCalledWith(
+        key,
+        JSON.stringify({ at: now + 100, info: { arch: 'arm64' } }),
+        { px: dayMs },
+      );
+
+      vi.setSystemTime(now);
+      known(999, { arch: 'arm64' });
+      const unasked = device(0);
+      expect(await ask(unasked, 1000)).toEqual({ info: { arch: 'arm64' }, waitedMs: 0 });
+      expect(unasked).not.toHaveBeenCalled();
+
+      known(1000, { arch: 'arm64' });
+      expect(await ask(device(0, { arch: 'x64' }), 1000)).toMatchObject({ info: { arch: 'x64' } });
+    });
+
+    it('is the last answer when the device is slow, and the new one the next time', async () => {
+      known(dayMs / 2, { arch: 'old' });
+      expect(await ask(device(8000, { arch: 'new' }))).toEqual({
+        info: { arch: 'old' },
+        waitedMs: 500,
+      });
+      expect(set).toHaveBeenCalledWith(
+        key,
+        JSON.stringify({ at: now + 8000, info: { arch: 'new' } }),
+        { px: dayMs },
+      );
+    });
+
+    it('is not replaced by a device that does not answer', async () => {
+      known(dayMs / 2, { arch: 'old' });
+      expect(await ask(device(20_000))).toEqual({ info: { arch: 'old' }, waitedMs: 500 });
+      expect(set).toHaveBeenCalledWith(key, JSON.stringify({ at: now + 20_000 }), {
+        nx: true,
+        px: dayMs,
+      });
+    });
+
+    it('is not replaced either when another run got it meanwhile', async () => {
+      let stored: string | null = null;
+      get.mockImplementation(async () => stored);
+      set.mockImplementation(async (_key, value, { nx }) => {
+        if (!nx || !stored) stored = value;
+      });
+      const other = ask(device(20_000));
+      await ask(device(8000, { arch: 'arm64' }));
+      await other;
+      expect(JSON.parse(stored!)).toMatchObject({ info: { arch: 'arm64' } });
+    });
+
+    it('is nothing when the device says so in time', async () => {
+      known(dayMs / 2, { arch: 'old' });
+      expect(await ask(device(50))).toEqual({ info: undefined, waitedMs: 50 });
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it('is waited for in full only once when the device never answers', async () => {
+      expect(await ask(device(20_000))).toEqual({ info: undefined, waitedMs: 20_000 });
+      const [[, kept]] = set.mock.calls;
+      expect(JSON.parse(kept)).toEqual({ at: now + 20_000 });
+
+      vi.setSystemTime(now);
+      get.mockResolvedValue(kept);
+      expect(await ask(device(20_000))).toEqual({ info: undefined, waitedMs: 500 });
+      vi.setSystemTime(now);
+      expect(await ask(device(100, { arch: 'arm64' }))).toEqual({
+        info: { arch: 'arm64' },
+        waitedMs: 100,
+      });
+    });
+
+    it('is asked for when Redis fails', async () => {
+      get.mockRejectedValue(new Error('down'));
+      set.mockRejectedValue(new Error('down'));
+      expect(await ask(device(0, { arch: 'arm64' }))).toMatchObject({ info: { arch: 'arm64' } });
+    });
   });
 
   it("scopes an MCP device's features to its client and pool, keeping only an answer", async () => {

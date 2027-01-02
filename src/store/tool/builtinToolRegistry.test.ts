@@ -24,6 +24,11 @@ import {
   LocalSystemRenders,
   LocalSystemStreamings,
 } from '@lobechat/builtin-tool-local-system/client';
+import {
+  LegacyMemoryIdentifier,
+  MemoryApiName,
+  MemoryIdentifier,
+} from '@lobechat/builtin-tool-memory';
 import { RemoteDeviceApiName, RemoteDeviceIdentifier } from '@lobechat/builtin-tool-remote-device';
 import { SkillStoreApiName, SkillStoreIdentifier } from '@lobechat/builtin-tool-skill-store';
 import { SkillStoreInspectors, SkillStoreRenders } from '@lobechat/builtin-tool-skill-store/client';
@@ -44,7 +49,7 @@ import { getBuiltinIntervention } from '@lobechat/builtin-tools/interventions';
 import { registerBuiltinToolSurfaces } from '@lobechat/builtin-tools/register';
 import { getBuiltinRender } from '@lobechat/builtin-tools/renders';
 import { getBuiltinStreaming } from '@lobechat/builtin-tools/streamings';
-import { shinyTextStyles } from '@lobechat/shared-tool-ui/styles';
+import { textStyles } from '@lobehub/ui';
 import { cleanup, render } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -93,6 +98,27 @@ describe('builtin tool registry', () => {
     const render = getBuiltinRender(SkillsIdentifier, SkillsApiName.activateSkill);
     expect(render).toBeDefined();
     expect(getBuiltinRender(LegacySkillsIdentifier, SkillsApiName.activateSkill)).toBe(render);
+  });
+
+  it('renders memory calls persisted under the pre-rename identifier like current ones', () => {
+    expect(builtinToolIdentifiers).toContain(MemoryIdentifier);
+    expect(builtinToolIdentifiers).not.toContain(LegacyMemoryIdentifier);
+
+    for (const apiName of [
+      MemoryApiName.searchUserMemory,
+      MemoryApiName.listUserMemories,
+      MemoryApiName.removeContextMemory,
+    ]) {
+      const inspector = getBuiltinInspector(MemoryIdentifier, apiName);
+      expect(inspector, apiName).toBeDefined();
+      expect(getBuiltinInspector(LegacyMemoryIdentifier, apiName)).toBe(inspector);
+    }
+
+    for (const apiName of [MemoryApiName.searchUserMemory, MemoryApiName.listUserMemories]) {
+      const render = getBuiltinRender(MemoryIdentifier, apiName);
+      expect(render, apiName).toBeDefined();
+      expect(getBuiltinRender(LegacyMemoryIdentifier, apiName)).toBe(render);
+    }
   });
 
   it('shows the exact device credential reference and blocks approval without a scope', () => {
@@ -168,7 +194,7 @@ describe('builtin tool registry', () => {
     const view = render(createElement(Inspector, { ...baseProps, isArgumentsStreaming: true }));
     /** @example The empty streaming phase pulses a non-empty localized title. */
     expect(view.getByText('builtins.builtin-computer-use.inspector.operate.loading')).toHaveClass(
-      shinyTextStyles.shinyText,
+      textStyles.shiny,
     );
 
     view.rerender(
@@ -193,7 +219,7 @@ describe('builtin tool registry', () => {
     expect(view.getByText('auv invoke display.list')).toBeVisible();
     /** @example Execution keeps the shared loading animation. */
     expect(view.getByText('builtins.builtin-computer-use.inspector.inspect.loading')).toHaveClass(
-      shinyTextStyles.shinyText,
+      textStyles.shiny,
     );
   });
 
@@ -214,7 +240,7 @@ describe('builtin tool registry', () => {
     expect(view.getByText('auv invoke display.capture')).toBeVisible();
     /** @example A finished failure does not keep pulsing as if it were running. */
     expect(view.getByText('builtins.builtin-computer-use.inspector.capture')).not.toHaveClass(
-      shinyTextStyles.shinyText,
+      textStyles.shiny,
     );
   });
 

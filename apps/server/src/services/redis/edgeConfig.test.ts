@@ -13,7 +13,7 @@ class EdgeConfig extends EdgeConfigReader {
 }
 
 const env = vi.hoisted(() => ({
-  INTERNAL_REDIS_URL: undefined as string | undefined,
+  CONFIG_REDIS_URL: undefined as string | undefined,
 }));
 
 vi.mock('@/envs/redis', () => ({ redisEnv: env }));
@@ -51,7 +51,7 @@ vi.mock('ioredis', () => ({
 const REDIS_URL = 'rediss://default:secret@edge-config.internal:6379';
 
 beforeEach(() => {
-  env.INTERNAL_REDIS_URL = undefined;
+  env.CONFIG_REDIS_URL = undefined;
   redis.constructed.length = 0;
   redis.status = 'ready';
   redis.get.mockReset();
@@ -65,28 +65,28 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe('EdgeConfig without INTERNAL_REDIS_URL', () => {
+describe('EdgeConfig without CONFIG_REDIS_URL', () => {
   it('throws and never opens Redis', async () => {
     await expect(new EdgeConfig().getValue('billboards')).rejects.toThrow(
-      'INTERNAL_REDIS_URL is not set',
+      'CONFIG_REDIS_URL is not set',
     );
     expect(redis.constructed).toHaveLength(0);
   });
 
-  it('treats a blank INTERNAL_REDIS_URL as unset', async () => {
-    env.INTERNAL_REDIS_URL = '';
+  it('treats a blank CONFIG_REDIS_URL as unset', async () => {
+    env.CONFIG_REDIS_URL = '';
 
     expect(EdgeConfig.isEnabled()).toBe(false);
     await expect(new EdgeConfig().getValue('assistant_whitelist')).rejects.toThrow(
-      'INTERNAL_REDIS_URL is not set',
+      'CONFIG_REDIS_URL is not set',
     );
     expect(redis.constructed).toHaveLength(0);
   });
 });
 
-describe('EdgeConfig with INTERNAL_REDIS_URL', () => {
+describe('EdgeConfig with CONFIG_REDIS_URL', () => {
   beforeEach(() => {
-    env.INTERNAL_REDIS_URL = REDIS_URL;
+    env.CONFIG_REDIS_URL = REDIS_URL;
   });
 
   it('is enabled with only the Redis store configured', () => {

@@ -30,7 +30,7 @@ import {
 import { safeParseJSON } from '@lobechat/utils';
 import type { AiFullModelCard } from 'model-bank';
 import { isAiModelVisible, ModelProvider } from 'model-bank';
-import { getDefaultModelProviderList } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList, isLocalProvider } from 'model-bank/modelProviders';
 
 import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
 import { AiProviderModel } from '@/database/models/aiProvider';
@@ -737,6 +737,39 @@ export const initModelRuntimeFromDB = async (
 
   // 6. Initialize ModelRuntime with the payload and hooks
   return initModelRuntimeWithUserPayload(provider, payload, { userId, workspaceId }, hooks);
+};
+
+/**
+ * Whether this scope has anything to call `provider` with: a key or address
+ * saved here, or one the deployment supplies. Provider settings are stored per
+ * workspace, so one a member set up in their personal space may have nothing here.
+ *
+ * It does not try the key: a wrong one still counts, and its refusal is reported.
+ */
+export const hasProviderConnection = async (
+  db: LobeChatDatabase,
+  userId: string,
+  provider: string,
+  workspaceId?: string,
+): Promise<boolean> => {
+  if (provider === ModelProvider.LobeHub) return true;
+
+  const config = await new AiProviderModel(db, userId, workspaceId).getAiProviderById(
+    provider,
+    KeyVaultsGateKeeper.getUserKeyVaults,
+  );
+  const runtimeProvider = resolveRuntimeProvider(provider, config?.settings?.sdkType);
+  const { account, options } = describeProviderConnection(
+    provider,
+    buildPayloadFromKeyVaults((config?.keyVaults || {}) as ProviderKeyVaults, runtimeProvider),
+  );
+
+  return (
+    Object.keys(account).length > 0 ||
+    !!options.deploymentCredential ||
+    // A local provider takes no key: an address from the deployment is all it needs.
+    (isLocalProvider(runtimeProvider) && !!options.baseURL)
+  );
 };
 
 /**

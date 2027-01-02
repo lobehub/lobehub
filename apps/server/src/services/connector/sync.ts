@@ -30,10 +30,8 @@ import { createMCPError } from '@/libs/mcp/types';
 import { inferCrudType } from '@/libs/mcp/utils';
 import { resolveConnectorToolPermission } from '@/server/routers/lambda/_helpers/connectorToolPermission';
 import { deviceGateway } from '@/server/services/deviceGateway';
-import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { mcpService } from '@/server/services/mcp';
 import { listMcpToolsOnDevice } from '@/server/services/mcp/deviceTunnel';
-import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { isEvalStdioMcpAllowed } from '@/server/services/mcp/stdioAccess';
 
 import { getConnectorLinkModel, resolveConnectorAccount } from './links';
@@ -225,7 +223,6 @@ const listOnDevice = async (
   connector: DecryptedConnector,
   mcpParams: ReturnType<typeof buildConnectorMcpParams>,
   ctx: { serverDB?: LobeChatDatabase; userId?: string | null },
-  mcpApps: boolean,
 ): Promise<McpTool[] | undefined> => {
   if (!deviceGateway.isConfigured) return undefined;
   if (
@@ -241,7 +238,7 @@ const listOnDevice = async (
   }
 
   return listMcpToolsOnDevice({
-    mcpApps,
+    mcpApps: true,
     params: mcpParams,
     serverDB: ctx.serverDB,
     userId: ctx.userId,
@@ -279,7 +276,7 @@ export interface ConnectorToolListingAccount {
 
 export interface ConnectorToolListing extends ConnectorToolListingAccount {
   /**
-   * Whether the server offers MCP Events webhooks, when asked (the `webhook` flag is on). A
+   * Whether the server offers MCP Events webhooks, when asked. A
    * connector listed through a device never offers them: webhooks need a server the cloud reaches.
    */
   events?: { supported: boolean };
@@ -309,9 +306,8 @@ export const withEventsCapability = <T extends Record<string, any> | null | unde
 export const listConnectorToolSyncInputs = async (
   connectorId: string,
   /**
-   * `userId` decides the `mcp_apps` flag: with it on, view-only tools are listed
-   * too. `serverDB` finds the user's device for a connector the server can't
-   * reach itself (`shouldConnectViaDevice`). Required, so each caller decides:
+   * `serverDB` finds the user's device for a connector the server can't reach
+   * itself (`shouldConnectViaDevice`). Required, so each caller decides:
    * `undefined` fails such a listing instead of tunneling it to a device.
    */
   ctx: ConnectorToolSyncContext & {
@@ -335,27 +331,25 @@ export const listConnectorToolSyncInputs = async (
   const { link } = account;
   connector = account.connector;
 
-  const mcpApps = await isMcpAppsEnabled(ctx.userId);
-  const mcpEvents = await isWebhookEnabled(ctx.userId);
   let events: ConnectorToolListing['events'];
   const listAccount = async (resolved: typeof account) => {
     const mcpParams = buildConnectorMcpParams(resolved.connector);
     try {
-      const deviceTools = await listOnDevice(resolved.connector, mcpParams, ctx, mcpApps);
+      const deviceTools = await listOnDevice(resolved.connector, mcpParams, ctx);
       const tools =
         deviceTools ??
         (await mcpService.listRawTools(mcpParams, {
-          mcpApps,
-          mcpEvents,
+          mcpApps: true,
+          mcpEvents: true,
           owner: connectorSessionOwner(resolved.connector, ctx),
           ...(options.refreshCatalog && { refreshCatalog: true }),
         }));
-      if (mcpEvents && !events) {
+      if (!events) {
         events = deviceTools
           ? { supported: false }
           : await mcpService.getEventsCapability(mcpParams, {
-              mcpApps,
-              mcpEvents,
+              mcpApps: true,
+              mcpEvents: true,
               owner: connectorSessionOwner(resolved.connector, ctx),
             });
       }
@@ -423,16 +417,11 @@ export const listConnectorToolSyncInputs = async (
     // Kept even for view-only tools: a view's call must find the tool synced,
     // while the manifest build leaves it out of the model's tool list.
     const metadata = withMandatoryApprovalMark(
-      buildMcpToolMetadata(
-        resolveMcpUiToolMeta(t._meta, false).visibility,
-        mcpApps
-          ? {
-              ...resolveMcpUiToolMeta(t._meta),
-              entrypoints: resolveMcpUiToolMeta(t._meta).entrypoints ?? [],
-              threadEntry: getMcpAppEntrypoints([t], true)[0],
-            }
-          : undefined,
-      ),
+      buildMcpToolMetadata(resolveMcpUiToolMeta(t._meta, false).visibility, {
+        ...resolveMcpUiToolMeta(t._meta),
+        entrypoints: resolveMcpUiToolMeta(t._meta).entrypoints ?? [],
+        threadEntry: getMcpAppEntrypoints([t], true)[0],
+      }),
       humanIntervention,
     );
     return {

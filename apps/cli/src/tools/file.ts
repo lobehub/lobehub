@@ -14,6 +14,7 @@ export {
   editLocalFile,
   globLocalFiles,
   listLocalFiles,
+  moveLocalFiles,
   searchLocalFiles,
   writeLocalFile,
 } from '@lobechat/local-file-shell';

@@ -151,6 +151,8 @@ describe('registry', () => {
   it('projects exactly the tools that were measured and audited', () => {
     expect(listProjectedTools().sort()).toEqual([
       'builtin-knowledge-base/searchKnowledgeBase',
+      'builtin-user-memory/listUserMemories',
+      'builtin-user-memory/searchUserMemory',
       'claude-code/Bash',
       'codex/command_execution',
       'lobe-agent-documents/listDocuments',
@@ -160,7 +162,6 @@ describe('registry', () => {
       'lobe-local-system/grepContent',
       'lobe-local-system/readFile',
       'lobe-local-system/runCommand',
-      'lobe-user-memory/searchUserMemory',
       'lobe-web-browsing/crawlMultiPages',
       'lobe-web-browsing/crawlSinglePage',
       'lobe-web-browsing/search',
@@ -228,6 +229,66 @@ describe('searchUserMemoryProjector', () => {
     const [projected] = projectToolViewModels([memoryMessage({})], getToolProjector);
 
     expect(projected.pluginState).toEqual({ resultCount: 0 });
+  });
+});
+
+describe('listUserMemoriesProjector', () => {
+  const listMessage = (pluginState: unknown, identifier = 'builtin-user-memory') =>
+    toolMessage({
+      content: 'RAW BODY',
+      plugin: { apiName: 'listUserMemories', arguments: '{"layer":"context"}', identifier },
+      pluginState,
+    } as Partial<UIChatMessage>);
+
+  it('drops listed items and keeps pagination metadata and resultCount', () => {
+    const [projected] = projectToolViewModels(
+      [
+        listMessage({
+          hasMore: true,
+          items: [
+            { content: 'x'.repeat(400), id: 'ctx_1', title: 'Context 1' },
+            { content: 'y', id: 'ctx_2', title: 'Context 2' },
+          ],
+          layer: 'context',
+          page: 1,
+          pageSize: 20,
+          total: 25,
+        }),
+      ],
+      getToolProjector,
+    );
+
+    expect(projected.pluginState).toEqual({
+      hasMore: true,
+      layer: 'context',
+      page: 1,
+      pageSize: 20,
+      resultCount: 2,
+      total: 25,
+    });
+    expect(projected.content).toBe('');
+    expect(projected.payloadOmitted).toBe('render');
+  });
+
+  it('projects legacy lobe-user-memory calls through the rename map', () => {
+    const [projected] = projectToolViewModels(
+      [
+        listMessage(
+          {
+            hasMore: false,
+            items: [{ id: 'p1' }],
+            layer: 'preference',
+            page: 1,
+            pageSize: 20,
+            total: 1,
+          },
+          'lobe-user-memory',
+        ),
+      ],
+      getToolProjector,
+    );
+
+    expect(projected.pluginState).toMatchObject({ layer: 'preference', resultCount: 1, total: 1 });
   });
 });
 

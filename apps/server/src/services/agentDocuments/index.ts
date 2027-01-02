@@ -48,11 +48,7 @@ import {
 } from './bodyWrite';
 import { isRawTextAgentDocument } from './contentFormat';
 import { toAgentDocumentContextPayload } from './contextPayload';
-import {
-  attachEmptyParseShellLiteXML,
-  isEmptyParseShellDocument,
-  projectEmptyParseShell,
-} from './emptyParseShell';
+import { attachEmptyParseShellLiteXML, isEmptyParseShellDocument } from './emptyParseShell';
 import {
   appendFilenameSuffix,
   appendSpacedFilenameSuffix,
@@ -68,6 +64,7 @@ import {
 import { assertLoadModeChangeAllowed } from './loadRuleGuard';
 import { mapInEventLoopTurns } from './mapInEventLoopTurns';
 import { parentNotFoundMessage } from './missingDocument';
+import { projectDocumentContent } from './projectContent';
 import type {
   CreateAgentDocumentOptions,
   CreateAgentFolderResult,
@@ -95,10 +92,6 @@ const canHoldChildren = (doc: AgentDocument) =>
   doc.sourceType !== WEB_DOCUMENT_SOURCE_TYPE;
 
 type AgentDocumentWithLiteXML = AgentDocument & { litexml?: string };
-type ProjectableAgentDocument = Pick<
-  AgentDocument,
-  'content' | 'editorData' | 'fileType' | 'templateId'
->;
 
 /**
  * Service for managing agent documents with reusable template sets.
@@ -141,44 +134,11 @@ export class AgentDocumentsService {
     return (this.fileServiceInstance ??= new FileService(this.db, this.userId, this.workspaceId));
   }
 
-  private async projectDocumentContent<T extends ProjectableAgentDocument>(doc: T): Promise<T>;
-  private async projectDocumentContent<T extends ProjectableAgentDocument>(
-    doc: T | undefined,
-  ): Promise<T | undefined>;
-  private async projectDocumentContent<T extends ProjectableAgentDocument>(
-    doc: T | undefined,
-  ): Promise<T | undefined> {
-    if (!doc?.editorData) return doc;
-    if (doc.fileType === DOCUMENT_FOLDER_TYPE) return doc;
-    if (isManagedSkillDocument(doc)) return doc;
-    // An empty-parse shell hydrates to an empty Lexical state, which throws
-    // Lexical error #38 on every editorData load. Project it as the empty
-    // document it is instead of re-entering the editor.
-    if (isEmptyParseShellDocument(doc)) return projectEmptyParseShell(doc);
-
-    try {
-      const snapshot = await exportEditorDataSnapshot({
-        editorData: doc.editorData,
-        fallbackContent: doc.content,
-      });
-
-      const content =
-        snapshot.content.trim().length === 0 && doc.content.trim().length > 0
-          ? doc.content
-          : snapshot.content;
-
-      return { ...doc, content };
-    } catch (error) {
-      console.error('[AgentDocumentsService] Failed to project editorData to Markdown:', error);
-      return doc;
-    }
-  }
-
   private async projectDocuments<T extends AgentDocument | AgentDocumentWithRules>(
     docs: T[],
   ): Promise<T[]> {
     return mapInEventLoopTurns(docs, async (doc) => {
-      const projected = await this.projectDocumentContent(doc);
+      const projected = await projectDocumentContent(doc);
       return { ...projected, ...deriveAgentDocumentFields(projected) };
     });
   }
@@ -373,15 +333,31 @@ export class AgentDocumentsService {
     agentId: string,
     options?: Parameters<AgentDocumentModel['findContextByAgent']>[1],
   ): Promise<AgentDocumentContextPayload[]> {
-    const docs = excludeArchivedToolResults(
+    return this.projectContextRows(await this.findAgentContextRows(agentId, options));
+  }
+
+  /**
+   * What `getAgentContextDocuments` is made from. Converting the text of a long
+   * document takes hundreds of milliseconds of the main thread, so a caller that
+   * reads them often can first see whether any of this changed.
+   */
+  async findAgentContextRows(
+    agentId: string,
+    options?: Parameters<AgentDocumentModel['findContextByAgent']>[1],
+  ) {
+    return excludeArchivedToolResults(
       await this.agentDocumentModel.findContextByAgent(agentId, options),
     );
+  }
 
+  async projectContextRows(
+    docs: Awaited<ReturnType<AgentDocumentsService['findAgentContextRows']>>,
+  ): Promise<AgentDocumentContextPayload[]> {
     const projectedDocs = await Promise.all(
       docs.map(async (doc) => {
         if (doc.policyLoad !== PolicyLoad.ALWAYS) return doc;
 
-        const projected = await this.projectDocumentContent(doc);
+        const projected = await projectDocumentContent(doc);
         return { ...projected, ...deriveAgentDocumentFields(projected) };
       }),
     );
@@ -452,14 +428,14 @@ export class AgentDocumentsService {
 
   async getDocument(agentId: string, filename: string) {
     const doc = await this.agentDocumentModel.findByFilename(agentId, filename);
-    return this.projectDocumentContent(doc);
+    return projectDocumentContent(doc);
   }
 
   async getDocumentById(id: string, expectedAgentId?: string) {
     const doc = await this.findReadableDocumentById(id, expectedAgentId);
     if (!doc) return undefined;
 
-    return this.projectDocumentContent(doc);
+    return projectDocumentContent(doc);
   }
 
   /**
@@ -476,7 +452,7 @@ export class AgentDocumentsService {
   async getReaderDocument(agentId: string, documentId: string) {
     const doc = await this.agentDocumentModel.findByDocumentId(agentId, documentId);
 
-    return this.projectDocumentContent(doc);
+    return projectDocumentContent(doc);
   }
 
   async getDocumentSnapshotById(id: string, expectedAgentId?: string) {
@@ -518,7 +494,7 @@ export class AgentDocumentsService {
     if (!doc) return undefined;
     if (expectedAgentId && doc.agentId !== expectedAgentId) return undefined;
 
-    return this.projectDocumentContent(doc);
+    return projectDocumentContent(doc);
   }
 
   async upsertDocument({
@@ -1026,7 +1002,7 @@ export class AgentDocumentsService {
 
   async getDocumentByFilename(agentId: string, filename: string) {
     const doc = await this.agentDocumentModel.findByFilename(agentId, filename);
-    return this.projectDocumentContent(doc);
+    return projectDocumentContent(doc);
   }
 
   /**
@@ -1042,7 +1018,7 @@ export class AgentDocumentsService {
     filename: string;
   }) {
     const existing = await this.agentDocumentModel.findByFilename(agentId, filename);
-    const projectedExisting = await this.projectDocumentContent(existing);
+    const projectedExisting = await projectDocumentContent(existing);
     const snapshot = await createAgentMarkdownSnapshot(content);
 
     if (existing && projectedExisting?.content !== snapshot.content) {

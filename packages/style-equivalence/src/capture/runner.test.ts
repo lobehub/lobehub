@@ -129,6 +129,18 @@ ${Array.from({ length: 800 }, (_, index) => `<section data-case="a.tsx|A#${index
     );
   await write('paired-base', paired('A#0/0'));
   await write('paired-head', paired('A#1'));
+  await write(
+    'scroll-animation',
+    page(
+      '.t { color: black; animation: shrink linear both; animation-timeline: scroll(); } @keyframes shrink { from { opacity: 1; } to { opacity: 0.5; } }',
+    ),
+  );
+  await write(
+    'mount-animation',
+    page(
+      '.t { color: black; animation: enter 400ms; } @keyframes enter { from { opacity: 0; } to { opacity: 1; } }',
+    ),
+  );
   await write('base-fade', fade('enter'));
   await write('head-fade', fade('lobe-x-enter'));
   server = await serveDirectories(root);
@@ -288,6 +300,36 @@ describe('captureRun + analyzeRun', () => {
     );
     expect(Object.keys(snapshots)).toHaveLength(800);
     expect(settled).toHaveLength(0);
+  });
+
+  it('captures a scroll-driven animation at its unscrolled start', async () => {
+    const { page, snapshots } = await capturePage(
+      browser,
+      `${server.url}/scroll-animation/`,
+      conditionFromLabel('light/1280/default'),
+      [],
+    );
+    await page.close();
+    const snapshot = Object.values(snapshots)[0];
+    if ('error' in snapshot) throw new Error(snapshot.error);
+    expect(snapshot.animations).toHaveLength(1);
+    const text = snapshot.nodes.find((node) => node.key === 'root.0.0')!;
+    expect(snapshot.styles[text.style].opacity).toBe('1');
+  });
+
+  it('lets an entry animation still running at ready end before capture', async () => {
+    const { page, snapshots } = await capturePage(
+      browser,
+      `${server.url}/mount-animation/`,
+      conditionFromLabel('light/1280/default'),
+      [],
+    );
+    await page.close();
+    const snapshot = Object.values(snapshots)[0];
+    if ('error' in snapshot) throw new Error(snapshot.error);
+    expect(snapshot.animations).toHaveLength(0);
+    const text = snapshot.nodes.find((node) => node.key === 'root.0.0')!;
+    expect(snapshot.styles[text.style].opacity).toBe('1');
   });
 
   it('treats renamed keyframes with the same frames as equal after the animation ends', async () => {

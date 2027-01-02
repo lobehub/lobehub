@@ -3,7 +3,7 @@
 import { defineFixtures, single, variants } from './_helpers';
 
 export default defineFixtures({
-  identifier: 'lobe-user-memory',
+  identifier: 'builtin-user-memory',
   fixtures: {
     addActivityMemory: single({
       args: {
@@ -75,6 +75,47 @@ export default defineFixtures({
         },
       },
     }),
+    listUserMemories: variants([
+      {
+        args: { layer: 'context', page: 1, pageSize: 20 },
+        label: 'Has results',
+        pluginState: {
+          hasMore: true,
+          items: [
+            {
+              content: 'Rebuilding the website before the spring launch.',
+              id: 'context_devtools_1',
+              status: 'ongoing',
+              title: 'Website rebuild',
+              type: 'project',
+            },
+            {
+              content: 'Migrating legacy build scripts to Vite.',
+              id: 'context_devtools_2',
+              status: 'completed',
+              title: 'Build migration',
+              type: 'project',
+            },
+          ],
+          layer: 'context',
+          page: 1,
+          pageSize: 20,
+          total: 25,
+        },
+      },
+      {
+        args: { layer: 'context', page: 1, pageSize: 20 },
+        label: 'No results',
+        pluginState: {
+          hasMore: false,
+          items: [],
+          layer: 'context',
+          page: 1,
+          pageSize: 20,
+          total: 0,
+        },
+      },
+    ]),
     searchUserMemory: variants([
       {
         label: 'Has results',

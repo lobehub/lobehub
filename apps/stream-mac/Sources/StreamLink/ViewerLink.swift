@@ -10,11 +10,17 @@ public enum ViewerLinkFrame: Equatable, Sendable {
   /// One Opus packet and its RTP timestamp.
   case audio(timestamp: UInt32, packet: Data)
   case clipboard(binary: Bool, data: Data)
+  case rdp(Data)
   case files(binary: Bool, data: Data)
   /// An access unit of one streamed window (protocol `window-stream`), by its window id.
   case windowVideo(windowId: UInt32, video: ViewerLinkVideo)
+  /// One RDP-UDP datagram (MS-RDPEUDP) of the main window's RDP connection, either way: the app
+  /// relays FreeRDP's, the helper carries them on the stream's rdp-udp track.
+  case rdpUdp(Data)
 
   public static let maxLength = 64 * 1024 * 1024
+  /// The largest RDP-UDP datagram carried: RDP-UDP's MTU is at most 1232 bytes; the track takes 1400.
+  public static let maxDatagram = 1400
 
   public func encoded() -> Data {
     var body = Data()
@@ -24,8 +30,10 @@ public enum ViewerLinkFrame: Equatable, Sendable {
     case let .video(video): kind = 2; body = video.encoded()
     case let .audio(timestamp, packet): kind = 3; body.append(u32: timestamp); body.append(packet)
     case let .clipboard(binary, data): kind = 4; body.append(binary ? 1 : 0); body.append(data)
+    case let .rdp(data): kind = 7; body = data
     case let .files(binary, data): kind = 5; body.append(binary ? 1 : 0); body.append(data)
     case let .windowVideo(windowId, video): kind = 6; body.append(u32: windowId); body.append(video.encoded())
+    case let .rdpUdp(data): kind = 8; body = data
     }
     var out = Data(capacity: body.count + 5)
     out.append(u32: UInt32(body.count + 1))
@@ -55,9 +63,15 @@ public enum ViewerLinkFrame: Equatable, Sendable {
       guard let flag = body.first else { throw ViewerLinkError.badFrame }
       let data = Data(body.dropFirst())
       return kind == 4 ? .clipboard(binary: flag == 1, data: data) : .files(binary: flag == 1, data: data)
+    case 7:
+      guard (5...16389).contains(body.count) else { throw ViewerLinkError.badFrame }
+      return .rdp(body)
     case 6:
       guard body.count >= 4 else { throw ViewerLinkError.badFrame }
       return .windowVideo(windowId: body.u32(at: body.startIndex), video: try ViewerLinkVideo(Data(body.dropFirst(4))))
+    case 8:
+      guard (1...maxDatagram).contains(body.count) else { throw ViewerLinkError.badFrame }
+      return .rdpUdp(body)
     default: throw ViewerLinkError.badFrame
     }
   }
@@ -120,6 +134,8 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
   public var state: String?
   /// state ended: why.
   public var reason: String?
+  /// state: the stream session, as the helper's log and the other computer's name it.
+  public var sessionId: String?
   /// link: lan, direct or relay.
   public var link: String?
   /// control and input: the wire message, as JSON.
@@ -136,20 +152,54 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
   public var y: Double?
   /// stats (helper → app): the stream's round trip, milliseconds.
   public var rttMs: Double?
+  /// Local IPC only. These addresses describe the selected ICE pair as seen by the viewer.
+  public var network: Network?
+  public struct Network: Codable, Equatable, Sendable {
+    public var local, remote, networkType: String?
+    public var packets = 0, gaps = 0, nacks = 0, dropped = 0
+    public var peakRiseMs = 0.0
+    public init() {}
+  }
   /// system-keys: app → helper, whether the window in front wants the system shortcuts, and the
   /// viewer's process they go to; helper → app, whether it has them, else `missing`.
   public var taken: Bool?
   public var pid: Int32?
   public var missing: String?
+  /// system-keys (app → helper): the Dock's swipes too (the window is in full screen); they come back
+  /// as dock-gesture, the input gesture in `message`.
+  public var gestures: Bool?
+  /// devices (helper → home page): the person's other computers; signedIn false when LobeHub is
+  /// signed out. reason "unavailable": the list could not be read and none was shown yet.
+  public var devices: [HomeDevice]?
+  public var signedIn: Bool?
+  /// open-viewer (home page → helper): open that computer's viewer straight into High Performance.
+  public var rdp: Bool?
+  /// open: trust the Mac's changed identity key again once both screens showed the same digits.
+  public var retrust: Bool?
+  /// identity (helper → app): `state` is verified, unsigned or changed; the six digits both screens
+  /// show, once both ends signed.
+  public var pairingCode: String?
+  /// unlock-vault (helper → app): the Mac's saved login password, absent when none; unlock-vault-save
+  /// (app → helper): the password to save under `name`.
+  public var password: String?
+  /// unlock-vault-saved (helper → app): whether the Vault took it.
+  public var saved: Bool?
 
   public init(type: String, deviceId: String? = nil, relayOnly: Bool? = nil, main: Bool? = nil, state: String? = nil,
               reason: String? = nil, link: String? = nil, message: JSONObject? = nil, windowId: Int? = nil,
               bundleId: String? = nil, appName: String? = nil, name: String? = nil, taken: Bool? = nil, pid: Int32? = nil,
-              missing: String? = nil, x: Double? = nil, y: Double? = nil, rttMs: Double? = nil) {
+              missing: String? = nil, x: Double? = nil, y: Double? = nil, rttMs: Double? = nil, sessionId: String? = nil,
+              devices: [HomeDevice]? = nil, signedIn: Bool? = nil, rdp: Bool? = nil, retrust: Bool? = nil,
+              pairingCode: String? = nil, gestures: Bool? = nil, password: String? = nil, saved: Bool? = nil) {
     self.type = type; self.deviceId = deviceId; self.relayOnly = relayOnly; self.main = main; self.state = state
     self.reason = reason; self.link = link; self.message = message
     self.windowId = windowId; self.bundleId = bundleId; self.appName = appName; self.name = name
     self.taken = taken; self.pid = pid; self.missing = missing; self.x = x; self.y = y; self.rttMs = rttMs
+    self.sessionId = sessionId
+    self.devices = devices; self.signedIn = signedIn; self.rdp = rdp
+    self.retrust = retrust; self.pairingCode = pairingCode
+    self.gestures = gestures
+    self.password = password; self.saved = saved
   }
 
   public func frame() -> ViewerLinkFrame { .message((try? JSONEncoder().encode(self)) ?? Data("{}".utf8)) }

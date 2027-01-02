@@ -72,6 +72,9 @@ function McpElicitationBatch({ pending }: { pending: PendingMcpElicitation }) {
       setBusy(false);
     }
   };
+  const deliveryStatus = pending.resolving
+    ? t('mcpElicitation.resolving')
+    : t('mcpElicitation.deadline', { time: new Date(pending.deadline).toLocaleTimeString() });
   return (
     <Flexbox gap={16} padding={16}>
       <Flexbox gap={4}>
@@ -86,12 +89,11 @@ function McpElicitationBatch({ pending }: { pending: PendingMcpElicitation }) {
             {t('mcpElicitation.progress', { current: requestIndex + 1, total: requests.length })}
           </Text>
         )}
-        <Text type="secondary">
-          {t('mcpElicitation.deadline', { time: new Date(pending.deadline).toLocaleTimeString() })}
+        <Text ellipsis role="status" title={deliveryStatus} type="secondary">
+          {deliveryStatus}
         </Text>
       </Flexbox>
       {error && <Alert showIcon title={error} type="error" />}
-      {pending.resolving && <Text>{t('mcpElicitation.resolving')}</Text>}
       {current ? (
         <McpRequestForm
           disabled={busy || pending.resolving || !canUseResource}

@@ -32,7 +32,7 @@ const createUpdateInspector = (apiName: LayerUpdateApiName, displayName: string)
     return (
       <InspectorRow
         active={isArgumentsStreaming || isLoading}
-        title={t(`builtins.lobe-user-memory.apiName.${apiName}` as const)}
+        title={t(`builtins.builtin-user-memory.apiName.${apiName}` as const)}
       />
     );
   });
@@ -52,7 +52,7 @@ const createRemoveInspector = (apiName: LayerRemoveApiName, displayName: string)
           active={isArgumentsStreaming || isLoading}
           code={true}
           subject={id}
-          title={t(`builtins.lobe-user-memory.apiName.${apiName}` as const)}
+          title={t(`builtins.builtin-user-memory.apiName.${apiName}` as const)}
         />
       );
     },

@@ -122,6 +122,17 @@ public final class GatewayClient: NSObject, URLSessionWebSocketDelegate, @unchec
     }
   }
 
+  /// Opens a fresh socket now (the Mac woke or its network came back): the old one may be dead
+  /// without knowing it for the missed heartbeats, and what is sent on it meanwhile is lost.
+  /// A connection the caller closed or the gateway turned away stays down.
+  public func reconnectNow() {
+    queue.async {
+      guard !self.intentional, !self.refusedAuth, self.task != nil || self.reconnect != nil else { return }
+      self.reconnectDelay = self.timing.initialReconnectDelay
+      self.open()
+    }
+  }
+
   public func sendStreamSignal(_ signal: StreamSignal) { queue.async { self.send(.streamSignal(signal)) } }
 
   // MARK: - Socket lifecycle (all on `queue`)

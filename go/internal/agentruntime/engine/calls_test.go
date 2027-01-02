@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
+	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
 var (
@@ -95,6 +97,31 @@ func TestTheProcessOfACallIsGone(t *testing.T) {
 			w.equal(len(w.calls), want.attempts)
 		})
 	}
+}
+
+// The previous engine began to count anew when it ran a step again. A process that
+// is lost takes none of the tries of a tool that is busy.
+func TestALostCallIsNoTryOfTheTool(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("", `read {}`), says("done")}
+	var tries []string
+	w.tools["read"] = func(_ context.Context, r *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		step := obj(obj(must(js.Parse(r.GetRuntimeJson()))).Get("step"))
+		tries = append(tries, fmt.Sprint(step.Get("attempt"), "-", js.Coalesce(step.Get("lost"), 0)))
+		_ = receive(accepted)
+		switch len(tries) {
+		case 1, 3:
+			return connect.NewError(connect.CodeAborted, errors.New("the process that ran the tool is gone"))
+		case 2, 4:
+			return receive(&agentruntimev1.ExecuteToolEvent{Kind: &agentruntimev1.ExecuteToolEvent_Result{Result: &agentruntimev1.ToolResult{ErrorJson: `{"kind":"retry","message":"busy"}`}}})
+		}
+		return receive(succeeds("text"))
+	}
+	w.engine()
+	w.start(w.request())
+	w.finished("done", "done")
+	w.is(`"text"`, `SELECT content FROM messages WHERE role = 'tool'`)
+	w.equal(strings.Join(tries, " "), "1-0 2-1 3-1 4-2 5-2")
 }
 
 // A worker takes over a call that was sent and whose time is over by then.

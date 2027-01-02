@@ -51,6 +51,7 @@ const expiryOf = (tokens: { accessToken: string; expiresIn?: number }): number =
 const toAccountView = (account: SafeAccount): CodexHostedLoginAccount => ({
   email: account.email,
   expired: account.status === QuotaAccountStatus.expired,
+  externalAccountId: account.externalAccountId,
   id: account.id,
   planTier: account.planTier,
 });

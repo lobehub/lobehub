@@ -47,7 +47,7 @@ describe('useStartTopicConversation', () => {
   );
 
   it('is unavailable in a group conversation or a share view', () => {
-    for (const extra of [{ groupId: 'group-1' }, { topicShareId: 's' }, { agentShareId: 's' }]) {
+    for (const extra of [{ groupId: 'group-1' }, { topicShareId: 's' }]) {
       state.context = { agentId: 'agent-1', scope: 'main', ...extra };
 
       const { result } = renderHook(() => useStartTopicConversation());

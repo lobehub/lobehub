@@ -8,6 +8,7 @@ export const memoryReadOnlySystemPrompt = `You have read-only access to the crea
 
 <tooling>
 - queryTaxonomyOptions: discover the categories, tags, labels, statuses, roles, and relationships available for retrieval.
+- listUserMemories: browse stored memories in a specific layer with pagination (layer, page, pageSize, order, sort, and optional filters).
 - searchUserMemory: search with one or more targeted queries and optional structured filters.
 - The queries field must be a JSON array of strings. Use separate entries for separate intents.
 - layers, categories, tags, labels, relationships, status, and types must also be JSON arrays.

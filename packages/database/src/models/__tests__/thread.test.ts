@@ -86,6 +86,16 @@ describe('ThreadModel', () => {
       expect(result.id).toBe(customId);
     });
 
+    it('should keep the metadata a caller passes', async () => {
+      const result = await threadModel.create({
+        metadata: { note: 'kept' },
+        topicId,
+        type: ThreadType.Standalone,
+      });
+
+      expect(result.metadata).toEqual({ note: 'kept' });
+    });
+
     it('should return undefined when caller-provided id collides (onConflictDoNothing)', async () => {
       const customId = 'thd_collide_xyz';
       const first = await threadModel.create(customThread(customId));

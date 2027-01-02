@@ -55,6 +55,9 @@ export const componentMap = {
   [SettingsTabs.Devices]: dynamic(() => import('../devices'), {
     loading: loading('Settings > Devices'),
   }),
+  [SettingsTabs.AdvancedSecurity]: dynamic(() => import('../advanced-security'), {
+    loading: loading('Settings > Advanced Security'),
+  }),
   [SettingsTabs.Environments]: dynamic(() => import('../environments'), {
     loading: loading('Settings > Environments'),
   }),
@@ -111,6 +114,12 @@ export const componentMap = {
   [SettingsTabs.Billing]: dynamic(() => import('@/business/client/BusinessSettingPages/Billing'), {
     loading: loading('Settings > Billing'),
   }),
+  [SettingsTabs.Invoices]: dynamic(
+    () => import('@/business/client/BusinessSettingPages/Invoices'),
+    {
+      loading: loading('Settings > Invoices'),
+    },
+  ),
   [SettingsTabs.Referral]: dynamic(
     () => import('@/business/client/BusinessSettingPages/Referral'),
     {

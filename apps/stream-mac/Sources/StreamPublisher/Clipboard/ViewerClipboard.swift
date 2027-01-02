@@ -261,6 +261,11 @@ public final class PasteHold {
   private let delivery: () -> Delivery?
   private let preparePaste: () -> (() -> Delivery)?
   private var metaDown: Set<String> = []
+  /// The keys a shortcut is held with on the publisher's system: ⌘ on a Mac, Ctrl on a PC.
+  private var shortcutKeys = PasteHold.meta
+  private static let meta: Set<String> = ["MetaLeft", "MetaRight"]
+  /// A Windows PC pastes with Ctrl+V, and the viewer sends ⌘ there as Ctrl (KeyMapper).
+  private static let control: Set<String> = ["ControlLeft", "ControlRight"]
   private var held: [Pending]?
   private var holdGeneration = 0
   private var pastePending = false
@@ -286,11 +291,19 @@ public final class PasteHold {
     let prepare = paste && !cancelled ? preparePaste() : nil
     let ready = prepare == nil && shortcut ? delivery() : nil
     if paste && !cancelled && (prepare != nil || ready != nil) { pastePending = true }
-    if case let .key(key) = input, Self.isMeta(key.code) {
+    if case let .key(key) = input, shortcutKeys.contains(key.code) {
       if key.phase == .down { metaDown.insert(key.code) } else { metaDown.remove(key.code) }
     }
     if cancelled { return }
     pushPrepared(Pending(input: input, paste: paste, prepare: prepare, ready: ready))
+  }
+
+  /// The publisher's platform, from its sources (`win32` for a PC; none from a Mac).
+  public func setRemotePlatform(_ platform: String?) {
+    let keys = platform == "win32" ? Self.control : Self.meta
+    guard keys != shortcutKeys else { return }
+    shortcutKeys = keys
+    metaDown = []
   }
 
   /// The session ended: what is held goes nowhere.
@@ -309,10 +322,8 @@ public final class PasteHold {
 
   private func isShortcut(_ input: InputMessage) -> Bool {
     guard case let .key(key) = input else { return false }
-    return key.phase == .down && !metaDown.isEmpty && !Self.isMeta(key.code)
+    return key.phase == .down && !metaDown.isEmpty && !shortcutKeys.contains(key.code)
   }
-
-  private static func isMeta(_ code: String) -> Bool { code == "MetaLeft" || code == "MetaRight" }
 
   private func hold(_ pending: Pending) {
     held = []

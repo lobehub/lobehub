@@ -47,16 +47,17 @@ func remote(t *testing.T, answer func(asked) (payload any, code string)) Client 
 			if wsjson.Read(r.Context(), ws, &frame) != nil {
 				return
 			}
-			reply := map[string]any{"type": "ack", "id": frame.ID, "seq": frame.Seq}
-			payload, code := answer(frame)
-			if reply["payload"] = payload; code != "" {
-				reply["type"], reply["code"] = "reject", code
-			}
-			// Like JavaScript, which does not escape HTML.
-			raw, _ := bridge.Encode(reply)
-			if ws.Write(r.Context(), websocket.MessageText, raw) != nil {
-				return
-			}
+			// A question that takes long does not hold up the next one.
+			go func() {
+				reply := map[string]any{"type": "ack", "id": frame.ID, "seq": frame.Seq}
+				payload, code := answer(frame)
+				if reply["payload"] = payload; code != "" {
+					reply["type"], reply["code"] = "reject", code
+				}
+				// Like JavaScript, which does not escape HTML.
+				raw, _ := bridge.Encode(reply)
+				_ = ws.Write(r.Context(), websocket.MessageText, raw)
+			}()
 		}
 	}))
 	t.Cleanup(peer.Close)

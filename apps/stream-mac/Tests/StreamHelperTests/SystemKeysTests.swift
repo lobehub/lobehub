@@ -1,5 +1,6 @@
 import Foundation
 import StreamLink
+import StreamProtocol
 import Testing
 @testable import StreamHelper
 
@@ -9,9 +10,11 @@ final class FakeKeyTap: KeyTap, @unchecked Sendable {
   private(set) var tries = 0
   private(set) var stopped = 0
   private(set) var requested = 0
-  func start(target: pid_t) -> KeyTapStart {
+  private(set) var gestures: [Bool] = []
+  var onGesture: ((InputMessage.Gesture) -> Void)?
+  func start(target: pid_t, gestures: Bool) -> KeyTapStart {
     tries += 1
-    if answer == .started { started.append(target) }
+    if answer == .started { started.append(target); self.gestures.append(gestures) }
     return answer
   }
   func stop() { stopped += 1 }

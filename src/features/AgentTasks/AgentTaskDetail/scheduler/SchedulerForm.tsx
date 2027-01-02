@@ -1,8 +1,6 @@
 import {
   Accordion,
   Checkbox,
-  createStaticStyles,
-  cssVar,
   Flexbox,
   Icon,
   InputNumber,
@@ -11,12 +9,14 @@ import {
   Text,
   ToggleGroup,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Bell, Globe, Hash, SlidersHorizontal } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBusinessPreciseSchedule } from '@/business/client/hooks/useBusinessPreciseSchedule';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import {
   getMinuteChoices,
@@ -33,26 +33,25 @@ import {
 
 export type { SchedulerFormChange } from './useSchedulerForm';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  fieldLabel: css`
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  timezoneOffset: css`
-    flex-shrink: 0;
-    margin-inline-start: 12px;
-    font-size: 12px;
-    color: ${cssVar.colorTextDescription};
-  `,
-  timezoneOption: css`
-    display: flex;
-    gap: ${densityVars.contentGap};
-    align-items: center;
-    justify-content: space-between;
-
-    min-width: 0;
-  `,
-}));
+const styles = stylex.create({
+  fieldLabel: {
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+  },
+  timezoneOffset: {
+    flexShrink: 0,
+    marginInlineStart: '12px',
+    fontSize: '12px',
+    color: cssVar.colorTextDescription,
+  },
+  timezoneOption: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-content-gap'],
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minWidth: 0,
+  },
+});
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -144,7 +143,9 @@ const SchedulerForm = memo<SchedulerFormProps>((props) => {
     <Flexbox gap={16}>
       <Flexbox horizontal gap={12}>
         <Flexbox flex={1} gap={6}>
-          <Text className={styles.fieldLabel}>{t('taskSchedule.frequency')}</Text>
+          <Text className={stylex.props(styles.fieldLabel).className}>
+            {t('taskSchedule.frequency')}
+          </Text>
           <Select
             value={scheduleType}
             variant="filled"
@@ -157,7 +158,9 @@ const SchedulerForm = memo<SchedulerFormProps>((props) => {
         </Flexbox>
         {showTimeRow && (
           <Flexbox flex={1} gap={6}>
-            <Text className={styles.fieldLabel}>{t('taskSchedule.time')}</Text>
+            <Text className={stylex.props(styles.fieldLabel).className}>
+              {t('taskSchedule.time')}
+            </Text>
             <Flexbox horizontal align="center" gap={6}>
               <Select
                 options={HOUR_OPTIONS}
@@ -172,7 +175,9 @@ const SchedulerForm = memo<SchedulerFormProps>((props) => {
         )}
         {scheduleType === 'hourly' && (
           <Flexbox flex={1.5} gap={6} style={{ minWidth: 0 }}>
-            <Text className={styles.fieldLabel}>{t('taskSchedule.every')}</Text>
+            <Text className={stylex.props(styles.fieldLabel).className}>
+              {t('taskSchedule.every')}
+            </Text>
             <Flexbox horizontal align="center" gap={6}>
               <InputNumber
                 max={24}
@@ -191,7 +196,9 @@ const SchedulerForm = memo<SchedulerFormProps>((props) => {
 
       {scheduleType === 'weekly' && (
         <Flexbox gap={6}>
-          <Text className={styles.fieldLabel}>{t('taskSchedule.weekday')}</Text>
+          <Text className={stylex.props(styles.fieldLabel).className}>
+            {t('taskSchedule.weekday')}
+          </Text>
           <ToggleGroup
             multiple
             options={weekdayOptions}
@@ -214,7 +221,9 @@ const SchedulerForm = memo<SchedulerFormProps>((props) => {
                 <Flexbox gap={6}>
                   <Flexbox horizontal align="center" gap={6} style={{ fontSize: 12 }}>
                     <Icon color={cssVar.colorTextDescription} icon={Globe} />
-                    <Text className={styles.fieldLabel}>{t('taskSchedule.timezone')}</Text>
+                    <Text className={stylex.props(styles.fieldLabel).className}>
+                      {t('taskSchedule.timezone')}
+                    </Text>
                   </Flexbox>
                   <Select
                     showSearch
@@ -225,11 +234,11 @@ const SchedulerForm = memo<SchedulerFormProps>((props) => {
                     optionRender={(option) => {
                       const data = option as TimezoneOption;
                       return (
-                        <div className={styles.timezoneOption}>
+                        <div {...stylex.props(styles.timezoneOption)}>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {data.label}
                           </span>
-                          <span className={styles.timezoneOffset}>{data.offset}</span>
+                          <span {...stylex.props(styles.timezoneOffset)}>{data.offset}</span>
                         </div>
                       );
                     }}
@@ -240,7 +249,9 @@ const SchedulerForm = memo<SchedulerFormProps>((props) => {
                 <Flexbox gap={6}>
                   <Flexbox horizontal align="center" gap={6} style={{ fontSize: 12 }}>
                     <Icon color={cssVar.colorTextDescription} icon={Hash} />
-                    <Text className={styles.fieldLabel}>{t('taskSchedule.maxExecutions')}</Text>
+                    <Text className={stylex.props(styles.fieldLabel).className}>
+                      {t('taskSchedule.maxExecutions')}
+                    </Text>
                   </Flexbox>
                   <Flexbox horizontal align="center" gap={12}>
                     <InputNumber
@@ -262,7 +273,9 @@ const SchedulerForm = memo<SchedulerFormProps>((props) => {
                   <Flexbox gap={6}>
                     <Flexbox horizontal align="center" gap={6} style={{ fontSize: 12 }}>
                       <Icon color={cssVar.colorTextDescription} icon={Bell} />
-                      <Text className={styles.fieldLabel}>{t('taskSchedule.notification')}</Text>
+                      <Text className={stylex.props(styles.fieldLabel).className}>
+                        {t('taskSchedule.notification')}
+                      </Text>
                     </Flexbox>
                     <Checkbox checked={notifyOnSuccess ?? true} onChange={onNotifyOnSuccessChange}>
                       {t('taskSchedule.notifyOnSuccess')}

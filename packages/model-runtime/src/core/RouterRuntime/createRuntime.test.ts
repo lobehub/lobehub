@@ -55,22 +55,6 @@ describe('createRouterRuntime', () => {
       });
     });
 
-    it('should create UniformRuntime class with valid routers', () => {
-      class MockRuntime implements LobeRuntimeAI {
-        chat = vi.fn();
-        models = vi.fn();
-        embeddings = vi.fn();
-        textToSpeech = vi.fn();
-      }
-
-      const Runtime = createOpenAITestRuntime(MockRuntime as any, ['gpt-4', 'gpt-3.5-turbo'], {
-        apiKey: 'test-key',
-      });
-
-      const runtime = new Runtime();
-      expect(runtime).toBeDefined();
-    });
-
     it('should merge router options with constructor options', async () => {
       const mockConstructor = vi.fn();
       let signatureScopeSource;

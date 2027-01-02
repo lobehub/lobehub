@@ -158,6 +158,8 @@ describe('buildAgentProfileTabOptions', () => {
       'skills',
       'credentials',
       'channel',
+      'automations',
+      'webhook',
       'statistics',
       'share',
     ]);
@@ -185,6 +187,8 @@ describe('buildAgentProfileTabOptions', () => {
       'skills',
       'credentials',
       'channel',
+      'automations',
+      'webhook',
       'statistics',
     ]);
   });
@@ -200,7 +204,7 @@ describe('buildAgentProfileTabOptions', () => {
       heterogeneous: false,
     });
 
-    expect(options.map((option) => option.value)).toEqual(['statistics']);
+    expect(options.map((option) => option.value)).toEqual(['automations', 'statistics']);
   });
 
   it('keeps the tab owned by the current page even when it is gated off', () => {
@@ -214,7 +218,7 @@ describe('buildAgentProfileTabOptions', () => {
       heterogeneous: false,
     });
 
-    expect(options.map((option) => option.value)).toEqual(['channel', 'statistics']);
+    expect(options.map((option) => option.value)).toEqual(['channel', 'automations', 'statistics']);
   });
 
   it('keeps share when it owns the current page even though it is gated off', () => {
@@ -228,7 +232,7 @@ describe('buildAgentProfileTabOptions', () => {
       heterogeneous: false,
     });
 
-    expect(options.map((option) => option.value)).toEqual(['statistics', 'share']);
+    expect(options.map((option) => option.value)).toEqual(['automations', 'statistics', 'share']);
   });
 
   it('lists mail after the profile only where it is supported', () => {
@@ -254,6 +258,8 @@ describe('buildAgentProfileTabOptions', () => {
       'credentials',
       'mail',
       'channel',
+      'automations',
+      'webhook',
       'statistics',
     ]);
   });
@@ -269,7 +275,11 @@ describe('buildAgentProfileTabOptions', () => {
       heterogeneous: false,
     });
 
-    expect(options.map((option) => option.value)).toEqual(['self-evolving', 'statistics']);
+    expect(options.map((option) => option.value)).toEqual([
+      'automations',
+      'self-evolving',
+      'statistics',
+    ]);
   });
 
   it('keeps self-evolving when it owns the current page even though it is gated off', () => {
@@ -283,7 +293,11 @@ describe('buildAgentProfileTabOptions', () => {
       heterogeneous: false,
     });
 
-    expect(options.map((option) => option.value)).toEqual(['self-evolving', 'statistics']);
+    expect(options.map((option) => option.value)).toEqual([
+      'automations',
+      'self-evolving',
+      'statistics',
+    ]);
   });
 
   it('lists deliveries between self-evolving and statistics where supported, regardless of edit access', () => {
@@ -299,6 +313,7 @@ describe('buildAgentProfileTabOptions', () => {
     });
 
     expect(options.map((option) => option.value)).toEqual([
+      'automations',
       'self-evolving',
       'deliveries',
       'statistics',
@@ -330,7 +345,7 @@ describe('buildAgentProfileTabOptions', () => {
       heterogeneous: false,
     });
 
-    expect(options.map((option) => option.value)).toEqual(['statistics']);
+    expect(options.map((option) => option.value)).toEqual(['automations', 'statistics']);
   });
 });
 
@@ -353,6 +368,8 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
       'engine',
       'environment',
       'channel',
+      'automations',
+      'webhook',
       'statistics',
     ]);
   });
@@ -371,6 +388,8 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
       'engine',
       'environment',
       'channel',
+      'automations',
+      'webhook',
       'statistics',
     ]);
   });
@@ -388,6 +407,8 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
       'character',
       'engine',
       'inbox',
+      'automations',
+      'webhook',
     ]);
   });
 
@@ -420,7 +441,7 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
       hosted: true,
     });
 
-    expect(options.map((option) => option.value)).toEqual(['profile']);
+    expect(options.map((option) => option.value)).toEqual(['profile', 'automations']);
   });
 
   it('keeps tools when it owns the current page even if the agent has none', () => {
@@ -441,7 +462,7 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
       heterogeneous: false,
     });
 
-    expect(options.map((option) => option.value)).toEqual(['statistics']);
+    expect(options.map((option) => option.value)).toEqual(['automations', 'statistics']);
   });
 
   it.each([
@@ -525,30 +546,28 @@ describe('webhook tab', () => {
     heterogeneous: false,
   };
 
-  it('lists webhooks after channels, under Advanced, for an editor where the feature is on', () => {
+  it('lists webhooks after automations, under Advanced, for an editor', () => {
     const options = buildAgentProfileTabOptions({
       ...base,
       active: 'profile',
       canConfigure: true,
-      webhookSupported: true,
     });
     const values = options.map((option) => option.value);
-    expect(values.indexOf('webhook')).toBe(values.indexOf('channel') + 1);
+    expect(values.indexOf('webhook')).toBe(values.indexOf('automations') + 1);
     expect(
       groupAgentProfileTabOptions(options)
         .find((group) => group.key === 'advanced')
         ?.options.map((option) => option.value),
-    ).toEqual(['webhook']);
+    ).toEqual(['automations', 'webhook']);
   });
 
-  it('leaves webhooks out while the feature is off or the member cannot edit', () => {
-    for (const gate of [
-      { canConfigure: true, webhookSupported: false },
-      { canConfigure: false, webhookSupported: true },
-    ])
-      expect(
-        buildAgentProfileTabOptions({ ...base, active: 'profile', ...gate }).map((o) => o.value),
-      ).not.toContain('webhook');
+  it('leaves webhooks out for a member who cannot edit', () => {
+    const options = buildAgentProfileTabOptions({
+      ...base,
+      active: 'profile',
+      canConfigure: false,
+    });
+    expect(options.map((option) => option.value)).not.toContain('webhook');
   });
 
   it('keeps the tab of the current page even when gated off', () => {
@@ -574,7 +593,6 @@ describe('automations tab', () => {
     const options = buildAgentProfileTabOptions({
       ...base,
       active: 'profile',
-      automationsSupported: true,
       canConfigure: true,
     });
     const groups = groupAgentProfileTabOptions(options);
@@ -582,27 +600,16 @@ describe('automations tab', () => {
       groups.find((group) => group.key === key)?.options.map((option) => option.value);
 
     expect(tabsOf('connections')).toEqual(['channel']);
-    expect(tabsOf('advanced')).toEqual(['automations']);
+    expect(tabsOf('advanced')).toEqual(['automations', 'webhook']);
   });
 
   it('shows the list to a member who cannot edit the agent too', () => {
     const options = buildAgentProfileTabOptions({
       ...base,
       active: 'statistics',
-      automationsSupported: true,
       canConfigure: false,
     });
     expect(options.map((option) => option.value)).toContain('automations');
-  });
-
-  it('leaves the tab out while webhooks are off, except on its own page', () => {
-    const off = { ...base, canConfigure: true };
-    expect(
-      buildAgentProfileTabOptions({ ...off, active: 'profile' }).map((option) => option.value),
-    ).not.toContain('automations');
-    expect(
-      buildAgentProfileTabOptions({ ...off, active: 'automations' }).map((option) => option.value),
-    ).toContain('automations');
   });
 });
 
@@ -674,7 +681,7 @@ describe('character card and graph tabs', () => {
     ).toEqual(['character', 'instruction', 'knowledge']);
   });
 
-  it('lists the character card under Shape and graph under its own Advanced section', () => {
+  it('lists the character card under Shape and graph last under Advanced', () => {
     const groups = groupAgentProfileTabOptions(
       buildAgentProfileTabOptions({
         ...base,
@@ -688,7 +695,7 @@ describe('character card and graph tabs', () => {
 
     expect(tabsOf('shape')).toEqual(['character', 'instruction', 'knowledge']);
     expect(tabsOf('setup')).toEqual(['engine', 'environment', 'tools', 'skills', 'credentials']);
-    expect(tabsOf('advanced')).toEqual(['graph']);
+    expect(tabsOf('advanced')).toEqual(['automations', 'webhook', 'graph']);
     expect(groups.map((group) => group.key)).toEqual([
       'profile',
       'shape',
@@ -699,7 +706,7 @@ describe('character card and graph tabs', () => {
     ]);
   });
 
-  it('drops the Advanced section when the graph option does not apply', () => {
+  it('leaves graph out of Advanced when the graph option does not apply', () => {
     const groups = groupAgentProfileTabOptions(
       buildAgentProfileTabOptions({
         ...base,
@@ -708,7 +715,9 @@ describe('character card and graph tabs', () => {
       }),
     );
 
-    expect(groups.map((group) => group.key)).not.toContain('advanced');
+    expect(
+      groups.find((group) => group.key === 'advanced')?.options.map((option) => option.value),
+    ).toEqual(['automations', 'webhook']);
   });
 
   it('keeps the character card for a heterogeneous agent', () => {

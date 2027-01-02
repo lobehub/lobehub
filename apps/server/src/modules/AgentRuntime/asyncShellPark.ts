@@ -13,7 +13,7 @@ import type { RuntimeExecutorContext } from './context';
 const log = debug('lobe-server:agent-runtime:async-shell');
 
 /**
- * A device shell command may outlive the tool call that started it. Rather
+ * A foreground device command may outlive the tool call that started it. Rather
  * than holding the step (800s function ceiling) or handing the model a
  * `shell_id` to poll, the runtime parks the operation; the device reports the
  * command's final result through the device gateway when it exits
@@ -34,9 +34,10 @@ interface CommandStateShape {
  * Whether this dispatch handed off a command that is still running AND that the
  * device promised to report on.
  *
- * `run_in_background` returns before observing (no `running` flag), and a
- * foreground call that outlived its wait window reports `running: true`. A
- * command that failed to spawn is not a wait: it already has an answer.
+ * Only a foreground call that outlived its wait window (`running: true`) is a
+ * wait. `run_in_background` asked for the handle, not for the result: parking on
+ * it hides the `shell_id` until the process exits, which a login or a dev server
+ * never does by itself. A command that failed to spawn already has an answer.
  * `completionWatch` is the device's promise that a late result will follow —
  * without it (older device or gateway) nothing would ever resume the run, so
  * the model keeps the `shell_id` and polls as before.
@@ -49,8 +50,8 @@ const runningShellId = (state: unknown): string | undefined => {
   if (shell.error) return undefined;
   if (shell.exitCode !== undefined && shell.exitCode !== null) return undefined;
   if (shell.success === false) return undefined;
-  if (shell.isBackground === true || shell.running === true) return shell.commandId;
-  return undefined;
+  if (shell.isBackground === true || shell.running !== true) return undefined;
+  return shell.commandId;
 };
 
 /**

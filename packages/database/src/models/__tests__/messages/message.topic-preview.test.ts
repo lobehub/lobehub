@@ -370,4 +370,31 @@ describe('MessageModel.queryTopicPreviewMessages', () => {
     expect(assistantMsg?.sender).toBeNull();
     expect(assistantMsg?.metadata).toBeNull();
   });
+  it('centers truncation on the first matching word when the whole phrase is absent', async () => {
+    const topicId = 'topic-preview-token-fallback';
+    const base = new Date('2026-12-06T00:00:00.000Z').getTime();
+    const content = `${'a'.repeat(1700)}needle${'b'.repeat(400)}`;
+    await serverDB.insert(topics).values({ id: topicId, title: 'Token fallback', userId });
+    await serverDB.insert(messages).values({
+      content,
+      createdAt: new Date(base + 1000),
+      id: 'tp-token-matched',
+      role: 'assistant',
+      topicId,
+      userId,
+    });
+
+    const result = await new MessageModel(serverDB, userId).queryTopicPreviewMessages({
+      aroundMessageId: 'tp-token-matched',
+      highlightQuery: 'absent needle',
+      limit: 5,
+      topicId,
+    });
+
+    const matched = result.items.find((item) => item.id === 'tp-token-matched');
+    expect(matched?.content.startsWith('…')).toBe(true);
+    expect(matched?.content).toHaveLength(1501);
+    expect(matched?.content).toContain('needle');
+  });
+
 });

@@ -1,7 +1,14 @@
 import { z } from 'zod';
 
+import { modelWaitSchema } from './modelWait';
+
 const seq = z.number().int().nonnegative();
 const id = z.string().min(1).max(512);
+
+const contextPart = z.object({ estimated: z.boolean(), id, label: z.string(), tokens: seq });
+/** A part of the context and, where it is split further, its own parts: the
+ * skills of the instructions that list them. */
+const contextPartWithItems = contextPart.extend({ children: z.array(contextPart).optional() });
 
 export const turnContextSchema = z.object({
   llmCallId: id.optional(),
@@ -19,7 +26,18 @@ export const turnContextSchema = z.object({
   remaining: z.number().int(),
   reserved: seq,
   sampledAt: seq.optional(),
-  sections: z.array(z.object({ estimated: z.boolean(), id, label: z.string(), tokens: seq })),
+  sections: z.array(
+    z.object({
+      /** What the section is made of, largest first: the tools of the tool
+       * definitions, the providers of the instructions, the memories and
+       * other context before the first message. */
+      children: z.array(contextPartWithItems).optional(),
+      estimated: z.boolean(),
+      id,
+      label: z.string(),
+      tokens: seq,
+    }),
+  ),
   unknown: z.array(z.string()).optional(),
   /** What the provider counted. Cache reads are a part of the input. */
   usage: z
@@ -87,6 +105,8 @@ export const turnViewSnapshotSchema = z.object({
   historyRev: seq,
   messageId: z.string(),
   model: z.string().optional(),
+  /** Set while the model keeps the turn waiting. A kind that is new here is left out. */
+  modelWait: modelWaitSchema.optional().catch(undefined),
   openCalls: z.array(turnOpenCallSchema),
   operationId: id,
   provider: z.string().optional(),

@@ -1,4 +1,9 @@
-import type { AgentSenderMetadata, ChatImageItem, SentAtMetadata } from '@lobechat/types';
+import type {
+  AgentSenderMetadata,
+  ChatImageItem,
+  ExternalOriginMetadata,
+  SentAtMetadata,
+} from '@lobechat/types';
 import { channelRunMetadata, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
@@ -52,6 +57,7 @@ export interface HeteroSteerDelivery {
   entryId: string;
   /** Every follow-up merged into this delivery, when there were several. */
   entryIds?: string[];
+  externalOrigin?: ExternalOriginMetadata;
   fileIds?: string[];
   groupId?: string;
   scope: SteerQueueScope;
@@ -256,7 +262,7 @@ export const takeHeteroSteer = async (
       return;
     }
 
-    if (joining[0].agentSender) {
+    if (joining[0].agentSender || joining[0].externalOrigin) {
       const recorded = await new AgentOperationModel(
         ctx.db,
         ctx.userId,
@@ -292,6 +298,7 @@ export const takeHeteroSteer = async (
       editorData: request.userMessage?.editorData,
       entryId: joining[0].id,
       ...(joining.length > 1 && { entryIds: joining.map((entry) => entry.id) }),
+      ...(joining[0].externalOrigin && { externalOrigin: joining[0].externalOrigin }),
       ...(fileIds.length > 0 && { fileIds }),
       groupId: request.appContext?.groupId ?? undefined,
       scope,
@@ -404,6 +411,7 @@ export const consumeHeteroSteer = async (
   const metadata = {
     ...buildUserTurnMetadata({
       agentSender: delivery.agentSender,
+      externalOrigin: delivery.externalOrigin,
       sentAt: delivery.sentAt,
       steer: true,
       steerOperationId: operationId,

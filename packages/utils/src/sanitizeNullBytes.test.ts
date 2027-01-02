@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { sanitizeNullBytes } from './sanitizeNullBytes';
+import { sanitizeCheckedNullBytes, sanitizeNullBytes, stripNullBytes } from './sanitizeNullBytes';
 
 describe('sanitizeNullBytes', () => {
   it('should return null/undefined as-is', () => {
@@ -113,5 +113,34 @@ describe('sanitizeNullBytes', () => {
     const state = { items: [cut, `${'😀'.slice(1)}b`], ok: '😀👨‍👩‍👧' };
 
     expect(sanitizeNullBytes(state)).toEqual({ items: ['好\uFFFD', '\uFFFDb'], ok: '😀👨‍👩‍👧' });
+  });
+
+  it('should preserve non-plain objects such as Date instances', () => {
+    const createdAt = new Date('2026-06-01T00:00:00.000Z');
+    const row = { content: 'a\u0000b', createdAt };
+
+    const result = sanitizeNullBytes(row);
+    expect(result.content).toBe('ab');
+    expect(result.createdAt).toBe(createdAt);
+  });
+});
+
+describe('sanitizeCheckedNullBytes', () => {
+  it('cleans the values and leaves out a key that holds a NUL', () => {
+    expect(
+      sanitizeCheckedNullBytes({
+        'list': [{ 'owne\u000072': 1, 'owner\u0000': 2, 'text': 'mont\u0000e9e\u0000' }],
+        'owner\u0000': 3,
+      }),
+    ).toEqual({ list: [{ text: 'montée' }] });
+  });
+});
+
+describe('stripNullBytes', () => {
+  it('keeps what follows a NUL, also when it looks like the rest of an escape', () => {
+    const at = new Date(0);
+    expect(
+      stripNullBytes({ 'Author\u0000': ['Studio\u00002027'], at, 'cut': 'a\uD83D', 'size': 1 }),
+    ).toEqual({ Author: ['Studio2027'], at, cut: 'a\uFFFD', size: 1 });
   });
 });

@@ -3,7 +3,7 @@
  */
 import type { UIChatMessage } from '@lobechat/types';
 import { act, renderHook } from '@testing-library/react';
-import { createRef, type RefObject } from 'react';
+import { createRef, type RefObject, useLayoutEffect } from 'react';
 import { type VListHandle } from 'virtua';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -119,13 +119,15 @@ describe('useConversationScroll — pin behavior', () => {
    */
   type StoreFixture = {
     displayMessages: Array<
-      Pick<UIChatMessage, 'id' | 'role'> & Partial<Pick<UIChatMessage, 'extra' | 'parentId'>>
+      Pick<UIChatMessage, 'id' | 'role'> &
+        Partial<Pick<UIChatMessage, 'content' | 'extra' | 'metadata' | 'parentId'>>
     >;
     hasLaterMessages?: boolean;
     isAIGenerating: boolean;
     virtuaScrollMethods: {
       getItemOffset?: (i: number) => number;
       getItemSize?: (i: number) => number;
+      getScrollElement?: () => HTMLElement | null;
       getScrollOffset?: () => number;
       getViewportSize?: () => number;
     } | null;
@@ -164,6 +166,7 @@ describe('useConversationScroll — pin behavior', () => {
     headerOffset?: number;
     isSecondLastMessageFromUser: boolean;
     fixture?: Partial<StoreFixture>;
+    onCommit?: (spacerActive: boolean) => void;
   }) => {
     currentFixture = {
       displayMessages: deriveDisplayMessages(props.isSecondLastMessageFromUser),
@@ -177,14 +180,19 @@ describe('useConversationScroll — pin behavior', () => {
     installStoreMock();
 
     const hook = renderHook(
-      ({ contextKey, dataSource, isSecondLastMessageFromUser }) =>
-        useConversationScroll({
+      ({ contextKey, dataSource, isSecondLastMessageFromUser }) => {
+        const scroll = useConversationScroll({
           contextKey,
           dataSource,
           headerOffset: props.headerOffset,
           isSecondLastMessageFromUser,
           virtuaRef,
-        }),
+        });
+        useLayoutEffect(() => {
+          props.onCommit?.(scroll.spacerActive);
+        });
+        return scroll;
+      },
       {
         initialProps: {
           contextKey: props.contextKey,
@@ -214,10 +222,25 @@ describe('useConversationScroll — pin behavior', () => {
     return { ...hook, rerender };
   };
 
+  const mountSpacer = async (register: (node: HTMLElement) => void) => {
+    await act(async () => {
+      register(document.createElement('div'));
+      MockResizeObserver.latest?.trigger();
+      await vi.advanceTimersByTimeAsync(32);
+    });
+  };
+
   beforeEach(() => {
     scrollToIndex.mockReset();
     // Attach a live mock handle; scrollToPinned reads virtuaRef.current at call time.
-    virtuaRef.current = { scrollToIndex } as unknown as VListHandle;
+    virtuaRef.current = {
+      getItemOffset: (i: number) => 2000 + i * 100,
+      getItemSize: () => 100,
+      scrollOffset: 0,
+      scrollSize: 5000,
+      scrollToIndex,
+      viewportSize: 800,
+    } as unknown as VListHandle;
     vi.stubGlobal('ResizeObserver', MockResizeObserver);
     MockResizeObserver.latest = null;
     vi.useFakeTimers();
@@ -241,6 +264,266 @@ describe('useConversationScroll — pin behavior', () => {
 
     expect(scrollToIndex).toHaveBeenCalledTimes(1);
     expect(scrollToIndex).toHaveBeenCalledWith(2, { align: 'start', smooth: true });
+  });
+
+  it('does not start a new pin for a steer when a renderer shows the pair as separate rows', () => {
+    const { rerender } = renderScrollHook({
+      dataSource: [userId, assistantId],
+      isSecondLastMessageFromUser: true,
+    });
+    rerender({
+      dataSource: [userId, assistantId, 'steer', 'continuation'],
+      fixture: {
+        displayMessages: [
+          ...deriveDisplayMessages(true),
+          { id: 'steer', metadata: { steer: true }, role: 'user' },
+          { id: 'continuation', role: 'assistant' },
+        ],
+      },
+      isSecondLastMessageFromUser: true,
+    });
+    expect(scrollToIndex).not.toHaveBeenCalled();
+  });
+
+  it('keeps bottom-follow off from the first send commit until the reply fills the viewport', async () => {
+    let replyHeight = 80;
+    const commits: boolean[] = [];
+    const { rerender, result } = renderScrollHook({
+      dataSource: ['m0', 'm1'],
+      fixture: {
+        virtuaScrollMethods: {
+          getItemOffset: (i) => i * 100,
+          getItemSize: () => replyHeight,
+          getViewportSize: () => 800,
+        },
+      },
+      isSecondLastMessageFromUser: false,
+      onCommit: (active) => commits.push(active),
+    });
+    virtuaRef.current = {
+      ...virtuaRef.current!,
+      getItemOffset: (i) => i * 100,
+      scrollOffset: 200,
+      scrollSize: 1000,
+    };
+    commits.length = 0;
+    const send = () =>
+      rerender({
+        dataSource: ['m0', 'm1', userId, assistantId],
+        fixture: {
+          displayMessages: [
+            { id: userId, role: 'user' },
+            { content: 'x'.repeat(replyHeight), id: assistantId, role: 'assistant' },
+          ],
+          isAIGenerating: true,
+        },
+        isSecondLastMessageFromUser: true,
+      });
+    send();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    // AutoScroll writes scrollTop in a layout effect, even on the very first commit.
+    expect(commits).not.toContain(false);
+    expect(result.current.spacerHeight).toBe(620);
+
+    // Continued streaming must not keep postponing handoff to bottom-follow.
+    for (let i = 0; i < 8; i++) {
+      replyHeight = 710 + i * 20;
+      send();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+    }
+    expect(result.current.spacerActive).toBe(false);
+  });
+
+  it('holds the original turn in view as the tray closes and a steer grows inside the same row', async () => {
+    const list = document.createElement('div');
+    const row = document.createElement('div');
+    row.dataset.conversationRow = assistantId;
+    list.append(row);
+    let replyHeight = 142;
+    let viewport = 496;
+    const { result, rerender } = renderScrollHook({
+      dataSource: ['history'],
+      fixture: {
+        virtuaScrollMethods: {
+          getItemOffset: (index) => (index === 1 ? 1000 : 1080),
+          getItemSize: () => replyHeight,
+          getScrollElement: () => list,
+          getViewportSize: () => viewport,
+        },
+      },
+      isSecondLastMessageFromUser: false,
+    });
+    rerender({
+      dataSource: ['history', userId, assistantId],
+      fixture: { isAIGenerating: true },
+      isSecondLastMessageFromUser: true,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(result.current.spacerHeight).toBe(274);
+    const observer = MockResizeObserver.latest!;
+    expect(observer.observed).toEqual(expect.arrayContaining([list, row]));
+
+    // The initial send has already pinned the user. Only count subsequent scrolls.
+    scrollToIndex.mockClear();
+    // The viewport expands before the observer reports the new row height.
+    viewport += 50;
+    expect(result.current.pinnedOffset).toBe(1000);
+    replyHeight += 68;
+    await act(async () => {
+      observer.trigger();
+      await vi.advanceTimersByTimeAsync(32);
+    });
+    expect(result.current.spacerHeight).toBe(256);
+    expect(result.current.pinnedOffset).toBe(1000);
+    expect(scrollToIndex).not.toHaveBeenCalled();
+
+    // A multi-screen workflow consumes the spacer. Its collapse must not
+    // expose earlier history while virtua measures the short answer.
+    replyHeight = 2400;
+    await act(async () => {
+      observer.trigger();
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(result.current.spacerHeight).toBe(0);
+    expect(result.current.pinnedOffset).toBe(1000);
+    const rowsBeforeFold = result.current.listData;
+    replyHeight = 120;
+    await act(async () => {
+      observer.trigger();
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(result.current.spacerHeight).toBe(346);
+    expect(result.current.pinnedOffset).toBe(1000);
+    expect(result.current.listData).toEqual(rowsBeforeFold);
+  });
+
+  it('does not restart a slide for each reply resize when the user target is unchanged', async () => {
+    const { result, rerender } = renderScrollHook({
+      dataSource: ['m0', 'm1'],
+      isSecondLastMessageFromUser: false,
+    });
+    let target = 1200;
+    virtuaRef.current = {
+      getItemOffset: () => target,
+      scrollOffset: 800,
+      scrollSize: 2000,
+      scrollToIndex,
+      viewportSize: 800,
+    } as unknown as VListHandle;
+    rerender({
+      dataSource: ['m0', 'm1', userId, assistantId],
+      isSecondLastMessageFromUser: true,
+    });
+    // The prompt is within one viewport. Wait for space instead of starting
+    // a doomed slide against the estimated heights, then restarting it.
+    expect(scrollToIndex).not.toHaveBeenCalled();
+    await mountSpacer(result.current.registerSpacerNode);
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+    scrollToIndex.mockClear();
+    await act(async () => {
+      MockResizeObserver.latest?.trigger();
+      await vi.advanceTimersByTimeAsync(32);
+    });
+    expect(scrollToIndex).not.toHaveBeenCalled();
+
+    target = 1150;
+    await act(async () => {
+      MockResizeObserver.latest?.trigger();
+      await vi.advanceTimersByTimeAsync(32);
+    });
+    expect(scrollToIndex).toHaveBeenCalledWith(2, { align: 'start', smooth: true });
+  });
+
+  it('replaces offscreen height estimates as the sent rows come into view', async () => {
+    let userHeight = 300;
+    const { result, rerender } = renderScrollHook({
+      dataSource: ['m0', 'm1'],
+      fixture: {
+        virtuaScrollMethods: {
+          getItemOffset: (i) => (i === 2 ? 2200 : 2200 + userHeight),
+          getItemSize: () => 60,
+          getViewportSize: () => 800,
+        },
+      },
+      isSecondLastMessageFromUser: false,
+    });
+    rerender({
+      dataSource: ['m0', 'm1', userId, assistantId],
+      isSecondLastMessageFromUser: true,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(result.current.spacerHeight).toBe(440);
+
+    userHeight = 80;
+    await mountSpacer(result.current.registerSpacerNode);
+    expect(result.current.spacerHeight).toBe(660);
+  });
+
+  it('keeps an oversized prompt readable until the reader reaches the bottom', async () => {
+    const { result, rerender } = renderScrollHook({
+      dataSource: ['m0', 'm1'],
+      fixture: {
+        virtuaScrollMethods: {
+          getItemOffset: (i) => [0, 500, 1000, 1900][i],
+          getItemSize: () => 80,
+          getViewportSize: () => 800,
+        },
+      },
+      isSecondLastMessageFromUser: false,
+    });
+    virtuaRef.current = {
+      ...virtuaRef.current!,
+      getItemOffset: () => 1000,
+      getItemSize: () => 900,
+      scrollOffset: 200,
+      scrollSize: 1980,
+    };
+    rerender({
+      dataSource: ['m0', 'm1', userId, assistantId],
+      fixture: { isAIGenerating: true },
+      isSecondLastMessageFromUser: true,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(scrollToIndex).toHaveBeenCalledWith(2, { align: 'start', smooth: true });
+    act(() => result.current.onScrollOffset(1000));
+    expect(result.current.spacerActive).toBe(true);
+    act(() => result.current.onScrollOffset(1180, true));
+    expect(result.current.spacerActive).toBe(false);
+  });
+
+  it('discards pending measurements when another topic opens before the next frame', async () => {
+    const { result, rerender } = renderScrollHook({
+      contextKey: 'a',
+      dataSource: ['m0', 'm1'],
+      fixture: {
+        virtuaScrollMethods: {
+          getItemOffset: (i) => i * 100,
+          getItemSize: () => 80,
+          getViewportSize: () => 800,
+        },
+      },
+      isSecondLastMessageFromUser: false,
+    });
+    rerender({
+      contextKey: 'a',
+      dataSource: ['m0', 'm1', userId, assistantId],
+      isSecondLastMessageFromUser: true,
+    });
+    rerender({ contextKey: 'b', dataSource: ['b0'], isSecondLastMessageFromUser: false });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(result.current.listData).toEqual(['b0']);
   });
 
   it('translates the pin target by headerOffset when a header slot row is present', () => {
@@ -324,9 +607,7 @@ describe('useConversationScroll — pin behavior', () => {
     });
     expect(scrollToIndex).not.toHaveBeenCalled();
 
-    act(() => {
-      result.current.registerSpacerNode(document.createElement('div'));
-    });
+    await mountSpacer(result.current.registerSpacerNode);
 
     expect(scrollToIndex).toHaveBeenLastCalledWith(4, { align: 'start', smooth: true });
     await act(async () => {
@@ -573,7 +854,7 @@ describe('useConversationScroll — pin behavior', () => {
   // Regression: the send scroll fires before the spacer row exists and gets
   // clamped by virtua, so the visible slide is the settle re-pin after mount.
   // An instant re-pin there aborts the animation (the "no slide" bug).
-  it('keeps settle re-pins smooth right after send', () => {
+  it('keeps settle re-pins smooth right after send', async () => {
     const { result, rerender } = renderScrollHook({
       dataSource: ['m0', 'm1'],
       isSecondLastMessageFromUser: false,
@@ -587,10 +868,7 @@ describe('useConversationScroll — pin behavior', () => {
     scrollToIndex.mockClear();
 
     vi.advanceTimersByTime(100);
-    const spacerNode = document.createElement('div');
-    act(() => {
-      result.current.registerSpacerNode(spacerNode);
-    });
+    await mountSpacer(result.current.registerSpacerNode);
 
     expect(scrollToIndex).toHaveBeenCalledWith(2, { align: 'start', smooth: true });
   });
@@ -598,7 +876,7 @@ describe('useConversationScroll — pin behavior', () => {
   // Regression: settle re-pins fire while the content height is still changing
   // (e.g. a workflow collapse at turn completion). A smooth scroll there is
   // itself a visible slide, so late re-pins must land instantly.
-  it('re-pins without smooth scrolling once the send animation window has passed', () => {
+  it('re-pins without smooth scrolling once the send animation window has passed', async () => {
     const { result, rerender } = renderScrollHook({
       dataSource: ['m0', 'm1'],
       isSecondLastMessageFromUser: false,
@@ -611,10 +889,7 @@ describe('useConversationScroll — pin behavior', () => {
     scrollToIndex.mockClear();
 
     vi.advanceTimersByTime(1000);
-    const spacerNode = document.createElement('div');
-    act(() => {
-      result.current.registerSpacerNode(spacerNode);
-    });
+    await mountSpacer(result.current.registerSpacerNode);
 
     expect(scrollToIndex).toHaveBeenCalledWith(2, { align: 'start', smooth: false });
   });

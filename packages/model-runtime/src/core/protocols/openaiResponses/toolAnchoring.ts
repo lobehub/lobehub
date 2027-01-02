@@ -190,7 +190,7 @@ export const buildAnchoredToolItems = (
   anchorId: string,
 ): OpenAI.Responses.ResponseInputItem[] => {
   // The converter the top-level list uses, so an anchored definition matches its top-level
-  // form exactly, `strict: false` on union schemas included (these items reject them).
+  // form exactly, `strict: false` included (without it these items reject union schemas).
   const responseTools = tools.map(convertChatCompletionToolToResponseTool);
 
   if (mode === 'additional_tools') {

@@ -271,6 +271,10 @@ export const workspaceRouter = router({
       if (existing) {
         const overwrite = (target: DeviceModel) =>
           target.overwriteSharedWorkspaceDevice(existing.deviceId, {
+            architecture: personal.architecture,
+            hostname: personal.hostname,
+            metadata: personal.metadata,
+            platform: personal.platform,
             sharedFromDeviceId: personal.deviceId,
             visibility: nextVisibility,
           });
@@ -302,9 +306,11 @@ export const workspaceRouter = router({
         const { identity } = result;
         const register = (target: DeviceModel) =>
           target.registerWorkspaceDevice({
+            architecture: personal.architecture,
             deviceId: identity.deviceId,
             hostname: personal.hostname,
             identitySource: parseReportedIdentitySource(identity.identitySource),
+            metadata: personal.metadata,
             platform: personal.platform,
             sharedFromDeviceId: personal.deviceId,
             visibility: input.visibility,
@@ -370,6 +376,12 @@ export const workspaceRouter = router({
       }
       if (row.visibility === input.visibility) return { success: true };
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
+      if (row.visibility === 'private' && row.userId !== ctx.userId) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'Only the enrolling member can publish a private device.',
+        });
+      }
       if (!canEditWorkspaceDevice(role, ctx.userId, row.userId, row)) {
         throw new TRPCError({
           code: 'FORBIDDEN',
@@ -378,15 +390,15 @@ export const workspaceRouter = router({
         });
       }
       if (input.visibility === 'private') {
-        if (isManagedCloudDevice(row)) {
-          throw new TRPCError({
-            code: 'PRECONDITION_FAILED',
-            message: 'Managed cloud devices in a workspace are shared and cannot be made private.',
-          });
-        }
         await assertDeviceNotBoundToFixedAgent(model, input.deviceId);
       }
       if (isManagedCloudDevice(row)) {
+        await managedDeviceProvider.beforeVisibilityChange?.({
+          deviceId: row.deviceId,
+          userId: row.userId,
+          visibility: input.visibility,
+          workspaceId: ctx.workspaceId,
+        });
         await ctx.serverDB.transaction(async (tx) => {
           const db = tx as LobeChatDatabase;
           const updated = await new DeviceModel(

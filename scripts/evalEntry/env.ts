@@ -4,6 +4,9 @@ type Env = Record<string, string | undefined>;
 
 /** Where `sandbox` listens. Only LobeHub in the same container reaches it. */
 export const SANDBOX_PORT = 9601;
+/** Where `local-system` listens, when the task's machine is to be used as the user's computer. */
+export const LOCAL_SYSTEM_PORT = 9603;
+export const LOCAL_SYSTEM_URL = `http://127.0.0.1:${LOCAL_SYSTEM_PORT}`;
 /** Where `serve` keeps files, unless the caller brings storage. */
 export const STORAGE_PORT = 9602;
 export const STORAGE_URL = `http://127.0.0.1:${STORAGE_PORT}`;
@@ -42,14 +45,18 @@ export const withEvalDefaults = <T extends Env>(env: T): T => {
         S3_PUBLIC_DOMAIN: `${STORAGE_URL}/eval`,
         S3_SECRET_ACCESS_KEY: 'eval',
       };
-  // The harness runs the commands (see sandbox.ts), unless the caller brings a sandbox.
-  const sandbox = env.SANDBOX_PROVIDER?.trim()
-    ? {}
-    : {
-        ONLYBOXES_BASE_URL: `http://127.0.0.1:${SANDBOX_PORT}`,
-        ONLYBOXES_JIT_SIGNING_KEY: randomBytes(32).toString('hex'),
-        SANDBOX_PROVIDER: 'onlyboxes',
-      };
+  // The harness runs the commands (see sandbox.ts), unless the caller brings a sandbox. With local-system
+  // there is none, so a run that should have used it fails instead of going to a sandbox.
+  const localSystem = env.EVAL_LOCAL_SYSTEM?.trim();
+  const sandbox = localSystem
+    ? { EVAL_LOCAL_SYSTEM_URL: LOCAL_SYSTEM_URL }
+    : env.SANDBOX_PROVIDER?.trim()
+      ? {}
+      : {
+          ONLYBOXES_BASE_URL: `http://127.0.0.1:${SANDBOX_PORT}`,
+          ONLYBOXES_JIT_SIGNING_KEY: randomBytes(32).toString('hex'),
+          SANDBOX_PROVIDER: 'onlyboxes',
+        };
 
   return { ...env, ...base, ...storage, ...sandbox };
 };

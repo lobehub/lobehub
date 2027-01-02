@@ -12,7 +12,7 @@ import { openOwnTurn, type TurnCaller } from './access';
 import { takeResult } from './deviceResult';
 import type { TurnServices } from './services';
 
-type Services = Pick<TurnServices, 'db' | 'signal' | 'store'>;
+type Services = Pick<TurnServices, 'db' | 'signal' | 'stores'>;
 
 /** The call as the previous engine sends it to a client. */
 async function clientCall(

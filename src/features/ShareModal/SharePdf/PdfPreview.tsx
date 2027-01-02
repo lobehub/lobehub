@@ -1,6 +1,7 @@
 'use client';
 
-import { Button, createModal, createStaticStyles, cx, Flexbox, Input } from '@lobehub/ui';
+import { Button, createModal, Flexbox, Input } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronLeft, ChevronRight, Expand } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,99 +10,104 @@ import { PdfSheetSkeleton } from '@/components/Skeleton/PdfPage';
 import { ICON_SIZE } from '@/const/iconSize';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { Document, Page } from '@/libs/pdfjs';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
-import { containerStyles } from '../style';
+import { containerFallback, containerStyles } from '../style';
 
-const styles = createStaticStyles(({ css }) => ({
-  containerWrapper: css`
-    position: relative;
-    width: 100%;
-    height: 100%;
-  `,
-  expandButton: css`
-    position: absolute;
-    z-index: 1000;
-    inset-block-start: 20px;
-    inset-inline-end: 20px;
-  `,
-  footerNavigation: css`
-    position: absolute;
-    z-index: 10;
-    inset-block-end: 0;
-    inset-inline: 0;
+const styles = stylex.create({
+  containerWrapper: {
+    position: 'relative',
+    width: '100%',
+    height: '100%',
+  },
+  expandButton: {
+    position: 'absolute',
+    zIndex: 1000,
+    insetBlockStart: '20px',
+    insetInlineEnd: '20px',
+  },
+  footerNavigation: {
+    position: 'absolute',
+    zIndex: 10,
+    insetBlockEnd: 0,
+    insetInline: 0,
 
-    padding: ${densityVars.contentGap};
-    border-block-start: 1px solid color-mix(in srgb, black 10%, transparent);
+    padding: densityTokens['--lobe-density-content-gap'],
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'color-mix(in srgb, black 10%, transparent)',
 
-    background: color-mix(in srgb, white 90%, transparent);
-    backdrop-filter: blur(8px);
-  `,
-  fullscreenButton: css`
-    border-color: white;
-    color: white;
-  `,
-  fullscreenContent: css`
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
+    backgroundColor: 'color-mix(in srgb, white 90%, transparent)',
+    backgroundImage: 'none',
+    backdropFilter: 'blur(8px)',
+  },
+  fullscreenButton: {
+    borderColor: 'white',
+    color: 'white',
+  },
+  fullscreenContent: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    justifyContent: 'center',
 
-    min-height: 100%;
-    padding: 20px;
-  `,
-  fullscreenModal: css`
-    position: relative;
-    overflow: auto;
-    height: 90vh;
-  `,
-  fullscreenNavigation: css`
-    position: fixed;
-    z-index: 1001;
-    inset-block-end: 20px;
-    inset-inline-start: 50%;
-    transform: translateX(-50%);
+    minHeight: '100%',
+    padding: '20px',
+  },
+  fullscreenModal: {
+    position: 'relative',
+    overflow: 'auto',
+    height: '90vh',
+  },
+  fullscreenNavigation: {
+    position: 'fixed',
+    zIndex: 1001,
+    insetBlockEnd: '20px',
+    insetInlineStart: '50%',
+    transform: 'translateX(-50%)',
 
-    padding-block: ${densityVars.contentGap};
-    padding-inline: 20px;
-    border-radius: 8px;
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: '20px',
+    borderRadius: '8px',
 
-    background: color-mix(in srgb, black 70%, transparent);
-    backdrop-filter: blur(8px);
-  `,
-  fullscreenPageInput: css`
-    width: 60px;
-  `,
-  fullscreenPageText: css`
-    min-width: 20px;
-    font-size: ${densityVars.fontSize};
-    color: white;
-  `,
+    backgroundColor: 'color-mix(in srgb, black 70%, transparent)',
+    backgroundImage: 'none',
+    backdropFilter: 'blur(8px)',
+  },
+  fullscreenPageInput: {
+    width: '60px',
+  },
+  fullscreenPageText: {
+    minWidth: '20px',
+    fontSize: densityTokens['--lobe-density-font-size'],
+    color: 'white',
+  },
   /** From the top: the sheet is taller than the preview, centring would cut off its head. */
-  loadingState: css`
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    align-items: center;
+  loadingState: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '12px',
+    alignItems: 'center',
 
-    padding: ${densityVars.contentGap};
-  `,
-  loadingText: css`
-    color: #666;
-  `,
-  pageInput: css`
-    width: 50px;
-  `,
-  pageNumberText: css`
-    font-size: 12px;
-    color: #666;
-  `,
-  previewContainer: css`
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding: ${densityVars.contentGap};
-  `,
-}));
+    padding: densityTokens['--lobe-density-content-gap'],
+  },
+  loadingText: {
+    color: '#666',
+  },
+  pageInput: {
+    width: '50px',
+  },
+  pageNumberText: {
+    fontSize: '12px',
+    color: '#666',
+  },
+  previewContainer: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    padding: densityTokens['--lobe-density-content-gap'],
+  },
+});
 
 interface FullscreenContentProps {
   initialPage: number;
@@ -125,8 +131,8 @@ const FullscreenContent = memo<FullscreenContentProps>(({ pdfDataUri, initialPag
   };
 
   return (
-    <div className={styles.fullscreenModal}>
-      <div className={styles.fullscreenContent}>
+    <div {...stylex.props(styles.fullscreenModal)}>
+      <div {...stylex.props(styles.fullscreenContent)}>
         <Document
           file={pdfDataUri}
           onLoadSuccess={({ numPages: total }: { numPages: number }) => setNumPages(total)}
@@ -141,10 +147,10 @@ const FullscreenContent = memo<FullscreenContentProps>(({ pdfDataUri, initialPag
       </div>
 
       {numPages > 1 && (
-        <div className={styles.fullscreenNavigation}>
+        <div {...stylex.props(styles.fullscreenNavigation)}>
           <Flexbox horizontal align="center" gap={12}>
             <Button
-              className={styles.fullscreenButton}
+              className={stylex.props(styles.fullscreenButton).className}
               disabled={pageNumber <= 1}
               icon={<ChevronLeft size={ICON_SIZE.md} />}
               size="small"
@@ -153,7 +159,7 @@ const FullscreenContent = memo<FullscreenContentProps>(({ pdfDataUri, initialPag
             />
             <Flexbox horizontal align="center" gap={8}>
               <Input
-                className={styles.fullscreenPageInput}
+                className={stylex.props(styles.fullscreenPageInput).className}
                 max={numPages}
                 min={1}
                 size="small"
@@ -165,10 +171,10 @@ const FullscreenContent = memo<FullscreenContentProps>(({ pdfDataUri, initialPag
                   if (!isNaN(value)) goToPage(value);
                 }}
               />
-              <span className={styles.fullscreenPageText}>/ {numPages}</span>
+              <span {...stylex.props(styles.fullscreenPageText)}>/ {numPages}</span>
             </Flexbox>
             <Button
-              className={styles.fullscreenButton}
+              className={stylex.props(styles.fullscreenButton).className}
               disabled={pageNumber >= numPages}
               icon={<ChevronRight size={ICON_SIZE.md} />}
               size="small"
@@ -201,7 +207,6 @@ interface PdfPreviewProps {
 }
 
 const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
-  const localStyles = styles;
   const { t } = useTranslation('chat');
   const pageWidth = useIsMobile() ? 300 : 400;
 
@@ -233,9 +238,9 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
 
   if (!pdfData) {
     return (
-      <div className={cx(containerStyles.preview, containerStyles.previewText)}>
-        <div className={localStyles.loadingState}>
-          <div className={localStyles.loadingText}>{t('shareModal.generatingPdf')}</div>
+      <div {...sx(containerStyles.preview, containerStyles.previewText, containerFallback.preview)}>
+        <div {...stylex.props(styles.loadingState)}>
+          <div {...stylex.props(styles.loadingText)}>{t('shareModal.generatingPdf')}</div>
           <div style={{ maxWidth: '100%', width: pageWidth }}>
             <PdfSheetSkeleton />
           </div>
@@ -251,9 +256,9 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
   };
 
   return (
-    <div className={localStyles.containerWrapper}>
+    <div {...stylex.props(styles.containerWrapper)}>
       <Button
-        className={localStyles.expandButton}
+        className={stylex.props(styles.expandButton).className}
         icon={<Expand size={ICON_SIZE.md} />}
         size="small"
         variant="ghost"
@@ -261,17 +266,18 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
       />
 
       <div
-        className={cx(
+        {...sx(
           containerStyles.preview,
           containerStyles.previewText,
-          localStyles.previewContainer,
+          styles.previewContainer,
+          containerFallback.preview,
         )}
       >
         <Document
           file={pdfDataUri}
           loading={
-            <div className={localStyles.loadingState}>
-              <div className={localStyles.loadingText}>{t('shareModal.loadingPdf')}</div>
+            <div {...stylex.props(styles.loadingState)}>
+              <div {...stylex.props(styles.loadingText)}>{t('shareModal.loadingPdf')}</div>
               <div style={{ maxWidth: '100%', width: pageWidth }}>
                 <PdfSheetSkeleton />
               </div>
@@ -289,7 +295,7 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
       </div>
 
       {numPages > 1 && (
-        <div className={localStyles.footerNavigation}>
+        <div {...stylex.props(styles.footerNavigation)}>
           <Flexbox horizontal align="center" gap={8} justify="center">
             <Button
               disabled={pageNumber <= 1}
@@ -300,7 +306,7 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
             />
             <Flexbox horizontal align="center" gap={4}>
               <Input
-                className={localStyles.pageInput}
+                className={stylex.props(styles.pageInput).className}
                 max={numPages}
                 min={1}
                 size="small"
@@ -312,7 +318,7 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
                   if (!isNaN(value)) goToPage(value);
                 }}
               />
-              <span className={localStyles.pageNumberText}>/ {numPages}</span>
+              <span {...stylex.props(styles.pageNumberText)}>/ {numPages}</span>
             </Flexbox>
             <Button
               disabled={pageNumber >= numPages}

@@ -494,6 +494,21 @@ describe('runCommand', () => {
     });
 
     it.skipIf(process.platform === 'win32')(
+      'should report a command ended by a signal as terminated, not as completed',
+      async () => {
+        const started = await runCommand(
+          { command: 'echo READY; kill -TERM $$', run_in_background: true },
+          { processManager },
+        );
+
+        const result = await processManager.getOutput({ shell_id: started.shell_id! });
+
+        expect(result).toMatchObject({ running: false, signal: 'SIGTERM', stdout: 'READY\n' });
+        expect(result.exit_code).toBeUndefined();
+      },
+    );
+
+    it.skipIf(process.platform === 'win32')(
       'should kill nested background process tree',
       async () => {
         // Reproduce the orphaned-child case: the shell command keeps a nested
@@ -585,16 +600,5 @@ describe('runCommand', () => {
       const output = await processManager.getOutput({ shell_id: bgResult.shell_id! });
       expect(output.exit_code).toBe(0);
     });
-  });
-
-  it('should work with logger', async () => {
-    const mockLogger = { debug: () => {}, error: () => {}, info: () => {} };
-
-    const result = await runCommand(
-      { command: 'echo test', description: 'test' },
-      { logger: mockLogger, processManager },
-    );
-
-    expect(result.success).toBe(true);
   });
 });

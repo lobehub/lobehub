@@ -1,6 +1,7 @@
 'use client';
 
 import { Center, cssVar, Grid, Icon, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { InboxIcon, ServerCrash } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -66,9 +67,9 @@ const Agents = memo<AgentsProps>(({ inModal }) => {
       data={items}
       endReached={loadMore}
       increaseViewportBy={typeof window !== 'undefined' ? window.innerHeight : 0}
-      itemClassName={styles.item}
+      itemClassName={stylex.props(styles.item).className}
       itemContent={(_, item) => <AgentItem key={item.identifier} {...item} />}
-      listClassName={styles.list}
+      listClassName={stylex.props(styles.list).className}
       overscan={24}
       style={inModal ? { height: '50vh', width: '100%' } : { width: '100%' }}
       useWindowScroll={!inModal}

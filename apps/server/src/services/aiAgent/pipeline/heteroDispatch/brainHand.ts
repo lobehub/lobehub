@@ -16,8 +16,8 @@ import {
   getWorkingDirSessionPath,
   isShellSafeRunCredential,
   isWorkingDirectorySelectionFixed,
-  localProxyRuntimeOf,
   MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+  requiredLocalProxyRuntimesOf,
 } from '@lobechat/types';
 import debug from 'debug';
 
@@ -40,6 +40,7 @@ import {
   wakeManagedDeviceOrReason,
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildRemoteDeviceHeteroContext } from '@/server/services/heterogeneousAgent/remoteDeviceHeteroContext';
+import { issueHandExecEnvTicket } from '@/server/services/managedDeviceCredential/run';
 import { restoreOwnedWorktreeBeforeServerRun } from '@/server/services/worktreeCleanup';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
@@ -132,6 +133,8 @@ export const dispatchBrainHandRun = async (
     cliDeviceWorkspaceId?: string;
     handPlan: ExecutionPlan;
     heteroType: HeteroDispatchInput['heteroType'];
+    /** Reports the runtime-resolved steer capability for this run. */
+    onResolvedLiveSteer?: (liveSteer: boolean) => void;
     prepared: PreparedHeteroRun;
     /** Pre-resolved wakeable managed Hand target from `index.ts` when `handPlan.kind === 'device-wakeable'`. */
     wakeableHandDevice?: ManagedDeviceTarget;
@@ -144,9 +147,12 @@ export const dispatchBrainHandRun = async (
     cliDeviceWorkspaceId,
     handPlan,
     heteroType,
+    onResolvedLiveSteer,
     prepared,
     wakeableHandDevice,
   } = params;
+  // Brain-hand runs Codex via `codex exec` (no `--codex-app-server`), which cannot steer live.
+  if (heteroType === 'codex') onResolvedLiveSteer?.(false);
   const {
     agentSystemContext,
     bareRuntime,
@@ -160,7 +166,13 @@ export const dispatchBrainHandRun = async (
     topicRepos,
     unansweredUserTurns,
   } = prepared;
-  const { githubToken: _sandboxGithubToken, ...deviceHeteroParams } = heteroParams;
+  // User-configured agent env vars and sandbox GitHub tokens belong to the execution
+  // environment (Hand), never to the Brain node.
+  const {
+    agentEnv: handAgentEnv,
+    githubToken: _sandboxGithubToken,
+    ...deviceHeteroParams
+  } = heteroParams;
   const { agentId: resolvedAgentId, operationId, topicId } = run;
   const { brainDeviceId, brainDeviceWorkspaceId } = brainRoute;
   // Converged default: `device-exec` (`lh device exec|read|edit|write|cp` with
@@ -187,7 +199,7 @@ export const dispatchBrainHandRun = async (
     );
   }
 
-  const localProxyRuntime = localProxyRuntimeOf(brainRoute.runCredential);
+  const localProxyRuntimes = requiredLocalProxyRuntimesOf(brainRoute.runCredential);
 
   const probeBrain = () => {
     const read = (clientKinds: DeviceClient[]) =>
@@ -195,8 +207,8 @@ export const dispatchBrainHandRun = async (
         clientKinds,
       });
     return isDeviceExecMode
-      ? checkBrainExecSupport(read, { localProxyRuntime })
-      : checkHandProxySupport(read);
+      ? checkBrainExecSupport(read, { localProxyRuntimes })
+      : checkHandProxySupport(read, { localProxyRuntimes });
   };
 
   // ── Resolve Hand target (never on the Brain) ──────────────────────────────
@@ -518,6 +530,29 @@ export const dispatchBrainHandRun = async (
       }
     }
 
+    // Persist the authoritative Hand target on the durable operation row BEFORE
+    // issuing Hand env tickets or dispatching to the Brain so redemption and
+    // tool bridges / inspectors read the authoritative target from server state.
+    await new AgentOperationModel(deps.db, deps.userId, deps.workspaceId).mergeMetadata(
+      operationId,
+      { heteroHand },
+    );
+
+    const handEnvTicket =
+      isDeviceExecMode && heteroHand.mode === 'local-system' && heteroHand.deviceId
+        ? await traceHeteroStage('hand env_ticket', () =>
+            issueHandExecEnvTicket(deps.db, {
+              agentType: heteroType,
+              deviceId: heteroHand.deviceId!,
+              hasAgentEnv: Boolean(handAgentEnv),
+              operationId,
+              ...(deps.workspaceId && { runWorkspaceId: deps.workspaceId }),
+              userId: deps.userId,
+              ...(heteroHand.deviceWorkspaceId && { workspaceId: heteroHand.deviceWorkspaceId }),
+            }),
+          )
+        : undefined;
+
     const brainExec: HeteroBrainExecTarget | undefined = isDeviceExecMode
       ? {
           ...(handDeviceName ? { deviceName: handDeviceName } : {}),
@@ -525,6 +560,7 @@ export const dispatchBrainHandRun = async (
           ...(heteroHand.deviceWorkspaceId
             ? { handDeviceWorkspaceId: heteroHand.deviceWorkspaceId }
             : {}),
+          ...(handEnvTicket ? { handEnvTicket } : {}),
           ...(handSystemInfo ? { handSystemInfo } : {}),
           ...(heteroHand.workingDirectory
             ? { handWorkingDirectory: heteroHand.workingDirectory }
@@ -532,13 +568,6 @@ export const dispatchBrainHandRun = async (
           mode: heteroHand.mode,
         }
       : undefined;
-
-    // Persist the authoritative Hand target on the durable operation row BEFORE
-    // dispatching to the Brain so tool bridges / inspectors can read it from server state.
-    await new AgentOperationModel(deps.db, deps.userId, deps.workspaceId).mergeMetadata(
-      operationId,
-      { heteroHand },
-    );
 
     const brainSystemPrompt = bareRuntime
       ? deviceHeteroParams.systemPrompt

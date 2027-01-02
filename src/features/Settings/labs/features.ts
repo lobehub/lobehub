@@ -17,8 +17,10 @@ type LabFeatureI18nKey =
   | 'agentGraphConfig'
   | 'claudeCodeSdk'
   | 'codexAppServer'
+  | 'contextUsage'
   | 'desktopSplitView'
   | 'deviceStreaming'
+  | 'goApi'
   | 'harnessSettings'
   | 'imessage'
   | 'pageCollab'
@@ -38,6 +40,8 @@ export interface LabFeatureItem {
   desktopOnly?: boolean;
   /** Lab flag, also the search anchor suffix (`labs-${flag}`) */
   flag: keyof typeof labPreferSelectors;
+  /** Only rendered (and searchable) on a deployment with the API service in Go */
+  goApiOnly?: boolean;
   /** Locale key stem in the `labs` namespace: `features.${i18nKey}.title|desc` */
   i18nKey: LabFeatureI18nKey;
   /**
@@ -57,6 +61,19 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     flag: 'showHarnessSettings',
     i18nKey: 'harnessSettings',
     searchKeywords: ['agent harness', 'execution engine', 'topic'],
+    stage: 'alpha',
+  },
+  {
+    flag: 'showContextUsage',
+    i18nKey: 'contextUsage',
+    searchKeywords: ['context window', 'context usage', '/context', 'tokens'],
+    stage: 'alpha',
+  },
+  {
+    flag: 'enableGoApi',
+    goApiOnly: true,
+    i18nKey: 'goApi',
+    searchKeywords: ['go', 'golang', 'rpc', 'connect', 'backend', 'api service'],
     stage: 'alpha',
   },
   {
@@ -103,6 +120,8 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
+    // Remote view runs on LobeHub Cloud only: a self-hosted server has none.
+    businessOnly: true,
     desktopOnly: true,
     flag: 'enableDeviceStreaming',
     i18nKey: 'deviceStreaming',

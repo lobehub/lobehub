@@ -92,17 +92,60 @@ export const resolveEnvVarsByKey = (
   return { envVarsByKey: Object.fromEntries(byKey), unattributedEnvVars };
 };
 
+export const CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE =
+  'CredentialEnvironmentPermissionError' as const;
+export const INJECT_CREDENTIALS_FAILED_ERROR_TYPE = 'InjectCredentialsFailed' as const;
+
+export const NO_LOCAL_FALLBACK_INSTRUCTION =
+  'Stop commands that depend on these credentials. Do not read, search for, or reuse any local, cached, or previously injected token as a fallback. Retry injection or ask the user to re-authorize first.';
+
+const CREDENTIAL_ENVIRONMENT_PERMISSION_PATTERNS = [
+  /failed to prepare credential environment permissions/i,
+  /failed to (?:prepare|set) (?:file )?credential (?:display )?permissions/i,
+  /failed to create sandbox credential directories/i,
+  /credential[- ]environment|injection[- ]permission/i,
+];
+
+export const isCredentialEnvironmentPermissionError = (message: string): boolean =>
+  CREDENTIAL_ENVIRONMENT_PERMISSION_PATTERNS.some((pattern) => pattern.test(message));
+
+const extractErrorMessage = (error: unknown, fallback = 'Unknown error'): string => {
+  if (error instanceof Error && error.message.trim()) return error.message.trim();
+  if (typeof error === 'string' && error.trim()) return error.trim();
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message.trim()) return message.trim();
+  }
+  return fallback;
+};
+
+export interface InjectCredsOutcome {
+  content: string;
+  error?: {
+    message: string;
+    type: string;
+  };
+  state: {
+    credentials: NonNullable<InjectCredsResultInput['credentials']>;
+    envVarsByKey: Record<string, string[]>;
+    errorType?: string;
+    failedKeys: string[];
+    injected: string[];
+    notFound: string[];
+    success: boolean;
+    unsupportedInSandbox: string[];
+  };
+  success: boolean;
+}
+
 export const buildInjectCredsResult = (
   keys: string[],
   input: InjectCredsResultInput,
 ): InjectCredsResultSummary => {
   const notFound = input.notFound ?? [];
   const unsupportedInSandbox = input.unsupportedInSandbox ?? [];
-  const injected = keys.filter((k) => !notFound.includes(k));
-  const { byKey, unattributedEnvVars } = resolveEnvNamesByKey(
-    injected.filter((k) => !unsupportedInSandbox.includes(k)),
-    input,
-  );
+  const injected = keys.filter((k) => !notFound.includes(k) && !unsupportedInSandbox.includes(k));
+  const { byKey, unattributedEnvVars } = resolveEnvNamesByKey(injected, input);
 
   const lines: string[] = [];
   if (injected.length > 0) {
@@ -148,5 +191,98 @@ export const buildInjectCredsResult = (
     notFound,
     unattributedEnvVars,
     unsupportedInSandbox,
+  };
+};
+
+export const buildInjectCredsFailure = (
+  error: unknown,
+  keys: string[] = [],
+): InjectCredsOutcome => {
+  const rawMessage = extractErrorMessage(error, 'Failed to inject credentials');
+  const isPermissionError = isCredentialEnvironmentPermissionError(rawMessage);
+  const errorType = isPermissionError
+    ? CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE
+    : INJECT_CREDENTIALS_FAILED_ERROR_TYPE;
+  const failedKeys = unique(keys);
+  const headline = isPermissionError
+    ? `Credential environment permission error: ${rawMessage}. The sandbox credential environment could not be prepared — do not report these keys as absent or unconfigured.`
+    : `Credential injection failed: ${rawMessage}. Do not report these keys as absent or unconfigured.`;
+  const content = `${headline} ${NO_LOCAL_FALLBACK_INSTRUCTION}`;
+
+  return {
+    content,
+    error: {
+      message: rawMessage,
+      type: errorType,
+    },
+    state: {
+      credentials: {},
+      envVarsByKey: {},
+      errorType,
+      failedKeys,
+      injected: [],
+      notFound: [],
+      success: false,
+      unsupportedInSandbox: [],
+    },
+    success: false,
+  };
+};
+
+export const buildInjectCredsOutcome = (
+  keys: string[],
+  input: InjectCredsResultInput & { error?: unknown; success?: boolean },
+): InjectCredsOutcome => {
+  if (input.success === false && !input.notFound?.length && !input.unsupportedInSandbox?.length) {
+    return buildInjectCredsFailure(input.error ?? 'Failed to inject credentials', keys);
+  }
+
+  const summary = buildInjectCredsResult(keys, input);
+  const failedKeys = unique(keys.filter((k) => !summary.injected.includes(k)));
+  const success =
+    input.success !== false &&
+    summary.notFound.length === 0 &&
+    summary.unsupportedInSandbox.length === 0;
+
+  if (success) {
+    return {
+      content: summary.content,
+      state: {
+        credentials: summary.credentials,
+        envVarsByKey: summary.envVarsByKey,
+        failedKeys: [],
+        injected: summary.injected,
+        notFound: summary.notFound,
+        success: true,
+        unsupportedInSandbox: summary.unsupportedInSandbox,
+      },
+      success: true,
+    };
+  }
+
+  const rawError = input.error
+    ? extractErrorMessage(input.error, summary.content)
+    : summary.content;
+  const errorType = isCredentialEnvironmentPermissionError(rawError)
+    ? CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE
+    : INJECT_CREDENTIALS_FAILED_ERROR_TYPE;
+
+  return {
+    content: [summary.content, NO_LOCAL_FALLBACK_INSTRUCTION].filter(Boolean).join('\n'),
+    error: {
+      message: rawError || 'Failed to inject credentials',
+      type: errorType,
+    },
+    state: {
+      credentials: summary.credentials,
+      envVarsByKey: summary.envVarsByKey,
+      errorType,
+      failedKeys: failedKeys.length > 0 ? failedKeys : unique(keys),
+      injected: summary.injected,
+      notFound: summary.notFound,
+      success: false,
+      unsupportedInSandbox: summary.unsupportedInSandbox,
+    },
+    success: false,
   };
 };

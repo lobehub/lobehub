@@ -11,6 +11,8 @@ import { startStandalone } from '../../startStandalone';
 
 const [drainDelayMs, timeoutMs, port] = process.argv.slice(2).map(Number);
 const { INTERNAL_TLS_DIR: tlsDir } = process.env;
+/** `production` and `development` run without the Kubernetes lifecycle. */
+const mode = process.argv[5] || 'kubernetes';
 
 const finishers = new Set<() => void>();
 process.on('message', (message) => {
@@ -38,6 +40,7 @@ const app = new Hono()
       await stream.write('data: complete\n\n');
     });
   })
+  .get('/keep-alive', (c) => c.text('ok', 200, { Connection: 'keep-alive' }))
   .get('/uncaught', (c) => {
     // What a driver does when its connection drops and nothing listens for 'error'.
     setImmediate(() => new EventEmitter().emit('error', new Error('connection dropped')));
@@ -54,11 +57,12 @@ const internalApp = new Hono().all('*', (c) => c.text('internal'));
 
 const { internalServer, internalTlsServer, lifecycle, server } = await startStandalone(app, {
   env: {
-    DEPLOY_PLATFORM: 'test',
+    DEPLOY_PLATFORM: mode === 'kubernetes' ? 'test' : undefined,
     HONO_HOST: '127.0.0.1',
     KEEP_ALIVE_TIMEOUT: '60000',
     HONO_PORT: String(port),
-    NODE_ENV: 'production',
+    HONO_SHUTDOWN_TIMEOUT_MS: String(timeoutMs),
+    NODE_ENV: mode === 'development' ? mode : 'production',
   },
   internalRpc: { app: internalApp, port: 0 },
   internalTlsRpc: tlsDir
@@ -72,7 +76,7 @@ const { internalServer, internalTlsServer, lifecycle, server } = await startStan
     : undefined,
   lifecycle: { drainDelayMs, managementHost: '127.0.0.1', managementPort: 0, timeoutMs },
 });
-lifecycle!.markStarted();
+lifecycle?.markStarted();
 const portOf = (it: typeof server | undefined) => {
   const address = it?.address();
   return typeof address === 'object' && address ? address.port : 0;
@@ -81,5 +85,5 @@ process.send?.({
   applicationPort: portOf(server),
   internalPort: portOf(internalServer),
   internalTlsPort: portOf(internalTlsServer),
-  managementPort: lifecycle!.managementPort,
+  managementPort: lifecycle?.managementPort ?? 0,
 });

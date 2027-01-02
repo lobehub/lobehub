@@ -6,7 +6,6 @@ import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { refreshMcpAppDiscovery } from '@/store/mcpApp/discovery';
 import { useMcpAppStore } from '@/store/mcpApp/store';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { getToolStoreState, useToolStore } from '@/store/tool';
 import { pluginSelectors } from '@/store/tool/selectors';
 import { connectorSelectors } from '@/store/tool/slices/connector/selectors';
@@ -15,13 +14,12 @@ import { selectMcpAppEntrypoints } from './entrypoints';
 
 /** Refresh legacy cached discovery once per user session, without schema migration. */
 export const useMcpAppEntrypoints = (agentId?: string, topicId?: string) => {
-  const enabled = useServerConfigStore(serverConfigSelectors.enableMcpApps);
   // The conversation's connector rows as the server lists them, personal ones
   // included; until listed (or outside a workspace) the local lists stand in
   const [runRows, setRunRows] = useState(() => getRunConnectors({ agentId, topicId }));
   useEffect(() => {
     setRunRows(getRunConnectors({ agentId, topicId }));
-    if (!enabled || !agentId) return;
+    if (!agentId) return;
     let live = true;
     void refreshRunConnectors({ agentId, topicId }).then((rows) => {
       if (live && rows) setRunRows(rows);
@@ -29,9 +27,9 @@ export const useMcpAppEntrypoints = (agentId?: string, topicId?: string) => {
     return () => {
       live = false;
     };
-  }, [enabled, agentId, topicId]);
+  }, [agentId, topicId]);
   const agentPlugins = useAgentStore((s) =>
-    enabled && agentId ? agentSelectors.getAgentConfigById(agentId)(s)?.plugins : undefined,
+    agentId ? agentSelectors.getAgentConfigById(agentId)(s)?.plugins : undefined,
   );
   const [plugins, pluginsConfirmed, connectors, agentConnectors] = useToolStore((s) => [
     s.installedPlugins,
@@ -41,16 +39,14 @@ export const useMcpAppEntrypoints = (agentId?: string, topicId?: string) => {
   ]);
   const discoveredPluginManifests = useMcpAppStore((s) => s.discoveredPluginManifests);
   useEffect(() => {
-    if (!enabled) return;
     const state = getToolStoreState();
     if (!pluginSelectors.isInstalledPluginsServerConfirmed(state))
       void state.refreshPlugins().catch(() => {});
     void getToolStoreState()
       .ensureConfirmedConnectors(agentId)
       .catch(() => {});
-  }, [enabled, agentId]);
+  }, [agentId]);
   useEffect(() => {
-    if (!enabled) return;
     const state = getToolStoreState();
     for (const row of [...connectors, ...(agentId ? (agentConnectors[agentId] ?? []) : [])]) {
       const connector = connectorSelectors.connectorByIdentifierForAgent(
@@ -91,10 +87,9 @@ export const useMcpAppEntrypoints = (agentId?: string, topicId?: string) => {
         );
       });
     }
-  }, [enabled, plugins, pluginsConfirmed, connectors, agentConnectors, agentId]);
+  }, [plugins, pluginsConfirmed, connectors, agentConnectors, agentId]);
   return selectMcpAppEntrypoints(
     getToolStoreState(),
-    enabled,
     agentId,
     runRows,
     discoveredPluginManifests,

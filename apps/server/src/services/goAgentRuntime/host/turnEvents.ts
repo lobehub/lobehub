@@ -21,7 +21,9 @@ import { isSuccessLikeCompletionReason } from '@/server/services/agentRuntime/co
 import { isForegroundOperationTrigger } from '@/server/services/agentRuntime/foregroundOperation';
 import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { acquireAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
-import type { HostKey } from '@/server/services/redis/agentRuntimeHost';
+import { announceRunChange } from '@/server/services/realtime/runNotices';
+import { redisService } from '@/server/services/redis';
+import type { HostKey, HostStore } from '@/server/services/redis/agentRuntimeHost';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
@@ -144,10 +146,18 @@ export class TurnEvents {
   }
 
   private async handleOnce(event: TurnEvent) {
-    const { db, store } = this.services;
+    const { db, stores } = this.services;
     const key: HostKey = `turn:event:${event.eventId}`;
+    let operation: HostOperation;
+    try {
+      operation = await loadOperation(db, event.turnId, event.scope);
+    } catch (error) {
+      // The row of a turn that was handled may be gone by the time its event is repeated.
+      if (error instanceof ConnectError && (await this.wasHandled(key))) return;
+      throw error;
+    }
+    const store = stores.storeOf(operation);
     if (await store.get(key)) return;
-    const operation = await loadOperation(db, event.turnId, event.scope);
 
     // Another replica may still work on it after Go gave up waiting.
     const lease: HostKey = `${key}:lease`;
@@ -164,7 +174,7 @@ export class TurnEvents {
         await store.set(done, '1', keepMs);
       };
       await runWithScheduledWorkScope(async () => {
-        await this.perform(event, operation, step);
+        await this.perform(event, operation, store, step);
         await flushScheduledWork({ timeoutMs: settleMs });
       });
       await store.set(key, '1', keepMs);
@@ -174,15 +184,22 @@ export class TurnEvents {
     }
   }
 
+  /** Without its row, nothing says in which store a turn had its keys. */
+  private async wasHandled(key: HostKey) {
+    const found = await Promise.allSettled(this.services.stores.all.map((store) => store.get(key)));
+    return found.some((result) => result.status === 'fulfilled' && result.value !== null);
+  }
+
   private async perform(
     { eventId, kind, occurredAtMs, scope }: TurnEvent,
     op: HostOperation,
+    store: HostStore,
     step: Step,
   ) {
     switch (kind.case) {
       case 'approvalRequested': {
         await step('hook', () => announceHeldCalls(this.services.db, op, kind.value));
-        await keepApproval(this.services.store, op.id, kind.value.approval);
+        await keepApproval(store, op.id, kind.value.approval);
         return requestReviews(this.services.db, op, scope!, kind.value);
       }
       case 'parked': {
@@ -196,14 +213,14 @@ export class TurnEvents {
       }
       case 'stepCompleted': {
         // Go may report a step after the end. That must not replace the outcome.
-        if (await this.services.store.get(endedKey(op.id))) return;
+        if (await store.get(endedKey(op.id))) return;
         return step('step', () => announceStep(this.services.db, op, scope!, kind.value));
       }
       case 'finished': {
         // Go stores the end first, also when the conversation was deleted.
         if (!isEnded(op)) throw new ConnectError('The turn has not ended', Code.Unavailable);
-        await this.services.store.set(endedKey(op.id), '1', keepMs);
-        return this.finish(op, scope!, kind.value, eventId, step);
+        await store.set(endedKey(op.id), '1', keepMs);
+        return this.finish(op, scope!, kind.value, eventId, store, step);
       }
     }
   }
@@ -252,6 +269,9 @@ export class TurnEvents {
   /** The user already started this turn, so a full cap does not stop it. */
   private async resume(operation: HostOperation, scope: TurnScope) {
     if (operation.status !== 'running') return;
+    // The previous engine starts another run for an answer, which tells of itself.
+    const { id: operationId, userId, workspaceId } = operation;
+    announceRunChange({ db: this.services.db, operationId, userId, workspaceId });
     await showRunning(this.services.db, operation);
     if (holdsSlot(operation, scope))
       await acquireAgentRunSlot({
@@ -267,9 +287,10 @@ export class TurnEvents {
     scope: TurnScope,
     { elapsedMs, finalMessageId, reason: endedBy, steers, waited }: Finished,
     eventId: string,
+    store: HostStore,
     step: Step,
   ) {
-    const { attachTrace, db, followUps, store } = this.services;
+    const { attachTrace, db, followUps } = this.services;
     const { id, parentOperationId, taskId, threadId, topicId, userId } = operation;
     const workspaceId = operation.workspaceId ?? undefined;
     const reason = completionReason(operation);
@@ -303,6 +324,10 @@ export class TurnEvents {
       );
     // Before the hooks: that of a channel takes the messages that wait.
     await step('steers', () => returnSteers(db, store, operation, steers));
+    // As in the previous engine, which registers them when the run ends. The hooks then try again
+    // what failed here, and nothing else does.
+    if (isSuccessLikeCompletionReason(reason))
+      await step('works', () => lifecycle.registerFileWorks(id, state));
     await step('lifecycle', () =>
       lifecycle.dispatchHooks(id, state, reason, {
         // The report of the wait may not have reached the meter.
@@ -312,6 +337,7 @@ export class TurnEvents {
       }),
     );
     await step('fee', () => settleAgentRunFee({ durationMs, operationId: id, reason, userId }));
+    await step('context', () => redisService.agentRunContext.discard(id));
     // Everything waiting on a decision ended with the turn.
     await step('reviews', () => closeReviews(db, operation));
     if (operation.status === 'done' && topicId && !parentOperationId && !scope.visitor)

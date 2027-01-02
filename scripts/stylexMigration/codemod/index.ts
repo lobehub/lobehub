@@ -85,8 +85,8 @@ export const runCodemod = async (
     const source = readFileSync(filePath, 'utf8');
     try {
       const { code, mergesOutsideClassName } = transformSource(source, file);
-      compileStylex(code, filePath);
-      const linted = await lintAndFix(await format(code, filePath), filePath);
+      compileStylex(code, filePath, root);
+      const linted = await lintAndFix(await format(code, filePath), filePath, root);
       if (linted.errors.length > 0) throw new UnsupportedCssError(`lint: ${linted.errors[0]}`);
       // oxlint --fix merges duplicate imports without formatting them.
       if (write) writeFileSync(filePath, await format(linted.code, filePath));

@@ -3,7 +3,7 @@ import { PlusIcon } from 'lucide-react';
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { DroppedLocalPath } from '@/components/DragUploadZone';
+import type { DroppedLocalPath, FolderUnsupportedReason } from '@/components/DragUploadZone';
 import SafeBoundary from '@/components/ErrorBoundary';
 import {
   type ActionKeys,
@@ -150,6 +150,7 @@ export interface HomeEditorInputProps {
    * unmounted. Kept inside `EditorInput` so Home's eager shell never imports
    * `ChatInput` / Lexical and never drops tags onto a fallback or stale editor.
    */
+  onFolderUnsupportedReasonChange?: (reason: FolderUnsupportedReason | undefined) => void;
   onLocalPathHandlerChange?: (handler: ((paths: DroppedLocalPath[]) => void) | null) => void;
   onValueChange: (value: string) => void;
   placeholder?: ReactNode;
@@ -163,6 +164,7 @@ const HomeEditorInput = memo<HomeEditorInputProps>(
     initialValue,
     isAgentConfigLoading,
     loading,
+    onFolderUnsupportedReasonChange,
     onLocalPathHandlerChange,
     onValueChange,
     placeholder,
@@ -173,12 +175,14 @@ const HomeEditorInput = memo<HomeEditorInputProps>(
     useFocusHomeComposer(editorRef);
 
     const inputActiveMode = useHomeStore((s) => s.inputActiveMode);
-    const { enableLocalPathReference: agentCanReferenceLocalPaths } = useLocalPathReference(
-      agentId ?? '',
-      null,
-    );
+    const {
+      enableLocalPathReference: agentCanReferenceLocalPaths,
+      folderUnsupportedReason: agentFolderUnsupportedReason,
+    } = useLocalPathReference(agentId ?? '', null);
     const canInsertLocalPaths =
       !inputActiveMode && !!agentId && agentCanReferenceLocalPaths && !!mountedEditor?.instance;
+    const folderUnsupportedReason =
+      !inputActiveMode && !!agentId ? agentFolderUnsupportedReason : undefined;
 
     const handleHomeLocalPaths = useCallback((paths: DroppedLocalPath[]) => {
       const instance = editorRef.current?.instance;
@@ -192,6 +196,13 @@ const HomeEditorInput = memo<HomeEditorInputProps>(
         onLocalPathHandlerChange?.(null);
       };
     }, [canInsertLocalPaths, handleHomeLocalPaths, onLocalPathHandlerChange]);
+
+    useEffect(() => {
+      onFolderUnsupportedReasonChange?.(folderUnsupportedReason);
+      return () => {
+        onFolderUnsupportedReasonChange?.(undefined);
+      };
+    }, [folderUnsupportedReason, onFolderUnsupportedReasonChange]);
     const { density } = useDensity();
     const { bodyHeight, radius, sendButtonSize } = HOME_INPUT_METRICS[density];
     const inputContainerProps = useMemo(

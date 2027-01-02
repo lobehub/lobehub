@@ -384,12 +384,20 @@ const execInSandboxHandler = async ({
     // client, so it carries no `agentShareVisitor` context; a visitor reaching
     // it can therefore only ever act as (and spend as) their own account, which
     // is why no `shareVisitorBlocked` guard is applied here.
-    if ((toolName === 'execScript' || toolName === 'runCommand') && params.command) {
-      const lhResult = await preprocessLhCommand(
-        params.command,
-        userId,
-        ctx.workspaceId ?? undefined,
-      );
+    // Passive file-preview reads (`intent === 'view'`, e.g. reading binary
+    // workspace assets in the Portal) never invoke `lh` and must not mint or
+    // place a user JWT inside the sandbox.
+    if (
+      input.intent !== 'view' &&
+      (toolName === 'execScript' || toolName === 'runCommand') &&
+      params.command
+    ) {
+      // Deliberately omit `topicId`: direct client calls carry no `agentId`,
+      // and `lh task comment` refuses when `LOBEHUB_TOPIC_ID` is set without
+      // `LOBEHUB_AGENT_ID`.
+      const lhResult = await preprocessLhCommand(params.command, userId, {
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
 
       if (lhResult.error) {
         return {

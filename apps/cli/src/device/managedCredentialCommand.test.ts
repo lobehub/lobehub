@@ -1,9 +1,12 @@
-import { runCredentialCommand } from '@lobechat/local-file-shell/shell';
+import { runCredentialCommand, runOwnCredentialCommand } from '@lobechat/local-file-shell/shell';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { createManagedCommandDeps } from './managedCredentialCommand';
+import { createManagedCommandDeps, createOwnCommandDeps } from './managedCredentialCommand';
 
-vi.mock('@lobechat/local-file-shell/shell', () => ({ runCredentialCommand: vi.fn() }));
+vi.mock('@lobechat/local-file-shell/shell', () => ({
+  runCredentialCommand: vi.fn(),
+  runOwnCredentialCommand: vi.fn(),
+}));
 
 const run = () =>
   createManagedCommandDeps('https://fixture.invalid', () => 'fixture-jwt')
@@ -71,4 +74,34 @@ it.each([
     success: false,
   });
   expect(runCredentialCommand).not.toHaveBeenCalled();
+});
+
+it('redeems and executes own-device credential commands only with an OIDC login, never an API key', async () => {
+  const fetch = vi.fn(async () => Response.json({ result: { data: { json: grant } } }));
+  vi.stubGlobal('fetch', fetch);
+
+  const apiKeyDeps = createOwnCommandDeps(() => ({
+    serverUrl: 'https://fixture.invalid',
+    token: 'lh_api_key',
+    tokenType: 'apiKey',
+  }));
+  expect(await apiKeyDeps.runManagedCredentialCommand('ticket')).toMatchObject({ success: false });
+  expect(fetch).not.toHaveBeenCalled();
+
+  vi.mocked(runOwnCredentialCommand).mockResolvedValueOnce({
+    exitCode: 0,
+    stdout: 'own-ok',
+    success: true,
+  });
+  const oidcDeps = createOwnCommandDeps(() => ({
+    serverUrl: 'https://fixture.invalid',
+    token: 'oidc-jwt',
+    tokenType: 'oidc',
+  }));
+  expect(await oidcDeps.runManagedCredentialCommand('ticket')).toEqual({
+    exitCode: 0,
+    stdout: 'own-ok',
+    success: true,
+  });
+  expect(runOwnCredentialCommand).toHaveBeenCalledWith(grant);
 });

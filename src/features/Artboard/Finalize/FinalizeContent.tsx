@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useAcceptanceOrigin } from '@/features/Acceptance/origin';
 
+import { useBoardNotice } from '../Board/useBoardNotice';
 import { useSubmitBatch } from '../Board/useSubmitBatch';
 import { announceFinalized } from '../data/announceFinalized';
 import { finalizeBoard } from '../data/finalizeBoard';
@@ -67,6 +68,7 @@ const FinalizeBody = ({ board }: { board: BoardModel }) => {
   const { close } = useModalContext();
   const origin = useAcceptanceOrigin();
   const submitBatch = useSubmitBatch(board);
+  const report = useBoardNotice(board.artboard);
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const rounds = summarizeRounds(board.openRounds);
@@ -92,12 +94,14 @@ const FinalizeBody = ({ board }: { board: BoardModel }) => {
     setSaving(true);
     try {
       const result = await finalizeBoard({
-        announce: (acceptanceId) =>
-          announceFinalized({
+        announce: async (acceptanceId) => {
+          const { outgoing, status } = await announceFinalized({
             acceptanceUrl: `${origin}/acceptance/${acceptanceId}`,
             artboard,
             count: checks.length,
-          }),
+          });
+          report(status, outgoing, t('artboard.finalize.notifyFailed'));
+        },
         artboardId,
         revision: artboard.revision,
       });

@@ -104,11 +104,13 @@ func (e *engine) injected(content, id, role string, meta ...any) object {
 // systemRole is BaseSystemRoleProvider: it appends to the first system message.
 func (e *engine) systemRole(name string, build func(*state) string, injected func(metadata object, content string)) stage {
 	return plain(name, func(s *state) *state {
+		e.partItems = nil
 		content := build(s)
 		if js.Trim(content) == "" {
 			return s
 		}
 		s = s.clone()
+		e.additions.system = append(e.additions.system, Part{Source: name, Text: content, Items: e.partItems})
 		if at := indexOfRole(s.messages, "system"); at >= 0 {
 			existing := obj(s.messages[at])
 			joined := content
@@ -149,6 +151,9 @@ func (e *engine) firstUser(name string, build func(*state) string, after func(*s
 				s.messages[at] = e.appendText(obj(s.messages[at]), content)
 			} else if at = indexOfRole(s.messages, "user"); at >= 0 {
 				s.messages = slices.Insert(s.messages, at, any(e.injected(content, "system-injection-", "user", "systemInjection", true)))
+			}
+			if at >= 0 {
+				e.additions.firstUser = append(e.additions.firstUser, Part{Source: name, Text: content})
 			}
 		}
 		if after != nil {

@@ -31,6 +31,15 @@ public final class HelperViewers: @unchecked Sendable {
     public var at: CGPoint?
   }
 
+  /// What LobeHub Remote's home pages subscribe to ("home"); nil serves none.
+  public var home: HomeFeed?
+  /// The Vault a viewer reads and saves its Mac's login password in; nil answers none.
+  public var vault: UnlockVault?
+  /// A home page asked to open a computer ("open-viewer"); `rdp`: straight into High Performance.
+  public var onOpenViewer: (@Sendable (_ deviceId: String, _ name: String, _ rdp: Bool) -> Void)?
+  /// A home page asked to pair this device with a computer ("pair"), or cancelled its pairing ("pair-cancel").
+  public var onPairStart: (@Sendable (_ deviceId: String) -> Void)?
+  public var onPairCancel: (@Sendable (_ sessionId: String) -> Void)?
   /// Called on the viewers' queue once the icon arrived or the wait ended.
   public var onPopOut: (@Sendable (PopOut) -> Void)?
   /// How long a pop-out waits for the remote app's icon.
@@ -48,6 +57,9 @@ public final class HelperViewers: @unchecked Sendable {
     didSet { wireSystemKeys() }
   }
 
+  /// Signs this Mac's answers and keeps the publishers' keys; nil views unsigned, as before identities.
+  public weak var identity: (any StreamIdentityAuthority)?
+
   public let queue = DispatchQueue(label: "lobehub.stream.helper.viewers")
   private let send: @Sendable (StreamSignal) -> Void
   private let timing: Timing
@@ -60,9 +72,11 @@ public final class HelperViewers: @unchecked Sendable {
 
   public init(send: @escaping @Sendable (StreamSignal) -> Void, timing: Timing = .standard) {
     self.send = send; self.timing = timing
-    systemKeys = SystemKeys(tap: ChildKeyTap(executable: Bundle.main.executableURL!), after: { [queue] delay, work in
+    systemKeys = SystemKeys(tap: ChildKeyTap(executable: Bundle.main.executableURL!, queue: queue), after: { [queue] delay, work in
       queue.asyncAfter(deadline: .now() + delay, execute: work)
     })
+    // didSet does not run for an assignment in the initializer.
+    wireSystemKeys()
   }
 
   /// A window still waiting hears when the permission arrives.
@@ -73,6 +87,11 @@ public final class HelperViewers: @unchecked Sendable {
       case .taken: link.send(ViewerLinkMessage(type: "system-keys", taken: true).frame())
       case let .refused(missing): link.send(ViewerLinkMessage(type: "system-keys", taken: false, missing: missing).frame())
       }
+    }
+    systemKeys.onGesture = { [weak self] owner, gesture in
+      guard let self, let key = owner as? ObjectIdentifier, let link = self.links[key] else { return }
+      guard let data = try? JSONEncoder().encode(gesture) else { return }
+      link.send(ViewerLinkMessage(type: "dock-gesture", message: JSONObject(data)).frame())
     }
   }
 
@@ -116,12 +135,28 @@ public final class HelperViewers: @unchecked Sendable {
         systemKeysAsked(message, from: link)
         return
       }
+      if message.type == "home" {
+        home?.subscribe(key) { [weak link] message in link?.send(message.frame()) }
+        return
+      }
+      if message.type == "open-viewer", let deviceId = message.deviceId {
+        onOpenViewer?(deviceId, message.name ?? deviceId, message.rdp ?? false)
+        return
+      }
+      if message.type == "pair", let deviceId = message.deviceId, !deviceId.isEmpty {
+        onPairStart?(deviceId)
+        return
+      }
+      if message.type == "pair-cancel", let sessionId = message.sessionId {
+        onPairCancel?(sessionId)
+        return
+      }
       if message.type == "allow-system-keys" {
         if let missing = message.missing { onAllowSystemKeys?(missing) }
         return
       }
       if message.type == "open", let deviceId = message.deviceId {
-        open(deviceId, relayOnly: message.relayOnly ?? false, main: message.main ?? true, link: link)
+        open(deviceId, relayOnly: message.relayOnly ?? false, main: message.main ?? true, retrust: message.retrust ?? false, link: link)
         if let bundleId = message.bundleId, let session = linkSession[key].flatMap({ sessions[$0] }) { session.linkBundles[key] = bundleId }
         return
       }
@@ -130,9 +165,13 @@ public final class HelperViewers: @unchecked Sendable {
       case "control":
         if let data = message.message?.data, var control = StreamProtocol.parseControl(data) {
           if routeWindow(control, from: key, in: session, viewer: viewer) { return }
-          // A Mac that allowed this device from now on lets it in on the credential it issued.
-          if case var .hello(hello) = control, hello.unattendedCredential == nil, let kept = credential?(session.peer) {
-            hello.unattendedCredential = kept
+          // A Mac that allowed this device from now on lets it in on the credential it issued, once
+          // it proved it holds the key pinned for it; one trusted again is asked with the digits.
+          if case var .hello(hello) = control {
+            if hello.unattendedCredential == nil, session.identity.trusted, let kept = credential?(session.peer) {
+              hello.unattendedCredential = kept
+            }
+            if session.retrust { hello.confirmCode = true }
             control = .hello(hello)
           }
           viewer.sendControl(control)
@@ -141,7 +180,7 @@ public final class HelperViewers: @unchecked Sendable {
         if let data = message.message?.data, let input = try? JSONDecoder().decode(InputMessage.self, from: data) { viewer.sendInput(input) }
       case "keyframe":
         if let windowId = message.windowId.map(UInt32.init) {
-          if let ssrc = session.ssrcWindow.first(where: { $0.value == windowId })?.key { viewer.requestKeyframe(ssrc: ssrc) }
+          if let stream = session.stream(for: windowId) { viewer.requestKeyframe(ssrc: UInt32(stream.ssrc)) }
         } else {
           viewer.requestKeyframe()
         }
@@ -150,14 +189,47 @@ public final class HelperViewers: @unchecked Sendable {
         let at = message.x.flatMap { x in message.y.map { CGPoint(x: x, y: $0) } }
         popOut(PopOut(deviceId: session.peer, macName: message.name ?? session.peer, bundleId: bundleId,
                       appName: message.appName ?? bundleId, windowId: windowId, at: at), viewer: viewer)
+      // Only the Mac this link views: a viewer never reads another Mac's password.
+      case "unlock-vault-read":
+        let peer = session.peer
+        guard let vault else { return link.send(ViewerLinkMessage(type: "unlock-vault", deviceId: peer).frame()) }
+        vault.read(deviceId: peer) { [weak link] password in
+          link?.send(ViewerLinkMessage(type: "unlock-vault", deviceId: peer, password: password).frame())
+        }
+      case "unlock-vault-save":
+        let peer = session.peer
+        guard let password = message.password, !password.isEmpty else { return }
+        guard let vault else { return link.send(ViewerLinkMessage(type: "unlock-vault-saved", deviceId: peer, saved: false).frame()) }
+        vault.save(deviceId: peer, name: message.name ?? peer, password: password) { [weak link] saved in
+          link?.send(ViewerLinkMessage(type: "unlock-vault-saved", deviceId: peer, saved: saved).frame())
+        }
       case "close": finish(session, reason: "viewer_closed", notifyPeer: true)
       default: break
       }
+    case let .rdp(data):
+      guard let session = linkSession[key].flatMap({ sessions[$0] }), session.mainLinks.contains(key),
+            let viewer = session.viewer, viewer.rdpOpen else { return }
+      let id = Data(data.dropFirst().prefix(4))
+      if data.first == 1, data.count == 5 {
+        guard session.rdpOwner == nil else {
+          link.send(.rdp(Data([5]) + id))
+          return
+        }
+        session.rdpOwner = (key, id)
+      }
+      guard let owner = session.rdpOwner, owner.key == key, owner.id == id else { return }
+      viewer.sendRdp(data)
+      if data.first == 5 { session.rdpOwner = nil }
     case let .clipboard(binary, data):
       linkSession[key].flatMap { sessions[$0] }?.viewer?.sendClipboard(data, binary: binary)
     case let .files(binary, data):
       guard let session = linkSession[key].flatMap({ sessions[$0] }) else { return }
       deliver(session.files.fromLink(key, (binary, data)), in: session)
+    case let .rdpUdp(data):
+      // Only the window whose RDP connection this is, and only while it has one.
+      guard let session = linkSession[key].flatMap({ sessions[$0] }), session.mainLinks.contains(key),
+            let owner = session.rdpOwner, owner.key == key, let viewer = session.viewer else { return }
+      viewer.sendRdpUdp(data)
     case .video, .audio, .windowVideo: break
     }
   }
@@ -194,7 +266,11 @@ public final class HelperViewers: @unchecked Sendable {
       let already = !(session.windowLinks[windowId]?.isEmpty ?? true)
       session.windowLinks[windowId, default: []].insert(key)
       if already {
-        if let ssrc = session.ssrcWindow.first(where: { $0.value == windowId })?.key { viewer.requestKeyframe(ssrc: ssrc) }
+        if let stream = session.stream(for: windowId) {
+          let message = JSONObject(StreamProtocol.encode(ControlMessage.windowStream(stream)))
+          session.links[key]?.send(ViewerLinkMessage(type: "control", message: message).frame())
+          viewer.requestKeyframe(ssrc: UInt32(stream.ssrc))
+        }
         return true
       }
       return false
@@ -202,25 +278,35 @@ public final class HelperViewers: @unchecked Sendable {
       let windowId = UInt32(ref.windowId)
       session.windowLinks[windowId]?.remove(key)
       if session.windowLinks[windowId]?.isEmpty == false { return true }
-      session.windowLinks[windowId] = nil
+      session.forgetWindow(windowId)
       return false
     default: return false
     }
   }
 
-  private func open(_ deviceId: String, relayOnly: Bool, main: Bool, link: FrameSocket) {
+  private func open(_ deviceId: String, relayOnly: Bool, main: Bool, retrust: Bool, link: FrameSocket) {
     let key = ObjectIdentifier(link)
     if let existing = sessions.values.first(where: { $0.peer == deviceId }) {
       existing.links[key] = link
       if main { existing.mainLinks.insert(key) }
       linkSession[key] = existing.id
-      link.send(ViewerLinkMessage(type: "state", state: existing.state).frame())
+      link.send(ViewerLinkMessage(type: "state", state: existing.state, sessionId: existing.id).frame())
+      if main && existing.viewer?.rdpOpen == true { link.send(ViewerLinkMessage(type: "rdp-available").frame()) }
+      if main && existing.viewer?.rdpUdpOpen == true { link.send(ViewerLinkMessage(type: "rdp-udp-open").frame()) }
       // A viewer app joining a running session needs a keyframe to start decoding.
       if main { existing.viewer?.requestKeyframe() }
       if existing.viewer?.controlOpen == true { link.send(ViewerLinkMessage(type: "control-open").frame()) }
+      if let frame = identityFrame(existing) { link.send(frame) }
       return
     }
     let session = Session(id: UUID().uuidString.lowercased(), peer: deviceId, relayOnly: relayOnly)
+    session.retrust = retrust
+    session.identity = SessionIdentityGate(sessionId: session.id, peer: deviceId, role: .viewer, authority: identity,
+                                           queue: queue, send: send)
+    session.identity.onSigned = { [weak self, weak session] in
+      guard let self, let session, let frame = self.identityFrame(session) else { return }
+      for link in session.links.values { link.send(frame) }
+    }
     session.links[key] = link
     if main { session.mainLinks.insert(key) }
     linkSession[key] = session.id
@@ -246,8 +332,15 @@ public final class HelperViewers: @unchecked Sendable {
       guard session.viewer == nil else { return }
       start(session, message)
     case "offer", "answer", "candidate":
-      if let viewer = session.viewer { apply(message, to: viewer, relayOnly: session.relayOnly) } else { session.pending.append(message) }
+      if let viewer = session.viewer { apply(message, to: viewer, in: session) } else { session.pending.append(message) }
     case "close": finish(session, reason: "peer_closed", notifyPeer: false)
+    case "reject" where message.rejectReason == "publisher_app_away":
+      // The Mac's LobeHub is restarting and nobody there signs: open again within the connect deadline.
+      let id = session.id, peer = session.peer
+      queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+        guard let self, self.sessions[id] != nil else { return }
+        self.send(StreamSignal(kind: "open", sessionId: id, targetDeviceId: peer))
+      }
     case "reject": finish(session, reason: message.rejectReason ?? "rejected", notifyPeer: false)
     default: break
     }
@@ -267,15 +360,18 @@ public final class HelperViewers: @unchecked Sendable {
     let relayOnly = session.relayOnly
     log?("stream viewer \(session.id): \(servers.count) ICE server(s)\(message.relayUnavailable == true ? ", no relay" : "")")
     let id = session.id, peer = session.peer
+    let interfaces = StreamInterfaces()
     // Relay only: neither end learns a direct address of the other, so the two can meet only via TURN.
-    viewer.onLocalDescription = { [send] sdp, type in
-      let sdp = relayOnly ? RelayOnly.strip(sdp: sdp) : sdp
-      send(StreamSignal(kind: type == "offer" ? "offer" : "answer", payload: .object(["sdp": .string(sdp), "type": .string(type)]),
-                        sessionId: id, targetDeviceId: peer))
+    let gate = session.identity!
+    viewer.onLocalDescription = { [queue] sdp, type in
+      let sdp = relayOnly ? RelayOnly.strip(sdp: sdp) : interfaces.preferEthernet(sdp: sdp)
+      queue.async { gate.sendDescription(sdp: sdp, type: type) }
     }
-    viewer.onLocalCandidate = { [send] candidate, mid in
+    viewer.onLocalCandidate = { [queue] candidate, mid in
       if relayOnly, !RelayOnly.allows(candidate: candidate) { return }
-      send(StreamSignal(kind: "candidate", payload: .object(["candidate": .string(candidate), "mid": .string(mid)]), sessionId: id, targetDeviceId: peer))
+      let candidate = interfaces.preferEthernet(candidate: candidate)
+      let signal = StreamSignal(kind: "candidate", payload: .object(["candidate": .string(candidate), "mid": .string(mid)]), sessionId: id, targetDeviceId: peer)
+      queue.async { gate.sendCandidate(signal) }
     }
     viewer.onState = { [weak self] state in self?.queue.async { self?.stateChanged(id, state) } }
     viewer.onAccessUnit = { [weak self] received in
@@ -297,11 +393,28 @@ public final class HelperViewers: @unchecked Sendable {
         guard let self else { return }
         // Kept by the app, never shown to the viewer apps.
         if case let .unattendedCredential(issued) = control {
-          if let session = self.sessions[id] { self.onCredential?(session.peer, issued.credential) }
+          if let session = self.sessions[id], session.identity.trusted { self.onCredential?(session.peer, issued.credential) }
           return
         }
+        // Opened to trust a Mac's changed key again, and the person there allowed it right after
+        // comparing the digits (confirm-code, then granted): that key is kept from now on. A grant
+        // without the comparison (a Simulator) trusts nothing.
+        if case let .consent(consent) = control, let session = self.sessions[id] {
+          let compared = session.codeCompared
+          session.codeCompared = consent.state == .confirmCode
+          if consent.state == .granted, compared, session.retrust, let key = session.identity.trustAgain() {
+            self.identity?.trustAgain(peer: session.peer, key: key)
+            if let frame = self.identityFrame(session) { for link in session.links.values { link.send(frame) } }
+          }
+        }
         self.windowControl(id, control)
-        // A window list goes to the app that asked for it; the rest to every app.
+        // Keep the mask on the same links as the video. Late metadata after
+        // window-closed has no subscribers and cannot recreate the route.
+        if case let .windowStream(stream) = control, let session = self.sessions[id] {
+          for key in session.windowLinks[UInt32(stream.windowId)] ?? [] { session.links[key]?.send(frame) }
+          return
+        }
+        // A window list goes to the app that asked for it.
         if case let .windows(list) = control, let session = self.sessions[id] {
           if let asker = session.takeAsker(for: list.launchBundleId) { session.links[asker]?.send(frame) }
           return
@@ -315,17 +428,67 @@ public final class HelperViewers: @unchecked Sendable {
       self?.queue.async { self?.forwardWindow(id, ssrc: ssrc, video) }
     }
     viewer.onControlOpen = { [weak self] in self?.queue.async { self?.forward(id, ViewerLinkMessage(type: "control-open").frame()) } }
-    viewer.onRtt = { [weak self] rtt in self?.queue.async { self?.forward(id, ViewerLinkMessage(type: "stats", rttMs: rtt).frame()) } }
+    viewer.onRtt = { [weak self, weak viewer] rtt in
+      guard let viewer else { return }
+      let pair = viewer.selectedPair
+      let rx = viewer.takeReception()
+      var network = ViewerLinkMessage.Network()
+      network.local = pair?.local
+      if let pair { network.networkType = interfaces[pair.local] }
+      network.remote = pair?.remote
+      network.packets = rx.packets
+      network.gaps = rx.gaps
+      network.nacks = rx.nacks
+      network.dropped = rx.dropped
+      network.peakRiseMs = rx.peakRiseMs
+      var message = ViewerLinkMessage(type: "stats", link: pair?.link.rawValue, rttMs: rtt)
+      message.network = network
+      let frame = message.frame()
+      self?.queue.async { self?.forward(id, frame) }
+    }
     viewer.onClipboard = { [weak self] data, binary in self?.queue.async { self?.forward(id, .clipboard(binary: binary, data: data)) } }
+    viewer.onRdpAvailable = { [weak self] available in
+      self?.queue.async { [weak self] in
+        if !available { self?.sessions[id]?.rdpOwner = nil }
+        self?.forwardMain(id, ViewerLinkMessage(type: available ? "rdp-available" : "rdp-unavailable").frame())
+      }
+    }
+    viewer.onRdp = { [weak self] data in
+      self?.queue.async { [weak self] in
+        guard let session = self?.sessions[id], let owner = session.rdpOwner,
+              data.dropFirst().prefix(4) == owner.id else { return }
+        session.links[owner.key]?.send(.rdp(data))
+        if data.first == 5 { session.rdpOwner = nil }
+      }
+    }
+    viewer.onRdpUdpOpen = { [weak self] in
+      self?.queue.async { self?.forwardMain(id, ViewerLinkMessage(type: "rdp-udp-open").frame()) }
+    }
+    viewer.onRdpUdp = { [weak self] data in
+      self?.queue.async { [weak self] in
+        guard let session = self?.sessions[id], let owner = session.rdpOwner else { return }
+        session.links[owner.key]?.send(.rdpUdp(data))
+      }
+    }
     viewer.onFiles = { [weak self] data, binary in self?.queue.async { self?.filesFromPublisher(id, binary, data) } }
-    for held in session.pending { apply(held, to: viewer, relayOnly: relayOnly) }
+    let held = session.pending
     session.pending = []
+    for message in held where sessions[session.id] != nil { apply(message, to: viewer, in: session) }
     broadcast(session, state: "connecting")
   }
 
-  private func apply(_ message: StreamSignalDelivery, to viewer: ViewerSession, relayOnly: Bool) {
+  private func apply(_ message: StreamSignalDelivery, to viewer: ViewerSession, in session: Session) {
+    let relayOnly = session.relayOnly
     switch message.kind {
     case "offer", "answer":
+      // Only a description the publisher signed with the key pinned for it reaches the PeerConnection.
+      switch session.identity.check(message.payload) {
+      case .invalid: return finish(session, reason: "identity_invalid", notifyPeer: true)
+      case .stoppedSigning: return finish(session, reason: "identity_changed", notifyPeer: true)
+      case .accepted(.changed) where !session.retrust: return finish(session, reason: "identity_changed", notifyPeer: true)
+      case .accepted:
+        if let frame = identityFrame(session) { for link in session.links.values { link.send(frame) } }
+      }
       if let sdp = message.payload?["sdp"]?.string {
         viewer.setRemoteDescription(sdp: relayOnly ? RelayOnly.strip(sdp: sdp) : sdp, type: message.kind)
       }
@@ -368,14 +531,9 @@ public final class HelperViewers: @unchecked Sendable {
     guard let session = sessions[id] else { return }
     switch control {
     case let .windowStream(stream):
-      let ssrc = UInt32(stream.ssrc)
-      if session.ssrcWindow[ssrc] != UInt32(stream.windowId) {
-        session.ssrcWindow[ssrc] = UInt32(stream.windowId)
-        session.viewer?.requestKeyframe(ssrc: ssrc)
-      }
+      if session.receive(stream) { session.viewer?.requestKeyframe(ssrc: UInt32(stream.ssrc)) }
     case let .windowClosed(ref):
-      session.ssrcWindow = session.ssrcWindow.filter { $0.value != UInt32(ref.windowId) }
-      session.windowLinks[UInt32(ref.windowId)] = nil
+      session.forgetWindow(UInt32(ref.windowId))
     case let .appAudio(audio): session.audioBundles[UInt32(audio.ssrc)] = audio.bundleId
     case let .appIconData(icon):
       let png = Data(base64Encoded: icon.png)
@@ -406,13 +564,22 @@ public final class HelperViewers: @unchecked Sendable {
     }
   }
 
+  /// What the viewer apps show of the publisher's identity; nil while none of its offers was checked.
+  private func identityFrame(_ session: Session) -> ViewerLinkFrame? {
+    guard session.identity.active, let identity = session.identity.identity else { return nil }
+    return ViewerLinkMessage(type: "identity", state: identity.status, sessionId: session.id,
+                             pairingCode: session.identity.pairingCode).frame()
+  }
+
   private func forwardMain(_ id: String, _ frame: ViewerLinkFrame) {
     guard let session = sessions[id] else { return }
     for (key, link) in session.links where session.mainLinks.contains(key) { link.send(frame) }
   }
 
   private func forwardWindow(_ id: String, ssrc: UInt32, _ video: ViewerLinkVideo) {
-    guard let session = sessions[id], let windowId = session.ssrcWindow[ssrc], let keys = session.windowLinks[windowId] else { return }
+    guard let session = sessions[id], let stream = session.streams[ssrc] else { return }
+    let windowId = UInt32(stream.windowId)
+    guard let keys = session.windowLinks[windowId] else { return }
     let frame = ViewerLinkFrame.windowVideo(windowId: windowId, video: video)
     for key in keys { session.links[key]?.send(frame) }
   }
@@ -438,7 +605,7 @@ public final class HelperViewers: @unchecked Sendable {
 
   private func broadcast(_ session: Session, state: String, reason: String? = nil) {
     session.state = state
-    let frame = ViewerLinkMessage(type: "state", state: state, reason: reason).frame()
+    let frame = ViewerLinkMessage(type: "state", state: state, reason: reason, sessionId: session.id).frame()
     for link in session.links.values { link.send(frame) }
   }
 
@@ -448,7 +615,7 @@ public final class HelperViewers: @unchecked Sendable {
       systemKeys.release(owner: key)
       return
     }
-    switch systemKeys.want(owner: key, pid: pid) {
+    switch systemKeys.want(owner: key, pid: pid, gestures: message.gestures ?? false) {
     case .taken: link.send(ViewerLinkMessage(type: "system-keys", taken: true).frame())
     case let .refused(missing): link.send(ViewerLinkMessage(type: "system-keys", taken: false, missing: missing).frame())
     }
@@ -456,9 +623,14 @@ public final class HelperViewers: @unchecked Sendable {
 
   private func detach(_ key: ObjectIdentifier) {
     links[key] = nil
+    home?.unsubscribe(key)
     systemKeys.release(owner: key)
     guard let id = linkSession.removeValue(forKey: key), let session = sessions[id] else { return }
     session.links[key] = nil
+    if let owner = session.rdpOwner, owner.key == key {
+      session.viewer?.sendRdp(Data([5]) + owner.id)
+      session.rdpOwner = nil
+    }
     session.mainLinks.remove(key)
     session.linkBundles[key] = nil
     deliver(session.files.linkClosed(key), in: session)
@@ -469,8 +641,12 @@ public final class HelperViewers: @unchecked Sendable {
     // Windows only this link had open stop streaming.
     for (windowId, keys) in session.windowLinks where keys.contains(key) {
       let rest = keys.subtracting([key])
-      session.windowLinks[windowId] = rest.isEmpty ? nil : rest
-      if rest.isEmpty { session.viewer?.sendControl(.closeWindow(.init(windowId: Int(windowId)))) }
+      if rest.isEmpty {
+        session.forgetWindow(windowId)
+        session.viewer?.sendControl(.closeWindow(.init(windowId: Int(windowId))))
+      } else {
+        session.windowLinks[windowId] = rest
+      }
     }
   }
 

@@ -1,0 +1,133 @@
+#include <napi.h>
+
+#include <functional>
+
+#include "DeviceKey.h"
+
+using device_key::Bytes;
+using device_key::Result;
+
+namespace {
+
+enum class Returns { kNothing, kBytes, kText };
+
+class Worker : public Napi::AsyncWorker {
+ public:
+  Worker(Napi::Env env, Returns returns, std::function<Result()> work)
+      : Napi::AsyncWorker(env),
+        deferred_(Napi::Promise::Deferred::New(env)),
+        returns_(returns),
+        work_(std::move(work)) {}
+
+  static Napi::Value Run(Napi::Env env, Returns returns, std::function<Result()> work) {
+    auto *worker = new Worker(env, returns, std::move(work));
+    Napi::Promise promise = worker->deferred_.Promise();
+    worker->Queue();
+    return promise;
+  }
+
+  void Execute() override { result_ = work_(); }
+
+  void OnOK() override {
+    Napi::Env env = Env();
+    Napi::HandleScope scope(env);
+    if (!result_.code.empty()) {
+      Napi::Error error = Napi::Error::New(env, result_.message);
+      error.Set("code", Napi::String::New(env, result_.code));
+      deferred_.Reject(error.Value());
+      return;
+    }
+    const Bytes &data = result_.data;
+    switch (returns_) {
+      case Returns::kNothing:
+        deferred_.Resolve(env.Undefined());
+        return;
+      case Returns::kBytes:
+        deferred_.Resolve(Napi::Buffer<uint8_t>::Copy(env, data.data(), data.size()));
+        return;
+      case Returns::kText:
+        deferred_.Resolve(
+            Napi::String::New(env, reinterpret_cast<const char *>(data.data()), data.size()));
+        return;
+    }
+  }
+
+ private:
+  Napi::Promise::Deferred deferred_;
+  Returns returns_;
+  std::function<Result()> work_;
+  Result result_;
+};
+
+std::string Text(const Napi::CallbackInfo &info, size_t index) {
+  return info[index].As<Napi::String>().Utf8Value();
+}
+
+// The wrapper's types are the contract; this only keeps a wrong call from crashing the app.
+bool Check(const Napi::CallbackInfo &info, size_t strings, bool digest = false) {
+  bool valid = info.Length() >= strings + (digest ? 1 : 0);
+  for (size_t i = 0; valid && i < strings; i++) valid = info[i].IsString();
+  if (valid && digest)
+    valid = info[strings].IsTypedArray() &&
+            info[strings].As<Napi::TypedArray>().TypedArrayType() == napi_uint8_array &&
+            info[strings].As<Napi::TypedArray>().ByteLength() == 32;
+  if (!valid) Napi::TypeError::New(info.Env(), "Invalid arguments").ThrowAsJavaScriptException();
+  return valid;
+}
+
+Napi::Value CreateKey(const Napi::CallbackInfo &info) {
+  if (!Check(info, 2)) return info.Env().Undefined();
+  return Worker::Run(info.Env(), Returns::kBytes, [backend = Text(info, 0), id = Text(info, 1)] {
+    return device_key::CreateKey(backend, id);
+  });
+}
+
+Napi::Value SignDigest(const Napi::CallbackInfo &info) {
+  if (!Check(info, 2, true)) return info.Env().Undefined();
+  auto array = info[2].As<Napi::Uint8Array>();
+  return Worker::Run(info.Env(), Returns::kBytes,
+                     [backend = Text(info, 0), id = Text(info, 1),
+                      digest = Bytes(array.Data(), array.Data() + array.ByteLength())] {
+                       return device_key::SignDigest(backend, id, digest);
+                     });
+}
+
+Napi::Value DeleteKey(const Napi::CallbackInfo &info) {
+  if (!Check(info, 2)) return info.Env().Undefined();
+  return Worker::Run(info.Env(), Returns::kNothing, [backend = Text(info, 0), id = Text(info, 1)] {
+    return device_key::DeleteKey(backend, id);
+  });
+}
+
+Napi::Value ReadSecret(const Napi::CallbackInfo &info) {
+  if (!Check(info, 1)) return info.Env().Undefined();
+  return Worker::Run(info.Env(), Returns::kText,
+                     [id = Text(info, 0)] { return device_key::ReadSecret(id); });
+}
+
+Napi::Value WriteSecret(const Napi::CallbackInfo &info) {
+  if (!Check(info, 2)) return info.Env().Undefined();
+  return Worker::Run(info.Env(), Returns::kNothing, [id = Text(info, 0), secret = Text(info, 1)] {
+    return device_key::WriteSecret(id, secret);
+  });
+}
+
+Napi::Value DeleteSecret(const Napi::CallbackInfo &info) {
+  if (!Check(info, 1)) return info.Env().Undefined();
+  return Worker::Run(info.Env(), Returns::kNothing,
+                     [id = Text(info, 0)] { return device_key::DeleteSecret(id); });
+}
+
+Napi::Object Init(Napi::Env env, Napi::Object exports) {
+  exports.Set("createKey", Napi::Function::New(env, CreateKey));
+  exports.Set("signDigest", Napi::Function::New(env, SignDigest));
+  exports.Set("deleteKey", Napi::Function::New(env, DeleteKey));
+  exports.Set("readSecret", Napi::Function::New(env, ReadSecret));
+  exports.Set("writeSecret", Napi::Function::New(env, WriteSecret));
+  exports.Set("deleteSecret", Napi::Function::New(env, DeleteSecret));
+  return exports;
+}
+
+}  // namespace
+
+NODE_API_MODULE(lobehub_device_key, Init)

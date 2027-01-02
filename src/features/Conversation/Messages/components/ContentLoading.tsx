@@ -1,5 +1,6 @@
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
-import { Flexbox, Spin } from '@lobehub/ui';
+import { Flexbox, Spin, textStyles } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,6 +9,7 @@ import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
 import { type OperationType, type StreamRetryMetadata } from '@/store/chat/slices/operation/types';
 import { elapsedTimeStyles, shinyTextStyles } from '@/styles/loading';
+import { sx } from '@/styles/sx';
 
 import { resolveOperationActivity } from '../../utils/operationActivity';
 import { useShowBackgroundRunHint } from '../Contexts/BackgroundRunHintContext';
@@ -27,6 +29,12 @@ const DEDICATED_OPERATION_LABELS = new Set<OperationType>([
 ]);
 
 interface ContentLoadingProps {
+  /**
+   * Show plain dots instead of "running on the server, you can leave". The hint
+   * is for a run with nothing on screen yet; below finished steps it only adds
+   * one more timer.
+   */
+  hideBackgroundRunHint?: boolean;
   id: string;
   /**
    * Anchor the elapsed-time counter to this timestamp instead of the operation's
@@ -38,10 +46,13 @@ interface ContentLoadingProps {
   startTime?: number;
 }
 
-const ContentLoading = memo<ContentLoadingProps>(({ id, startTime: startTimeOverride }) => {
+const ContentLoading = memo<ContentLoadingProps>((props) => {
+  const { hideBackgroundRunHint, id, startTime: startTimeOverride } = props;
   const { t } = useTranslation('chat');
   const runningOp = useChatStore(operationSelectors.getDeepestRunningOperationByMessage(id));
-  const showBackgroundRunHint = useShowBackgroundRunHint();
+  // `ModelWaitNotice` says more, at the end of the answer.
+  const isModelWaitShown = useChatStore(operationSelectors.isRunKeptWaitingByModel(id));
+  const showBackgroundRunHint = useShowBackgroundRunHint() && !hideBackgroundRunHint;
 
   const startTime =
     startTimeOverride !== undefined && Number.isFinite(startTimeOverride)
@@ -117,7 +128,7 @@ const ContentLoading = memo<ContentLoadingProps>(({ id, startTime: startTimeOver
       return t('operation.execHeterogeneousAgent', { name: getHeterogeneousAgentName() });
     }
 
-    // Surfaces that turned the hint off fall back to the plain dot loader.
+    // Without the hint, fall back to the plain dot loader.
     if (operationType === 'execServerAgentRuntime' && !showBackgroundRunHint) return undefined;
 
     if (DEDICATED_OPERATION_LABELS.has(operationType)) {
@@ -136,12 +147,12 @@ const ContentLoading = memo<ContentLoadingProps>(({ id, startTime: startTimeOver
   const streamRetryLabel = getStreamRetryLabel();
   const operationLabel = streamRetryLabel ?? getOperationLabel();
   const operationLabelClassName = streamRetryLabel
-    ? shinyTextStyles.errorText
-    : shinyTextStyles.shinyText;
+    ? stylex.props(shinyTextStyles.errorText).className
+    : sx(shinyTextStyles.shinyText, textStyles.shiny).className;
 
   const showElapsedTime = elapsedSeconds >= ELAPSED_TIME_THRESHOLD / 1000;
 
-  if (!runningOp) return null;
+  if (!runningOp || isModelWaitShown) return null;
 
   if (operationType && NO_NEED_SHOW_DOT_OP_TYPES.has(operationType)) return null;
 
@@ -149,7 +160,9 @@ const ContentLoading = memo<ContentLoadingProps>(({ id, startTime: startTimeOver
     return (
       <Flexbox horizontal align={'center'} gap={8}>
         <Spin size="small" variant="network" />
-        <span className={shinyTextStyles.shinyText}>{t('operation.contextCompression')}</span>
+        <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>
+          {t('operation.contextCompression')}
+        </span>
       </Flexbox>
     );
   }
@@ -159,7 +172,7 @@ const ContentLoading = memo<ContentLoadingProps>(({ id, startTime: startTimeOver
       <Flexbox horizontal align={'center'} gap={4}>
         <span className={operationLabelClassName}>{operationLabel}...</span>
         {showElapsedTime && (
-          <span className={elapsedTimeStyles.elapsedTime}>({elapsedSeconds}s)</span>
+          <span {...stylex.props(elapsedTimeStyles.elapsedTime)}>({elapsedSeconds}s)</span>
         )}
       </Flexbox>
     );

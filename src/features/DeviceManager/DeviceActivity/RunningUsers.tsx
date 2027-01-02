@@ -1,7 +1,9 @@
 'use client';
 
 import type { DeviceEnroller } from '@lobechat/types';
-import { createStaticStyles, cssVar, Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
+import { Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { TriangleAlertIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,25 +19,25 @@ const REFRESH_INTERVAL_MS = 15_000;
 /** Past this the stack turns into a smudge; the rest are counted instead. */
 const MAX_STACKED = 4;
 
-const styles = createStaticStyles(({ css }) => ({
-  overflowCount: css`
-    flex: none;
-    margin-inline-start: 4px;
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  stack: css`
-    /* Overlap the stack so N members read as one cluster, not a toolbar. */
-    > *:not(:first-child) {
-      margin-inline-start: -6px;
-    }
-  `,
+const styles = stylex.create({
+  overflowCount: {
+    flex: 'none',
+    // The stack's overlap reaches the count too, which never comes first.
+    marginInlineStart: { 'default': '4px', ':not(:first-child)': '-6px' },
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
+  // Declares nothing itself: the overlap sits on its children (`:not(:first-child)`),
+  // since StyleX cannot style an element's children from the parent.
+  stack: {},
   // Ring in the card's own background so overlapping avatars stay separable.
-  stacked: css`
-    flex: none;
-    box-shadow: 0 0 0 2px ${cssVar.colorBgContainer};
-  `,
-}));
+  stacked: {
+    flex: 'none',
+    // Overlap the stack so N members read as one cluster, not a toolbar.
+    marginInlineStart: { 'default': null, ':not(:first-child)': '-6px' },
+    boxShadow: `0 0 0 2px ${cssVar.colorBgContainer}`,
+  },
+});
 
 const userName = (user: DeviceEnroller) => user.fullName || user.username || '';
 
@@ -128,11 +130,16 @@ export const DeviceRunningSummaryValue = memo<{ deviceId: string; online?: boole
         <Text fontSize={13} style={{ flex: 'none' }}>
           {summary.count}
         </Text>
-        <Flexbox horizontal align={'center'} className={styles.stack}>
+        <Flexbox horizontal align={'center'} className={stylex.props(styles.stack).className}>
           {shown.map((user) => (
-            <RunUserAvatar className={styles.stacked} key={user.userId} size={18} user={user} />
+            <RunUserAvatar
+              className={stylex.props(styles.stacked).className}
+              key={user.userId}
+              size={18}
+              user={user}
+            />
           ))}
-          {overflow > 0 && <span className={styles.overflowCount}>+{overflow}</span>}
+          {overflow > 0 && <span {...stylex.props(styles.overflowCount)}>+{overflow}</span>}
         </Flexbox>
       </Flexbox>
     );

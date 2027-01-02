@@ -10,7 +10,7 @@ export const CredsManifest: BuiltinToolManifest = {
   api: [
     {
       description:
-        'Check whether a saved environment credential can be used on the selected managed cloud computer. Reads only metadata and returns a reference for approval. Use this alone for availability questions.',
+        "Check whether a saved credential can be used on the selected cloud computer or the user's own connected remote device. Reads only metadata and returns a reference for approval. Use this alone for availability questions.",
       name: CredsApiName.checkDeviceCredential,
       parameters: {
         additionalProperties: false,
@@ -21,7 +21,7 @@ export const CredsManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Allow commands in this run to use one credential on the selected managed cloud computer. Pass the exact reference from checkDeviceCredential. The user is asked to approve unless their approval settings already allow it. Approval does not run a command.',
+        "Allow commands in this run to use one credential on the selected cloud computer or the user's own connected remote device. Pass the exact reference from checkDeviceCredential. The user is asked to approve unless their approval settings already allow it. Approval does not run a command.",
       // `required`, not `always`: the grant follows the user's approval mode, so
       // an auto-approve run is not parked on a card. The server tool decides which
       // unattended runs it covers; being let through by the gate is not enough.

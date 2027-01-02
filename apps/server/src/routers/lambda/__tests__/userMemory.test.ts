@@ -24,6 +24,7 @@ const mockListStories = vi.fn();
 const mockListPersonaVersions = vi.fn();
 const mockResetMemoryExtractStatus = vi.fn();
 const mockRestorePersonaVersion = vi.fn();
+const mockSavePersona = vi.fn();
 const { mockTriggerProcessUsers } = vi.hoisted(() => ({
   mockTriggerProcessUsers: vi.fn(),
 }));
@@ -93,6 +94,7 @@ vi.mock('@/server/services/memory/userMemory/persona/document', () => ({
       ensureBackingDocument: mockEnsureBackingDocument,
       listVersions: mockListPersonaVersions,
       restoreVersion: mockRestorePersonaVersion,
+      savePersona: mockSavePersona,
     };
   }),
 }));
@@ -466,6 +468,92 @@ describe('userMemoryRouter.deletePersona', () => {
     mockDeletePersona.mockRejectedValueOnce(new Error('delete failed'));
     await expect(createCaller().deletePersona()).rejects.toThrow('delete failed');
     expect(mockDeleteAll).not.toHaveBeenCalled();
+  });
+});
+
+describe('userMemoryRouter.updatePersona', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('saves persona content and summary as a manual user edit', async () => {
+    mockSavePersona.mockResolvedValue({
+      backingDocumentId: 'doc_persona_1',
+      document: { persona: '# Updated', tagline: 'Staff Engineer', version: 2 },
+      historyId: 'hist_1',
+    });
+
+    await expect(
+      createCaller().updatePersona({
+        content: '# Updated',
+        operationId: 'op_123',
+        summary: 'Staff Engineer',
+      }),
+    ).resolves.toEqual({
+      content: '# Updated',
+      documentId: 'doc_persona_1',
+      historyId: 'hist_1',
+      summary: 'Staff Engineer',
+      version: 2,
+    });
+
+    expect(mockSavePersona).toHaveBeenCalledWith({
+      editedBy: 'user',
+      operationId: 'op_123',
+      persona: '# Updated',
+      saveSource: 'manual',
+      tagline: 'Staff Engineer',
+    });
+  });
+
+  it('reuses existing persona content when updating summary only', async () => {
+    mockGetLatestPersonaDocument.mockResolvedValue({
+      documentId: 'doc_persona_1',
+      persona: 'Existing body',
+      tagline: 'Old summary',
+      version: 1,
+    });
+    mockSavePersona.mockResolvedValue({
+      backingDocumentId: 'doc_persona_1',
+      document: { persona: 'Existing body', tagline: 'New summary', version: 2 },
+    });
+
+    await expect(createCaller().updatePersona({ summary: 'New summary' })).resolves.toEqual({
+      content: 'Existing body',
+      documentId: 'doc_persona_1',
+      historyId: null,
+      summary: 'New summary',
+      version: 2,
+    });
+
+    expect(mockSavePersona).toHaveBeenCalledWith({
+      editedBy: 'user',
+      operationId: undefined,
+      persona: 'Existing body',
+      saveSource: 'manual',
+      tagline: 'New summary',
+    });
+  });
+
+  it('throws NOT_FOUND when updating summary only and no persona exists', async () => {
+    mockGetLatestPersonaDocument.mockResolvedValue(undefined);
+
+    await expect(createCaller().updatePersona({ summary: 'New summary' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(mockSavePersona).not.toHaveBeenCalled();
+  });
+
+  it('rejects empty update payload', async () => {
+    await expect(createCaller().updatePersona({})).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
+    expect(mockSavePersona).not.toHaveBeenCalled();
+  });
+
+  it('rejects workspace scope before updating personal persona', async () => {
+    await expect(
+      createCaller({ workspaceId: 'workspace-1' }).updatePersona({ content: 'Blocked' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mockSavePersona).not.toHaveBeenCalled();
   });
 });
 

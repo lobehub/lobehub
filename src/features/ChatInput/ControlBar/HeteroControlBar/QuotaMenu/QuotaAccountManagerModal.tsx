@@ -127,7 +127,7 @@ const accountName = (a: Account) => a.label || a.email || a.externalAccountId;
 /** Keeps one account's newest readings in sync while its row is listed. */
 const AccountReadingsSync = memo<{ accountId: string }>(({ accountId }) => {
   const useFetchQuotaReadings = useAgentQuotaStore((s) => s.useFetchQuotaReadings);
-  useFetchQuotaReadings(accountId);
+  useFetchQuotaReadings(accountId, { live: false });
   return null;
 });
 

@@ -42,7 +42,7 @@ describe('ChatInput store actions', () => {
     expect(store.getState().rightActions).toEqual([]);
   });
 
-  it('clears the autocomplete breaker when dismissing its error', () => {
+  it('keeps autocomplete paused when its notice is closed', () => {
     const store = createStore();
 
     store.getState().pauseInputCompletion({ message: 'InsufficientBudgetForModel' });
@@ -51,9 +51,12 @@ describe('ChatInput store actions', () => {
 
     store.getState().dismissInputCompletionError();
 
-    expect(store.getState().inputCompletionError).toBeUndefined();
-    expect(selectors.inputCompletionPaused(store.getState())).toBe(false);
+    expect(selectors.inputCompletionPaused(store.getState())).toBe(true);
     expect(selectors.inputCompletionErrorVisible(store.getState())).toBeUndefined();
+
+    store.getState().clearInputCompletionError();
+
+    expect(selectors.inputCompletionPaused(store.getState())).toBe(false);
   });
 
   it('records non-empty sent input in local history before the editor is cleared', () => {

@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { resolveCodexLoginNotice } from './codexLoginNotice';
 
-const account = { email: 'a@b.c', expired: false, id: 'acc-1', planTier: 'plus' };
+const account = {
+  email: 'a@b.c',
+  expired: false,
+  externalAccountId: 'chatgpt-1',
+  id: 'acc-1',
+  planTier: 'plus',
+};
 const expired = { ...account, expired: true };
 
 describe('resolveCodexLoginNotice', () => {

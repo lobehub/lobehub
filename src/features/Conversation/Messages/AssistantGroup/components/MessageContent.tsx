@@ -1,7 +1,7 @@
 import { deserializeParts } from '@lobechat/utils';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { memo } from 'react';
+import { memo, use } from 'react';
 
 import { LOADING_FLAT } from '@/const/message';
 import MarkdownMessage from '@/features/Conversation/Markdown';
@@ -14,6 +14,7 @@ import { RichContentRenderer } from '@/features/Conversation/Messages/components
 
 import { dataSelectors, messageStateSelectors, useConversationStore } from '../../../store';
 import { normalizeThinkTags, processWithArtifact } from '../../../utils/markdown';
+import { MessageAggregationContext } from '../../Contexts/MessageAggregationContext';
 import { useMarkdown } from '../useMarkdown';
 
 const styles = stylex.create({ pWithTool: { color: cssVar.colorTextTertiary } });
@@ -57,17 +58,28 @@ const MessageContent = memo<MessageContentProps>(
       messageStateSelectors.isAssistantGroupItemGenerating(id),
     );
 
+    // Steps after the first one follow visible work, so the user already knows
+    // the agent is running.
+    const groupId = use(MessageAggregationContext)?.assistantGroupId;
+    const loading = (
+      <ContentLoading
+        hideBackgroundRunHint={groupId !== undefined && groupId !== id}
+        id={id}
+        startTime={createdAt}
+      />
+    );
+
     const message = normalizeThinkTags(processWithArtifact(content ?? ''));
     // Once a tool call exists below this block's text, the text is already
     // finalized — skip the streaming/fade-in animation so settled content above
     // a tool doesn't keep re-animating.
     const { drawer, markdownProps } = useMarkdown(id, disableStreaming || hasTools, content);
 
-    if (!content && !hasTools) return <ContentLoading id={id} startTime={createdAt} />;
+    if (!content && !hasTools) return loading;
 
     if (content === LOADING_FLAT) {
       if (hasTools) return null;
-      return <ContentLoading id={id} startTime={createdAt} />;
+      return loading;
     }
 
     const noReplyReason = resolveNoReplyReason({

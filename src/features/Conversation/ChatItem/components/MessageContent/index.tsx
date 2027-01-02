@@ -10,24 +10,16 @@ import { dataSelectors, useConversationStore } from '@/features/Conversation/sto
 import { openEditorModal } from '@/features/EditorModal';
 import { usePermission } from '@/hooks/usePermission';
 import { useDensity } from '@/styles/density';
-import { densityTokens } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
 import { type ChatItemProps } from '../../type';
+import { bubbleStyles } from './bubbleStyles';
 import { useEditConfirmation } from './useEditConfirmation';
+import { useSingleLine } from './useSingleLine';
 
 export const MSG_CONTENT_CLASSNAME = 'msg_content_flag';
 
 const styles = stylex.create({
-  bubble: {
-    paddingBlock: '8px',
-    paddingInline: densityTokens['--lobe-density-content-gap'],
-    borderRadius: cssVar.borderRadiusLG,
-    backgroundColor: cssVar.colorFillTertiary,
-  },
-  bubbleCompact: {
-    paddingBlock: '6px',
-  },
   disabled: {
     userSelect: 'none',
     color: cssVar.colorTextSecondary,
@@ -66,6 +58,9 @@ const MessageContent = memo<MessageContentProps>(
     const toggleMessageEditing = useConversationStore((s) => s.toggleMessageEditing);
     const printMode = usePrintMode();
     const { compact } = useDensity();
+    const isBubble = variant === 'bubble';
+    const contentRef = useRef<HTMLDivElement>(null);
+    useSingleLine(contentRef, isBubble);
 
     const editorData = useConversationStore(
       (s) => dataSelectors.getDisplayMessageById(id)(s)?.editorData,
@@ -116,10 +111,11 @@ const MessageContent = memo<MessageContentProps>(
     return (
       <Flexbox
         gap={compact ? 12 : 16}
+        ref={contentRef}
         {...sx(
           styles.message,
-          variant === 'bubble' && styles.bubble,
-          variant === 'bubble' && compact && styles.bubbleCompact,
+          isBubble && bubbleStyles.bubble,
+          isBubble && compact && bubbleStyles.compact,
           disabled && styles.disabled,
           [MSG_CONTENT_CLASSNAME, className].filter(Boolean).join(' '),
         )}

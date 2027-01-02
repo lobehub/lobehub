@@ -788,16 +788,6 @@ describe('AgentDocumentModel', () => {
       ]);
     });
 
-    it('should preserve policyLoad when copying a document', async () => {
-      const created = await agentDocumentModel.create(agentId, 'always-doc.md', 'content', {
-        policyLoad: PolicyLoad.ALWAYS,
-      });
-
-      const copied = await agentDocumentModel.copy(created.id, 'Always Copy');
-
-      expect(copied?.policyLoad).toBe(PolicyLoad.ALWAYS);
-    });
-
     // Copy scenarios (incl. the T-775 empty-parse-shell regression) moved to
     // the focused `agentDocument.copy.test.ts` per the source-layout 800-line
     // rule (Codex P2 on #20914).

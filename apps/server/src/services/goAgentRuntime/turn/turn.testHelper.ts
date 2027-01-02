@@ -13,7 +13,7 @@ import {
 import { vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
+import { type HostStores, hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
 
 import type { SignalInit, TurnServices } from './services';
 
@@ -25,7 +25,11 @@ export const answer = (
 ) => create(SignalResponseSchema, { ...values, status });
 
 /** A Go engine that gives every signal the same answer. */
-export const fakeTurn = (db: LobeChatDatabase, status?: SignalStatus) => ({
+export const fakeTurn = (
+  db: LobeChatDatabase,
+  status?: SignalStatus,
+  stores: HostStores = hostStores(memoryStore()),
+) => ({
   db,
   estimate: vi.fn<TurnServices['estimate']>(async () => create(EstimateContextResponseSchema, {})),
   purge: vi.fn(async () => {}),
@@ -35,7 +39,7 @@ export const fakeTurn = (db: LobeChatDatabase, status?: SignalStatus) => ({
   })),
   report: vi.fn<TurnServices['report']>(async () => {}),
   signal: vi.fn<TurnServices['signal']>(async () => answer(status)),
-  store: memoryStore(),
+  stores,
   view: vi.fn(async (): Promise<GetViewResponse> => create(GetViewResponseSchema, {})),
 });
 export type FakeTurn = ReturnType<typeof fakeTurn>;

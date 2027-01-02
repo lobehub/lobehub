@@ -104,18 +104,48 @@ It takes the options above; without `-capture` nothing is sent, and `-pictures o
 is refused. `-payloads
 calls.jsonl` also writes the requests as input for `render-request`.
 
+`-fresh` starts every turn like one whose first request LobeHub Server leaves to
+the engine (`engineBuildsFirstRequest`), and marks the results with `"fresh":
+true`. The first request is made from the materials with and without it. With it:
+
+- `context.fresh` is set. To ask the host again before the first request is a
+  `mismatch`, unless a decision, a message or a summary comes before it. Before
+  later requests the engine does ask, and hears that nothing changed.
+- When a snapshot in `snapshots` names more than 200 documents and is not marked
+  `injectedSourcesOnly`, the documents that the turn could read all the time are
+  dropped from its sources. `warnings` then has `long snapshots`.
+- When history is left out, `warnings` has `context replay invalidated`, with the
+  number of messages and the kinds of the sources.
+
+The requests, and what the turn stores, have to be the same with and without
+`-fresh`. The recordings of the tests are compared both ways. None of them has a
+long snapshot or loses history, so `fresh_test.go` has turns that do.
+
+All of this runs in a replay as in production. The engine only leaves it out when
+it estimates the size of a context (`trial` in the code), which starts no turn.
+Such an estimate is never fresh, and `estimate_test.go` tests it.
+
+A recording cannot show these parts of that path. Tests do:
+
+| Part                                                                                                            | Tests                                                                                                         |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| What LobeHub Server collects and hands over, and when it still builds the request                               | `again.integration.test.ts`, `snapshots.test.ts` and `viewable.test.ts` in `goAgentRuntime/start`, in Test CI |
+| Which documents the host finds unused. Only the database of that time knows; the replay takes all it could read | `internalCalls.test.ts` in Test CI                                                                            |
+| Which snapshot counts when both engines have one. The replay has all of them where the engine keeps its own     | `sources_test.go` of the engine, and `history` and `longTopic` of the comparison below                        |
+| Both engines, a real worker and database                                                                        | the comparison below, in `Go Engine Comparison`                                                               |
+
 One line of input is one turn. `cmd/replay-turn/testdata/turn.jsonl` is a small
 example. Fields that are not listed are refused, and so are credentials.
 
-| Field                                             | Required                   | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `v`, `op`                                         | yes                        | `1`, and the operation; it is also the turn's ID                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `commit`, `version`, `env`, `assets`, `modelsDev` | no                         | Passed on to the conversion, as for `render-request`. `env.TOOL_NAME_MAX_LENGTH` also counts for the engine                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `start`                                           | yes                        | `StartRequest` in protobuf JSON, without credentials. Fields that end in `Json` may hold plain JSON instead of text. `context.firstMessagesJson` is not used; when the first request differs from it, that is a warning. Tools that the history had activated come in `context.materialsJson.activatedStepTools`, each with `id`, `activatedAtStep`, `source` and `afterToolCallId`; without it they count as not activated. A conversation with a message that is not stored, such as the instruction to a member of a group, also has `context.materialsJson.storedMessages`: its rows as the database would give them now. Without it the replay puts them together from the messages that have an `id` |
-| `snapshots`                                       | for answers in the history | Context snapshots by message ID. `null` says that there is none; an answer that is not mentioned counts as missing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `iterations`                                      | yes                        | One entry for each step that asks a model                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `toolResults`                                     | with `start.cause`         | Results of calls that the history already holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `interrupted`                                     | no                         | `true` when the recording ends before the turn did                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Field                                             | Required                   | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `v`, `op`                                         | yes                        | `1`, and the operation; it is also the turn's ID                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `commit`, `version`, `env`, `assets`, `modelsDev` | no                         | Passed on to the conversion, as for `render-request`. `env.TOOL_NAME_MAX_LENGTH` also counts for the engine                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `start`                                           | yes                        | `StartRequest` in protobuf JSON, without credentials. Fields that end in `Json` may hold plain JSON instead of text. `context.firstMessagesJson` is not sent: the engine builds the first request from the materials, and a difference from this is a warning. See `-fresh` for a turn whose first request is left to Go. Tools that the history had activated come in `context.materialsJson.activatedStepTools`, each with `id`, `activatedAtStep`, `source` and `afterToolCallId`; without it they count as not activated. A conversation with a message that is not stored, such as the instruction to a member of a group, also has `context.materialsJson.storedMessages`: its rows as the database would give them now. Without it the replay puts them together from the messages that have an `id` |
+| `snapshots`                                       | for answers in the history | Context snapshots by message ID. `null` says that there is none; an answer that is not mentioned counts as missing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `iterations`                                      | yes                        | One entry for each step that asks a model                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `toolResults`                                     | with `start.cause`         | Results of calls that the history already holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `interrupted`                                     | no                         | `true` when the recording ends before the turn did                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 An iteration:
 
@@ -152,8 +182,8 @@ An iteration:
   again after `toolInput`, a second entry holds what it said then. A call that the engine
   answers itself, for example after a refusal, needs no `success`; its
   `content` is compared.
-- Leave `lookup` and `live` out of the materials: nobody answers `look_again`
-  here. What a request told of the sandbox can be in `input`, or as `sandbox` in
+- Leave `lookup` and `live` out of the materials: without `-fresh` nobody answers
+  `look_again` here. What a request told of the sandbox can be in `input`, or as `sandbox` in
   the materials and in `contextChanges`. So can other facts that changed without
   a call.
 - Large values can be `{"blob": "<sha256>"}` for the text of a file in `-blobs`,
@@ -196,8 +226,8 @@ stored. The test reads packed and plain files.
 How responses are read is compared the same way, with recorded answers instead
 of a network.
 
-After a change of the TypeScript runtime, run everything above again. This is not
-part of CI. The recorders load the sources beside them, so install the
+After a change of the TypeScript runtime, run everything above again. CI does not
+record. The recorders load the sources beside them, so install the
 dependencies of LobeHub first. Use Node 26.13.1: others read a little more or
 less of a broken answer of Bedrock.
 
@@ -211,12 +241,19 @@ It also writes what is built into the services: the model catalog, the error
 patterns and the fixed texts. Commit these with the new recordings.
 
 Both engines on the same conversations, with real Go processes, are compared by
-these tests of LobeHub Server:
+these tests of LobeHub Server. Go plays each conversation twice: LobeHub Server
+builds the first request of a turn, and Go builds it. All three have to ask the
+vendor the same, byte for byte:
 
 ```sh
 DATABASE_TEST_URL=postgresql://postgres:postgres@localhost:5432/postgres \
   AGENT_RUNTIME_INTEROP_REDIS_URL=redis://localhost:6379/9 TEST_SERVER_DB=1 \
-  npx vitest run --maxWorkers=1 apps/server/src/services/goAgentRuntime/start/parity.integration.test.ts \
-  apps/server/src/services/goAgentRuntime/start/flow.integration.test.ts \
-  apps/server/src/services/goAgentRuntime/turn/worker.integration.test.ts
+  npx vitest run --maxWorkers=1 \
+  apps/server/src/services/goAgentRuntime/start/{parity,flow,history,sources,switching,relay,longTopic}.integration.test.ts
 ```
+
+They take about an hour. `AGENT_RUNTIME_INTEROP_SHARE=2/6` runs one of six shares,
+each of which needs a database and a Redis of its own. CI runs them that way in
+`go-engine-comparison.yml`. It does not run
+`apps/server/src/services/goAgentRuntime/turn/worker.integration.test.ts`, which
+plays Go alone and starts like them.

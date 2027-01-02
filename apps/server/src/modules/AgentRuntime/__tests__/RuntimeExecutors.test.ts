@@ -133,12 +133,12 @@ vi.mock('@lobechat/model-runtime', async () => {
     ...refusal,
     // The executor resolves extend params via this helper; an empty result keeps
     // the runtime payload unchanged, matching this suite's pre-existing behavior.
-    applyModelExtendParams: vi.fn(function () {
-      return {};
-    }),
+    applyModelExtendParams: vi.fn(() => ({})),
     resolveEffectiveReasoningChatConfig,
     cacheTTLToSeconds,
     consumeStreamUntilDone: vi.fn().mockResolvedValue(undefined),
+    // Every call that has an id looks here to see whether its answer comes all at once.
+    disableStreamModels: new Set(['o1-pro']),
     // `llmErrorClassification.ts` reads these at module-load time. Keep the
     // terminal media-timeout transport contract available to the executor test below.
     ERROR_CODE_SPECS: errorCodeSpecs,
@@ -3849,10 +3849,9 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     it('should skip message creation when skipCreateToolMessage is true', async () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
-      mockMessageModel.query.mockResolvedValueOnce([
-        { id: 'existing-tool-1', role: 'tool', tool_call_id: 'tool-call-1' },
-        { id: 'existing-tool-2', role: 'tool', tool_call_id: 'tool-call-2' },
-      ]);
+      mockMessageModel.findToolMessageIdByToolCallId
+        .mockResolvedValueOnce('existing-tool-1')
+        .mockResolvedValueOnce('existing-tool-2');
 
       await executors.request_human_approve!(
         {

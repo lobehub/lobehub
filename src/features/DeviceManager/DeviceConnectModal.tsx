@@ -2,7 +2,9 @@
 
 import { DOWNLOAD_URL } from '@lobechat/const';
 import type { DeviceScope, DeviceVisibility } from '@lobechat/types';
-import { Button, createStaticStyles, cssVar, Flexbox, Icon, Tabs, Text } from '@lobehub/ui';
+import { Button, Flexbox, Icon, Tabs, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   CircleCheckIcon,
   DownloadIcon,
@@ -18,49 +20,52 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import CommandLine from '@/components/CommandLine';
 import ImperativeModal from '@/components/ImperativeModal';
 import { lambdaClient } from '@/libs/trpc/client';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import OwnDeviceLimitGate from './OwnDeviceLimitGate';
 import { isOwnDeviceQuotaFull, useOwnDeviceQuota } from './useOwnDeviceQuota';
 
-const styles = createStaticStyles(({ css }) => ({
-  footer: css`
-    margin-block-start: 4px;
-    padding-block-start: ${densityVars.cardPadding};
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-    font-size: 12px;
-  `,
-  index: css`
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-
-    font-size: ${cssVar.fontSizeSM};
-    font-weight: 600;
-    color: ${cssVar.colorPrimary};
-
-    background: ${cssVar.colorPrimaryBg};
-  `,
-  line: css`
-    flex: 1;
-    width: 1px;
-    margin-block-start: 4px;
-    background: ${cssVar.colorBorderSecondary};
-  `,
-  slotFreedBanner: css`
-    padding-block: 8px;
-    padding-inline: 12px;
-    border: 1px solid ${cssVar.colorSuccessBorder};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    background: ${cssVar.colorSuccessBg};
-  `,
-}));
+const styles = stylex.create({
+  footer: {
+    marginBlockStart: '4px',
+    paddingBlockStart: densityTokens['--lobe-density-card-padding'],
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+    fontSize: '12px',
+  },
+  index: {
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    height: '24px',
+    borderRadius: '50%',
+    fontSize: cssVar.fontSizeSM,
+    fontWeight: 600,
+    color: cssVar.colorPrimary,
+    backgroundColor: cssVar.colorPrimaryBg,
+    backgroundImage: 'none',
+  },
+  line: {
+    flex: '1',
+    width: '1px',
+    marginBlockStart: '4px',
+    backgroundColor: cssVar.colorBorderSecondary,
+    backgroundImage: 'none',
+  },
+  slotFreedBanner: {
+    paddingBlock: '8px',
+    paddingInline: '12px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorSuccessBorder,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorSuccessBg,
+    backgroundImage: 'none',
+  },
+});
 
 interface StepProps {
   children?: React.ReactNode;
@@ -73,8 +78,8 @@ interface StepProps {
 const Step = memo<StepProps>(({ index, title, desc, children, last }) => (
   <Flexbox horizontal gap={16}>
     <Flexbox align={'center'}>
-      <span className={styles.index}>{index}</span>
-      {!last && <span className={styles.line} />}
+      <span {...stylex.props(styles.index)}>{index}</span>
+      {!last && <span {...stylex.props(styles.line)} />}
     </Flexbox>
     <Flexbox flex={1} gap={4} style={{ paddingBlockEnd: last ? 0 : 24 }}>
       <Text weight={500}>{title}</Text>
@@ -313,7 +318,12 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
           ) : (
             <>
               {slotFreed && quota && quota.limit !== null && (
-                <Flexbox horizontal align={'center'} className={styles.slotFreedBanner} gap={8}>
+                <Flexbox
+                  horizontal
+                  align={'center'}
+                  className={stylex.props(styles.slotFreedBanner).className}
+                  gap={8}
+                >
                   <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} />
                   <Text fontSize={13}>
                     {t('devices.ownQuota.gate.slotFreed', {
@@ -324,7 +334,12 @@ const DeviceConnectModal = memo<DeviceConnectModalProps>(
                 </Flexbox>
               )}
               {wizardContent}
-              <Flexbox horizontal align={'center'} className={styles.footer} gap={8}>
+              <Flexbox
+                horizontal
+                align={'center'}
+                className={stylex.props(styles.footer).className}
+                gap={8}
+              >
                 <Icon icon={ShieldCheckIcon} style={{ color: cssVar.colorTextTertiary }} />
                 <Text color={cssVar.colorTextTertiary} fontSize={12}>
                   {t('devices.connectWizard.footer')}

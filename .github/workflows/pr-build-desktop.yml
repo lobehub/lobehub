@@ -241,6 +241,10 @@ jobs:
 
       # Windows 平台构建处理
       # 注意：fork 的 PR 无法访问 secrets，会构建未签名版本
+      - name: Windows remote control dependencies
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/remote-control-win-deps
+
       - name: Build artifact on Windows
         if: runner.os == 'Windows'
         run: npm run desktop:package:app

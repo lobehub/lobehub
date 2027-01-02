@@ -118,6 +118,9 @@ void SetCodecValue(ICodecAPI *codec, const GUID &key, UINT32 value) {
 // Low latency, no B-frames, constant bit rate, keyframes on request rather than on a short GOP.
 void ConfigureCodec(ICodecAPI *codec, const EncoderConfig &config) {
   SetCodecValue(codec, CODECAPI_AVLowLatencyMode, VARIANT_TRUE);
+  // Speed over quality: a 4K frame at the default preset takes the encoder longer than a frame
+  // lasts at 60 fps, and in low-latency mode it takes the next frame only once that one is out.
+  SetCodecValue(codec, CODECAPI_AVEncCommonQualityVsSpeed, 0);
   SetCodecValue(codec, CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_CBR);
   SetCodecValue(codec, CODECAPI_AVEncCommonMeanBitRate, config.bitrate);
   SetCodecValue(codec, CODECAPI_AVEncMPVDefaultBPictureCount, 0);
@@ -162,9 +165,9 @@ class EncoderBase : public Encoder {
     return time;
   }
 
-  // Reads one output sample into the sink. Hardware MFTs give their own samples; the software one
-  // writes into ours.
-  HRESULT DrainOne(IMFTransform *mft, DWORD streamFlags, DWORD bufferSize) {
+  // Reads one output sample into the sink, or drops it (`deliver` false). Hardware MFTs give their
+  // own samples; the software one writes into ours.
+  HRESULT DrainOne(IMFTransform *mft, DWORD streamFlags, DWORD bufferSize, bool deliver = true) {
     MFT_OUTPUT_DATA_BUFFER output{};
     ComPtr<IMFSample> ownSample;
     if (!(streamFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES))) {
@@ -185,7 +188,7 @@ class EncoderBase : public Encoder {
     ComPtr<IMFSample> sample;
     if (ownSample) sample = ownSample;
     else sample.Attach(output.pSample);
-    Deliver(sample.Get());
+    if (deliver) Deliver(sample.Get());
     return S_OK;
   }
 
@@ -241,6 +244,12 @@ class HardwareEncoder final : public EncoderBase {
  public:
   HardwareEncoder(std::string name, EncodedSink sink) : EncoderBase(std::move(name), true, std::move(sink)) {}
 
+  // NVIDIA's MFT encodes on Media Foundation work-queue threads, and each frame it has taken calls
+  // back into it from there when done, through a pointer that holds no reference. Released with a
+  // frame still in flight, the MFT was freed under that callback, which then entered a freed critical
+  // section (c0000005 in nvEncMFTH264x on an RTWorkQ thread when a viewer's session was replaced).
+  // So the run loop drains it before it ends (Drain), and only an encoder that finished every frame
+  // is shut down and released, before the device manager it encodes with.
   ~HardwareEncoder() override {
     Trace("encoder: stopping");
     {
@@ -248,13 +257,29 @@ class HardwareEncoder final : public EncoderBase {
       stop_ = true;
     }
     wake_.notify_all();
-    if (thread_.joinable()) thread_.join();
+    const bool ran = thread_.joinable();
+    if (ran) thread_.join();
     Trace("encoder: thread joined");
-    if (mft_) {
-      mft_->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
-      mft_->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, 0);
-    }
+    if (!mft_) return;
+    // Asynchronous MFTs must be shut down before they are released. One that never ran (Open failed)
+    // holds no frames.
+    if (!shutdown_) mft_.As(&shutdown_);
     if (shutdown_) shutdown_->Shutdown();
+    if (ran && !drained_) {
+      // Frames may still be in flight and call back into it: leaking it is the lesser harm.
+      Trace("encoder: did not drain, left allocated rather than freed under its own callbacks");
+      (void)generator_.Detach();
+      (void)shutdown_.Detach();
+      (void)codec_.Detach();
+      (void)mft_.Detach();
+      (void)manager_.Detach();
+      return;
+    }
+    generator_.Reset();
+    shutdown_.Reset();
+    codec_.Reset();
+    mft_.Reset();
+    manager_.Reset();
   }
 
   bool Open(IMFActivate *activate, ID3D11Device *device, const EncoderConfig &config, std::string &error) {
@@ -318,8 +343,64 @@ class HardwareEncoder final : public EncoderBase {
 
  private:
   void Run() {
+    Loop();
+    // Every call into the MFT stays on this thread, the last ones included.
+    drained_ = Drain();
+    mft_->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+  }
+
+  // Has the MFT finish the frames it holds and waits until it says so (METransformDrainComplete), so
+  // none is left to call back into it once it is released. Their output is dropped: the encoder is
+  // going away. False when it does not finish in time.
+  bool Drain() {
+    mft_->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+    HRESULT hr = mft_->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
+    if (FAILED(hr)) {
+      Trace("encoder: drain failed (0x%08lx)", static_cast<unsigned long>(hr));
+      return false;
+    }
+    const double startUs = NowUs();
+    uint64_t dropped = 0;
+    while (NowUs() - startUs < kDrainTimeoutUs) {
+      ComPtr<IMFMediaEvent> event;
+      hr = generator_->GetEvent(MF_EVENT_FLAG_NO_WAIT, &event);
+      if (hr == MF_E_NO_EVENTS_AVAILABLE) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        continue;
+      }
+      if (FAILED(hr)) break;
+      MediaEventType type = MEUnknown;
+      event->GetType(&type);
+      if (type == METransformDrainComplete) {
+        Trace("encoder: drained (%llu outputs dropped, %.1f ms)", static_cast<unsigned long long>(dropped),
+              (NowUs() - startUs) / 1000.0);
+        return true;
+      }
+      if (type == METransformHaveOutput) {
+        DrainOne(mft_.Get(), outputFlags_, outputSize_, false);
+        dropped++;
+      }
+    }
+    Trace("encoder: drain did not complete (0x%08lx)", static_cast<unsigned long>(hr));
+    return false;
+  }
+
+  void Loop() {
     int credits = 0;
+    // Where the time goes, traced every 2 s: from a frame going in to the next request for one,
+    // from a frame going in to its output, and in handing the output on.
+    double statsSinceUs = NowUs(), submittedUs = 0, requestWaitUs = 0, outputWaitUs = 0, drainUs = 0;
+    uint64_t requests = 0, outputsSeen = 0, submits = 0;
     while (true) {
+      if (NowUs() - statsSinceUs >= 2e6) {
+        Trace("encoder timing: %llu in, %llu requests (%.1f ms after input), %llu out (%.1f ms after input, %.1f ms handing on)",
+              static_cast<unsigned long long>(submits), static_cast<unsigned long long>(requests),
+              requests ? requestWaitUs / 1000.0 / requests : 0.0, static_cast<unsigned long long>(outputsSeen),
+              outputsSeen ? outputWaitUs / 1000.0 / outputsSeen : 0.0, outputsSeen ? drainUs / 1000.0 / outputsSeen : 0.0);
+        statsSinceUs = NowUs();
+        requestWaitUs = outputWaitUs = drainUs = 0;
+        requests = outputsSeen = submits = 0;
+      }
       // Events first: output to hand on, and how many frames the encoder will take.
       while (true) {
         ComPtr<IMFMediaEvent> event;
@@ -331,9 +412,16 @@ class HardwareEncoder final : public EncoderBase {
         }
         MediaEventType type = MEUnknown;
         event->GetType(&type);
-        if (type == METransformNeedInput) credits++;
-        else if (type == METransformHaveOutput) DrainOne(mft_.Get(), outputFlags_, outputSize_);
-        else if (type == MEError) {
+        if (type == METransformNeedInput) {
+          credits++;
+          if (submittedUs) requestWaitUs += NowUs() - submittedUs, requests++;
+        } else if (type == METransformHaveOutput) {
+          double from = NowUs();
+          if (submittedUs) outputWaitUs += from - submittedUs;
+          DrainOne(mft_.Get(), outputFlags_, outputSize_);
+          drainUs += NowUs() - from;
+          outputsSeen++;
+        } else if (type == MEError) {
           HRESULT status = S_OK;
           event->GetStatus(&status);
           Fail("MEError", status);
@@ -348,7 +436,8 @@ class HardwareEncoder final : public EncoderBase {
       {
         std::unique_lock<std::mutex> lock(slotMutex_);
         if (stop_) return;
-        // A failed encoder takes nothing more; the stream replaces it (DisplayStream::Watch).
+        // A failed encoder takes nothing more; the stream replaces it (DisplayStream::Watch). It is
+        // still drained on the way out: it may hold frames.
         if (failed_) {
           wake_.wait(lock, [this] { return stop_; });
           return;
@@ -366,6 +455,8 @@ class HardwareEncoder final : public EncoderBase {
       credits--;
       if (Submit(frame.Get(), captureUs)) {
         submitFailures_ = 0;
+        submittedUs = NowUs();
+        submits++;
       } else {
         // The encoder still wants a frame: the credit stays.
         credits++;
@@ -379,7 +470,11 @@ class HardwareEncoder final : public EncoderBase {
   }
 
   static constexpr int kMaxSubmitFailures = 30;
+  // A frame takes the encoder milliseconds; a drain that takes this long is not going to finish.
+  static constexpr double kDrainTimeoutUs = 1'000'000;
   int submitFailures_ = 0;
+  // Written by the run thread before it ends, read after joining it.
+  bool drained_ = false;
 
   bool stopping() {
     std::lock_guard<std::mutex> lock(slotMutex_);

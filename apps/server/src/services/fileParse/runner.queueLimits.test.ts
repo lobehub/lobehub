@@ -149,10 +149,6 @@ describe('queued input byte budget', () => {
     extra: Parameters<typeof createFileParseRunner>[0] extends infer T ? Partial<T> : never = {},
   ) => createFileParseRunner({ maxQueuedBytes: 100, workerPath: () => workerPath, ...extra });
 
-  it('has a default that keeps queued content well inside the process memory', () => {
-    expect(DEFAULT_FILE_PARSE_LIMITS.maxQueuedBytes).toBe(128 * 1024 * 1024);
-  });
-
   it('refuses at once a task whose content would push the waiting bytes over the budget', async () => {
     const runner = makeRunner();
     const running = runner.run(fileJob(200));

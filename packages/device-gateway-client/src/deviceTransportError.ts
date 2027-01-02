@@ -78,11 +78,12 @@ const describeStatus = (
 ): { code: DeviceTransportErrorCode; content: string } => {
   switch (true) {
     // The gateway is up but could not hand the call to the device. The device
-    // never ran it, so a retry is safe even for a mutating call.
+    // never ran it, so a single retry is safe even for a mutating call — but
+    // never encourage multi-step sleep/retry loops when the device is offline.
     case status === 502 || status === 503: {
       return {
         code: DeviceTransportErrorCode.DeviceChannelUnavailable,
-        content: `The device is not reachable right now, so this ${operation} never ran on it (gateway responded HTTP ${status}). The device connection dropped, went to sleep, or is mid-reconnect — this is a connection problem, not a failure of the requested operation. Nothing was executed, so retrying the same call is safe: wait a few seconds, then retry up to 8 times for this operation. If it still fails, stop retrying it and replan. ${RECONNECT_HINT}`,
+        content: `The device is not reachable right now, so this ${operation} never ran on it (gateway responded HTTP ${status}). The device connection dropped, went to sleep, or is mid-reconnect — this is a connection problem, not a failure of the requested operation. Nothing was executed, so retrying the same call is safe, but retry at most once — do not sleep or poll in a loop. If it still fails, stop retrying immediately and replan or report the outage. ${RECONNECT_HINT}`,
       };
     }
 
@@ -143,7 +144,7 @@ const describeClients = (kinds: unknown[]) =>
 /**
  * A 503 `NO_CAPABLE_CONNECTION` is not a connection drop: the device is online,
  * but no connected client can run this request. Retrying cannot help until the
- * right client connects, so it must not get the generic "retry up to 8 times".
+ * right client connects, so it must not get the generic transient retry advice.
  */
 const describeNoCapableClient = (
   status: number,

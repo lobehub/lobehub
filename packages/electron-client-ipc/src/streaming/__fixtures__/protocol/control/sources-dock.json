@@ -1,0 +1,10 @@
+{
+  "display": {
+    "available": true
+  },
+  "dock": true,
+  "quality": true,
+  "scale": true,
+  "simulators": [],
+  "type": "sources"
+}

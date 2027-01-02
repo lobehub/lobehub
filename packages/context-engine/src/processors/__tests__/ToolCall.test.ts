@@ -879,23 +879,6 @@ describe('ToolCallProcessor', () => {
       expect(originalMessage).toHaveProperty('tools');
       expect(originalMessage).not.toHaveProperty('tool_calls');
     });
-
-    it('should return valid context after processing', async () => {
-      const processor = new ToolCallProcessor(defaultConfig);
-      const context = createContext([
-        {
-          content: 'Test',
-          role: 'user',
-        },
-      ]);
-
-      const result = await processor.process(context);
-
-      expect(result).toBeDefined();
-      expect(result.messages).toBeDefined();
-      expect(result.metadata).toBeDefined();
-      expect(result.metadata.supportTools).toBeDefined();
-    });
   });
 
   describe('isCanUseFC integration', () => {

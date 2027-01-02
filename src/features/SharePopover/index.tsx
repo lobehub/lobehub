@@ -6,7 +6,6 @@ import {
   Checkbox,
   confirmModal,
   copyToClipboard,
-  cx,
   Flexbox,
   Icon,
   Input,
@@ -17,6 +16,7 @@ import {
   toast,
   usePopoverContext,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import {
   ChevronRightIcon,
   CopyIcon,
@@ -206,7 +206,7 @@ export const SharePanel = memo<SharePanelProps>((props) => {
 
   if (!canShare) {
     return (
-      <Flexbox className={styles.container} gap={8}>
+      <Flexbox className={stylex.props(styles.container).className} gap={8}>
         <Text strong>{t('share', { ns: 'common' })}</Text>
         <Text type="secondary">{reason}</Text>
       </Flexbox>
@@ -215,7 +215,7 @@ export const SharePanel = memo<SharePanelProps>((props) => {
 
   if (loadError) {
     return (
-      <Flexbox className={styles.container} gap={8}>
+      <Flexbox className={stylex.props(styles.container).className} gap={8}>
         <Text strong>{t('share', { ns: 'common' })}</Text>
         <Text type="secondary">{t('shareModal.popover.loadError')}</Text>
         <Flexbox horizontal justify={'flex-end'}>
@@ -230,7 +230,7 @@ export const SharePanel = memo<SharePanelProps>((props) => {
   // Without a share record the body still renders: visibility defaults to private.
   if (isLoading) {
     return (
-      <Flexbox className={styles.container} gap={16}>
+      <Flexbox className={stylex.props(styles.container).className} gap={16}>
         <Text strong>{t('share', { ns: 'common' })}</Text>
         <ArticleSkeleton rows={2} />
       </Flexbox>
@@ -241,10 +241,13 @@ export const SharePanel = memo<SharePanelProps>((props) => {
   const linkRestricted = !canPublishLink && !isLinkShared;
 
   return (
-    <Flexbox className={styles.panel} ref={containerRef}>
-      <Flexbox className={styles.section} gap={tokens.spaceMd}>
+    <Flexbox className={stylex.props(styles.panel).className} ref={containerRef}>
+      <Flexbox className={stylex.props(styles.section).className} gap={tokens.spaceMd}>
         <Flexbox horizontal align={'center'} gap={tokens.spaceMd}>
-          <Center className={cx(styles.badge, isLinkShared && styles.badgeActive)} flex={'none'}>
+          <Center
+            className={stylex.props(styles.badge, isLinkShared && styles.badgeActive).className}
+            flex={'none'}
+          >
             <Icon icon={isLinkShared ? GlobeIcon : LockIcon} size={ICON_SIZE.md} />
           </Center>
           <Flexbox flex={1} gap={1} style={{ minWidth: 0 }}>
@@ -269,14 +272,14 @@ export const SharePanel = memo<SharePanelProps>((props) => {
           />
         </Flexbox>
 
-        {linkRestricted && <div className={styles.notice}>{publishRestrictedReason}</div>}
+        {linkRestricted && <div {...stylex.props(styles.notice)}>{publishRestrictedReason}</div>}
 
         {isLinkShared && shareUrl && (
           <Flexbox horizontal gap={6}>
             <Input
               readOnly
               aria-label={t('shareModal.link')}
-              className={styles.url}
+              className={stylex.props(styles.url).className}
               value={shareUrl}
               onFocus={(e) => e.currentTarget.select()}
             />
@@ -287,11 +290,11 @@ export const SharePanel = memo<SharePanelProps>((props) => {
         )}
       </Flexbox>
 
-      <div className={styles.divider} />
+      <div {...stylex.props(styles.divider)} />
 
       {/* Posting needs a public link; the section stays disabled until there is one. */}
       <SocialShare
-        className={styles.section}
+        className={stylex.props(styles.section).className}
         description={t('shareModal.social.description')}
         // The publish restriction is already explained above.
         disabledHint={linkRestricted ? undefined : t('shareModal.social.disabledHint')}
@@ -300,13 +303,13 @@ export const SharePanel = memo<SharePanelProps>((props) => {
         onLeave={onClose}
       />
 
-      <div className={styles.divider} />
+      <div {...stylex.props(styles.divider)} />
 
-      <button className={styles.exportRow} type={'button'} onClick={handleOpenModal}>
-        <Icon className={styles.exportIcon} icon={DownloadIcon} />
-        <span className={styles.exportLabel}>{t('shareModal.popover.export')}</span>
-        <span className={styles.exportHint}>{t('shareModal.popover.exportFormats')}</span>
-        <Icon className={styles.exportIcon} icon={ChevronRightIcon} />
+      <button type={'button'} onClick={handleOpenModal} {...stylex.props(styles.exportRow)}>
+        <Icon className={stylex.props(styles.exportIcon).className} icon={DownloadIcon} />
+        <span {...stylex.props(styles.exportLabel)}>{t('shareModal.popover.export')}</span>
+        <span {...stylex.props(styles.exportHint)}>{t('shareModal.popover.exportFormats')}</span>
+        <Icon className={stylex.props(styles.exportIcon).className} icon={ChevronRightIcon} />
       </button>
     </Flexbox>
   );

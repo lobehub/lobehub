@@ -1,26 +1,88 @@
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the footer actions are caller-provided children and the toolbar's scrollbar pseudo-elements have no slot
 import { createStaticStyles, responsive } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import { media } from '@lobehub/ui/stylex/media.stylex';
+import * as stylex from '@stylexjs/stylex';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-export { styles as containerStyles } from './useContainerStyles';
+export { fallback as containerFallback, styles as containerStyles } from './useContainerStyles';
 
-export const styles = createStaticStyles(({ css, cssVar }) => ({
-  footer: css`
-    flex: none;
-    gap: 8px;
+export const styles = stylex.create({
+  footer: {
+    flex: 'none',
+    gap: '8px',
+    flexDirection: { default: null, [media.sm]: 'column' },
+    alignItems: { default: null, [media.sm]: 'stretch' },
 
-    min-height: 64px;
-    padding-block: ${densityVars.contentGap};
-    padding-inline: 20px 16px;
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
+    minHeight: '64px',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingBlockEnd: { default: null, [media.sm]: densityTokens['--lobe-density-card-padding'] },
+    paddingInlineStart: {
+      default: '20px',
+      [media.sm]: densityTokens['--lobe-density-card-padding'],
+    },
+    paddingInlineEnd: { default: '16px', [media.sm]: densityTokens['--lobe-density-card-padding'] },
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  meta: {
+    overflow: 'hidden',
+    flex: '1',
 
-    ${responsive.sm} {
-      flex-direction: column;
-      align-items: stretch;
-      padding-block-end: ${densityVars.cardPadding};
-      padding-inline: ${densityVars.cardPadding};
-    }
-  `,
+    fontSize: '12px',
+    color: cssVar.colorTextDescription,
+    textAlign: { default: null, [media.sm]: 'center' },
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  stage: {
+    position: 'relative',
+
+    overflow: 'auto',
+    flex: '1',
+
+    minHeight: 0,
+    paddingBlockStart: {
+      default: '24px',
+      [media.sm]: densityTokens['--lobe-density-card-padding'],
+    },
+    paddingBlockEnd: 0,
+    paddingInline: { default: '32px', [media.sm]: densityTokens['--lobe-density-card-padding'] },
+
+    backgroundColor: cssVar.colorBgLayout,
+    backgroundImage: 'none',
+  },
+  toolbar: {
+    overflowX: 'auto',
+    flex: 'none',
+    flexWrap: { default: null, [media.sm]: 'wrap' },
+    gap: '6px',
+
+    minHeight: '48px',
+    paddingBlock: { default: null, [media.sm]: '8px' },
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+
+    whiteSpace: { default: 'nowrap', [media.sm]: 'normal' },
+  },
+  toolbarDivider: {
+    display: { default: null, [media.sm]: 'none' },
+    flex: 'none',
+
+    width: '1px',
+    height: '18px',
+    marginInline: '6px',
+
+    backgroundColor: cssVar.colorBorder,
+    backgroundImage: 'none',
+  },
+});
+
+export const fallback = createStaticStyles(({ css }) => ({
   footerActions: css`
     ${responsive.sm} {
       > * {
@@ -28,67 +90,8 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
       }
     }
   `,
-  meta: css`
-    overflow: hidden;
-    flex: 1;
-
-    font-size: 12px;
-    color: ${cssVar.colorTextDescription};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-
-    ${responsive.sm} {
-      text-align: center;
-    }
-  `,
-  stage: css`
-    position: relative;
-
-    overflow: auto;
-    flex: 1;
-
-    min-height: 0;
-    padding-block: 24px 0;
-    padding-inline: 32px;
-
-    background: ${cssVar.colorBgLayout};
-
-    ${responsive.sm} {
-      padding-block-start: ${densityVars.cardPadding};
-      padding-inline: ${densityVars.cardPadding};
-    }
-  `,
   toolbar: css`
-    overflow-x: auto;
-    flex: none;
-    gap: 6px;
-
-    min-height: 48px;
-    padding-inline: ${densityVars.cardPadding};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-
-    white-space: nowrap;
-
     ::-webkit-scrollbar {
-      display: none;
-    }
-
-    ${responsive.sm} {
-      flex-wrap: wrap;
-      padding-block: 8px;
-      white-space: normal;
-    }
-  `,
-  toolbarDivider: css`
-    flex: none;
-
-    width: 1px;
-    height: 18px;
-    margin-inline: 6px;
-
-    background: ${cssVar.colorBorder};
-
-    ${responsive.sm} {
       display: none;
     }
   `,

@@ -3,6 +3,7 @@ package modelclient
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -289,6 +290,40 @@ func TestDocumentMayTakeLonger(t *testing.T) {
 	request.Payload.Set("stream", false)
 	if completion, err := u.Call(t.Context(), request, none); err != nil || completion.Content != "hello" {
 		t.Fatalf("%v %+v", err, completion)
+	}
+}
+
+// A comment only keeps the request alive. The turn gets nothing for it, on no
+// channel, so that people still learn that they wait.
+func TestCommentsAreNoOutput(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		out.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(out, strings.Repeat(": still here\n", 3)+word+"data: [DONE]\n\n")
+	}))
+	defer server.Close()
+	for name, billed := range map[string]bool{"a key of the user": false, "the deployment pays": true} {
+		t.Run(name, func(t *testing.T) {
+			u := newUpstream(t, Config{HostURL: server.URL, ServiceToken: "service"}, nil)
+			route := u.route("openai", `{"baseURL":"`+server.URL+`"}`, js.Obj("apiKey", "k"))
+			if billed {
+				route = paid("openai", "gpt-4o", "v")
+			}
+			request := ask(route)
+			output, asked := 0, ""
+			request.Asked = func(document bool) { asked += fmt.Sprint(document, " ") }
+			if completion, err := u.Call(t.Context(), request, func(event modelruntime.Event) error {
+				if event.Writes() {
+					output++
+				}
+				return nil
+			}); err != nil || completion.Content != "hel" {
+				t.Fatalf("%v %+v", err, completion)
+			}
+			if output != 1 || asked != "false " {
+				t.Errorf("%d pieces of output, asked for a document: %s", output, asked)
+			}
+		})
 	}
 }
 

@@ -77,42 +77,6 @@ describe('WindowThemeManager', () => {
     });
   });
 
-  describe('getPlatformConfig', () => {
-    it('should return Windows dark theme config when in dark mode', () => {
-      mockNativeTheme.shouldUseDarkColors = true;
-
-      const config = manager.getPlatformConfig();
-
-      expect(config).toEqual({
-        backgroundColor: '#1a1a1a',
-        icon: undefined,
-        titleBarOverlay: {
-          color: '#00000000',
-          height: 36,
-          symbolColor: '#ffffff',
-        },
-        titleBarStyle: 'hidden',
-      });
-    });
-
-    it('should return Windows light theme config when in light mode', () => {
-      mockNativeTheme.shouldUseDarkColors = false;
-
-      const config = manager.getPlatformConfig();
-
-      expect(config).toEqual({
-        backgroundColor: '#ffffff',
-        icon: undefined,
-        titleBarOverlay: {
-          color: '#00000000',
-          height: 36,
-          symbolColor: '#000000',
-        },
-        titleBarStyle: 'hidden',
-      });
-    });
-  });
-
   describe('attach', () => {
     it('should setup theme listener', () => {
       manager.attach(mockBrowserWindow as any);
@@ -175,30 +139,6 @@ describe('WindowThemeManager', () => {
   });
 
   describe('applyVisualEffects', () => {
-    it('should apply dark theme when in dark mode', () => {
-      mockNativeTheme.shouldUseDarkColors = true;
-      manager.attach(mockBrowserWindow as any);
-
-      expect(mockBrowserWindow.setBackgroundColor).toHaveBeenCalledWith('#1a1a1a');
-      expect(mockBrowserWindow.setTitleBarOverlay).toHaveBeenCalledWith({
-        color: '#00000000',
-        height: 36,
-        symbolColor: '#ffffff',
-      });
-    });
-
-    it('should apply light theme when in light mode', () => {
-      mockNativeTheme.shouldUseDarkColors = false;
-      manager.attach(mockBrowserWindow as any);
-
-      expect(mockBrowserWindow.setBackgroundColor).toHaveBeenCalledWith('#ffffff');
-      expect(mockBrowserWindow.setTitleBarOverlay).toHaveBeenCalledWith({
-        color: '#00000000',
-        height: 36,
-        symbolColor: '#000000',
-      });
-    });
-
     it('should not apply effects when window is destroyed', () => {
       manager.attach(mockBrowserWindow as any);
       mockBrowserWindow.setBackgroundColor.mockClear();

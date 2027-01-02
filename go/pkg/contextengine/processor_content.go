@@ -415,6 +415,24 @@ func withoutImageLinks(content string, urls []string) string {
 	return js.Trim(content)
 }
 
+var lastingFile = js.MustRegexp(`^https?:\/\/[^\s#()/?]+\/f\/[\w-]+$`, true)
+
+// showImageNote tells the model how to show people the images of a result. It
+// does not see where they are stored otherwise. A signed address would be broken
+// in the reply later.
+func showImageNote(urls []string) string {
+	var links []string
+	for _, url := range urls {
+		if lastingFile.Test(url) {
+			links = append(links, "![]("+url+")")
+		}
+	}
+	if links == nil {
+		return ""
+	}
+	return "[To show people this result's image, copy into your reply: " + strings.Join(links, " ") + "]"
+}
+
 func (e *engine) toolContent(message object) (object, error) {
 	vision := e.can("isCanUseVision", true)
 	var urls, references, unsupported []string
@@ -451,6 +469,7 @@ func (e *engine) toolContent(message object) (object, error) {
 	body := withoutImageLinks(contentText(message.Get("content")), urls)
 	body = addParagraph(body, strings.Join(references, "\n"))
 	body = addParagraph(body, strings.Join(unsupported, "\n"))
+	body = addParagraph(body, showImageNote(urls))
 	if shown == nil {
 		return message.With("content", body), nil
 	}

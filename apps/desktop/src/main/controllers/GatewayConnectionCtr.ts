@@ -32,6 +32,7 @@ import {
 import { waitForExternalAgentPid } from '@lobechat/heterogeneous-agents/startedPid';
 import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managedProcess';
+import { app as electronApp } from 'electron';
 
 import { withEmbeddedCliEnv } from '@/modules/cliEmbedding';
 import type { AuvRunCommandParams } from '@/services/auvSrv';
@@ -52,7 +53,13 @@ import { createGatewayConnectedHandler } from './gatewayConnectedHandler';
 import { createDesktopDeviceControlDeps } from './gatewayDeviceControlDeps';
 import { createDesktopDeviceRegistrar } from './gatewayDeviceRegistrar';
 import { withDeviceSecretExecutor } from './gatewayDeviceSecret';
-import { type AgentNotifyParams, postAgentNotify } from './gatewayDeviceServerCalls';
+import {
+  type AgentNotifyParams,
+  checkWorkspaceDeviceRegistered,
+  listPersonalSharedWorkspaces,
+  mintWorkspaceConnectToken,
+  postAgentNotify,
+} from './gatewayDeviceServerCalls';
 import { createGatewayLocalSystemService } from './gatewayLocalSystemService';
 import { buildNotifyProtocol } from './gatewayNotifyProtocol';
 import { GatewayRunSettlement } from './gatewayRunSettlement';
@@ -226,13 +233,17 @@ export default class GatewayConnectionCtr extends ControllerModule {
     );
 
     // Wire up the workspace-share hooks: connect-token minting (startup restore
-    // + token expiry) and the "row still registered?" probe that keeps a share
-    // revoked while offline from resurrecting as a ghost device.
+    // + token expiry), server-side share discovery (recovers shares missing from
+    // this install's local store), and the "row still registered?" probe that
+    // keeps a share revoked while offline from resurrecting as a ghost device.
     srv.setWorkspaceTokenProvider((workspaceId, serverUrl) =>
       this.mintWorkspaceConnectToken(workspaceId, serverUrl),
     );
     srv.setWorkspaceDeviceChecker((workspaceId, deviceId, serverUrl) =>
       this.checkWorkspaceDeviceRegistered(workspaceId, deviceId, serverUrl),
+    );
+    srv.setPersonalSharedWorkspacesProvider((personalDeviceId, serverUrl) =>
+      this.listPersonalSharedWorkspaces(personalDeviceId, serverUrl),
     );
 
     this.resolveGatewayReady?.();
@@ -378,7 +389,11 @@ export default class GatewayConnectionCtr extends ControllerModule {
   private getLocalSystemRuntime(): LocalSystemExecutionRuntime {
     if (!this.localSystemRuntime) {
       this.localSystemRuntime = new LocalSystemExecutionRuntime(
-        createGatewayLocalSystemService(this.localFileCtr, this.shellCommandCtr),
+        createGatewayLocalSystemService(
+          this.localFileCtr,
+          this.shellCommandCtr,
+          electronApp.getPath('home'),
+        ),
       );
     }
     return this.localSystemRuntime;
@@ -386,7 +401,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
   /** Desktop handlers for the shared `@lobechat/device-control` dispatcher. */
   private get deviceControlDeps(): DeviceControlDeps {
-    return createDesktopDeviceControlDeps(this.app);
+    return createDesktopDeviceControlDeps(this.app, () => this.getServerAuth());
   }
 
   /**
@@ -748,6 +763,8 @@ export default class GatewayConnectionCtr extends ControllerModule {
       this.remoteServerConfigCtr.getAccessToken(),
     ]);
 
+    const jwt = runToken || accessToken || undefined;
+
     // Never inherit the launcher's run identity (or JWT file) for a dispatched run.
     const inheritedEnv = stripInheritedRunIdentity(process.env);
 
@@ -757,7 +774,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
     const childEnv: NodeJS.ProcessEnv = {
       ...withEmbeddedCliEnv(inheritedEnv),
       ...(agentId && { LOBEHUB_AGENT_ID: agentId }),
-      ...((runToken || accessToken) && { LOBEHUB_JWT: runToken || accessToken }),
+      ...(jwt && { LOBEHUB_JWT: jwt }),
       LOBEHUB_OPERATION_ID: operationId,
       ...(serverUrl && { LOBEHUB_SERVER: serverUrl }),
       LOBEHUB_TOPIC_ID: topicId,
@@ -1071,19 +1088,10 @@ export default class GatewayConnectionCtr extends ControllerModule {
     return serverUrl && token ? { serverUrl, token } : null;
   }
 
-  /**
-   * Build the auth headers for a workspace-scoped server call. The
-   * `X-Workspace-Id` header is what routes the request through the workspace
-   * (member+) procedures — same convention as `sendNotify` above.
-   *
-   * `expectedServerUrl` is the server the gateway session belongs to; when the
-   * desktop has since signed out or moved to another server there is no auth
-   * to use for that session, so the call is skipped.
-   */
-  private async buildWorkspaceHeaders(
-    workspaceId: string,
+  /** Resolve auth for `expectedServerUrl`, or null if signed out or switched servers. */
+  private async getServerAuthFor(
     expectedServerUrl: string,
-  ): Promise<{ headers: Record<string, string>; serverUrl: string } | null> {
+  ): Promise<{ serverUrl: string; token: string } | null> {
     const [serverUrl, token] = await Promise.all([
       this.getConfiguredServerUrl(),
       this.remoteServerConfigCtr.getAccessToken(),
@@ -1092,80 +1100,32 @@ export default class GatewayConnectionCtr extends ControllerModule {
     if (deviceGatewayServerKey(serverUrl) !== deviceGatewayServerKey(expectedServerUrl)) {
       return null;
     }
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'Oidc-Auth': token,
-      'X-Workspace-Id': workspaceId,
-    };
-    setDesktopUserAgentHeader(headers);
-    return { headers, serverUrl };
+    return { serverUrl, token };
   }
 
-  /**
-   * Mint a workspace-device connect token via `device.mintWorkspaceConnectToken`.
-   * Used by the gateway service when restoring persisted share connections and
-   * when a workspace connection's token expires. Returns null when the desktop
-   * has no usable auth (logged out) — the service treats that as "skip".
-   */
+  private async listPersonalSharedWorkspaces(
+    personalDeviceId: string,
+    expectedServerUrl: string,
+  ): Promise<string[] | undefined> {
+    const auth = await this.getServerAuthFor(expectedServerUrl);
+    return auth ? listPersonalSharedWorkspaces(personalDeviceId, auth) : undefined;
+  }
+
   private async mintWorkspaceConnectToken(
     workspaceId: string,
     expectedServerUrl: string,
   ): Promise<string | null> {
-    const auth = await this.buildWorkspaceHeaders(workspaceId, expectedServerUrl);
-    if (!auth) return null;
-
-    const res = await fetch(`${auth.serverUrl}/trpc/lambda/device.mintWorkspaceConnectToken`, {
-      // The mutation takes no input; `{json: null}` is the superjson-encoded
-      // empty payload the tRPC HTTP handler expects.
-      body: JSON.stringify({ json: null }),
-      headers: auth.headers,
-      method: 'POST',
-    });
-    if (!res.ok) throw new Error(`mintWorkspaceConnectToken failed: HTTP ${res.status}`);
-
-    const payload = (await res.json()) as { result?: { data?: { json?: { token?: unknown } } } };
-    const minted = payload?.result?.data?.json?.token;
-    return typeof minted === 'string' ? minted : null;
+    const auth = await this.getServerAuthFor(expectedServerUrl);
+    return auth ? mintWorkspaceConnectToken(workspaceId, auth) : null;
   }
 
-  /**
-   * Probe whether the workspace-scoped deviceId still has a registered row via
-   * `device.listDevices`, and who enrolled it. `registered: false` is a
-   * definitive "row gone" answer; `undefined` on any failure — the service must
-   * not clear persisted enrollments off an inconclusive check.
-   */
   private async checkWorkspaceDeviceRegistered(
     workspaceId: string,
     deviceId: string,
     expectedServerUrl: string,
   ): Promise<WorkspaceDeviceRegistration | undefined> {
-    try {
-      const auth = await this.buildWorkspaceHeaders(workspaceId, expectedServerUrl);
-      if (!auth) return undefined;
-
-      const res = await fetch(`${auth.serverUrl}/trpc/lambda/device.listDevices`, {
-        headers: auth.headers,
-      });
-      if (!res.ok) return undefined;
-
-      const payload = (await res.json()) as { result?: { data?: { json?: unknown } } };
-      const devices = payload?.result?.data?.json;
-      if (!Array.isArray(devices)) return undefined;
-
-      const row = devices.find(
-        (d: { deviceId?: unknown; registered?: unknown }) =>
-          d?.deviceId === deviceId && d?.registered === true,
-      ) as { enroller?: { userId?: unknown } | null } | undefined;
-      if (!row) return { registered: false };
-
-      const enrollerUserId = row.enroller?.userId;
-      return typeof enrollerUserId === 'string'
-        ? { enrollerUserId, registered: true }
-        : { registered: true };
-    } catch {
-      return undefined;
-    }
+    const auth = await this.getServerAuthFor(expectedServerUrl);
+    return auth ? checkWorkspaceDeviceRegistered(workspaceId, deviceId, auth) : undefined;
   }
 
   // ─── Platform Agent Helpers ───

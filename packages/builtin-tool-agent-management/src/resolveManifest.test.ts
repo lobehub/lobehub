@@ -46,6 +46,16 @@ describe('resolveAgentManagementManifest', () => {
     expect(systemPrompt).toContain('`updateAgent` with `meta.name` for the name');
   });
 
+  // "Fill in the card" used to be an example of a `profile` write, so agents wrote
+  // `profile` alone and reported the whole page as complete.
+  it('sends a request to complete the character card to the whole-page checklist', () => {
+    const line = systemPrompt.split('\n').find((text) => text.includes('把角色卡补齐'));
+    expect(line).toContain('"Accepting the whole page"');
+    expect(line).toMatch(
+      /speaking style, 「回复中」 text, opening message and questions, and emoji packs/,
+    );
+  });
+
   // installPlugin(source: 'market') needs an identifier the model can only get
   // from a marketplace search; without one it guessed ids.
   it('pairs market installPlugin with searchMarketTools', () => {

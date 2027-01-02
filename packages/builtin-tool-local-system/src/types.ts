@@ -7,6 +7,8 @@ import type {
 // Re-export shared state types from @lobechat/tool-runtime
 export type {
   EditFileState as EditLocalFileState,
+  ExecuteCodeLanguage,
+  ExecuteCodeState,
   GlobFilesState,
   GrepContentState,
   RunCommandState,
@@ -16,6 +18,7 @@ export const LocalSystemIdentifier = 'lobe-local-system';
 
 export const LocalSystemApiName = {
   editFile: 'editFile',
+  executeCode: 'executeCode',
   getCommandOutput: 'getCommandOutput',
   globFiles: 'globFiles',
   grepContent: 'grepContent',

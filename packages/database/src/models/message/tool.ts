@@ -2,7 +2,7 @@ import type { ChatToolPayload, HeterogeneousToolStateSnapshot } from '@lobechat/
 import { and, eq, sql } from 'drizzle-orm';
 
 import { merge } from '@/utils/merge';
-import { sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
+import { sanitizeCheckedNullBytes, sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
 
 import { messagePlugins, messages } from '../../schemas';
 import { MessageScope } from './scope';
@@ -113,7 +113,10 @@ export class MessageToolMutations extends MessageScope {
           }
 
           if (metadata !== undefined || heterogeneousToolState !== undefined) {
-            const mergedMetadata = merge(existingMetadata || {}, metadata || {});
+            const mergedMetadata = merge(
+              existingMetadata || {},
+              sanitizeCheckedNullBytes(metadata) || {},
+            );
             messageUpdateData.metadata = heterogeneousToolState
               ? merge(mergedMetadata, {
                   heterogeneousToolStateOperationId: heterogeneousToolState.operationId,
@@ -218,12 +221,13 @@ export class MessageToolMutations extends MessageScope {
           throw new Error(`No parent assistant message found for toolCallId: ${toolCallId}`);
         }
 
+        const sanitizedArgs = sanitizeNullBytes(args);
         const parentTools = parentMessage.tools as ChatToolPayload[];
 
         // 3. Update the parent assistant message's tools[].arguments
         const updatedTools = parentTools.map((tool) => {
           if (tool.id === toolCallId) {
-            return { ...tool, arguments: args };
+            return { ...tool, arguments: sanitizedArgs };
           }
           return tool;
         });
@@ -233,7 +237,7 @@ export class MessageToolMutations extends MessageScope {
           // Update tool plugin arguments
           trx
             .update(messagePlugins)
-            .set({ arguments: args })
+            .set({ arguments: sanitizedArgs })
             .where(and(eq(messagePlugins.id, toolResult.toolPluginId), this.pluginsOwnership())),
           // Update parent assistant message's tools
           trx

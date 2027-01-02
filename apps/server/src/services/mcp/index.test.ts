@@ -712,7 +712,7 @@ describe('MCPService', () => {
       expect(result.state).not.toHaveProperty('images');
     });
 
-    it("refuses a view's call while the mcp_apps flag is off", async () => {
+    it("refuses a view's call on a session without MCP Apps", async () => {
       const result = await mcpService.callTool({
         argsStr: '{}',
         clientParams: mockParams,
@@ -726,7 +726,7 @@ describe('MCPService', () => {
       expect(result.success).toBe(false);
     });
 
-    it('should neither look up nor attach a view while the mcp_apps flag is off', async () => {
+    it('should neither look up nor attach a view on a session without MCP Apps', async () => {
       mockClient.getToolUiResourceUri.mockResolvedValue('ui://weather/view.html');
       mockClient.callTool.mockResolvedValue({
         content: [{ type: 'text', text: 'sunny' }],

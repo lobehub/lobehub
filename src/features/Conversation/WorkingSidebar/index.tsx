@@ -491,7 +491,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
       toolsAvailable,
     ],
   );
-  const { enabled: mcpAppsEnabled } = useMcpAppSidebar(composerTarget);
+  useMcpAppSidebar(composerTarget);
   const availableTabs = useMemo(
     () => new Map(tabDescriptors.map((tab) => [tab.key, tab])),
     [tabDescriptors],
@@ -502,8 +502,8 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
       availableTabs.has(tab) ||
       (browserAvailable && isBrowserTab(tab)) ||
       isWorkTab(tab) ||
-      (mcpAppsEnabled && isMcpAppTab(tab)),
-    [availableTabs, browserAvailable, mcpAppsEnabled],
+      isMcpAppTab(tab),
+    [availableTabs, browserAvailable],
   );
   const openTabsContextKey = topicId
     ? `topic:${topicId}`
@@ -858,7 +858,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
   const maxPanelWidth = Math.min(MAX_PANEL_WIDTH, Math.max(widthBudget, minDisplayWidth));
   const openMenuItems = useOpenMenuItems({
     agentId: activeAgentId,
-    mcpAppsAvailable: mcpAppsEnabled && composerTarget.writable,
+    mcpAppsAvailable: composerTarget.writable,
     availableTabs,
     extraTabs,
     openBrowserTab,

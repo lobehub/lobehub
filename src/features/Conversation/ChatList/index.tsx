@@ -237,7 +237,7 @@ const ChatListContent = memo<ChatListProps>(
     const displayMessageIds = useMemo(() => displayMessages.map((m) => m.id), [displayMessages]);
     const compressedHistoryPages = useConversationStore((s) => s.compressedHistoryPages);
     // Share views cannot page a group's older members (owner-only endpoint).
-    const canPageCompressedHistory = !context.agentShareId && !context.topicShareId;
+    const canPageCompressedHistory = !context.topicShareId;
     // A compression group's original conversation unfolds into rows above the
     // group on every surface; this list renders those rows itself. Steered
     // follow-up turns fold into the turn they interrupted only for the default
@@ -296,8 +296,7 @@ const ChatListContent = memo<ChatListProps>(
     const overlayHeight = useConversationStore(inputSelectors.chatInputOverlayHeight);
     const latestMessageId = displayMessageIds.at(-1);
 
-    // Agent-share visitors are not the owner the receipt APIs scope to.
-    const isSharePage = !!context.topicShareId || !!context.agentShareId;
+    const isSharePage = !!context.topicShareId;
     // TODO: Migrate Agent Signal receipts behind a dedicated user-visible receipt capability.
     const canShowAgentSignalReceipts = enableSelfLearning && !isSharePage;
     // Server-side runs can outlive the local operation, so the topic status counts too.
@@ -316,7 +315,6 @@ const ChatListContent = memo<ChatListProps>(
     });
 
     const isLogin = useUserStore(authSelectors.isLogin);
-    const isAgentShareVisitor = !!context.agentShareId;
     const messageAuthorAgentIds = useMemo(
       () =>
         [...new Set(displayMessages.map((message) => message.agentId).filter(Boolean))].filter(
@@ -338,14 +336,19 @@ const ChatListContent = memo<ChatListProps>(
           ) : undefined;
 
         return (
-          <MessageItem
-            continuations={row?.continuations}
-            defaultWorkflowExpandLevel={defaultWorkflowExpandLevel}
-            footerRender={receiptRender}
-            id={id}
-            index={index}
-            isLatestItem={isLatestItem}
-          />
+          <>
+            <MessageItem
+              continuations={row?.continuations}
+              defaultWorkflowExpandLevel={defaultWorkflowExpandLevel}
+              footerRender={receiptRender}
+              id={id}
+              index={index}
+              isLatestItem={isLatestItem}
+            />
+            {row?.pendingSteerId && (
+              <MessageItem disableEditing isLatestItem id={row.pendingSteerId} index={index} />
+            )}
+          </>
         );
       },
       [rowIds, rowById, defaultWorkflowExpandLevel, receiptsByAnchor],
@@ -586,11 +589,7 @@ const ChatListContent = memo<ChatListProps>(
           />
         )}
         {messageAuthorAgentIds.map((agentId) => (
-          <MessageAuthorConfigLoader
-            agentId={agentId}
-            isLogin={isLogin && !isAgentShareVisitor}
-            key={agentId}
-          />
+          <MessageAuthorConfigLoader agentId={agentId} isLogin={isLogin} key={agentId} />
         ))}
         <Flexbox
           flex={1}

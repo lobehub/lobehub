@@ -42,6 +42,7 @@ import { FileService } from '@/server/services/file';
 import { canPerformResourceAction, getResourceMeta } from '@/server/services/resourcePermission';
 
 import { type ToolExecutionContext, type ToolExecutionResult } from '../types';
+import { announceAgentWrites } from './announceAgentWrites';
 import { startBackgroundSubAgent } from './backgroundSubAgent';
 import { searchMarketTools } from './marketToolSearch';
 import {
@@ -128,7 +129,7 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
       options?: MarketplaceInstallOptions,
     ) => installMarketplaceMcpConnector(installScope, identifier, manifest, options);
 
-    return {
+    const runtime = {
       callAgent: async (
         params: CallAgentParams,
         ctx: ToolExecutionContext,
@@ -664,6 +665,18 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
         }
       },
     };
+    return announceAgentWrites(
+      runtime,
+      [
+        'createAgent',
+        'deleteAgent',
+        'duplicateAgent',
+        'installPlugin',
+        'updateAgent',
+        'updatePrompt',
+      ],
+      { db: context.serverDB, userId: context.userId, workspaceId: context.workspaceId },
+    );
   },
   identifier: AgentManagementIdentifier,
 };

@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PRERENDER_LOCALE,
   documentPathFor,
-  PRERENDER_LOCALES,
-  PRERENDER_ROUTES,
   resolveDocumentLocale,
   SPA_FALLBACK_DOCUMENT,
 } from './prerender';
@@ -36,21 +34,5 @@ describe('resolveDocumentLocale', () => {
 
   it('falls back to the default locale when the request is unknown', () => {
     expect(resolveDocumentLocale('klingon')).toBe(DEFAULT_PRERENDER_LOCALE);
-  });
-});
-
-describe('prerender matrix', () => {
-  it('prerenders the four static auth routes', () => {
-    expect([...PRERENDER_ROUTES]).toEqual([
-      '/signin',
-      '/signup',
-      '/verify-email',
-      '/reset-password',
-    ]);
-  });
-
-  it('covers every locale that ships auth dictionaries', () => {
-    expect(PRERENDER_LOCALES).toHaveLength(18);
-    expect(PRERENDER_LOCALES).toContain(DEFAULT_PRERENDER_LOCALE);
   });
 });

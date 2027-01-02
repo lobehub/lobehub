@@ -1,35 +1,36 @@
 'use client';
 
 import type { TurnContext } from '@lobechat/types';
-import { Text } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
+
+import { UsageTile as Tile } from './UsageTile';
 
 /** The counts of one request as its provider reported them. What it left out is
  * unknown: a total alone says nothing about input, output or the cache. */
-export const RequestUsage = ({
-  remaining,
-  usage = {},
-}: Pick<TurnContext, 'usage'> & { remaining?: number }) => {
+export const RequestUsage = ({ usage = {} }: Pick<TurnContext, 'usage'>) => {
   const { t } = useTranslation('chat');
   const { inputCachedTokens, totalInputTokens, totalOutputTokens, totalTokens } = usage;
   const count = (n?: number) => (n === undefined ? t('turn.context.unknown') : n.toLocaleString());
-  const stats = [
-    totalTokens !== undefined && t('turn.context.total', { amount: count(totalTokens) }),
-    inputCachedTokens !== undefined &&
-      t('turn.context.cacheRead', { amount: count(inputCachedTokens) }),
-  ].filter(Boolean);
+  if (
+    totalInputTokens === undefined &&
+    totalOutputTokens === undefined &&
+    inputCachedTokens === undefined &&
+    totalTokens === undefined
+  )
+    return <Text type={'secondary'}>{t('turn.context.missingUsage')}</Text>;
   return (
-    <>
-      <Text>
-        {t('turn.context.output', {
-          output: count(totalOutputTokens),
-          remaining: count(remaining),
-        })}
-      </Text>
-      {stats.length > 0 && <Text type={'secondary'}>{stats.join(' · ')}</Text>}
-      {stats.length === 0 && totalInputTokens === undefined && totalOutputTokens === undefined && (
-        <Text type={'secondary'}>{t('turn.context.missingUsage')}</Text>
+    <Flexbox gap={6}>
+      <Flexbox horizontal gap={8}>
+        <Tile label={t('turn.context.inputTokens')} value={count(totalInputTokens)} />
+        <Tile label={t('turn.context.outputTokens')} value={count(totalOutputTokens)} />
+        <Tile label={t('turn.context.cachedTokens')} value={count(inputCachedTokens)} />
+      </Flexbox>
+      {totalTokens !== undefined && (
+        <Text fontSize={12} type={'secondary'}>
+          {t('turn.context.total', { amount: count(totalTokens) })}
+        </Text>
       )}
-    </>
+    </Flexbox>
   );
 };

@@ -20,9 +20,120 @@ export default {
   'connectorMarket.section.showAll': 'Show all',
   'connectorMarket.section.showLess': 'Show less',
   'connectorMarket.source': 'Source',
+  'deviceSecurity.account.action': 'Register',
+  'deviceSecurity.account.desc':
+    "Your account has this computer's public key, name and security level.",
+  'deviceSecurity.account.failed':
+    "Couldn't check whether this computer is registered with your account.",
+  'deviceSecurity.account.missing':
+    "This account doesn't have this computer's public key yet. Register it to finish adding the computer.",
+  'deviceSecurity.account.registered': 'Registered',
+  'deviceSecurity.account.title': 'Registered with your account',
+  'deviceSecurity.code.desc':
+    "Made from this computer's key. Compare it with the code shown elsewhere to be sure it is this computer.",
+  'deviceSecurity.code.title': "This computer's security code",
+  'deviceSecurity.degraded.appNotSigned':
+    "This build isn't signed for the system keychain, so the key is in a file as plain text, where any program running under your account can read it.",
+  'deviceSecurity.degraded.hardwareUnavailable':
+    "This computer's security chip couldn't be used, so the system keeps the key instead.",
+  'deviceSecurity.degraded.linux':
+    "Hardware keys aren't supported on Linux yet, so the system keyring keeps the key.",
+  'deviceSecurity.degraded.noKeyring':
+    'No system keyring is available, so the key is in a file as plain text, where any program running under your account can read it.',
+  'deviceSecurity.desktopOnly.desc':
+    'The key is kept by the computer itself. Open this page in LobeHub Desktop on the computer you want to add.',
+  'deviceSecurity.desktopOnly.title': 'Add a computer from the desktop app',
+  'deviceSecurity.devices.addedAt': 'Added {{date}}',
+  'deviceSecurity.devices.desc':
+    'A device is the one you think it is only if it shows the same code itself. Names and security levels are what each device says.',
+  'deviceSecurity.devices.empty': 'No devices added yet',
+  'deviceSecurity.devices.emptyDesc':
+    'Devices appear here after you add them on this page in the desktop app.',
+  'deviceSecurity.devices.emptyOthers': 'No other devices yet',
+  'deviceSecurity.devices.emptyOthersDesc':
+    'Open this page in the desktop app on another computer and add it there.',
+  'deviceSecurity.devices.loadFailed': "Couldn't load the devices",
+  'deviceSecurity.devices.othersTitle': 'Other devices',
+  'deviceSecurity.devices.title': 'Added devices',
+  'deviceSecurity.devices.unnamed': 'Unnamed device',
+  'deviceSecurity.failure.appUnsupported':
+    "This version of the app can't use the system's key storage. Update the app and try again.",
+  'deviceSecurity.failure.failed':
+    "The system couldn't complete this. Nothing was changed; try again.",
+  'deviceSecurity.failure.locked': "The system's key storage is locked. Unlock it and try again.",
+  'deviceSecurity.failure.register':
+    "This computer has its key, but it couldn't be registered with your account. Try again below.",
+  'deviceSecurity.failure.unregister':
+    "The registration couldn't be deleted from your account, so the key is still on this computer. Try again.",
+  'deviceSecurity.join.action': 'Add this computer',
+  'deviceSecurity.join.desc':
+    'Creates a key that stays on this computer and a security code to recognize it by, and registers the public key with your account. LobeHub and Lobot share both.',
+  'deviceSecurity.join.title': "This computer isn't added yet",
+  'deviceSecurity.level.file': 'Not secure',
+  'deviceSecurity.level.hardware': 'High',
+  'deviceSecurity.level.hardwareDesc':
+    "The key was made in this computer's security chip and can't be exported.",
+  'deviceSecurity.level.system': 'Standard',
+  'deviceSecurity.level.title': 'Security level',
+  'advancedSecurity.notice.desc':
+    'Each key is kept only on its own device, so there is little our servers can do when something goes wrong. For now this feature is for testing only. Records added here may be deleted several times during the test, and all of them will be deleted when the feature officially launches. You will then need to add your devices again.',
+  'advancedSecurity.notice.title': 'This is a test, and records here will be deleted',
+  'deviceSecurity.problem.appUnsupported':
+    "This version of the app can't use this computer's key. Update the app, or open the app that added this computer.",
+  'deviceSecurity.problem.keyError':
+    "The system can't use this computer's key right now. Check again first. If it keeps failing, remove this computer and add it again; its security code will change.",
+  'deviceSecurity.problem.keyMissing':
+    "This computer's key is gone, for example because the security chip was cleared or the system was reinstalled. Remove this computer and add it again; its security code will change.",
+  'deviceSecurity.problem.recordInvalid':
+    'The record of this computer is damaged. Remove this computer and add it again; its security code will change.',
+  'deviceSecurity.problem.retry': 'Check again',
+  'deviceSecurity.problem.title': "This computer's key can't be used",
+  'deviceSecurity.remove.action': 'Remove',
+  'deviceSecurity.remove.confirm':
+    'This deletes the registration from your account, and the key for both LobeHub and Lobot on this computer. If you add it again, it gets a new security code.',
+  'deviceSecurity.remove.confirmTitle': 'Remove this computer?',
+  'deviceSecurity.remove.desc':
+    'Deletes the key from this computer and its registration from your account.',
+  'deviceSecurity.remove.title': 'Remove this computer',
+  'deviceSecurity.title': 'Device security',
+  'advancedSecurity.title': 'Trusted devices',
+  'advancedSecurity.unsupported.desc':
+    "The server you are connected to doesn't have the service that registers device keys.",
+  'advancedSecurity.unsupported.title': "Advanced security isn't available right now",
+  'devices.addDevice.button': 'Add device',
+  'devices.addDevice.cli.desc': 'For servers and machines without a screen',
+  'devices.addDevice.cli.title': 'Command line',
+  'devices.addDevice.cloud.desc': 'Keeps working while your computers are off',
+  'devices.addDevice.cloud.title': 'Cloud machine',
+  'devices.addDevice.desktop.desc': 'Sign in to LobeHub on another computer',
+  'devices.addDevice.desktop.title': 'Desktop app',
+  'devices.addDevice.upgrade': 'Upgrade',
+  'devices.detail.agentsCard': 'Agents',
+  'devices.detail.apps': 'Apps on this device',
+  'devices.detail.copyId': 'Copy device ID',
+  'devices.detail.details': 'Connection details',
+  'devices.detail.deviceId': 'Device ID',
+  'devices.detail.facts': 'About this device',
+  'devices.detail.hardware': 'Hardware',
+  'devices.detail.hardwareDisk': '{{size}} disk',
+  'devices.detail.hardwareMemory': '{{size}} memory',
+  'devices.detail.system': 'System',
+  'devices.detail.tabs.monitoring': 'Monitoring',
+  'devices.groups.offline': 'Offline · {{count}}',
+  'devices.groups.online': 'Online · {{count}}',
+  'devices.healthSummary.busy': 'Busy right now',
+  'devices.healthSummary.busyPeriods_one':
+    'Busy once in the last {{hours}} hours, for about {{minutes}} minutes',
+  'devices.healthSummary.busyPeriods_other':
+    'Busy {{count}} times in the last {{hours}} hours, about {{minutes}} minutes in all',
+  'devices.healthSummary.calm': 'Running normally',
+  'devices.healthSummary.neverBusy': 'Not busy in the last {{hours}} hours',
   'devices.managed.create.fundsExhausted':
     'No cloud machine runtime left. Check your balance and spending settings.',
   'systemAgent.channelRouting.title': 'Channel decision model',
+  'systemAgent.channelSummary.modelDesc':
+    'Sums up a channel or thread when you use /summary. Only you see the summary.',
+  'systemAgent.channelSummary.title': 'Channel summary',
   'systemAgent.contextCompression.modelDesc':
     'Model that summarizes long conversations when the prompt cache has expired',
   'systemAgent.contextCompression.title': 'Context compression',
@@ -57,6 +168,7 @@ export default {
   'devices.keepAwake.desc':
     'Prevent automatic sleep while this computer is connected as a device, so it stays reachable. The display can still turn off; closing a laptop lid without an external display still puts it to sleep.',
   'devices.keepAwake.title': 'Keep awake while connected',
+  'devices.share.badge_one': 'Shared to {{count}} workspace',
   'devices.thisComputer': 'This computer',
   'devices.titleBarIndicator.desc':
     "Show this computer's connection status and on/off switch in the top-right corner. It always appears while the connection is failing.",
@@ -1112,7 +1224,6 @@ export default {
     'Wakes automatically when a new task starts without consuming runtime while asleep.',
   'devices.card.sleepingTitle': 'Sleeping while idle',
   'devices.card.workingDir': 'Working directory',
-  'devices.connectWizard.button': 'Connect device',
   'devices.connectWizard.cli.connectDesc':
     'Start the background daemon to keep the device online and listening for remote operations.',
   'devices.connectWizard.cli.connectTitle': 'Start the daemon',
@@ -1347,6 +1458,10 @@ export default {
   'devices.privateBlock.publicAgentDesc':
     'Other members use {{agent}} too. “{{device}}” is private, so their runs would fail on it.',
   'devices.privateBlock.title': "{{agent}} can't use this private device",
+  'devices.remoteApp.desc':
+    'Open the desktop or a single app of your other computers, each in its own Mac window.',
+  'devices.remoteApp.openFailed': "LobeHub Remote couldn't open. Restart LobeHub and try again.",
+  'devices.remoteApp.title': 'LobeHub Remote',
   'devices.remove.blockedTitle': 'This device can’t be removed yet',
   'devices.remove.confirm': 'Remove this device?',
   'devices.remove.confirmDesc':
@@ -1359,6 +1474,9 @@ export default {
   'devices.sections.cloud': 'Cloud machines',
   'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
   'devices.sections.cloudQuotaFullHint': 'Cloud machine limit reached for your current plan',
+  'devices.sections.codingPlan': 'Coding Plan',
+  'devices.sections.codingPlanHint':
+    "Cloud machines included with your Coding Plan — not counted toward your plan's cloud machine limit",
   'devices.sections.own': 'Self-hosted servers',
   'devices.sections.usage': 'Usage',
   'devices.spec.cores': '{{count}} vCPU',
@@ -1455,7 +1573,7 @@ export default {
   'apps.mobile.desc': 'Pick up where you left off — your chats, agents, and files travel with you.',
   'apps.mobile.title': 'Mobile',
   'apps.title': 'Do more with LobeHub, everywhere you work',
-  'checkingPermissions': 'Checking permissions...',
+  'checkingPermissions': 'Checking permissions…',
   'danger.reset.action': 'Reset now',
   'danger.reset.confirm': 'Reset all settings?',
   'danger.reset.currentVersion': 'Current version',
@@ -1506,7 +1624,7 @@ export default {
   'hotkey.sendMessage.desc': 'The other key combination inserts a line break',
   'hotkey.sendMessage.title': 'Send message',
   'hotkey.title': 'Hotkeys',
-  'hotkey.updateSuccess': 'Hotkey updated successfully',
+  'hotkey.updateSuccess': 'Hotkey updated',
   'llm.aesGcm':
     'Your keys and proxy address will be encrypted using the <1>AES-GCM</1> encryption algorithm',
   'llm.apiKey.desc': 'Please enter your {{name}} API key',
@@ -1547,7 +1665,7 @@ export default {
   'llm.fetchOnClient.title': 'Use client request mode',
   'llm.fetcher.clear': 'Clear fetched model',
   'llm.fetcher.fetch': 'Get model list',
-  'llm.fetcher.fetching': 'Fetching model list...',
+  'llm.fetcher.fetching': 'Fetching model list…',
   'llm.fetcher.latestTime': 'Last updated: {{time}}',
   'llm.fetcher.noLatestTime': 'No list available yet',
   'llm.helpDoc': 'Configuration guide',
@@ -1657,7 +1775,7 @@ export default {
     'After deprecation, this agent will be permanently removed from the market and cannot be republished. This action is irreversible, please proceed with caution.',
   'myAgents.actions.deprecateConfirmTitle': 'Deprecate agent',
   'myAgents.actions.deprecateError': 'Failed to deprecate agent',
-  'myAgents.actions.deprecateLoading': 'Deprecating agent...',
+  'myAgents.actions.deprecateLoading': 'Deprecating agent…',
   'myAgents.actions.deprecateSuccess': 'Agent deprecated',
   'myAgents.actions.edit': 'Edit agent',
   'myAgents.actions.viewDetail': 'View details',
@@ -1741,7 +1859,7 @@ export default {
   'settingAgent.export.metadata': 'Metadata',
   'settingAgent.export.model': 'Model',
   'settingAgent.export.provider': 'Provider',
-  'settingAgent.export.success': 'Agent profile exported successfully',
+  'settingAgent.export.success': 'Agent profile exported',
   'settingAgent.export.tags': 'Tags',
   'settingAgent.export.untitled': 'Untitled agent',
   'settingAgent.export.untitledFileName': 'agent-profile',
@@ -1856,6 +1974,9 @@ export default {
   'settingAgent.driver.groupHarness': 'Built-in',
   'settingAgent.driver.groupExternal': 'External agent',
   'settingAgent.driver.externalCustom': 'Other external agent',
+  'settingAgent.driver.externalOther': 'Other',
+  'settingAgent.driver.tagExternal': 'External',
+  'settingAgent.driver.tagHarness': 'Built-in',
   'settingAgent.driver.externalPicker.confirm': 'Use this agent',
   'settingAgent.driver.externalPicker.device': 'Runs on',
   'settingAgent.driver.externalPicker.devicePlaceholder': 'Select an online device',
@@ -2261,6 +2382,11 @@ export default {
   'settingChatAppearance.fontSize.desc': 'Font size of messages',
   'settingChatAppearance.fontSize.marks.normal': 'Standard',
   'settingChatAppearance.fontSize.title': 'Font size',
+  'settingChatAppearance.heteroModelSelector.desc':
+    'How Claude Code, Codex and other CLI agents pick a model, reasoning effort and speed.',
+  'settingChatAppearance.heteroModelSelector.options.advanced': 'Creative',
+  'settingChatAppearance.heteroModelSelector.options.simple': 'Simple',
+  'settingChatAppearance.heteroModelSelector.title': 'Model picker',
   'settingChatAppearance.highlighterTheme.title': 'Code highlight theme',
   'settingChatAppearance.linkIcon.desc': "Turn this off if you don't need it.",
   'settingChatAppearance.linkIcon.previewMessage':
@@ -2477,8 +2603,11 @@ export default {
     'conversation, chat, reply language, send key, enter to send, voice message, follow-up suggestions, input suggestions, autocomplete, font size, code highlight, mermaid',
   'settingsSearch.tabKeywords.credits': 'usage, balance, top up, recharge, buy top-up pack',
   'settingsSearch.tabKeywords.creds': 'credentials, secrets, oauth',
+  'settingsSearch.tabKeywords.advancedSecurity':
+    'advanced security, trusted devices, device security, device protection, security code, secure enclave, tpm, fingerprint',
   'settingsSearch.tabKeywords.devices': 'devices, sessions, logged in devices',
   'settingsSearch.tabKeywords.hotkey': 'hotkey, shortcut, keyboard',
+  'settingsSearch.tabKeywords.invoices': 'invoices, billing, receipt, payment history, transaction',
   'settingsSearch.tabKeywords.labels': 'labels, tags, grouping',
   'settingsSearch.tabKeywords.labs': 'labs, experiment, beta, preview, developer',
   'settingsSearch.tabKeywords.memory': 'memory, memories, personalization',
@@ -3793,7 +3922,7 @@ When I am ___, I need ___
   'workspace.billingPage.plans.upgradeCta': 'Upgrade',
   'workspace.billingPage.plans.upgradeFailed': 'Failed to start checkout',
   'workspace.billingPage.unifiedPlans.blocked.cancelScheduled':
-    'This subscription is set to cancel. Resume it on the Billing tab to change plans or seats.',
+    'This subscription is set to cancel. Resume it on the Plans tab to change plans or seats.',
   'workspace.billingPage.unifiedPlans.blocked.notOwner':
     'Only the workspace billing owner can change the plan or seats.',
   'workspace.billingPage.unifiedPlans.confirm.action.addSeats': 'Add seats',
@@ -3861,7 +3990,7 @@ When I am ___, I need ___
     '{{count}} extra seats: {{price}}/year',
   'workspace.billingPage.unifiedPlans.seats.extra': 'Extra seats',
   'workspace.billingPage.unifiedPlans.seats.legacyHint':
-    'Seats move to the new seat price when your plan renews. Until then, adjust them on the Billing tab.',
+    'Seats move to the new seat price when your plan renews. Until then, adjust them on the Plans tab.',
   'workspace.billingPage.unifiedPlans.seats.members': 'Billable members',
   'workspace.billingPage.unifiedPlans.seats.payOnceNoRemove':
     'A one-time payment can add seats but not remove them.',
@@ -3874,7 +4003,7 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.seats.scheduled':
     'The seat change takes effect next billing period.',
   'workspace.billingPage.unifiedPlans.seats.summary':
-    'Every plan includes {{included}} free seats. Extra seats cost {{monthly}} per seat per month, or {{yearly}} per seat per year billed yearly. Up to {{max}} members.',
+    'Your current plan includes {{included}} free seats. Extra seats cost {{monthly}} per seat per month, or {{yearly}} per seat per year billed yearly. Up to {{max}} members.',
   'workspace.billingPage.unifiedPlans.seats.title': 'Seats',
   'workspace.billingPage.unifiedPlans.seats.total': 'Total seats',
   'workspace.billingPage.unifiedPlans.seats.updated': 'Seats updated.',
@@ -3883,7 +4012,7 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.seatsNote.checkout_other':
     'Checkout adds {{count}} extra seats for your current members and pending invitations.',
   'workspace.billingPage.unifiedPlans.seatsNote.included':
-    'Every plan includes {{included}} free seats. Extra seats are bought separately on the Billing tab.',
+    'Your current plan includes {{included}} free seats; included seats vary by plan. Extra seats are bought separately under Usage & balance.',
   'workspace.billingPage.unifiedPlans.wizard.free': 'Start on Free',
   'workspace.billingPage.unifiedPlans.wizard.freeDesc': 'No plan fee. Includes {{included}} seats.',
   'workspace.billingPage.unifiedPlans.wizard.loadFailed':
@@ -5429,11 +5558,11 @@ When I am ___, I need ___
   'tools.builtins.lobe-notebook.readme':
     'Create and manage persistent documents within conversation topics. Save notes, reports, articles, and markdown content that stays accessible across sessions.',
   'tools.builtins.lobe-notebook.title': 'Notebook',
-  'tools.builtins.lobe-user-memory.description':
+  'tools.builtins.builtin-user-memory.description':
     'Remember user preferences and activities across conversations',
-  'tools.builtins.lobe-user-memory.readme':
+  'tools.builtins.builtin-user-memory.readme':
     'Build a personalized knowledge base about you. Remember preferences, track activities, store identity information, and recall relevant context in future conversations.',
-  'tools.builtins.lobe-user-memory.title': 'Memory',
+  'tools.builtins.builtin-user-memory.title': 'Memory',
   // ===== Additional Builtin Tools =====
   'tools.builtins.lobe-activator.description': 'Discover and activate tools and skills',
   'tools.builtins.lobe-activator.title': 'Tools & skills activator',
@@ -6286,6 +6415,7 @@ When I am ___, I need ___
   'subscriptionAccounts.searchPlaceholder': 'Search accounts…',
   'subscriptionAccounts.usageTitle': 'Usage history',
   'subscriptionAccounts.columns.account': 'Account',
+  'subscriptionAccounts.columns.cloudLogin': 'Cloud login',
   'subscriptionAccounts.columns.plan': 'Plan',
   'subscriptionAccounts.columns.quota': 'Quota',
   'subscriptionAccounts.columns.rotation': 'Balancing',

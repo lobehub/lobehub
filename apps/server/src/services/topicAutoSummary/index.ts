@@ -30,6 +30,7 @@ import type {
   TopicSummaryBreakerTarget,
 } from '@/server/services/redis/topicSummaryBreaker';
 import { resolveSystemAgentModelConfig } from '@/server/services/systemAgent/modelConfig';
+import { resolveWorkspaceModel } from '@/server/services/systemAgent/workspaceModel';
 
 import { classifyTopicSummaryFailure, isBudgetRefusal, type TopicSummaryFailure } from './failure';
 import { callWithinTimeLimit, createDeadline } from './timeLimit';
@@ -372,10 +373,16 @@ export class TopicAutoSummaryService {
     return systemAgent?.topicAutoSummary as Partial<SystemAgentItem> | undefined;
   };
 
-  private resolveModel = (config: Partial<SystemAgentItem> | undefined) =>
-    resolveSystemAgentModelConfig({
-      taskConfig: getTopicAutoSummaryPick(config),
+  private resolveModel = async (config: Partial<SystemAgentItem> | undefined) =>
+    resolveWorkspaceModel({
+      ...(await resolveSystemAgentModelConfig({
+        taskConfig: getTopicAutoSummaryPick(config),
+        taskKey: 'topicAutoSummary',
+      })),
+      db: this.db,
       taskKey: 'topicAutoSummary',
+      userId: this.userId,
+      workspaceId: this.workspaceId,
     });
 
   private breakerTarget = (model: string, provider: string): TopicSummaryBreakerTarget => ({

@@ -95,7 +95,7 @@ export const RunSchema = z
     completionReason: z.string().nullable(),
     /**
      * The run that continues this one after an intervention was resolved
-     * through this API. A waiting run never resumes under its own id.
+     * through this API. `null` as well when the run went on under its own id.
      */
     continuedByRunId: z.string().nullable(),
     cost: z.object({ currency: z.string(), total: z.number().nullable() }).strict(),
@@ -436,7 +436,7 @@ export type ResolveRunInterventionRequest = z.infer<typeof ResolveRunInterventio
 
 export const ResolveRunInterventionResultSchema = z
   .object({
-    /** The run that carries on from here; stream its events next. */
+    /** The run that carries on from here, a new one or the same; stream its events next. */
     continuedByRunId: z.string(),
     interventionId: z.string(),
   })
@@ -570,7 +570,8 @@ export type RemoveRunQueuedMessageResult = z.infer<typeof RemoveRunQueuedMessage
 export const RunEventsQuerySchema = z.object({
   /**
    * Resume after this event id (same as the `Last-Event-ID` header, which
-   * wins). Omit to replay the run from its first event.
+   * wins). `0` replays the run from its first event. So does no id, except in a
+   * run that went on after an intervention: there it starts where it went on.
    */
   after: z
     .string()

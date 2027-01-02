@@ -62,12 +62,13 @@ type turnState struct {
 	Compress   *agentruntime.Compression `json:"compress,omitempty"`
 	Summary    *summary                  `json:"summary,omitempty"`
 
-	Usage     object `json:"usage,omitempty"`
-	Cost      object `json:"cost,omitempty"`
-	Progress  store.Progress
-	Guard     object   `json:"guard,omitempty"`
-	Activated js.Array `json:"activated,omitempty"`
-	Found     object   `json:"found,omitempty"`
+	Usage       object `json:"usage,omitempty"`
+	Cost        object `json:"cost,omitempty"`
+	Progress    store.Progress
+	Guard       object   `json:"guard,omitempty"`
+	FailedCreds object   `json:"failedCredentialInjections,omitempty"`
+	Activated   js.Array `json:"activated,omitempty"`
+	Found       object   `json:"found,omitempty"`
 	// Unresolved counts replies in a row whose tool names meant nothing.
 	Unresolved int `json:"unresolved,omitempty"`
 	// Forced says which limit ends the run.
@@ -78,9 +79,11 @@ type turnState struct {
 	Failed int      `json:"failed,omitempty"`
 	// Reply is what the model answered while its images are being stored.
 	Reply *modelReply `json:"reply,omitempty"`
-	// BrokenOff counts the calls that the host left while a device answered,
-	// since the last answer.
-	BrokenOff int `json:"brokenOff,omitempty"`
+	// BrokenOff counts the calls that the host left while a device or its model
+	// gateway answered, since the last answer. AwaySince is when the gateway was
+	// first not there, zero while it is.
+	BrokenOff int   `json:"brokenOff,omitempty"`
+	AwaySince int64 `json:"awaySince,omitempty"`
 
 	Round *round `json:"round,omitempty"`
 	End   *end   `json:"end,omitempty"`

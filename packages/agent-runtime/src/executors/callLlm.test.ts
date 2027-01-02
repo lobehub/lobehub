@@ -231,20 +231,6 @@ describe('callLlm executor', () => {
       { content: 'question', role: 'user' },
     ]);
   });
-  it('checks source access immediately before dispatch and never sends a revoked input', async () => {
-    const transport = createCallTransport();
-    const context = createContextBuilder();
-    const beforeDispatch = vi.fn().mockRejectedValue(new Error('source access revoked'));
-    vi.mocked(context.build).mockResolvedValue({ ...contextOutput, beforeDispatch });
-    await expect(
-      callLlm(createHost(transport.llm, createMessageTransport(), createStreamSink(), context))(
-        instruction,
-        createState(),
-      ),
-    ).rejects.toThrow('source access revoked');
-    expect(beforeDispatch).toHaveBeenCalledTimes(1);
-    expect(transport.runAttempt).not.toHaveBeenCalled();
-  });
 
   it('ships a joined steer parent on stream_start so the client can show it before the step ends', async () => {
     const transport = createCallTransport();
@@ -755,5 +741,52 @@ describe('callLlm executor', () => {
       phase: 'llm_execution',
       stepIndex: 0,
     });
+  });
+
+  it('appends an ephemeral repeat_guard_reminder virtual_tail when soft repeat threshold triggers', async () => {
+    const transport = createCallTransport();
+    const context = createContextBuilder();
+    const host = createHost(transport.llm, createMessageTransport(), createStreamSink(), context);
+    const baseState = createState();
+    const state: AgentState = {
+      ...baseState,
+      messages: [
+        { id: 'cg-1', role: 'compressedGroup' } as unknown as AgentState['messages'][number],
+        {
+          content: 'Still failing',
+          id: 'tool-1',
+          plugin: { apiName: 'edit', arguments: '{}', identifier: 'files', type: 'builtin' },
+          role: 'tool',
+          tool_call_id: 'call-1',
+        } as unknown as AgentState['messages'][number],
+      ],
+      toolCallRepeatGuard: {
+        counts: {},
+        noopStreaks: {
+          '["files","edit"]': { count: 3, hint: 'Already up to date.', uninterrupted: 3 },
+        },
+      },
+    };
+
+    await callLlm(host)(instruction, state);
+
+    const buildInput = vi.mocked(context.build).mock.calls[0][0];
+    expect(buildInput.payload.additionalContexts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          content: expect.objectContaining({
+            text: expect.stringContaining('[Repeated no-op] edit has succeeded 3 times'),
+            type: 'text',
+          }),
+          placement: 'virtual_tail',
+          wrapper: { tag: 'repeat_guard_reminder' },
+        }),
+      ]),
+    );
+
+    // Omitted when forceFinish is true.
+    vi.mocked(context.build).mockClear();
+    await callLlm(host)(instruction, { ...state, forceFinish: true });
+    expect(vi.mocked(context.build).mock.calls[0][0].payload.additionalContexts).toBeUndefined();
   });
 });

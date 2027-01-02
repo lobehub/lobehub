@@ -56,10 +56,23 @@ describe('classifyCliQuotaMessage', () => {
     ).toEqual({ kind: 'usage_limit', rateLimitType: 'five_hour' });
   });
 
+  it("classifies Anthropic's account rate-limit 429 as a user usage limit", () => {
+    expect(
+      classifyCliQuotaMessage(
+        "API Error: Request rejected (429) · This request would exceed your account's rate limit. Please try again later.",
+      ),
+    ).toEqual({ kind: 'usage_limit' });
+  });
+
   it('leaves transient throttling and bare rate limits to the retry path', () => {
     expect(
       classifyCliQuotaMessage(
         'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited',
+      ),
+    ).toBeUndefined();
+    expect(
+      classifyCliQuotaMessage(
+        "This request would exceed your organization's rate limit of 30,000 input tokens per minute.",
       ),
     ).toBeUndefined();
     expect(classifyCliQuotaMessage('429 Too Many Requests')).toBeUndefined();

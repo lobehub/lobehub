@@ -20,6 +20,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
 	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
@@ -56,6 +57,7 @@ type Hub struct {
 	online               connections
 	native               map[string]*session
 	pending              map[pendingDispatch]*dispatchWait
+	probes               map[chan struct{}]pendingDispatch // that wait for a result, without its epoch
 	late                 chan struct{}
 	terminals            map[string]*terminal
 	dispatches, receipts atomic.Uint64
@@ -201,8 +203,8 @@ func New(cfg Config) (*Hub, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &Hub{cfg: cfg, db: db, replicas: peers, routes: make(map[string]*session), ctx: ctx, cancel: cancel, http: &http.Client{CheckRedirect: noRedirect, Timeout: handshakeTimeout,
-		Transport: &http.Transport{MaxConnsPerHost: 32, MaxIdleConns: 8, MaxIdleConnsPerHost: 8, IdleConnTimeout: 15 * time.Second, TLSHandshakeTimeout: handshakeTimeout}},
-		online: make(connections), native: make(map[string]*session), pending: make(map[pendingDispatch]*dispatchWait), terminals: make(map[string]*terminal)}
+		Transport: &http.Transport{MaxConnsPerHost: 32, MaxIdleConns: 8, MaxIdleConnsPerHost: 8, IdleConnTimeout: shutdown.KeepIdle, TLSHandshakeTimeout: handshakeTimeout}},
+		online: make(connections), native: make(map[string]*session), pending: make(map[pendingDispatch]*dispatchWait), probes: make(map[chan struct{}]pendingDispatch), terminals: make(map[string]*terminal)}
 	h.turns = state.New(db, state.Config{Deployment: cfg.DeploymentID})
 	h.startRoutes()
 	h.late = make(chan struct{}, 1)
@@ -285,7 +287,53 @@ func (h *Hub) Register(m, internal Routes) {
 	}
 }
 
-func (h *Hub) Drain() { h.draining.Store(true) }
+// Drain takes no new devices and calls. A device could not be called while it
+// stays here, so it has to connect again elsewhere once nothing is under way.
+func (h *Hub) Drain() {
+	if h.draining.Swap(true) {
+		return
+	}
+	h.wg.Go(func() {
+		tick := time.NewTicker(250 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			h.release()
+			select {
+			case <-h.ctx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	})
+}
+
+// release disconnects the devices that nobody waits for and that have no
+// terminal.
+func (h *Hub) release() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	busy := make(map[*session]bool)
+	for it := range h.pending {
+		busy[h.online.at(it.Target, it.Epoch)] = true
+	}
+	for _, it := range h.terminals {
+		busy[it.device] = true
+	}
+	var idle []*session
+	for _, sessions := range h.online {
+		for _, s := range sessions {
+			if !busy[s] && !s.pty.used() {
+				idle = append(idle, s)
+			}
+		}
+	}
+	for _, s := range idle {
+		h.remove(s)
+		if s.socket != nil {
+			h.wg.Go(func() { _ = s.socket.Close(websocket.StatusGoingAway, "draining") })
+		}
+	}
+}
 
 func (h *Hub) Close() error {
 	h.mu.Lock()

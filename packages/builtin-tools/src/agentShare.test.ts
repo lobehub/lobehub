@@ -9,7 +9,7 @@ describe('getShareTurnedOffToolIds', () => {
         chatConfig: { memory: { enabled: false }, searchMode: 'off' },
         plugins: [{ identifier: 'mcp-x', mode: 'disabled' }],
       }),
-    ).toEqual(['mcp-x', 'lobe-user-memory', 'lobe-web-browsing']);
+    ).toEqual(['mcp-x', 'builtin-user-memory', 'lobe-web-browsing']);
   });
 
   it('keeps web browsing on when no search mode is stored', () => {
@@ -28,7 +28,7 @@ describe('getShareAgentEnabledToolIds', () => {
       expect.arrayContaining([
         'mcp-pinned',
         'lobe-web-browsing',
-        'lobe-user-memory',
+        'builtin-user-memory',
         'builtin-calculator',
         'lobe-image-generation',
       ]),
@@ -97,7 +97,7 @@ describe('getShareAgentEnabledToolIds', () => {
 
     expect(ids).not.toContain('builtin-calculator');
     expect(ids).not.toContain('lobe-web-browsing');
-    expect(ids).not.toContain('lobe-user-memory');
+    expect(ids).not.toContain('builtin-user-memory');
     expect(ids).not.toContain('skill-pinned');
     expect(ids).not.toContain('lobe-local-system');
   });

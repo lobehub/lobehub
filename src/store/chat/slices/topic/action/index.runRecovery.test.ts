@@ -963,5 +963,65 @@ describe('topic action', () => {
       expect(detailSpy).not.toHaveBeenCalled();
       expect(refreshMessages).not.toHaveBeenCalled();
     });
+
+    it('folds in waiting_run_slot claim and runningOperation updates while still scheduled', async () => {
+      const { result } = renderHook(() => useChatStore());
+      const refreshMessages = vi.fn();
+      const waitingRun = {
+        createdAt: '2026-07-22T00:00:00.000Z',
+        kind: 'waiting_run_slot',
+        runAt: '2026-07-22T00:00:15.000Z',
+        scope: 'personal',
+        updatedAt: '2026-07-22T00:00:00.000Z',
+        userMessageId: 'user-1',
+      };
+      const topic = {
+        id: topicId,
+        metadata: { scheduledRun: waitingRun },
+        status: 'scheduled',
+        title: 'Queued topic',
+      } as unknown as ChatTopic;
+
+      act(() => {
+        useChatStore.setState({
+          activeAgentId: agentId,
+          refreshMessages,
+          topicDataMap: {
+            [key]: { currentPage: 0, hasMore: false, items: [topic], pageSize: 20, total: 1 },
+          },
+        });
+      });
+
+      const runningOperation = { assistantMessageId: 'assistant-1', operationId: 'op-1' };
+      vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue({
+        id: topicId,
+        metadata: {
+          runningOperation,
+          scheduledRun: {
+            ...waitingRun,
+            claim: {
+              claimedAt: '2026-07-22T00:00:01.000Z',
+              expiresAt: '2026-07-22T00:05:01.000Z',
+              id: 'claim-1',
+            },
+          },
+        },
+        status: 'scheduled',
+      } as any);
+
+      let synced = false;
+      await act(async () => {
+        synced = await result.current.syncScheduledTopicRun(topicId);
+      });
+
+      expect(synced).toBe(true);
+      expect(useChatStore.getState().topicDataMap[key].items[0].metadata).toMatchObject({
+        runningOperation,
+        scheduledRun: expect.objectContaining({
+          claim: expect.objectContaining({ id: 'claim-1' }),
+        }),
+      });
+      expect(refreshMessages).not.toHaveBeenCalled();
+    });
   });
 });

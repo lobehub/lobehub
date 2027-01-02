@@ -504,6 +504,9 @@ export const scanHeterogeneousAgentsOnHost = async (): Promise<HeterogeneousAgen
         config.type,
         {
           available: status.available,
+          // Why a found install was rejected (timed out, wrong binary), so the
+          // scan can say it instead of a bare "not installed".
+          ...(!status.available && status.error && { reason: status.error }),
           ...(canInstallAgentCli(config.type, status) && { installable: true }),
           ...((await canSelfUpdateAgentCli(config.type, status)) && { updatable: true }),
           version: status.version,

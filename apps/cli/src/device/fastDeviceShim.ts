@@ -2,6 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { CLI_PRIMARY_BIN, resolveCliDirName } from '../constants/identity';
+import {
+  DEFAULT_AGENT_REMOTE_EXEC_TIMEOUT_SEC,
+  DEFAULT_TIMEOUT_HARD_CLOSE_MS,
+  DEFAULT_TIMEOUT_TERM_GRACE_MS,
+  REMOTE_EXEC_TIMEOUT_EXIT_CODE,
+} from './execTimeout';
 import { getPoolHomeDir, RBEP_POOL_PROTOCOL_VERSION } from './rbepPool/protocol';
 
 const FAST_BIN_DIR_NAME = 'fast-bin';
@@ -43,6 +49,10 @@ export function buildFastDeviceShimSource(params: {
   const cliEntryLit = JSON.stringify(params.cliEntry);
   const cliDirNameLit = JSON.stringify(params.cliDirName);
   const protoVersionLit = String(RBEP_POOL_PROTOCOL_VERSION);
+  const timeoutExitCodeLit = String(REMOTE_EXEC_TIMEOUT_EXIT_CODE);
+  const defaultAgentTimeoutSecLit = String(DEFAULT_AGENT_REMOTE_EXEC_TIMEOUT_SEC);
+  const timeoutTermGraceMsLit = String(DEFAULT_TIMEOUT_TERM_GRACE_MS);
+  const timeoutHardCloseMsLit = String(DEFAULT_TIMEOUT_HARD_CLOSE_MS);
 
   return `#!/usr/bin/env node
 import { spawn } from 'node:child_process';
@@ -56,6 +66,10 @@ const FALLBACK_EXEC_PATH = ${execPathLit};
 const FALLBACK_CLI_ENTRY = ${cliEntryLit};
 const DEFAULT_CLI_DIR_NAME = ${cliDirNameLit};
 const PROTOCOL_VERSION = ${protoVersionLit};
+const TIMEOUT_EXIT_CODE = ${timeoutExitCodeLit};
+const DEFAULT_AGENT_TIMEOUT_SEC = ${defaultAgentTimeoutSecLit};
+const TIMEOUT_TERM_GRACE_MS = ${timeoutTermGraceMsLit};
+const TIMEOUT_HARD_CLOSE_MS = ${timeoutHardCloseMsLit};
 const OFFICIAL_SERVER_URL = 'https://api.lobehub.com';
 const LEGACY_SERVER_URL = 'https://app.lobehub.com';
 const SHELL_OP_RE = /[|&;<>\\x60\\n]|\\$\\(/;
@@ -88,6 +102,42 @@ function isPoolEnabled() {
 function isAgentFilesEnabled() {
   const raw = process.env.LOBEHUB_DEVICE_AGENT_FILES?.trim().toLowerCase();
   return raw !== '0' && raw !== 'false' && raw !== 'off';
+}
+
+function parseTimeoutMs(raw) {
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  const seconds = Number(trimmed);
+  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  if (seconds === 0) return 0;
+  return Math.max(1, Math.round(seconds * 1000));
+}
+
+function resolveEffectiveTimeoutMs(explicitTimeoutMs) {
+  if (explicitTimeoutMs !== undefined) {
+    return explicitTimeoutMs > 0 ? explicitTimeoutMs : undefined;
+  }
+  const envRaw = process.env.LOBEHUB_DEVICE_EXEC_TIMEOUT_SEC?.trim();
+  if (envRaw !== undefined && envRaw !== '') {
+    const parsed = parseTimeoutMs(envRaw);
+    if (parsed !== null) {
+      return parsed > 0 ? parsed : undefined;
+    }
+  }
+  if (process.env.LOBEHUB_OPERATION_ID?.trim()) {
+    return DEFAULT_AGENT_TIMEOUT_SEC * 1000;
+  }
+  return undefined;
+}
+
+function formatTimeoutMessage(timeoutMs) {
+  const seconds = timeoutMs / 1000;
+  const duration = Number.isInteger(seconds) ? seconds + 's' : Number(seconds.toFixed(2)) + 's';
+  return (
+    'lh device exec timed out after ' +
+    duration +
+    ' and terminated the remote command. Re-run with --timeout <seconds> (or --timeout 0 to disable) for longer commands, prefer rg or git grep instead of unfiltered grep -r on large directories, or use \\'lh device exec -- lh term new --name <name> -- <command>\\' for long-running processes.\\n'
+  );
 }
 
 function cliHome() {
@@ -400,6 +450,7 @@ function parseExecFlags(args) {
       case '--env': { const v = nextVal(); if (v === undefined) return null; opts.env.push(v); break; }
       case '--no-tty': opts.tty = false; break;
       case '--no-agent-files': opts.agentFiles = false; break;
+      case '--timeout': { const v = nextVal(); if (v === undefined) return null; opts.timeout = v; break; }
       case '--gateway': { const v = nextVal(); if (v === undefined) return null; opts.gateway = v; break; }
       case '--workspace': { const v = nextVal(); if (v === undefined) return null; opts.workspace = v; break; }
       default: return null;
@@ -459,6 +510,14 @@ async function main() {
     const parsed = parseExecFlags(argv.slice(2));
     if (!parsed) return fallback();
     if (parsed.opts.tty !== false && useTty) return fallback();
+
+    let explicitTimeoutMs;
+    if (parsed.opts.timeout !== undefined) {
+      const parsedMs = parseTimeoutMs(parsed.opts.timeout);
+      if (parsedMs === null) return fallback();
+      explicitTimeoutMs = parsedMs;
+    }
+    const effectiveTimeoutMs = resolveEffectiveTimeoutMs(explicitTimeoutMs);
 
     const envMap = {};
     for (const entry of parsed.opts.env) {
@@ -537,7 +596,20 @@ async function main() {
     let buffer = opened.rest;
     let exitCode = 1;
     let settled = false;
+    let timedOut = false;
+    let mainTimer;
+    let graceTimer;
+    let hardCloseTimer;
     let writeChain = Promise.resolve();
+
+    const clearTimers = () => {
+      if (mainTimer) clearTimeout(mainTimer);
+      if (graceTimer) clearTimeout(graceTimer);
+      if (hardCloseTimer) clearTimeout(hardCloseTimer);
+      mainTimer = undefined;
+      graceTimer = undefined;
+      hardCloseTimer = undefined;
+    };
 
     const sendFrame = (frame) => {
       if (!socket.destroyed && socket.writable) socket.write(JSON.stringify(frame) + '\\n');
@@ -556,14 +628,38 @@ async function main() {
     const finish = (code) => {
       if (settled) return;
       settled = true;
+      clearTimers();
       process.stdin.off('data', onStdin);
       process.stdin.off('end', onStdinEnd);
       process.off('SIGINT', onSigInt);
       process.off('SIGTERM', onSigTerm);
       process.stdin.pause();
       socket.destroy();
-      writeChain.finally(() => process.exit(code));
+      const finalCode = timedOut ? TIMEOUT_EXIT_CODE : code;
+      writeChain.finally(() => process.exit(finalCode));
     };
+
+    if (effectiveTimeoutMs) {
+      mainTimer = setTimeout(() => {
+        if (settled) return;
+        timedOut = true;
+        writeChain = writeChain.then(() =>
+          writeStream(process.stderr, Buffer.from(formatTimeoutMessage(effectiveTimeoutMs), 'utf8')),
+        );
+        sendFrame({ kind: 'signal', signal: 'TERM' });
+        graceTimer = setTimeout(() => {
+          if (settled) return;
+          sendFrame({ kind: 'signal', signal: 'KILL' });
+          hardCloseTimer = setTimeout(() => {
+            if (settled) return;
+            finish(TIMEOUT_EXIT_CODE);
+          }, TIMEOUT_HARD_CLOSE_MS);
+          hardCloseTimer.unref?.();
+        }, TIMEOUT_TERM_GRACE_MS);
+        graceTimer.unref?.();
+      }, effectiveTimeoutMs);
+      mainTimer.unref?.();
+    }
 
     const handleLine = (line) => {
       if (!line) return;

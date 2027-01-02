@@ -366,4 +366,27 @@ describe('ServerCredsService.injectCreds', () => {
     expect(result.success).toBe(true);
     expect(result.envVarsByKey).toEqual({ deepseek: ['DEEPSEEK_API_KEY'] });
   });
+
+  it('returns failure directly without merging ~/.creds/env when market reports success: false', async () => {
+    const inject = vi.fn().mockResolvedValue({
+      error: 'Failed to prepare credential environment permissions',
+      notFound: [],
+      success: false,
+    });
+    const callTool = vi.fn();
+    const service = new ServerCredsService(buildMarketService(inject), {
+      sandboxProvider: { callTool },
+    });
+
+    const result = await service.injectCreds({
+      keys: ['DC_CLI_TOKEN'],
+      sandbox: true,
+      topicId: 'topic-1',
+      userId: 'user-1',
+    });
+
+    expect(result.success).toBe(false);
+    expect(inject).toHaveBeenCalledTimes(1);
+    expect(callTool).not.toHaveBeenCalled();
+  });
 });

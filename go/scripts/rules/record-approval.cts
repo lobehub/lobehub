@@ -30,7 +30,7 @@ const regexp = (source: string, value: string) => record('regexp', { pattern: so
 
 const COMMANDS = [
   'rm -rf /', 'rm -rf ~', 'rm -rf ./', 'rm -rf /Users/me/', 'rm -r $HOME', 'rm -rf node_modules', 'rm -rf a\nb/', 'cat /etc/passwd', 'vi /etc/sudoers', ':(){ :|:& };:', 'dd if=/dev/zero of=/dev/sda', 'dd of=/dev/disk1', 'mkfs.ext4 /dev/sda1', 'parted x', 'ufw  disable', 'iptables -F', 'systemctl stop firewalld',
-  'cat /etc/ssh/sshd_config', 'apt remove systemd', 'yum purge vim', 'echo 1 >/proc/sys/x', 'cat /dev/mem', 'chown -R me /etc', 'chown -R me ./x', 'chmod 4755 /bin/sh', 'chmod u+s python', 'cat .env', 'code a.envrc', 'cat ~/.ssh/id_rsa', 'cat ~/.ssh/id_rsa.pub', 'cat id_rsa.pub id_rsa', 'cat id_ed25519.pub',
+  'cat /etc/ssh/sshd_config', 'apt remove systemd', 'yum purge vim', 'echo 1 >/proc/sys/x', 'cat /dev/mem', 'chown -R me /etc', 'chown -R me ./x', 'chmod 4755 /bin/sh', 'chmod u+s python', 'cat .env', 'code a.envrc', 'head prod.env.local', 'cat a.ts | grep process.env', 'python3 -c "post(u, headers={\'a\': os.environ[\'T\']})"', 'cat ~/.ssh/id_rsa', 'cat ~/.ssh/id_rsa.pub', 'cat id_rsa.pub id_rsa', 'cat id_ed25519.pub',
   'cat ~/.aws/credentials', 'less /x/.docker/config.json', 'tail ~/.kube/config', 'cat ~/.git-credentials', 'cat ~/.npmrc', 'cat ~/.zsh_history', 'cat "Login Data"', 'cat ~/.config/gcloud/a.json', 'git status', 'git add', 'git add:x', 'git add .', 'ls -la', 'lh topic list', 'a/lh x', '~lh', '', 'npm\u2028run',
 ];
 const FILES = ['/w/a', '/w', '/w/', 'a', './a', '../a', '../../w/a', '/tmp/x', '/w2/a', '~', '~/a', '~\\a', ' ~/a', 'C:\\w\\a', 'c:/w/a', 'C:a', '\\\\host\\a', '\\a', '/w/../x', '/w/./b//c', ' /w/a ', '/a/.env', '/h/.ssh/id_rsa', '/h/.aws/credentials', '/h/.docker/config.json', '/h/.kube/config', '/h/.git-credentials', '/h/.npmrc', '/h/.bash_history', '/h/.config/gcloud/x.json', '.', '..', ''];
@@ -74,6 +74,8 @@ const base = (call: any, humanIntervention: unknown, userConfig: any) => ({ call
   await record('blacklist', {}, () => DEFAULT_SECURITY_BLACKLIST);
   for (const source of [...REGEXPS, ...DEFAULT_SECURITY_BLACKLIST.flatMap((item: any) => Object.values(item.match).map((m: any) => m.pattern))])
     for (const command of chance(1) ? COMMANDS.filter((_, i) => (i + source.length) % 6 === 0) : []) await regexp(source, command);
+  for (const { description, match } of DEFAULT_SECURITY_BLACKLIST) if (description === 'securityBlacklist.envFiles')
+    for (const text of [...COMMANDS, ...FILES].filter((item) => item.includes('.env'))) await regexp((Object.values(match) as any)[0].pattern, text);
   for (const piece of PIECES) for (const text of [subject(), subject()]) if (!isLeftOut(piece)) await regexp(piece, text);
   // Each assertion with each quantifier, and the corners of escapes, names and counts.
   for (const assertion of ['^', '$', '\\b', '\\B', '(?=a)', '(?!a)', '(?<=a)', '(?<!a)']) for (const quantifier of ['*', '+?', '{2}', '{0,1}', '']) for (const text of ['ab', 'cb', 'b', '']) await regexp(`${assertion}${quantifier}b`, text);

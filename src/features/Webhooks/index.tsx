@@ -6,13 +6,10 @@ import * as stylex from '@stylexjs/stylex';
 import { WebhookIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import NotFound from '@/components/404';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import { useAgentWebhooks } from '@/features/AgentWebhook/useAgentWebhooks';
 import WebhookList from '@/features/AgentWebhook/WebhookList';
-import { resolveAutomationsGate } from '@/features/Automations/gate';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { densityTokens } from '@/styles/density.stylex';
 
 const PageSkeleton = createSurfaceSkeleton('list');
@@ -40,17 +37,10 @@ const styles = stylex.create({
 const Webhooks = () => {
   // The `agent` namespace holds the webhook card copy and loads lazily.
   const { t, ready } = useTranslation(['setting', 'agent']);
-  const gate = useServerConfigStore((s) =>
-    resolveAutomationsGate({
-      enableWebhook: serverConfigSelectors.enableWebhook(s),
-      serverConfigInit: s.serverConfigInit,
-    }),
-  );
   const { data, error, isLoading, reload, removeRow, replaceRow } = useAgentWebhooks();
   const rows = data ?? [];
 
-  if (gate === 'loading' || !ready) return <PageSkeleton />;
-  if (gate === 'notFound') return <NotFound />;
+  if (!ready) return <PageSkeleton />;
 
   return (
     <div {...stylex.props(styles.container)}>

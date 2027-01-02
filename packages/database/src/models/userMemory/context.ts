@@ -1,5 +1,5 @@
 import type { UserMemoryContext, UserMemoryContextInsert } from '@lobechat/types';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 
 import { userMemories, userMemoriesContexts } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
@@ -37,10 +37,13 @@ export class UserMemoryContextModel {
         return { success: false };
       }
 
-      // Delete associated user memories if any
-      const memoryIds = Array.isArray(context.userMemoryIds)
-        ? (context.userMemoryIds as string[])
-        : [];
+      // Delete the base memory: the single parent plus any listed in the legacy id list.
+      const memoryIds = [
+        ...new Set([
+          ...(context.userMemoryId ? [context.userMemoryId] : []),
+          ...(Array.isArray(context.userMemoryIds) ? (context.userMemoryIds as string[]) : []),
+        ]),
+      ];
 
       // Delete the authorized child while its live-parent guard still matches.
       await tx
@@ -48,11 +51,9 @@ export class UserMemoryContextModel {
         .where(and(eq(userMemoriesContexts.id, id), this.memoryWhere(userMemoriesContexts)));
 
       if (memoryIds.length > 0) {
-        for (const memoryId of memoryIds) {
-          await tx
-            .delete(userMemories)
-            .where(and(eq(userMemories.id, memoryId), this.memoryWhere(userMemories)));
-        }
+        await tx
+          .delete(userMemories)
+          .where(and(inArray(userMemories.id, memoryIds), this.memoryWhere(userMemories)));
       }
 
       return { success: true };

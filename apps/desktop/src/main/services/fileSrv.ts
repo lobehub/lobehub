@@ -95,10 +95,6 @@ export default class FileService extends ServiceModule {
     return nodePath.join(this.app.appStoragePath, FILE_STORAGE_DIR);
   }
 
-  constructor(app) {
-    super(app);
-  }
-
   private resolveStoragePath(relativePath: string) {
     return resolvePathWithin(this.STORAGE_DIR, relativePath);
   }
@@ -445,7 +441,7 @@ export default class FileService extends ServiceModule {
         });
       } else if (!result.value.success) {
         errors.push({
-          message: result.value.error,
+          message: result.value.error ?? 'Unknown error',
           path: result.value.path,
         });
       }

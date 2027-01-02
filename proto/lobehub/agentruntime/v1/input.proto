@@ -55,6 +55,30 @@ message TurnContext {
   // Context snapshots that only the previous engine's store holds, and those of
   // Go whose sources the host shortened, by assistant message ID.
   map<string, string> snapshots_json = 3;
+  // Go builds the first request by itself, from materials that were collected
+  // for this Start. first_messages_json is empty then, and snapshots_json has
+  // only what the store of the previous engine holds. Go need not ask the host
+  // again for what may have changed before that request.
+  bool fresh = 4;
+  // Settled for the whole turn. Without it the host judges the sources.
+  SourceCheck source_check = 5;
+}
+
+// Who finds out before each model request which sources of the context the turn
+// may still read. Go always leaves those it does not know to the host.
+message SourceCheck {
+  By by = 1;
+  // The agent whose documents the conversation has, which need not be the one
+  // that runs.
+  string agent_id = 2;
+
+  enum By {
+    BY_UNSPECIFIED = 0;
+    // The host. Go finds it out as well, and only logs where they differ.
+    BY_HOST_COMPARED = 1;
+    // Go, from the database.
+    BY_ENGINE = 2;
+  }
 }
 
 message Toolset {
@@ -143,6 +167,9 @@ message Compression {
   bool enabled = 1;
   // The cheaper model asked for a summary when the cache is cold.
   ModelRoute summary_route = 2;
+  // What the user selected for it, which the route can lead away from. Unset by a
+  // host from before this field.
+  string summary_model = 3;
 }
 
 message TurnLimits {

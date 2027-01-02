@@ -41,6 +41,11 @@ export interface OpenAnswer {
   deadlineMs: number;
 }
 
+class DeadlineExceeded extends Error {}
+
+/** The tool ran out of time. Nobody asked it to stop. */
+export const isOverdue = (signal: AbortSignal) => signal.reason instanceof DeadlineExceeded;
+
 /**
  * One running call. It outlives the request that started it: streams come and
  * go, and only `cancel` and the deadline end it early. A call gives one reply,
@@ -76,7 +81,10 @@ export class ToolExecution {
     if (!deadlineMs) return;
     const left = Math.max(0, deadlineMs - Date.now());
     this.timer = setTimeout(
-      () => (left > maxTimerMs ? this.limit(deadlineMs) : this.cancel('Deadline exceeded')),
+      () =>
+        left > maxTimerMs
+          ? this.limit(deadlineMs)
+          : this.controller.abort(new DeadlineExceeded('Deadline exceeded')),
       Math.min(left, maxTimerMs),
     );
   }

@@ -5,7 +5,12 @@ import { serializeArtboardReference } from '@/features/ChatInput/InputEditor/Ref
 import { artboardService } from '@/services/artboard';
 
 import type { BoardModel } from '../model';
-import { sendToBoardConversation } from './boardConversation';
+import {
+  type BoardMessage,
+  type BoardSendStatus,
+  newBoardMessage,
+  sendToBoardConversation,
+} from './boardConversation';
 import { isQuestion } from './commentModel';
 import { mutateArtboard } from './useArtboard';
 import { mutateArtboardComments } from './useArtboardComments';
@@ -64,12 +69,12 @@ const quoteThread = (model: BoardModel, thread: ArtboardCommentThreadView) =>
     newestFromUser(thread).join('\n\n'),
   ].join('\n\n');
 
-export type SubmitStatus = 'messageFailed' | 'noConversation' | 'nothing' | 'sent';
+export type SubmitStatus = BoardSendStatus | 'nothing';
 
 export const submitBoardBatch = async (
   model: BoardModel,
   roundIds: string[],
-): Promise<{ message: string; status: SubmitStatus }> => {
+): Promise<{ outgoing: BoardMessage; status: SubmitStatus }> => {
   const { artboard } = model;
   const choices = roundIds.length
     ? (await artboardService.submitRounds(artboard.id, roundIds)).submitted
@@ -80,20 +85,22 @@ export const submitBoardBatch = async (
   void mutateArtboard(artboard.id);
   void mutateArtboardComments(artboard.id);
 
-  const message = [
-    ...(choices ? [translate('artboard.submit.message', { count: choices })] : []),
-    ...(threads.length
-      ? [translate('artboard.submit.commentMessage', { count: threads.length })]
-      : []),
-    ...threads.map((thread) => quoteThread(model, thread)),
-    `> artboard ${artboard.id} · ${artboard.title}`,
-  ].join('\n\n');
-  if (!choices && !threads.length) return { message, status: 'nothing' };
+  const outgoing = newBoardMessage(
+    [
+      ...(choices ? [translate('artboard.submit.message', { count: choices })] : []),
+      ...(threads.length
+        ? [translate('artboard.submit.commentMessage', { count: threads.length })]
+        : []),
+      ...threads.map((thread) => quoteThread(model, thread)),
+      `> artboard ${artboard.id} · ${artboard.title}`,
+    ].join('\n\n'),
+  );
+  if (!choices && !threads.length) return { outgoing, status: 'nothing' };
 
   try {
-    return { message, status: await sendToBoardConversation(artboard.topicId, message) };
+    return { outgoing, status: await sendToBoardConversation(artboard, outgoing) };
   } catch (error) {
     console.error('[artboard:submit]', error);
-    return { message, status: 'messageFailed' };
+    return { outgoing, status: 'messageFailed' };
   }
 };

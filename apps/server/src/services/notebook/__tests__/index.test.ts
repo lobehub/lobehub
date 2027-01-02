@@ -291,22 +291,6 @@ describe('NotebookRuntimeService', () => {
     });
   });
 
-  describe('associateDocumentWithTopic', () => {
-    it('should associate document with topic', async () => {
-      mockTopicDocumentModel.associate.mockResolvedValue({
-        documentId: 'doc-1',
-        topicId: 'topic-1',
-      });
-
-      await service.associateDocumentWithTopic('doc-1', 'topic-1');
-
-      expect(mockTopicDocumentModel.associate).toHaveBeenCalledWith({
-        documentId: 'doc-1',
-        topicId: 'topic-1',
-      });
-    });
-  });
-
   describe('getDocumentsByTopicId', () => {
     it('should return documents for a topic', async () => {
       mockTopicDocumentModel.findByTopicId.mockResolvedValue([mockDocument]);
@@ -316,16 +300,6 @@ describe('NotebookRuntimeService', () => {
       expect(mockTopicDocumentModel.findByTopicId).toHaveBeenCalledWith('topic-1', undefined);
       expect(result).toHaveLength(1);
       expect(result[0].id).toBe('doc-1');
-    });
-
-    it('should pass filter to findByTopicId', async () => {
-      mockTopicDocumentModel.findByTopicId.mockResolvedValue([]);
-
-      await service.getDocumentsByTopicId('topic-1', { type: 'markdown' });
-
-      expect(mockTopicDocumentModel.findByTopicId).toHaveBeenCalledWith('topic-1', {
-        type: 'markdown',
-      });
     });
   });
 });

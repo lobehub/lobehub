@@ -4,6 +4,7 @@ import {
   ActionIcon,
   Avatar,
   copyToClipboard,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- ShareButton is a business slot whose button takes no className
   createStaticStyles,
   cssVar,
   DropdownMenu,
@@ -31,7 +32,7 @@ import { useDensityTokens, useHeaderActionSize } from '@/styles/density';
 
 import { buildDocumentModalUrl } from './url';
 
-const styles = createStaticStyles(({ css }) => ({
+const fallback = createStaticStyles(({ css }) => ({
   shareButton: css`
     & button:not(:hover, :focus-visible) {
       background: transparent;
@@ -96,7 +97,7 @@ const DocumentModalHeader = memo(() => {
       </Flexbox>
       <Flexbox horizontal align={'center'} gap={4}>
         {documentId && (
-          <span className={styles.shareButton}>
+          <span className={fallback.shareButton}>
             <ShareButton documentId={documentId} />
           </span>
         )}

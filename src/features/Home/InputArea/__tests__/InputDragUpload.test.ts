@@ -26,7 +26,7 @@ describe('resolveInputDragOverlay', () => {
     });
   });
 
-  it('uses upload copy when enableLocalPathReference is off', () => {
+  it('uses folder-skip copy when enableLocalPathReference is off', () => {
     expect(
       resolveInputDragOverlay({ dragContentKind: 'files', enableLocalPathReference: false }),
     ).toEqual({
@@ -37,15 +37,37 @@ describe('resolveInputDragOverlay', () => {
     expect(
       resolveInputDragOverlay({ dragContentKind: 'folders', enableLocalPathReference: false }),
     ).toEqual({
-      descKey: 'DragUpload.dragFolderDesc',
-      iconKind: 'folders',
+      descKey: 'DragUpload.dragFolderUnsupportedDesc',
+      iconKind: 'folderBlocked',
+    });
+
+    expect(
+      resolveInputDragOverlay({
+        dragContentKind: 'folders',
+        enableLocalPathReference: false,
+        folderUnsupportedReason: 'remote-target',
+      }),
+    ).toEqual({
+      descKey: 'DragUpload.dragFolderRemoteTargetDesc',
+      iconKind: 'folderBlocked',
     });
 
     expect(
       resolveInputDragOverlay({ dragContentKind: 'mixed', enableLocalPathReference: false }),
     ).toEqual({
-      descKey: 'DragUpload.dragMixedDesc',
-      iconKind: 'folders',
+      descKey: 'DragUpload.dragMixedSkipFolderDesc',
+      iconKind: 'default',
+    });
+
+    expect(
+      resolveInputDragOverlay({
+        dragContentKind: 'mixed',
+        enableLocalPathReference: false,
+        folderUnsupportedReason: 'remote-target',
+      }),
+    ).toEqual({
+      descKey: 'DragUpload.dragMixedSkipFolderRemoteTargetDesc',
+      iconKind: 'default',
     });
   });
 

@@ -112,7 +112,6 @@ export const buildLastSyncedAtMap = (
 export const scheduleStaleConnectorToolsRefresh = (
   connectors: StaleRefreshConnector[],
   lastSyncedAtById: Map<string, number>,
-  /** `userId` decides the `mcp_apps` flag the refresh lists tools under. */
   ctx: ConnectorToolSyncContext & { userId?: string | null },
   now: number = Date.now(),
 ): void => {

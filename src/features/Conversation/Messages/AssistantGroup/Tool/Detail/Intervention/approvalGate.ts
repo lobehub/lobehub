@@ -178,10 +178,7 @@ export const isCoveredByRemember = async ({
 export const canSwitchToAutoRun = ({
   allowListRememberable,
   approvalMode,
-  isShare,
 }: {
   allowListRememberable: boolean;
   approvalMode: string;
-  isShare: boolean;
-}) =>
-  !isShare && allowListRememberable && (approvalMode === 'manual' || approvalMode === 'allow-list');
+}) => allowListRememberable && (approvalMode === 'manual' || approvalMode === 'allow-list');

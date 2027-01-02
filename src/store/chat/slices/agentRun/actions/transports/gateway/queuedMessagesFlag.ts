@@ -2,7 +2,6 @@ import type { FollowUpBehavior } from '@lobechat/types';
 
 import { isGoOperation } from '@/helpers/topicHarness';
 import { aiAgentService } from '@/services/aiAgent';
-import { shareChatService } from '@/services/shareChat';
 import { isClientHeldQueuedMessage } from '@/store/chat/slices/operation/types';
 import type { ChatStore } from '@/store/chat/store';
 
@@ -96,26 +95,14 @@ export const syncQueuedMessagesFlag = (get: () => ChatStore, contextKey: string)
       : undefined;
     if (parent?.type === 'execServerAgentRuntime') continue;
 
-    const { agentShareId, topicId } = operation.context;
-    // Share visitors have no access to the owner-scoped endpoint.
-    if (agentShareId && !topicId) continue;
-
     writeFlag(serverOperationId, flag, (value) => {
       const pending = value !== false;
       const followUpMode = value === 'queue' || value === 'steer' ? value : undefined;
-      return agentShareId
-        ? shareChatService.setQueuedMessages(
-            agentShareId,
-            topicId!,
-            serverOperationId,
-            pending,
-            ...(followUpMode ? [{ followUpMode }] : []),
-          )
-        : aiAgentService.setQueuedMessages({
-            ...(followUpMode && { followUpMode }),
-            operationId: serverOperationId,
-            pending,
-          });
+      return aiAgentService.setQueuedMessages({
+        ...(followUpMode && { followUpMode }),
+        operationId: serverOperationId,
+        pending,
+      });
     });
   }
 };

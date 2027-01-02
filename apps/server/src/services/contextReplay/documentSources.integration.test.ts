@@ -120,7 +120,7 @@ const calling = (id: string) =>
     ],
   }) as UIChatMessage;
 
-/** One model call: load the snapshots, build the prompt, check it again before dispatch. */
+/** One model call: load the snapshots, build the prompt, and check what it was made from. */
 const step = async (history: (string | UIChatMessage)[], invocation: string) => {
   const invocationId = `document-sources-${invocation}`;
   const conversation = history.map((item) => (typeof item === 'string' ? message(item) : item));
@@ -141,8 +141,8 @@ const step = async (history: (string | UIChatMessage)[], invocation: string) => 
     systemRole: 'role',
   }).process();
   const snapshot = result.metadata.contextReplaySnapshot!;
-  const revokedBeforeDispatch = await revokedContextSources(ctx, snapshot.sourceIds);
-  return { revokedBeforeDispatch, snapshot, snapshots, text: JSON.stringify(result.messages) };
+  const unreadable = await revokedContextSources(ctx, snapshot.sourceIds);
+  return { snapshot, snapshots, text: JSON.stringify(result.messages), unreadable };
 };
 
 /** `snapshot` as it was written when every document of the agent counted as a source. */
@@ -248,7 +248,7 @@ describe('agent documents as context sources', () => {
 
     expect(next.text).not.toContain('ANSWER a1');
     expect(next.text).toContain('question u2');
-    expect(next.revokedBeforeDispatch).toEqual([]);
+    expect(next.unreadable).toEqual([]);
   });
 
   it('still drops it when access is lost after the snapshot was shortened', async () => {

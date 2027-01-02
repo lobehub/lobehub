@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import { users } from '../../schemas';
@@ -56,6 +56,11 @@ const projectedAccount = async () =>
 beforeEach(async () => {
   await db.delete(users);
   await db.insert(users).values([{ id: 'alice' }, { id: 'bob' }]);
+});
+
+// The files of a worker share one database: a connection left here shows up in the next file.
+afterEach(async () => {
+  await db.delete(users);
 });
 
 describe('ComposioAccountModel', () => {
@@ -352,4 +357,27 @@ describe('readers and writers that know one account', () => {
       expect((await stored(id)).accounts).toEqual(before);
     },
   );
+
+  it('tells whether a link id is one of the connection accounts, changing nothing', async () => {
+    const { id } = await create();
+    const second = await add(id, 'ca_second');
+
+    expect(await accounts.has(id, second.linkId)).toBe(true);
+    expect(await accounts.has(id, 'lnk_missing')).toBe(false);
+    expect((await stored(id)).accounts).toHaveLength(2);
+  });
+
+  it('marks an account as gone and reports a missing connection as false', async () => {
+    const { id } = await create();
+    await add(id, 'ca_second');
+
+    expect(
+      await accounts.markUnavailable('00000000-0000-4000-8000-000000000000', 'ca_second'),
+    ).toBe(false);
+    expect(await accounts.markUnavailable(id, 'ca_second')).toBe(true);
+    expect(
+      (await stored(id)).accounts.find((account) => account.connectedAccountId === 'ca_second')
+        ?.status,
+    ).toBe('FAILED');
+  });
 });

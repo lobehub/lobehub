@@ -1,5 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { MergeStrategyEnum } from '@lobechat/types';
+import { LayersEnum, MergeStrategyEnum } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ToolExecutionContext } from '../../types';
@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   normalizeUserMemorySearchQueries: vi.fn(function (queries?: string[]) {
     return queries ?? [];
   }),
+  queryMemories: vi.fn(),
   recordUserMemoryLexicalSearchDecision: vi.fn(),
   searchMemory: vi.fn(),
   shouldRunUserMemoryLexicalSearch: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock('@/database/models/userMemory', () => ({
   shouldRunUserMemoryLexicalSearch: mocks.shouldRunUserMemoryLexicalSearch,
   UserMemoryModel: vi.fn().mockImplementation(function () {
     return {
+      queryMemories: mocks.queryMemories,
       searchMemory: mocks.searchMemory,
       updateIdentityEntry: mocks.updateIdentityEntry,
     };
@@ -256,5 +258,73 @@ describe('memoryRuntime', () => {
     // Regression: the detail rendered as `undefined`, so the thrown payload never reached the model.
     expect(result.content).toContain('{"code":400,"status":"invalid_request"}');
     expect(result.content).not.toMatch(/: undefined$/);
+  });
+
+  it('lists paginated memories through queryMemories and maps layer ids', async () => {
+    mocks.queryMemories.mockResolvedValueOnce({
+      items: [
+        {
+          context: {
+            capturedAt: new Date('2026-05-01T00:00:00.000Z'),
+            createdAt: new Date('2026-05-01T00:00:00.000Z'),
+            currentStatus: 'completed',
+            description: 'Old migration done.',
+            id: 'ctx_99',
+            scoreImpact: 0.7,
+            scoreUrgency: 0.2,
+            tags: ['infra'],
+            title: 'Old migration',
+            type: 'project',
+          },
+          layer: LayersEnum.Context,
+          memory: {
+            createdAt: new Date('2026-05-01T00:00:00.000Z'),
+            id: 'mem_parent_99',
+            memoryCategory: 'work',
+            memoryType: 'context',
+            tags: ['infra'],
+            title: 'Old migration',
+          },
+        },
+      ],
+      page: 1,
+      pageSize: 1,
+      total: 3,
+    });
+
+    const runtime = await memoryRuntime.factory(createContext());
+    const result = await runtime.listUserMemories({
+      layer: LayersEnum.Context,
+      order: 'asc',
+      page: 1,
+      pageSize: 1,
+    });
+
+    expect(mocks.queryMemories).toHaveBeenCalledWith(
+      expect.objectContaining({
+        layer: LayersEnum.Context,
+        order: 'asc',
+        page: 1,
+        pageSize: 1,
+      }),
+    );
+    expect(result.success).toBe(true);
+    expect(result.state).toMatchObject({
+      hasMore: true,
+      items: [
+        expect.objectContaining({
+          content: 'Old migration done.',
+          id: 'ctx_99',
+          status: 'completed',
+          title: 'Old migration',
+        }),
+      ],
+      layer: LayersEnum.Context,
+      page: 1,
+      pageSize: 1,
+      total: 3,
+    });
+    expect(result.content).toContain('id="ctx_99"');
+    expect(result.content).not.toContain('mem_parent_99');
   });
 });

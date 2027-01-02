@@ -15,6 +15,7 @@ export const getTileStyle = ({ disabled, selected }: TileState): CSSProperties =
   border: `1px solid ${selected ? cssVar.colorBorder : cssVar.colorBorderSecondary}`,
   borderRadius: 10,
   cursor: disabled ? 'not-allowed' : 'pointer',
+  minWidth: 0,
   opacity: disabled ? 0.5 : 1,
   padding: '10px 12px',
 });

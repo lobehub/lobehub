@@ -13,7 +13,7 @@ import {
   type GoAgentRuntimeDeployment,
   requireGoAgentRuntimeDeployment,
 } from '@/server/modules/GoAgentRuntime/configuration';
-import { createHostStore, type HostStore } from '@/server/services/redis/agentRuntimeHost';
+import { createHostStores, type HostStores } from '@/server/services/redis/agentRuntimeHost';
 
 import type { HostOperation } from '../host/operation';
 import type { Renewal, RenewalParams } from '../start/renew';
@@ -37,7 +37,8 @@ export interface TurnServices {
   report: (event: TurnEvent) => Promise<unknown>;
   /** The same `signalId` always gets the first result. Undefined without a record of the turn. */
   signal: (init: SignalInit) => Promise<SignalResponse | undefined>;
-  store: HostStore;
+  /** Each turn has its keys in one of them. */
+  stores: HostStores;
   view: (init: MessageInitShape<typeof GetViewRequestSchema>) => Promise<GetViewResponse>;
 }
 
@@ -65,7 +66,7 @@ export function turnServices(
       const request = create(SignalRequestSchema, { ...init, sentAtMs: BigInt(Date.now()) });
       return insist(() => client.signal(request));
     },
-    store: createHostStore(deployment.AGENT_RUNTIME_DEPLOYMENT_ID),
+    stores: createHostStores(deployment.AGENT_RUNTIME_DEPLOYMENT_ID),
     view: (init) => client.getView(create(GetViewRequestSchema, init)),
   };
 }

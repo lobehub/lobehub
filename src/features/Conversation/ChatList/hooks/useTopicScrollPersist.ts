@@ -613,5 +613,12 @@ export const useTopicScrollPersist = ({
     };
   }, [persistFresh]);
 
-  return { recordScroll };
+  // A send can land during the initial restore's settle window. Invalidate
+  // its pending frames and immediately allow recording the new position.
+  const cancelRestore = useCallback(() => {
+    restoreSequenceRef.current += 1;
+    restoringRef.current = false;
+  }, []);
+
+  return { cancelRestore, recordScroll };
 };

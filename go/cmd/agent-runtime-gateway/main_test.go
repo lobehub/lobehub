@@ -28,6 +28,8 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/access"
 	"github.com/lobehub/lobehub/go/pkg/mtls"
 	"github.com/lobehub/lobehub/go/pkg/mtls/mtlstest"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
+	"github.com/lobehub/lobehub/go/pkg/shutdown/shutdowntest"
 )
 
 func secret() string { return rand.Text() + rand.Text() }
@@ -53,17 +55,6 @@ type running struct {
 
 func unheard(ports) {}
 
-// freeAddress is one that nothing listens on now.
-func freeAddress(t *testing.T) string {
-	t.Helper()
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer free.Close()
-	return free.Addr().String()
-}
-
 // client opens a connection for each request. One that keeps them can open a
 // connection it then does not need, and the gateway waits five seconds for the
 // first request on it before it stops.
@@ -76,7 +67,7 @@ func serve(t *testing.T, env map[string]string) running {
 		t.Setenv(name, "")
 	}
 	t.Setenv("AGENT_RUNTIME_GATEWAY_ADDR", "127.0.0.1:0")
-	probes := freeAddress(t)
+	probes := shutdowntest.Address(t)
 	t.Setenv(observe.Addr, probes)
 	t.Setenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN", secret())
 	t.Setenv("AGENT_RUNTIME_GATEWAY_JWKS_URL", published(t))
@@ -90,7 +81,7 @@ func serve(t *testing.T, env map[string]string) running {
 	ended := make(chan error, 1)
 	open := make(chan running, 1)
 	go func() {
-		ended <- run(ctx, observe.NewRegistry(observe.Info{}), func(at ports) {
+		ended <- run(shutdown.New(ctx, shutdown.Plan{}), observe.NewRegistry(observe.Info{}), func(at ports) {
 			open <- running{at, "http://" + at.main.Addr().String(), "http://" + probes, ended, cancel}
 		})
 	}()
@@ -152,7 +143,7 @@ func TestBridgesCarryTheRequestSecret(t *testing.T) {
 	}
 
 	t.Setenv("GATEWAY_REQUEST_SECRET", "edge secret")
-	if err := run(t.Context(), observe.NewRegistry(observe.Info{}), unheard); err == nil || !strings.Contains(err.Error(), "GATEWAY_REQUEST_SECRET") || strings.Contains(err.Error(), "edge secret") {
+	if err := run(shutdown.New(t.Context(), shutdown.Plan{}), observe.NewRegistry(observe.Info{}), unheard); err == nil || !strings.Contains(err.Error(), "GATEWAY_REQUEST_SECRET") || strings.Contains(err.Error(), "edge secret") {
 		t.Error(err)
 	}
 }
@@ -230,7 +221,7 @@ func TestTheBridgesDecideTheMode(t *testing.T) {
 	t.Run("half a bridge", func(t *testing.T) {
 		serve(t, nil)
 		t.Setenv("AGENT_RUNTIME_DEVICE_BRIDGE_URL", "ws://127.0.0.1:1")
-		if err := run(t.Context(), observe.NewRegistry(observe.Info{}), unheard); err == nil || !strings.Contains(err.Error(), "bridge") {
+		if err := run(shutdown.New(t.Context(), shutdown.Plan{}), observe.NewRegistry(observe.Info{}), unheard); err == nil || !strings.Contains(err.Error(), "bridge") {
 			t.Error(err)
 		}
 	})
@@ -373,7 +364,7 @@ func certificateOnly(t *testing.T, bridges bool) {
 	}
 	dir, _ := open("agent-runtime-gateway")
 	_, worker := open("agent-runtime")
-	_, port, _ := net.SplitHostPort(freeAddress(t))
+	_, port, _ := net.SplitHostPort(shutdowntest.Address(t))
 	env := map[string]string{
 		"AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN": "", mtls.DirVariable: dir, mtls.PortVariable: port,
 		"AGENT_RUNTIME_GATEWAY_ALLOWED_ORIGINS": "https://app.lobehub.test",

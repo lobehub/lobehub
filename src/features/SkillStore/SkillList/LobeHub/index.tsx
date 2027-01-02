@@ -1,7 +1,7 @@
 'use client';
 
 import { getConnectorCatalog } from '@lobechat/const';
-import { cx } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { memo, useCallback, useMemo } from 'react';
 
@@ -76,7 +76,7 @@ export const LobeHubList = memo<LobeHubListProps>(({ keywords }) => {
   return (
     // Same Codex-style rows as the Connectors page: borderless, icon first, `+` / `⋯` last.
     <SkillListVariantProvider value={'page'}>
-      <div className={cx(gridStyles.grid, gridStyles.rows)}>
+      <div {...stylex.props(gridStyles.grid, gridStyles.rows)}>
         {filteredItems.map((item) => {
           if (item.type === 'lobehub') {
             const server = getLobehubSkillServerByProvider(item.provider.id);

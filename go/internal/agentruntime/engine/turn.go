@@ -33,6 +33,11 @@ type turn struct {
 	over *store.EndedError
 	// strained is set for a turn that lost several workers in a row.
 	strained bool
+	// read is when the saved state was in memory. advanced is set once a step was
+	// done here.
+	read     atomic.Pointer[time.Time]
+	advanced atomic.Bool
+	moving   atomic.Int32
 	plan     *plan
 	// amend collects what changed the plan since the start.
 	amend amendment
@@ -45,6 +50,11 @@ type turn struct {
 	filled bool
 	// withdrawn is set once the turn lost access to something in its context.
 	withdrawn bool
+	// admitted is set while nothing happened since its people were found to have
+	// the right to it.
+	admitted bool
+	// known is set once this worker read the account that the turn runs as.
+	known bool
 	// deleted are the revoked sources that nobody can read any more.
 	deleted map[string]bool
 	// change is what the next save records, writes what it owes the database.
@@ -61,6 +71,9 @@ type turn struct {
 	clock  *clock
 	// replies are the requests of the current step that ended, for its log line.
 	replies []replyLine
+	// checks are the questions about sources of the current step, for its log
+	// line.
+	checks checksLine
 	// trial is set when the request is only measured.
 	trial *trial
 	// incomplete is set when some of the state is gone or out of reach. The turn is
@@ -125,7 +138,11 @@ func (t *turn) load(ctx context.Context) error {
 		return unreadable(err)
 	}
 	// What was read here is copied by now, and the values are large.
-	defer t.claim.Loaded()
+	defer func() {
+		now := time.Now()
+		t.read.Store(&now)
+		t.claim.Loaded()
+	}()
 	t.plan.route = start.GetRoute()
 	if last := start.GetLimits().GetStopMs(); last > 0 {
 		t.alarm = time.AfterFunc(time.UnixMilli(last).Sub(t.Now()), func() { nudge(t.signaled) })
@@ -308,7 +325,9 @@ func (t *turn) run(ctx context.Context) error {
 			}
 		}
 		if err = t.hear(ctx); err == nil {
-			err = t.step(ctx)
+			if err = t.step(ctx); err == nil {
+				t.advanced.Store(true)
+			}
 		}
 	}
 }
@@ -665,12 +684,13 @@ const (
 	timeLimit = "time_limit"
 )
 
-// handOver leaves the turn to a worker of the release that replaces this one.
+// handOver leaves the turn to another worker. When this one is replaced, that is
+// one of the next release.
 func (t *turn) handOver(ctx context.Context) error {
 	if err := t.save(ctx, false); err != nil {
 		return err
 	}
-	if err := t.claim.Release(ctx, 0, true); err != nil {
+	if err := t.claim.Release(ctx, 0, t.Engine.leaving()); err != nil {
 		return err
 	}
 	return errHandedOver

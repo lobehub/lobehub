@@ -348,12 +348,22 @@ func images(parts []Part) int {
 	return n
 }
 
+// Seen reports whether the answer has anything a user would miss: text, an image
+// or a tool call. Thinking counts too, unless it only leads up to an image.
+func (c *Completion) Seen(thinking bool) bool {
+	text := js.Trim(c.Content) != "" || js.Trim(c.text) != ""
+	thought := js.Trim(c.Thinking) != "" || js.Trim(c.thinking) != "" || images(c.ReasoningParts) > 0
+	return text || thinking && thought || len(c.ToolCalls) > 0 || images(c.ContentParts) > 0
+}
+
 var refusals = regexp.MustCompile(`^(?:blocklist|content_filter|prohibited_content|refusal|safety|sensitive|spii)$`)
 
 // settle decides whether a response that ended counts as an answer.
 func (c *Completion) settle(r *reading, options ReadOptions) *Failure {
 	if js.Truthy(c.streamError) {
-		return streamExecutionError(c.streamError)
+		failure := streamExecutionError(c.streamError)
+		failure.Event = c.streamError
+		return failure
 	}
 	refused := refusals.MatchString(strings.ToLower(c.FinishReason))
 	blank := js.Trim(c.Content) == "" && (refused || js.Trim(c.Thinking) == "") &&
@@ -369,6 +379,10 @@ func (c *Completion) settle(r *reading, options ReadOptions) *Failure {
 	limited := (limit == "length" || limit == "max_tokens") && js.Trim(c.Content) == "" &&
 		len(c.ToolCalls) == 0 && images(c.ContentParts) == 0
 	if blank || limited {
+		model := options.Model
+		if model == "" {
+			model = r.model
+		}
 		reason := js.Undefined
 		if c.FinishReason != "" {
 			reason = c.FinishReason
@@ -380,7 +394,7 @@ func (c *Completion) settle(r *reading, options ReadOptions) *Failure {
 			"finishReason", reason,
 			"imageCount", 0.0,
 			"maxAttempts", float64(options.MaxAttempts),
-			"model", r.model,
+			"model", model,
 			"outputTokens", c.Usage.Get("totalOutputTokens"),
 			"provider", options.Provider,
 			"reasoningLength", float64(js.Units(c.Thinking)),

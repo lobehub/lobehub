@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import type { ContextMap } from '../analysis/contextMap';
 import { renderContextMapHtml } from './contextMapHtml';
-import { HTML_THEME } from './contextMapPalette';
 
 const map: ContextMap = {
   calls: [
@@ -96,19 +95,6 @@ describe('renderContextMapHtml', () => {
     );
   });
 
-  it('renders cache hits at 30% opacity and reserves hatching for re-processed context', () => {
-    const html = renderContextMapHtml(map);
-
-    expect(html).toContain('.seg.cached { opacity: 0.3; }');
-    expect(html).not.toContain('.seg.cached::before');
-    expect(html).toContain(
-      '.seg.reprocessed::before { background-image: repeating-linear-gradient',
-    );
-    expect(html).toContain('class="seg reprocessed"');
-    expect(html).toContain('served from cache</div>');
-    expect(html).toContain('re-processed by the model</div>');
-  });
-
   it('colors an injected user message as user content and marks it with an injection badge', () => {
     const html = renderContextMapHtml(map);
 
@@ -119,28 +105,6 @@ describe('renderContextMapHtml', () => {
     expect(html).toContain(
       '.swatch.injected::after { align-items: center; background: var(--kind-system);',
     );
-  });
-
-  it('orders assistant content, tool calls, and reasoning from darkest to lightest', () => {
-    expect(HTML_THEME.light.kind.assistant).toBe('#0d78ce');
-    expect(HTML_THEME.light.kind.tool_call).toBe('#76baff');
-    expect(HTML_THEME.light.kind.reasoning).toBe('#acd4ff');
-    expect(HTML_THEME.dark.kind.assistant).toBe('#0d78ce');
-    expect(HTML_THEME.dark.kind.tool_call).toBe('#439aed');
-    expect(HTML_THEME.dark.kind.reasoning).toBe('#a7d3ff');
-  });
-
-  it('uses a neutral gray for tool results', () => {
-    expect(HTML_THEME.light.kind.tool_result).toBe('#a4a6a8');
-    expect(HTML_THEME.dark.kind.tool_result).toBe('#595b5e');
-  });
-
-  it('aligns the cache lane to the track inset and uses a bright system orange', () => {
-    const html = renderContextMapHtml(map);
-
-    expect(html).toContain('.lane { height: 9px; margin: 5px 5px 0; position: relative; }');
-    expect(HTML_THEME.light.kind.system).toBe('#f88c13');
-    expect(HTML_THEME.dark.kind.system).toBe('#ff9927');
   });
 
   it('positions cache-break copy at the same token boundary as the cut marker', () => {

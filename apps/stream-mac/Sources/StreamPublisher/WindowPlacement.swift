@@ -73,13 +73,23 @@ final class WindowPlacement {
 
   /// Takes a window streamed from now on: onto the virtual display, in the first free spot. Its
   /// frame there, or nil when it stays where it is.
-  func adopt(_ windowId: UInt32) -> CGRect? {
+  func adopt(_ windowId: UInt32, parent: UInt32? = nil) -> CGRect? {
+    // AppKit owns a popup's position. Its host may not be the window under most of it.
+    if let parent {
+      offsets[windowId] = offsets[parent]
+      return nil
+    }
     if !tried {
       tried = true
       area = makeDisplay()
       if area == nil { mode = .inPlace }
     }
     guard let area, let frame = mover.frame(windowId), original[windowId] == nil else { return nil }
+    // A streamed window may have grown since adoption. A stale free spot puts the
+    // new window over it, so hovering or scrolling would reach the wrong app.
+    for id in placed.keys {
+      if let current = mover.frame(id) { placed[id] = current }
+    }
     // Already there (a child window its parent took along): it goes back with its parent too.
     if area.intersects(frame) {
       placed[windowId] = frame

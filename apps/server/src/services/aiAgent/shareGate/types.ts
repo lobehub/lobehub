@@ -6,11 +6,11 @@ import type { AgentShareConfig } from '@/database/schemas';
 /**
  * Server-side gate for shared-agent visitor conversations.
  *
- * Built exclusively by the shareChat router after the share access check —
- * never from client input. The gate is applied at operation-build time inside
+ * Built exclusively on the server after the share access check — never from
+ * client input. The gate is applied at operation-build time inside
  * `AiAgentService.execAgent`, so the restricted tool/memory/file surface is
- * snapshotted into the operation state and every later step inherits it
- * without the context engine knowing about shares.
+ * snapshotted into the operation state and every later step inherits it without
+ * the context engine knowing about shares.
  */
 export interface AgentShareGate {
   agentId: string;

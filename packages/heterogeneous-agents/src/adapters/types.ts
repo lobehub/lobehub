@@ -1,3 +1,5 @@
+import type { AgentSteerCapability } from '@lobechat/types';
+
 import type { HeterogeneousProviderBindingProtocol } from '../providerBinding/types';
 
 /**
@@ -65,5 +67,14 @@ export interface HarnessDefinition<T extends string = string> {
   serverDefault?: HarnessServerDefault;
   /** The selected model is passed when the session starts instead of per prompt. */
   sessionInitialModel: boolean;
+  /**
+   * Whether a server-dispatched run (`lh hetero exec` on a device or cloud
+   * sandbox) accepts follow-up messages mid-run:
+   * - `'supported'`: always accepts live steer.
+   * - `'runtime'`: depends on the runtime chosen or negotiated at run start
+   *   (Codex app-server vs `codex exec`, Devin ACP `midTurnPrompts`).
+   * - `'unsupported'` (default when omitted): takes no input mid-run.
+   */
+  steer?: AgentSteerCapability;
   type: T;
 }

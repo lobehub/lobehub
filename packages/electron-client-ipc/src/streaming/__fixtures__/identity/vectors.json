@@ -1,0 +1,83 @@
+{
+  "comment": "Shared by TypeScript, Swift and C++ tests. Seeds are the RFC 8032 test 1 and test 2 secret keys. fingerprintCases: what every engine reads from unusual SDP lines (null: none, the SDP is refused). nonCanonicalPublisherKey: the publisher key with its spare bits set; decoders that ignore them read the same 32 bytes, and no engine may accept it.",
+  "fingerprintCases": [
+    {
+      "fingerprint": "sha-256 AB:CD:EF",
+      "sdp": "v=0\r\na=fingerprint:SHA-256 ab:cd:ef\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint:sha-256  AB:CD\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint: sha-256 AB:CD\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint:sha-256 AB:CD\tjunk\r\n"
+    },
+    {
+      "fingerprint": "sha-256 AB:CD",
+      "sdp": "a=fingerprint:sha-256 AB:CD\tjunk\r\na=fingerprint:sha-256 AB:CD\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint:sha-1 AB:CD\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint:sha-256 AB:CD\r\na=fingerprint:sha-256 AB:CE\r\n"
+    },
+    {
+      "fingerprint": "sha-256 AB:CD",
+      "sdp": "a=fingerprint:sha-256 AB:CD\r\na=fingerprint:SHA-256 ab:cd\r\n"
+    },
+    {
+      "fingerprint": "sha-512 AB:CD",
+      "sdp": "a=fingerprint:sha-512 AB:CD \r\n"
+    },
+    {
+      "fingerprint": "sha-256 AB:CD",
+      "sdp": "A=FINGERPRINT:sha-256 AB:CD\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint:sha-256 AB:CG\r\n"
+    },
+    {
+      "fingerprint": null,
+      "sdp": "a=fingerprint:sha-256 AB\r\n"
+    },
+    {
+      "fingerprint": "sha-256 AB:CD",
+      "sdp": "v=0\na=fingerprint:sha-256 AB:CD\n"
+    },
+    {
+      "fingerprint": "sha-384 AB:CD",
+      "sdp": "  a=fingerprint:sha-384 AB:CD  \r\n"
+    }
+  ],
+  "nonCanonicalPublisherKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURp",
+  "pairingCode": "503091",
+  "pairingInput": "lobehub/stream-identity/pairing/v1\nc0ffee00-1234-4abc-8def-0123456789ab\n11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\nPUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw",
+  "publisher": {
+    "seed": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+    "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "sdp": "v=0\r\no=rtc 123 0 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE video\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=mid:video\r\na=setup:actpass\r\na=fingerprint:SHA-256 6b:8b:2e:5a:0c:11:f4:77:ae:0d:91:3c:45:2b:9e:e1:00:7f:aa:10:5c:3d:82:64:19:b0:ce:2f:71:da:08:93\r\n",
+    "fingerprint": "sha-256 6B:8B:2E:5A:0C:11:F4:77:AE:0D:91:3C:45:2B:9E:E1:00:7F:AA:10:5C:3D:82:64:19:B0:CE:2F:71:DA:08:93",
+    "message": "lobehub/stream-identity/v1\nc0ffee00-1234-4abc-8def-0123456789ab\npublisher\npublisher-device-1\nviewer-device-2\nsha-256 6B:8B:2E:5A:0C:11:F4:77:AE:0D:91:3C:45:2B:9E:E1:00:7F:AA:10:5C:3D:82:64:19:B0:CE:2F:71:DA:08:93",
+    "signature": "9OVznEeWchBWEZj89KOrRyyZf3TYbVHl1Ty6SE-2BU2vF08_P_Z5gcliFqdH3VbDM1meuvGhjpFtP-wgutSsDA"
+  },
+  "publisherDeviceId": "publisher-device-1",
+  "sessionId": "c0ffee00-1234-4abc-8def-0123456789ab",
+  "viewer": {
+    "seed": "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+    "publicKey": "PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw",
+    "sdp": "v=0\r\no=rtc 123 0 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE video\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=mid:video\r\na=setup:actpass\r\na=fingerprint:SHA-256 01:23:45:67:89:ab:cd:ef:fe:dc:ba:98:76:54:32:10:0f:1e:2d:3c:4b:5a:69:78:87:96:a5:b4:c3:d2:e1:f0\r\n",
+    "fingerprint": "sha-256 01:23:45:67:89:AB:CD:EF:FE:DC:BA:98:76:54:32:10:0F:1E:2D:3C:4B:5A:69:78:87:96:A5:B4:C3:D2:E1:F0",
+    "message": "lobehub/stream-identity/v1\nc0ffee00-1234-4abc-8def-0123456789ab\nviewer\nviewer-device-2\npublisher-device-1\nsha-256 01:23:45:67:89:AB:CD:EF:FE:DC:BA:98:76:54:32:10:0F:1E:2D:3C:4B:5A:69:78:87:96:A5:B4:C3:D2:E1:F0",
+    "signature": "T8jVyv-9KHpRnoKfHLKyMlr8IyYW-aZWQZJslBtL4-x1YG4amrRNyKB2JWuaDV-z0Tm9AMmJDsaD0ag-X9H2Bg"
+  },
+  "viewerDeviceId": "viewer-device-2"
+}

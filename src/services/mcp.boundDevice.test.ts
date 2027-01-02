@@ -24,7 +24,6 @@ vi.mock('@/store/electron', () => ({
 
 vi.mock('@/store/serverConfig/store', () => ({
   getServerConfigStoreState: () => ({
-    featureFlags: { enableMcpApps: false },
     serverConfig: { deviceGatewayConfigured: true },
   }),
 }));

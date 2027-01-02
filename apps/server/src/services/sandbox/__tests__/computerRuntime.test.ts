@@ -94,6 +94,21 @@ describe('CloudSandbox file calls in a new sandbox', () => {
     expect(result.content).toContain('File not found: /work/kit/gen.py');
   });
 
+  it('treats a 0-replacement edit as a failure with recreation context intact', async () => {
+    const runtime = runtimeWith({
+      result: { replacements: 0 },
+      success: true,
+    });
+
+    const result = await runtime.editFile({ path: '/work/kit/gen.py', replace: 'b', search: 'a' });
+
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('sandbox session expired and was recreated');
+    expect(result.content).toContain('No occurrences of the search text were found');
+    expect(result.error).toMatchObject({ kind: 'stop' });
+    expect(result.state).toMatchObject({ path: '/work/kit/gen.py', replacements: 0 });
+  });
+
   it('says why a folder is empty', async () => {
     const runtime = runtimeWith({ result: { files: [], totalCount: 0 }, success: true });
 

@@ -26,6 +26,7 @@ import {
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { endRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { redactOutputSecrets } from '@/server/services/heterogeneousAgent/outputSecrets';
+import { announceRunChange } from '@/server/services/realtime/runNotices';
 
 import { resolveHeteroTopicWorkspace } from './guards';
 import { aiAgentBaseProcedure } from './procedures';
@@ -134,11 +135,13 @@ const buildDesktopRunError = (message: string | undefined, agentType: unknown) =
 
 const settleServerDefaultControlOperation = async (params: {
   currentStatus: string;
+  db: LobeChatDatabase;
   error?: AgentOperationError;
   model: AgentOperationModel;
   operationId: string;
   targetStatus: 'done' | 'error' | 'interrupted';
   userId: string;
+  workspaceId?: string | null;
 }) => {
   if (params.currentStatus === params.targetStatus) return;
   if (params.currentStatus !== 'running') {
@@ -146,6 +149,12 @@ const settleServerDefaultControlOperation = async (params: {
   }
 
   if (await params.model.settleRunning(params.operationId, params.targetStatus, params.error)) {
+    announceRunChange({
+      db: params.db,
+      operationId: params.operationId,
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+    });
     await endRunMeter({
       ...(params.targetStatus === 'interrupted' && { lost: true }),
       operationId: params.operationId,
@@ -259,6 +268,12 @@ export const serverDefaultHeteroRouter = router({
         topicId: input.topicId,
         trigger: RequestTrigger.Chat,
       });
+      announceRunChange({
+        db: ctx.serverDB,
+        operationId: input.operationId,
+        userId: ctx.userId,
+        workspaceId,
+      });
       const operation = await model.findById(input.operationId);
       if (
         !operation ||
@@ -319,6 +334,7 @@ export const serverDefaultHeteroRouter = router({
           : null;
       await settleServerDefaultControlOperation({
         currentStatus: operation.status,
+        db: ctx.serverDB,
         ...(input.result === 'error' && {
           error: buildDesktopRunError(input.error?.message, agentType),
         }),
@@ -326,6 +342,7 @@ export const serverDefaultHeteroRouter = router({
         operationId: input.operationId,
         targetStatus: input.result,
         userId: ctx.userId,
+        workspaceId: operation.workspaceId,
       });
       return { relayInvocation: verifiedRelayInvocation, success: true as const };
     }),
@@ -340,10 +357,12 @@ export const serverDefaultHeteroRouter = router({
       });
       await settleServerDefaultControlOperation({
         currentStatus: operation.status,
+        db: ctx.serverDB,
         model,
         operationId: input.operationId,
         targetStatus: 'interrupted',
         userId: ctx.userId,
+        workspaceId: operation.workspaceId,
       });
       return { success: true as const };
     }),

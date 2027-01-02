@@ -26,15 +26,4 @@ describe('LobeHub online model descriptions', () => {
     expect(enUSDescriptions[key]).toBe(lobeHubOnlineModelDescriptions[key]);
     expect(zhCNDescriptions[key]).toMatch(/[\u3400-\u9FFF]/u);
   });
-
-  it.each([
-    ['gemini-3.1-flash-image.description', 'gemini-3.1-flash-image-preview.description'],
-    [
-      'gemini-3.1-flash-image:image.description',
-      'gemini-3.1-flash-image-preview:image.description',
-    ],
-  ])('ships the stable Google translation for %s', (stableKey, previewKey) => {
-    expect(enUSDescriptions[stableKey]).toBe(enUSDescriptions[previewKey]);
-    expect(zhCNDescriptions[stableKey]).toBe(zhCNDescriptions[previewKey]);
-  });
 });

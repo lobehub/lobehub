@@ -28,6 +28,7 @@ export const getGatewayConfig = () => {
       DEVICE_GATEWAY_PUBLIC_URL: process.env.DEVICE_GATEWAY_PUBLIC_URL,
       DEVICE_GATEWAY_SERVICE_TOKEN: process.env.DEVICE_GATEWAY_SERVICE_TOKEN,
       DEVICE_GATEWAY_URL: process.env.DEVICE_GATEWAY_URL,
+      EVAL_LOCAL_SYSTEM_URL: process.env.EVAL_LOCAL_SYSTEM_URL,
       GATEWAY_REQUEST_SECRET: process.env.GATEWAY_REQUEST_SECRET,
       MESSAGE_GATEWAY_ENABLED: process.env.MESSAGE_GATEWAY_ENABLED,
       MESSAGE_GATEWAY_NODE_PLATFORMS: process.env.MESSAGE_GATEWAY_NODE_PLATFORMS,
@@ -42,6 +43,11 @@ export const getGatewayConfig = () => {
       DEVICE_GATEWAY_PUBLIC_URL: z.preprocess(blankToUndefined, publicBaseUrl.optional()),
       DEVICE_GATEWAY_SERVICE_TOKEN: z.string().optional(),
       DEVICE_GATEWAY_URL: z.string().url().optional(),
+      /**
+       * Evaluations only, set by `scripts/evalEntry`: local-system tools are called at this address,
+       * in the task's container, instead of through the device gateway.
+       */
+      EVAL_LOCAL_SYSTEM_URL: z.preprocess(blankToUndefined, z.string().url().optional()),
       /**
        * Sent as `x-lobe-gateway-secret` on every server request to the agent, device and message
        * gateways, for a proxy in front of them to recognise this server by. Not a credential of

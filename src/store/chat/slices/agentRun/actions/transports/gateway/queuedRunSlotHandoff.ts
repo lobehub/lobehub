@@ -15,13 +15,9 @@ export const cancelQueuedRunAfterAbort = (topicId: string | undefined): void => 
 
 export const settleQueuedRunSlotResult = async (
   get: () => ChatStore,
-  {
-    agentShareId,
-    parentOperationId,
-    topicId,
-  }: { agentShareId?: string; parentOperationId?: string; topicId?: string },
+  { parentOperationId, topicId }: { parentOperationId?: string; topicId?: string },
 ): Promise<void> => {
-  if (topicId && !agentShareId) {
+  if (topicId) {
     await Promise.all([
       get()
         .refreshTopic()

@@ -29,25 +29,26 @@ latest (`terminationGracePeriodSeconds: 3600`).
 | `internal`                                                              | A question of the engine itself, see Internal calls. A call of the model never has it                            |
 | `continuation`, `answer_json`                                           | Returned from a `Deferred`. Empty on a first call                                                                |
 
-### runtime\_json
+### `runtime_json`
 
 `run` is opaque: `materials_json.toolRun`, sent by `Start` and replaceable by
 `plan_update` / `materials_patch_json`. It is bound to the turn ID.
 
 `step` (every key optional unless marked):
 
-| Key                              | Value                                                                        |
-| -------------------------------- | ---------------------------------------------------------------------------- |
-| `mode` (required)                | `batch` when the model asked for several server tools at once, else `single` |
-| `model`, `provider` (required)   | In use now, after a model switch                                             |
-| `attempt`                        | 1 for the first run. Default 1                                               |
-| `callIndex`                      | Calls of this very tool in this turn, including this one. Default 1          |
-| `activatedToolIds`               | Tools activated since the turn started, in order                             |
-| `activatedSkills`                | Skills the conversation activated so far                                     |
-| `currentTodos`, `todoCallStreak` | In a batch: as the previous todo call of the batch left them                 |
-| `discoveredAgentFiles`           | `{deviceId, dirs, instructionPaths, skills}`                                 |
-| `device`, `deviceScope`          | `binding.device` once it is not the one the turn started with                |
-| `cost`, `usage`                  | Totals of the turn before this call, as stored on the operation              |
+| Key                              | Value                                                                         |
+| -------------------------------- | ----------------------------------------------------------------------------- |
+| `mode` (required)                | `batch` when the model asked for several server tools at once, else `single`  |
+| `model`, `provider` (required)   | In use now, after a model switch                                              |
+| `attempt`                        | 1 for the first run. Default 1                                                |
+| `lost`                           | Attempts whose outcome nobody knows. They are no tries of the tool. Default 0 |
+| `callIndex`                      | Calls of this very tool in this turn, including this one. Default 1           |
+| `activatedToolIds`               | Tools activated since the turn started, in order                              |
+| `activatedSkills`                | Skills the conversation activated so far                                      |
+| `currentTodos`, `todoCallStreak` | In a batch: as the previous todo call of the batch left them                  |
+| `discoveredAgentFiles`           | `{deviceId, dirs, instructionPaths, skills}`                                  |
+| `device`, `deviceScope`          | `binding.device` once it is not the one the turn started with                 |
+| `cost`, `usage`                  | Totals of the turn before this call, as stored on the operation               |
 
 ## Sending again
 
@@ -77,17 +78,17 @@ Go may therefore see one result twice, over a stream and as a signal.
 
 ## ToolResult
 
-| Field                             | Content                                                                                                                   |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `content`                         | What the model reads. Already archived or cut to the length limit                                                         |
-| `state_json`                      | The complete plugin state. Replaces what the row holds. Empty when there is none                                          |
-| `error_json`                      | The error as stored on the row, any JSON value. `kind: "retry"` asks for another try and only appears on attempts 1 and 2 |
-| `success`, `stop`                 | As the tool returned them                                                                                                 |
-| `started_at_ms`, `finished_at_ms` | Clock of this server                                                                                                      |
-| `materials_patch_json`            | Only sent when a call changed materials Go cannot derive itself. Also on the answer of a child                            |
-| `messages_json`                   | What a member of the group said, see below                                                                                |
-| `metadata_json`                   | One object, see below                                                                                                     |
-| `grant`                           | Never set                                                                                                                 |
+| Field                             | Content                                                                                                                                               |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `content`                         | What the model reads. Already archived or cut to the length limit                                                                                     |
+| `state_json`                      | The complete plugin state. Replaces what the row holds. Empty when there is none                                                                      |
+| `error_json`                      | The error as stored on the row, any JSON value. `kind: "retry"` asks for another try and only appears on tries 1 and 2, which `lost` attempts are not |
+| `success`, `stop`                 | As the tool returned them                                                                                                                             |
+| `started_at_ms`, `finished_at_ms` | Clock of this server                                                                                                                                  |
+| `materials_patch_json`            | Only sent when a call changed materials Go cannot derive itself. Also on the answer of a child                                                        |
+| `messages_json`                   | What a member of the group said, see below                                                                                                            |
+| `metadata_json`                   | One object, see below                                                                                                                                 |
+| `grant`                           | Never set                                                                                                                                             |
 
 `materials_patch_json` holds what the previous engine would look up again before
 the next request and that a call can change: fields of `input` (null when gone),
@@ -199,18 +200,19 @@ so the user's route has to check it first.
 envelope, no hooks. The identifier `lobehub-internal` that Go sends along gives
 no rights: a connector can have that name too, and its tools run as any other.
 
-| `api_name`              | `arguments_json`                                                                                         | Result                                                                                                                                                  |
-| ----------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `archive_tool_result`   | `{identifier, apiName, content}` of the device tool. `tool_call_id` is its call                          | `content` is the text for the model. When the archive fails it is only cut                                                                              |
-| `save_generated_image`  | `{data, mimeType?}`, base64                                                                              | `state_json` is `{fileId, url}`                                                                                                                         |
-| `upload_device_image`   | `{path, cwd?, deviceId, deviceWorkspaceId?, result}`. `result` is what the device answered to `readFile` | The `content` and `state_json` to use instead. They stay the same when the image cannot be read                                                         |
-| `anchor_user_message`   | `{}`                                                                                                     | `state_json` is `{parentId}`: the message that a message of the user joining now follows, the last one of the branch the user looks at                  |
-| `check_context_sources` | `{ids: string[]}`                                                                                        | `state_json` is `{revoked: string[]}`                                                                                                                   |
-| `find_deleted_sources`  | `{ids: string[]}`: libraries that `check_context_sources` just called revoked                            | `state_json` is `{deleted: string[]}`: those that were deleted, and not merely closed to the user                                                       |
-| `find_held_documents`   | `{ids: string[]}`: what looks like the id of a document in tool calls and results                        | `state_json` is `{held: Record<id, bindingId[]>}`: only the documents of the agent                                                                      |
-| `sign_device_run`       | `{deviceId}`                                                                                             | `content` is `{token?, server, expiresAtMs?}`, what `lh` signs in with in a command on the device. No token for a visitor, or when none could be signed |
-| `refresh_materials`     | `{patches: object[]}`: every `materials_patch_json` that calls of one batch gave, in the order they came | `state_json` is `{materialsPatch}`, to apply after them                                                                                                 |
-| `look_again`            | See below                                                                                                | `state_json` is `{materialsPatch?}`, to apply before the request is made. Without it nothing is different                                               |
+| `api_name`                     | `arguments_json`                                                                                         | Result                                                                                                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `archive_tool_result`          | `{identifier, apiName, content}` of the device tool. `tool_call_id` is its call                          | `content` is the text for the model. When the archive fails it is only cut                                                                                 |
+| `save_generated_image`         | `{data, mimeType?}`, base64                                                                              | `state_json` is `{fileId, url}`                                                                                                                            |
+| `upload_device_image`          | `{path, cwd?, deviceId, deviceWorkspaceId?, result}`. `result` is what the device answered to `readFile` | The `content` and `state_json` to use instead. They stay the same when the image cannot be read                                                            |
+| `anchor_user_message`          | `{}`                                                                                                     | `state_json` is `{parentId}`: the message that a message of the user joining now follows, the last one of the branch the user looks at                     |
+| `check_context_sources`        | `{ids: string[]}`                                                                                        | `state_json` is `{revoked: string[]}`                                                                                                                      |
+| `find_deleted_sources`         | `{ids: string[]}`: libraries that `check_context_sources` just called revoked                            | `state_json` is `{deleted: string[]}`: those that were deleted, and not merely closed to the user                                                          |
+| `find_held_documents`          | `{ids: string[]}`: what looks like the id of a document in tool calls and results                        | `state_json` is `{held: Record<id, bindingId[]>}`: only the documents of the agent                                                                         |
+| `find_unused_document_sources` | `{ids: string[]}`: the messages of the conversation that can have a context snapshot                     | `state_json` is `{unused?: string[]}`: the `document:` sources of these snapshots that no request can have shown. Absent when there is nothing to take out |
+| `sign_device_run`              | `{deviceId}`                                                                                             | `content` is `{token?, server, expiresAtMs?}`, what `lh` signs in with in a command on the device. No token for a visitor, or when none could be signed    |
+| `refresh_materials`            | `{patches: object[]}`: every `materials_patch_json` that calls of one batch gave, in the order they came | `state_json` is `{materialsPatch}`, to apply after them                                                                                                    |
+| `look_again`                   | See below                                                                                                | `state_json` is `{materialsPatch?}`, to apply before the request is made. Without it nothing is different                                                  |
 
 `sign_device_run` and `anchor_user_message` are also evaluated on every request,
 and their answers are not kept here. The token must not reach a row, a log or a Trace.
@@ -222,11 +224,37 @@ It answers `Unavailable` when it cannot tell. Then nothing may be sent to a
 model. The same holds for `find_held_documents`, which Go asks before it, for
 `{ids}` to include the documents whose text only a tool result has.
 
+Go can answer `check_context_sources`, `find_deleted_sources` and
+`find_held_documents` from the database itself. `TurnContext.source_check` says
+so for the whole turn, as `agentRuntimeSourceCheck` did when it was accepted:
+
+- Absent: this server answers, and nobody else looks. So it is for visitors, and
+  for every turn until somebody says otherwise.
+- `HOST_COMPARED`: this server answers. Go looks as well, without waiting for it,
+  and logs where the two differ. This server is asked about such a source once
+  more.
+- `ENGINE`: Go answers, and asks here only about the rest: kinds of sources it has
+  no rule for, and everything its account could
+  not read. These calls stay as they are, with fewer `ids`.
+
+The rules are in `revokedContextSources`, `deletedContextSources` and
+`heldAgentDocuments` of `services/contextReplay`, and in
+`go/internal/agentruntime/store/sources.go`. Change both together. The cases in
+`services/contextReplay/bothEngines` run against both.
+
 `find_deleted_sources` is asked after it, only for a `knowledgeBase:` source.
 Nobody lost a right when a library was deleted, so the conversation stays, unless
 it can hold text of the library. A host that does not know the question answers
 like for an unknown call, and Go then drops the earlier conversation, as for a
 source the user may no longer read.
+
+`find_unused_document_sources` is about snapshots from when every document of the
+agent was a source, without `injectedSourcesOnly`. Losing one of these documents
+costs the whole history. When this server builds the first request it shortens
+the lists of all snapshots it reads, and hands over those of Go it changed. With
+`TurnContext.fresh` it does not read the ones of Go, so Go asks, and only when one
+of them names more than 200 documents. A host that does not know the question
+leaves them as they are.
 
 `refresh_materials` is for a batch in which more than one call gave a patch.
 Those were made side by side, so a tool one call activated shows nothing of a
@@ -251,8 +279,8 @@ is an object and one of these holds:
 - The last summary in the history is not `lookup.compressionId`. Then
   `arguments_json` has `relist`.
 
-It does not ask for the first request when this server assembled it, nor for an
-estimate. `step` names what the turn changed since its start, as for a tool:
+It does not ask for the first request when this server assembled it or collected
+the materials for it (`TurnContext.fresh`), nor for an estimate. `step` names what the turn changed since its start, as for a tool:
 `activatedToolIds`, and `device` with `deviceScope` once the model picked one.
 `arguments_json` is:
 

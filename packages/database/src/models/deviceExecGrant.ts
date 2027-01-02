@@ -102,6 +102,8 @@ export interface RequestDeviceExecParams {
   command?: string | null;
   context?: DeviceExecRequestContext | null;
   deviceId: string;
+  /** Canonical `devices.id` when known; populated alongside `deviceId` during migration. */
+  deviceUuid?: string | null;
   granteeId: string;
   /** The agent run that asked, NULL for a person's own terminal. */
   operationId?: string | null;
@@ -112,6 +114,8 @@ export const DEVICE_EXEC_REQUEST_COMMAND_MAX = 500;
 
 export interface GrantDeviceExecParams {
   deviceId: string;
+  /** Canonical `devices.id` when known; populated alongside `deviceId` during migration. */
+  deviceUuid?: string | null;
   /** Absent = no expiry. */
   expiresAt?: Date | null;
   grantedBy: string;
@@ -274,6 +278,7 @@ export class DeviceExecGrantModel {
       .values(
         this.row({
           deviceId: params.deviceId,
+          deviceUuid: params.deviceUuid ?? null,
           granteeId: params.granteeId,
           operationId,
           requestContext,
@@ -490,7 +495,14 @@ export class DeviceExecGrantModel {
       if (approved) return approved;
       const [row] = await tx
         .insert(deviceExecGrants)
-        .values(this.row({ ...values, deviceId: params.deviceId, granteeId: params.granteeId }))
+        .values(
+          this.row({
+            ...values,
+            deviceId: params.deviceId,
+            deviceUuid: params.deviceUuid ?? null,
+            granteeId: params.granteeId,
+          }),
+        )
         .returning();
       return row;
     });
@@ -551,14 +563,24 @@ export class DeviceExecGrantModel {
     granteeId: string,
     context?: ExecGrantCallerContext,
     now = new Date(),
+    deviceUuid?: string | null,
+    legacyDeviceId?: string | null,
   ): Promise<DeviceExecGrantItem[]> {
+    const devicePredicates = [eq(deviceExecGrants.deviceId, deviceId)];
+    if (legacyDeviceId && legacyDeviceId !== deviceId) {
+      devicePredicates.push(eq(deviceExecGrants.deviceId, legacyDeviceId));
+    }
+    if (deviceUuid) {
+      devicePredicates.push(eq(deviceExecGrants.deviceUuid, deviceUuid));
+    }
+
     const rows = await this.db
       .select()
       .from(deviceExecGrants)
       .where(
         and(
           this.active(now),
-          eq(deviceExecGrants.deviceId, deviceId),
+          or(...devicePredicates),
           eq(deviceExecGrants.granteeId, granteeId),
           this.matchesContext(context),
         ),
@@ -580,6 +602,30 @@ export class DeviceExecGrantModel {
     now = new Date(),
   ): Promise<DeviceExecGrantItem | undefined> {
     const rows = await this.listMatching(deviceId, granteeId, context, now);
+    return rows[0];
+  }
+
+  /**
+   * Same as {@link findActive}, matching across canonical `deviceUuid`,
+   * canonical `deviceId`, and an optional `legacyDeviceId` so historical grants
+   * continue to authorize calls after canonical/binding migration.
+   */
+  async findActiveForDevice(params: {
+    context?: ExecGrantCallerContext;
+    deviceId: string;
+    deviceUuid?: string | null;
+    granteeId: string;
+    legacyDeviceId?: string | null;
+    now?: Date;
+  }): Promise<DeviceExecGrantItem | undefined> {
+    const rows = await this.listMatching(
+      params.deviceId,
+      params.granteeId,
+      params.context,
+      params.now ?? new Date(),
+      params.deviceUuid,
+      params.legacyDeviceId,
+    );
     return rows[0];
   }
 
@@ -617,7 +663,30 @@ export class DeviceExecGrantModel {
     context?: ExecGrantCallerContext,
     now = new Date(),
   ): Promise<{ grant: DeviceExecGrantItem; singleUse: boolean } | undefined> {
-    const candidates = await this.listMatching(deviceId, granteeId, context, now);
+    return this.acquireActiveForDevice({ context, deviceId, granteeId, now });
+  }
+
+  /**
+   * Same as {@link acquireActive}, matching across canonical `deviceUuid`,
+   * canonical `deviceId`, and optional `legacyDeviceId`.
+   */
+  async acquireActiveForDevice(params: {
+    context?: ExecGrantCallerContext;
+    deviceId: string;
+    deviceUuid?: string | null;
+    granteeId: string;
+    legacyDeviceId?: string | null;
+    now?: Date;
+  }): Promise<{ grant: DeviceExecGrantItem; singleUse: boolean } | undefined> {
+    const now = params.now ?? new Date();
+    const candidates = await this.listMatching(
+      params.deviceId,
+      params.granteeId,
+      params.context,
+      now,
+      params.deviceUuid,
+      params.legacyDeviceId,
+    );
     for (const grant of candidates) {
       if (grant.scope !== 'once') return { grant, singleUse: false };
       if (await this.consumeOnce(grant.id, now)) {

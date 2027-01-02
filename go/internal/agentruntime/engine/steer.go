@@ -133,9 +133,12 @@ func (t *turn) steers(ctx context.Context) (out []state.Received, err error) {
 	return out, err
 }
 
-// senderOf names who a message is from. Messages of two senders never become
-// one.
+// senderOf names who a message is from: the person, an agent, or an outside
+// service such as a webhook. Messages of two senders never become one.
 func senderOf(metadata object) string {
+	if origin := obj(metadata.Get("externalOrigin")); origin != nil {
+		return strings.Join([]string{"external", js.AsString(origin.Get("provider")), js.AsString(origin.Get("resourceId"))}, "|")
+	}
 	agent := obj(metadata.Get("agentSender"))
 	if agent == nil {
 		return ""

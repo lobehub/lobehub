@@ -83,7 +83,12 @@ export const normalizeHeterogeneousMessageError = (
   // renders as the generic JSON card with no reset/schedule/transfer action.
   // Never inferred from a bare 429 or a throttle that disclaims the plan
   // limit — `classifyCliQuotaMessage` requires explicit user-quota wording.
-  const quota = kind ? undefined : classifyCliQuotaMessage(message);
+  // Also reclassify `server_overloaded` / `agent_failed` payloads emitted by
+  // older CLIs that fell back to overload/generic before learning the wording.
+  const quota =
+    !kind || kind === 'server_overloaded' || kind === 'agent_failed'
+      ? classifyCliQuotaMessage(message)
+      : undefined;
   if (quota) kind = quota.kind;
   const isoResetAt = quota?.kind === 'usage_limit' ? parseCliQuotaIsoResetAt(message) : undefined;
   kind ??=

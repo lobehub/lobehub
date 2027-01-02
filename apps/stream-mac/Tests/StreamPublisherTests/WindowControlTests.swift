@@ -54,6 +54,8 @@ func aStreamedWindowIsResizedAndClosedThroughAccessibility() async throws {
   #expect(WindowControl.resize(.init(windowId: id, width: 620, height: 410)))
   try await eventually { frame(id).map { abs($0.width - 620) < 1 && abs($0.height - 410) < 1 } ?? false }
   let after = try #require(frame(id))
+  let point = try #require(InputBridge.windowPoint(id: UInt32(id), 0.75, 0.25))
+  #expect(point.x == before.minX + 619 * 0.75 && point.y == before.minY + 409 * 0.25)
   #expect(after.minX == before.minX && after.minY == before.minY) // the top left corner stays
 
   #expect(WindowControl.perform(.init(windowId: id, action: .close)))
@@ -88,4 +90,33 @@ func aStreamedWindowIsResizedAndClosedThroughAccessibility() async throws {
   #expect(data.count < 524_288)
   #expect(NSImage(data: data)?.size.width == 256)
   #expect(WindowControl.icon(bundleId: "com.lobehub.not-installed") == nil)
+}
+
+@Test(.enabled(if: ScreenCapture.hasScreenRecordingAccess && AXIsProcessTrusted() && !screenLocked,
+               "needs Screen Recording, Accessibility and an unlocked screen"))
+func aWindowCaptureChangesFormatAndKeepsSendingFrames() async throws {
+  final class Received: @unchecked Sendable {
+    private let lock = NSLock()
+    private var frames: [ScreenCapture.Frame] = []
+    func add(_ frame: ScreenCapture.Frame) { lock.withLock { frames.append(frame) } }
+    var all: [ScreenCapture.Frame] { lock.withLock { frames } }
+  }
+  let windows = try TestWindows(count: 1)
+  defer { windows.stop() }
+  let id = try #require(windows.ids.first)
+  let received = Received()
+  let capture = try ScreenCapture(target: .window(UInt32(id)), width: 480, height: 328, codec: .h265,
+                                  bitrate: 2_000_000, onFrame: { received.add($0) }, onStopped: { _ in })
+  defer { capture.close() }
+  try await eventually { received.all.contains { $0.key } }
+  for (width, height) in [(720, 400), (420, 600)] {
+    #expect(WindowControl.resize(.init(windowId: id, width: Double(width), height: Double(height))))
+    let applied = await withCheckedContinuation { result in
+      capture.resizeWindow(.init(width: width, height: height)) { result.resume(returning: $0) }
+    }
+    #expect(applied)
+    try await eventually { received.all.filter { $0.width == width && $0.height == height }.count >= 3 }
+    let first = try #require(received.all.first { $0.width == width && $0.height == height })
+    #expect(first.key && !first.paramSets.isEmpty)
+  }
 }

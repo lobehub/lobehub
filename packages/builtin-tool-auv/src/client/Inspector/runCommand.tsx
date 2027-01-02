@@ -7,7 +7,7 @@ import { formatAuvCommand } from '../../commands';
 import type { AuvRunCommandParams } from '../../types';
 
 type Activity =
-  'capture' | 'focus' | 'help' | 'input' | 'inspect' | 'keyboard' | 'operate' | 'preview';
+  'capture' | 'focus' | 'help' | 'input' | 'inspect' | 'keyboard' | 'operate' | 'preview' | 'setup';
 
 // Presentation only: this does not validate argv or claim command support.
 // Help/dry-run describe inspection even when the named command would send input.
@@ -16,6 +16,7 @@ function getActivity(argv: string[] = []): Activity {
   const options = separator < 0 ? argv : argv.slice(0, separator);
   if (options.includes('--help') || options.includes('-h')) return 'help';
   if (options.includes('--dry-run')) return 'preview';
+  if (argv[0] === 'setup') return 'setup';
   const command = argv[0] === 'invoke' ? (argv[1] ?? '') : '';
   if (['display.capture', 'window.capture', 'display.captureRegion'].includes(command))
     return 'capture';
