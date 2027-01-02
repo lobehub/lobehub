@@ -1,0 +1,41 @@
+---
+title: 在 LobeHub 中使用 Sidehop
+description: >-
+  使用一个 Sidehop API Key，在 LobeHub 中调用 DeepSeek、Kimi、GLM、Qwen、MiniMax、Gemma、gpt-oss
+  以及无审查模型。
+tags:
+  - Sidehop
+  - uncensored
+  - 服务商配置
+  - 配置指南
+---
+
+# 在 LobeHub 中使用 Sidehop
+
+[Sidehop](https://sidehop.com) 是一个提供 OpenAI 兼容 API 的 AI 推理云。一个 API Key 即可调用 DeepSeek、Kimi、GLM、Qwen、MiniMax、Gemma、gpt-oss 等开源权重模型，以及无审查模型。按 token 计费，详见 [模型](https://sidehop.com/models/) 与 [价格](https://sidehop.com/pricing/)。
+
+<Steps>
+  ### 创建 Sidehop API Key
+
+  - 在 [sidehop.com](https://sidehop.com/signup/) 注册账号。
+  - 在 [API Keys 页面](https://sidehop.com/dashboard/keys/) 创建一个 Key。
+
+  ### 在 LobeHub 中配置 Sidehop
+
+  - 打开 **设置 → AI 服务商**，选择 **Sidehop**。
+  - 粘贴 API Key，点击 **检查** 验证连通性。
+  - **API 代理地址** 留空即可使用 `https://api.sidehop.com/v1`。
+
+  ### 选择模型
+
+  - 常用模型已预置。点击 **获取模型列表** 可加载你的 Key 可调用的全部模型。
+  - 在对话的模型选择器中选择一个 Sidehop 模型即可开始对话。
+
+  <Callout type={'warning'}>
+    API 用量由 Sidehop 计费，最新价格请查看 Sidehop 价格页。
+  </Callout>
+</Steps>
+
+## 服务端配置
+
+管理员可以通过 `SIDEHOP_API_KEY` 为部署的所有用户提供同一个 Key。详见 [模型服务商环境变量](/zh/docs/self-hosting/environment-variables/model-provider#sidehop)。

@@ -1,0 +1,41 @@
+---
+title: Using Sidehop in LobeHub
+description: >-
+  Use DeepSeek, Kimi, GLM, Qwen, MiniMax, Gemma, gpt-oss and uncensored models in LobeHub with
+  one Sidehop API key.
+tags:
+  - Sidehop
+  - uncensored
+  - Provider Configuration
+  - Setup Guide
+---
+
+# Using Sidehop in LobeHub
+
+[Sidehop](https://sidehop.com) is an AI inference cloud with an OpenAI-compatible API. One API key reaches open-weight models such as DeepSeek, Kimi, GLM, Qwen, MiniMax, Gemma and gpt-oss, plus uncensored models. Usage is billed per token; see [Models](https://sidehop.com/models/) and [Pricing](https://sidehop.com/pricing/).
+
+<Steps>
+  ### Create a Sidehop API key
+
+  - Create an account at [sidehop.com](https://sidehop.com/signup/).
+  - Create a key on the [API keys page](https://sidehop.com/dashboard/keys/).
+
+  ### Configure Sidehop in LobeHub
+
+  - Open **Settings → Provider** and select **Sidehop**.
+  - Paste the API key and click **Check** to verify the connection.
+  - Leave **API Proxy URL** empty to use `https://api.sidehop.com/v1`.
+
+  ### Choose a model
+
+  - Common models are listed already. Click **Fetch models** to load every model your key can call.
+  - Pick a Sidehop model in the chat model selector and start chatting.
+
+  <Callout type={'warning'}>
+    API usage is billed by Sidehop. See the Sidehop pricing page for current prices.
+  </Callout>
+</Steps>
+
+## Server-side configuration
+
+An administrator can supply one key for every user of the deployment with `SIDEHOP_API_KEY`. See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#sidehop).

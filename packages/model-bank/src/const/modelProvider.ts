@@ -66,6 +66,7 @@ export enum ModelProvider {
   SambaNova = 'sambanova',
   Search1API = 'search1api',
   SenseNova = 'sensenova',
+  Sidehop = 'sidehop',
   SiliconCloud = 'siliconcloud',
   Spark = 'spark',
   Stepfun = 'stepfun',
