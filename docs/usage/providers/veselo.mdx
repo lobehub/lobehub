@@ -1,0 +1,51 @@
+---
+title: Using Veselo AI in LobeHub
+description: >-
+  Learn how to configure Veselo AI as an OpenAI-compatible provider in LobeHub
+  using the UI or self-hosted environment variables.
+tags:
+  - LobeHub
+  - Veselo AI
+  - API Key
+  - Provider Configuration
+---
+
+# Using Veselo AI in LobeHub
+
+[Veselo AI](https://veselo.ai) provides an OpenAI-compatible API at `https://veselo.ai/v1` serving 205 models across text, vision, audio, image, video, embeddings, and reranking, with live model discovery at `https://veselo.ai/v1/models`.
+
+This guide explains how to connect Veselo AI to LobeHub as a custom OpenAI-compatible provider.
+
+<Steps>
+  ### Step 1: Create a Veselo AI API Key
+
+  - Sign in to the [Veselo AI developer console](https://veselo.ai/developer).
+  - Create a new API key (prefix `sk-vsl-`) and store it securely.
+
+  ### Step 2: Add Veselo AI in LobeHub
+
+  - Open **App Settings → AI Providers** and click **Add Custom Provider** (OpenAI-compatible).
+  - Set the **API Proxy URL** to `https://veselo.ai/v1`.
+  - Paste your Veselo AI API key into the **API Key** field.
+  - Fetch the available models from `/v1/models`, or add a model ID directly (for example, `deepseek/deepseek-v4.1-flash-1214` or `qwen/qwen4-35b-a3b`).
+  - Select a configured model in the connection check dropdown, then click **Check** to verify connectivity.
+</Steps>
+
+## Self-Hosted Environment Variables
+
+For self-hosted LobeHub deployments, you can also configure Veselo AI through the OpenAI-compatible environment variables:
+
+```bash
+OPENAI_PROXY_URL=https://veselo.ai/v1
+OPENAI_API_KEY=sk-vsl-your-api-key
+OPENAI_MODEL_LIST="deepseek/deepseek-v4.1-flash-1214<1048576:vision:fc:reasoning>,qwen/qwen4-35b-a3b<1048576:vision:fc:reasoning>"
+```
+
+## Remote MCP Server
+
+Veselo AI also exposes a remote MCP server at `https://veselo.ai/mcp` (OAuth 2.1 with PKCE, no static API key required). See the [Veselo AI MCP guide](https://veselo.ai/docs/mcp) for setup details.
+
+## Resources
+
+- [Veselo AI Model Catalog](https://veselo.ai/models)
+- [Veselo AI API Documentation](https://veselo.ai/docs)
