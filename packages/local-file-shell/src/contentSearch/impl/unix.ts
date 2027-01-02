@@ -7,6 +7,7 @@ import type { ToolDetector } from '../../toolDetector';
 import type { GrepContentParams, GrepContentResult } from '../../types';
 import { BaseContentSearch } from '../base';
 import { filterGitIgnoredMatches, toAbsoluteMatchLine } from '../gitIgnore';
+import { toGrepIncludes } from '../grepIncludes';
 
 const logger = createLogger('contentSearch:unix');
 
@@ -158,6 +159,7 @@ export abstract class UnixContentSearch extends BaseContentSearch {
   }
 
   protected async grepWithGrep(params: GrepContentParams): Promise<GrepContentResult> {
+    if (params.glob && !toGrepIncludes(params.glob)) return this.grepWithNodejs(params);
     return this.grepWithExternalTool('grep', params);
   }
 
