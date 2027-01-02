@@ -165,7 +165,10 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
           }
           case 'memory-persona': {
             if (ctx.shareVisitor && !ctx.shareVisitor.allowReadMemory) return false;
-            return id.length > 0 && !!(await new UserPersonaModel(ctx.db, ctx.userId).findById(id));
+            const personas = new UserPersonaModel(ctx.db, ctx.userId);
+            // TODO: remove once no snapshot or worker names a persona by the SHA-256 of its text.
+            if (/^[\da-f]{64}$/.test(id)) return !!(await personas.getLatestPersonaDocument());
+            return id.length > 0 && !!(await personas.findById(id));
           }
           // The engine checks these against this invocation's current eligible set.
           case 'unverified-memory': {

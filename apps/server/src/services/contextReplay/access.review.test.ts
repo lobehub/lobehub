@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   topic: vi.fn(),
   memory: vi.fn(),
   personaFindById: vi.fn(),
+  personaLatest: vi.fn(),
   topicConstructor: vi.fn(),
   unreadable: vi.fn(),
 }));
@@ -51,6 +52,7 @@ vi.mock('@/database/models/userMemory/context', () => ({
 vi.mock('@/database/models/userMemory/persona', () => ({
   UserPersonaModel: class {
     findById = mocks.personaFindById;
+    getLatestPersonaDocument = mocks.personaLatest;
   },
 }));
 vi.mock('@/server/routers/lambda/_helpers/conversationResourceGuard', () => ({
@@ -63,6 +65,7 @@ beforeEach(() => {
   mocks.unreadable.mockResolvedValue([]);
   mocks.memory.mockResolvedValue(undefined);
   mocks.personaFindById.mockResolvedValue(undefined);
+  mocks.personaLatest.mockResolvedValue(undefined);
 });
 it('checks every bound document of an agent in one query', async () => {
   mocks.unreadable.mockResolvedValue(['gone']);
@@ -135,6 +138,25 @@ it('checks persona readability by persona id rather than latest content hash', a
   expect(
     await revokedContextSources({ ...ctx, shareVisitor }, ['memory-persona:persona_live']),
   ).toEqual(['memory-persona:persona_live']);
+});
+it('accepts a persona named by the hash of its text while the caller still has a persona', async () => {
+  const source = `memory-persona:${'0a'.repeat(32)}`;
+  const visitor = (allowReadMemory: boolean) =>
+    ({ agentId: 'agent', allowReadMemory, shareId: 'share', visitorUserId: 'visitor' }) as never;
+
+  mocks.personaLatest.mockResolvedValue({ id: 'persona_live', persona: 'updated narrative' });
+  expect(await revokedContextSources(ctx, [source])).toEqual([]);
+  expect(await revokedContextSources({ ...ctx, shareVisitor: visitor(true) }, [source])).toEqual(
+    [],
+  );
+  expect(await revokedContextSources({ ...ctx, shareVisitor: visitor(false) }, [source])).toEqual([
+    source,
+  ]);
+  // Anything else is an id, and has to be that of the persona.
+  expect(await revokedContextSources(ctx, [`${source}0`])).toEqual([`${source}0`]);
+
+  mocks.personaLatest.mockResolvedValue(undefined);
+  expect(await revokedContextSources(ctx, [source])).toEqual([source]);
 });
 it('allows unverified memories for callers that may read memory so engine local checks govern them', async () => {
   expect(
