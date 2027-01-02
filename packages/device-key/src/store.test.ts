@@ -59,6 +59,12 @@ const createMachine = () => {
   return { fail, failSign, keys, native, secrets };
 };
 
+/** Remove the key that the store has now. */
+const remove = async (store: DeviceKeyStore) => {
+  const status = await store.status();
+  return store.remove(status.state === 'not-enrolled' ? undefined : status.publicKey);
+};
+
 describe('DeviceKeyStore', () => {
   let directory: string;
   let machine: ReturnType<typeof createMachine>;
@@ -185,7 +191,7 @@ describe('DeviceKeyStore', () => {
     machine.fail['secure-enclave'] = 'NOT_ENTITLED';
     const store = open('darwin');
     expect(await store.status()).toMatchObject({ problem: 'app-unsupported' });
-    await expect(store.remove()).rejects.toMatchObject({ code: 'NOT_ENTITLED' });
+    await expect(remove(store)).rejects.toMatchObject({ code: 'NOT_ENTITLED' });
     expect(await open('darwin', null).status()).toMatchObject({ problem: 'app-unsupported' });
     expect(await readdir(directory)).toEqual(['identity.json']);
   });
@@ -193,7 +199,7 @@ describe('DeviceKeyStore', () => {
   it('should remove the key for every app, then enrol with a new one', async () => {
     const store = open('darwin');
     const first = (await store.enroll()) as { securityCode: string };
-    expect(await open('darwin').remove()).toEqual({ keyDeleted: true });
+    expect(await remove(open('darwin'))).toEqual({ keyDeleted: true });
     expect(machine.keys.size).toBe(0);
     expect(await store.status()).toEqual({ state: 'not-enrolled' });
     const second = (await store.enroll()) as { securityCode: string };
@@ -214,9 +220,9 @@ describe('DeviceKeyStore', () => {
     });
     const other = open('darwin');
     await slow.enroll();
-    const removing = slow.remove();
+    const removing = remove(slow);
     await deleting;
-    await other.remove();
+    await remove(other);
     const replacement = await other.enroll();
     finish();
     await removing;
@@ -228,7 +234,7 @@ describe('DeviceKeyStore', () => {
     const store = open('win32');
     await store.enroll();
     machine.fail.tpm = 'FAILED';
-    expect(await store.remove()).toEqual({ keyDeleted: false });
+    expect(await remove(store)).toEqual({ keyDeleted: false });
     expect(await store.status()).toEqual({ state: 'not-enrolled' });
   });
 
@@ -242,7 +248,19 @@ describe('DeviceKeyStore', () => {
       expect(await store.status()).toEqual({ problem: 'record-invalid', state: 'unavailable' });
       expect(await store.enroll()).toMatchObject({ problem: 'record-invalid' });
     }
-    await store.remove();
+    await store.remove(undefined);
     expect(await store.status()).toEqual({ state: 'not-enrolled' });
+  });
+
+  it('should keep a key that replaced the one to remove before the removal began', async () => {
+    const store = open('darwin');
+    const first = (await store.enroll()) as { publicKey: string };
+    const other = open('darwin');
+    await remove(other);
+    const replacement = await other.enroll();
+    await store.remove(first.publicKey);
+    await store.remove(undefined);
+    expect(await store.status()).toEqual(replacement);
+    expect(machine.keys.size).toBe(1);
   });
 });

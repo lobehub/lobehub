@@ -35,7 +35,7 @@ export default class DeviceSecurityCtr extends ControllerModule {
   }
 
   @IpcMethod()
-  async remove(): Promise<DeviceSecurityResult> {
-    return this.service.remove();
+  async remove(publicKey: string | undefined): Promise<DeviceSecurityResult> {
+    return this.service.remove(publicKey);
   }
 }

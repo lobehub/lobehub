@@ -76,9 +76,10 @@ export default class DeviceSecuritySrv extends ServiceModule {
     }
   }
 
-  remove(): Promise<DeviceSecurityResult> {
+  /** Remove the key the page showed; one that the other app has made since then stays. */
+  remove(publicKey: string | undefined): Promise<DeviceSecurityResult> {
     return this.attempt('Removing', async () => {
-      const { keyDeleted } = await this.store.remove();
+      const { keyDeleted } = await this.store.remove(publicKey);
       if (!keyDeleted) logger.warn('The system could not delete the removed device key');
     });
   }

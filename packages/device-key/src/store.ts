@@ -96,6 +96,9 @@ const parseRecord = (text: string): DeviceKeyRecord | null => {
 const recordId = (record: 'invalid' | DeviceKeyRecord | null) =>
   typeof record === 'object' ? record?.keyId : record;
 
+const publicKeyOf = (record: 'invalid' | DeviceKeyRecord) =>
+  record === 'invalid' ? undefined : record.publicKey;
+
 export interface DeviceKeyStoreOptions {
   /** Shared by every app that uses this computer's key. */
   directory: string;
@@ -134,12 +137,15 @@ export class DeviceKeyStore {
   }
 
   /**
-   * Delete the key and the record, for every app on this computer.
+   * Delete the key and the record, for every app on this computer. `publicKey` is the one the person
+   * removes, as `status` gave it (none when the record is invalid). If the other app has replaced
+   * that key since, the new one stays.
    * `keyDeleted` is false when the store could not delete it; nothing refers to that key any more.
    */
-  remove(): Promise<{ keyDeleted: boolean }> {
+  remove(publicKey: string | undefined): Promise<{ keyDeleted: boolean }> {
     return this.exclusive(async () => {
       const record = await this.read();
+      if (record && publicKeyOf(record) !== publicKey) return { keyDeleted: true };
       let keyDeleted = true;
       if (record && record !== 'invalid') {
         try {

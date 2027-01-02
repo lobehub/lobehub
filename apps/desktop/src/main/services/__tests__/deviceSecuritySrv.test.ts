@@ -68,7 +68,10 @@ describe('DeviceSecuritySrv', () => {
     expect(await lobot.getStatus()).toEqual(status);
     expect(await readdir(path.join(mocks.home, '.lobehub'))).toEqual(['device-security']);
 
-    expect(await lobot.remove()).toEqual({ failure: undefined, status: { state: 'not-enrolled' } });
+    expect(await lobot.remove((status as { publicKey: string }).publicKey)).toEqual({
+      failure: undefined,
+      status: { state: 'not-enrolled' },
+    });
     expect(await lobehub.getStatus()).toEqual({ state: 'not-enrolled' });
   });
 
@@ -83,7 +86,7 @@ describe('DeviceSecuritySrv', () => {
     mocks.locked = false;
     const { status } = await service.enroll();
     mocks.locked = true;
-    expect(await service.remove()).toMatchObject({
+    expect(await service.remove((status as { publicKey: string }).publicKey)).toMatchObject({
       failure: 'locked',
       status: { problem: 'key-error', state: 'unavailable' },
     });

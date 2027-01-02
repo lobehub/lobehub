@@ -21,8 +21,9 @@ class DeviceSecurityService {
     return ensureElectronIpc().deviceSecurity.prove(challenge);
   };
 
-  remove = async (): Promise<DeviceSecurityResult> => {
-    return ensureElectronIpc().deviceSecurity.remove();
+  /** `publicKey` is the key to remove, none when its record is damaged. */
+  remove = async (publicKey: string | undefined): Promise<DeviceSecurityResult> => {
+    return ensureElectronIpc().deviceSecurity.remove(publicKey);
   };
 }
 

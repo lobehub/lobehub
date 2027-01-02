@@ -126,7 +126,7 @@ export const useDeviceSecurity = () => {
           }
           await setRegistered(publicKey, false);
         }
-        await change(deviceSecurityService.remove);
+        await change(() => deviceSecurityService.remove(publicKey));
       }),
     status: local.data,
   };

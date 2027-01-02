@@ -15,6 +15,8 @@ const world = vi.hoisted(() => ({
   key: undefined as string | undefined,
   locked: false,
   missing: false,
+  /** What the other app does while the account deletes a registration. */
+  whileRemoving: undefined as (() => void) | undefined,
 }));
 
 const status = vi.hoisted(() => (): DeviceKeyStatus => {
@@ -26,10 +28,10 @@ const status = vi.hoisted(() => (): DeviceKeyStatus => {
 });
 
 vi.mock('@/services/electron/deviceSecurity', () => {
-  const change = (apply: () => void) => async () => {
+  const change = (apply: (key?: string) => void) => async (key?: string) => {
     if (world.broken.has('ipc')) throw new Error('no handler');
     if (world.locked) return { failure: 'locked', status: status() };
-    apply();
+    apply(key);
     return { status: status() };
   };
   return {
@@ -43,7 +45,9 @@ vi.mock('@/services/electron/deviceSecurity', () => {
         world.locked
           ? { failure: 'locked' }
           : { proof: { publicKey: world.key, signature: `${world.key} signed ${challenge}` } },
-      remove: change(() => (world.key = undefined)),
+      remove: change((key) => {
+        if (world.key === key) world.key = undefined;
+      }),
     },
   };
 });
@@ -67,6 +71,7 @@ vi.mock('@/services/deviceKey', () => {
       remove: async (key: string) => {
         answer('remove');
         world.account = world.account.filter((it) => it !== key);
+        world.whileRemoving?.();
       },
     },
   };
@@ -83,7 +88,7 @@ const render = async () => {
 describe('useDeviceSecurity', () => {
   beforeEach(() => {
     Object.assign(world, { account: [], broken: new Set(), key: undefined });
-    Object.assign(world, { locked: false, missing: false });
+    Object.assign(world, { locked: false, missing: false, whileRemoving: undefined });
     useUserStore.setState({ user: { id: 'ada' } } as any);
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -137,6 +142,16 @@ describe('useDeviceSecurity', () => {
     const result = await render();
     await act(() => result.current.remove());
     expect(world).toMatchObject({ account: [], key: undefined });
+  });
+
+  it('should keep a key that the other app made while the registration was deleted', async () => {
+    Object.assign(world, { account: ['key'], key: 'key' });
+    world.whileRemoving = () => Object.assign(world, { account: ['new'], key: 'new' });
+    const result = await render();
+    await act(() => result.current.remove());
+    expect(world).toMatchObject({ account: ['new'], key: 'new' });
+    expect(result.current.status).toMatchObject({ publicKey: 'new', state: 'enrolled' });
+    await waitFor(() => expect(result.current.registered).toBe(true));
   });
 
   it('should not register anything when the key cannot be made', async () => {
