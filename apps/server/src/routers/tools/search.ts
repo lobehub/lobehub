@@ -66,6 +66,7 @@ export const searchRouter = router({
             'naive',
             'search1api',
             'tavily',
+            'tinyfish',
           ])
           .array()
           .optional(),

@@ -44,6 +44,7 @@ CRAWLER_IMPLS="naive,search1api"
 | `naive`       | 内置简易通用爬虫，适用于标准网页结构。                                                                        |                                                                             |
 | `search1api`  | 利用 [Search1API](https://www.search1api.com) 提供的页面抓取能力，适合结构化内容提取。                           | `SEARCH1API_API_KEY` `SEARCH1API_CRAWL_API_KEY` `SEARCH1API_SEARCH_API_KEY` |
 | `tavily`      | 使用 [Tavily](https://www.tavily.com/) 的网页抓取与摘要 API。                                         | `TAVILY_API_KEY`                                                            |
+| `tinyfish`    | 使用 [TinyFish](https://www.tinyfish.ai/) Fetch 返回 Markdown，必要时渲染 JavaScript 页面。             | `TINYFISH_API_KEY`                                                          |
 
 > 💡 设置多个爬虫可提升成功率，系统将根据优先级尝试不同爬虫。
 
@@ -108,6 +109,7 @@ SEARCH_PROVIDERS="searxng"
 | `search1api` | 使用 [Search1API](https://www.search1api.com) 聚合搜索能力。                                    | `SEARCH1API_API_KEY` `SEARCH1API_CRAWL_API_KEY` `SEARCH1API_SEARCH_API_KEY` |
 | `searxng`    | 使用自托管或公共 [SearXNG](https://searx.space/) 实例。                                           | `SEARXNG_URL`                                                               |
 | `tavily`     | [Tavily](https://www.tavily.com/)，快速网页摘要与答案返回。                                         | `TAVILY_API_KEY`                                                            |
+| `tinyfish`   | [TinyFish](https://www.tinyfish.ai/) Search，面向 AI Agent 的网页、新闻与论文搜索。                   | `TINYFISH_API_KEY`                                                          |
 
 > ⚠️ 某些搜索提供商需要单独申请 API Key，并在 `.env` 中配置相关凭证。
 

@@ -10,6 +10,7 @@ import { KagiImpl } from './kagi';
 import { Search1APIImpl } from './search1api';
 import { SearXNGImpl } from './searxng';
 import { TavilyImpl } from './tavily';
+import { TinyFishImpl } from './tinyfish';
 import { type SearchServiceImpl } from './type';
 
 /**
@@ -28,6 +29,7 @@ export enum SearchImplType {
   Search1API = 'search1api',
   SearXNG = 'searxng',
   Tavily = 'tavily',
+  TinyFish = 'tinyfish',
 }
 
 /**
@@ -79,6 +81,10 @@ export const createSearchServiceImpl = (
 
     case SearchImplType.Tavily: {
       return new TavilyImpl();
+    }
+
+    case SearchImplType.TinyFish: {
+      return new TinyFishImpl();
     }
 
     default: {
