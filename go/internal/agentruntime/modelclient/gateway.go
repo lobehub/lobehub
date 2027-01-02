@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -372,9 +371,6 @@ func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, 
 	for _, name := range credentials {
 		out.Header.Del(name)
 	}
-	messages, _ := js.AsArray(request.Payload.Get("messages"))
-	tools, _ := js.AsArray(request.Payload.Get("tools"))
-	tokens, _ := agentruntime.RequestTokens(messages, tools).Get("total").(float64)
 	scope := request.Start.GetScope()
 	trigger := scope.GetTrigger()
 	if request.Summary {
@@ -389,7 +385,7 @@ func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, 
 	}
 	for name, value := range map[string]string{
 		"Authorization": authorization, "Agent-Runtime-Turn-Id": request.Turn, "Agent-Runtime-Llm-Call-Id": request.LLMCall,
-		"Agent-Runtime-Step": strconv.Itoa(request.Step), "Agent-Runtime-Trigger": trigger, "Agent-Runtime-Estimated-Input-Tokens": strconv.Itoa(int(math.Ceil(tokens))),
+		"Agent-Runtime-Step": strconv.Itoa(request.Step), "Agent-Runtime-Trigger": trigger,
 		"Agent-Runtime-Route-Revision": route.GetRevision(), routerHeader: route.GetRouterId(), channelHeader: route.GetChannelId(),
 		"Agent-Runtime-Model": route.GetModel(), "Agent-Runtime-Upstream-Url": r.URL, interruptionHeader: marked, errorBodyHeader: marked,
 	} {
