@@ -40,3 +40,13 @@ GRANT SELECT (id, user_id, workspace_id, agent_id, identifier, mcp_server_url, m
   ON user_connectors TO lobehub_agent_runtime;
 GRANT SELECT (user_connector_id, user_id, workspace_id, tool_name, permission, metadata)
   ON user_connector_tools TO lobehub_agent_runtime;
+
+-- What a turn may still read of its context: only whose it is, where it is, who sees it and
+-- whether it was deleted, and never what it says. `metadata` of a document tells that a visitor of
+-- a shared agent made it, `file_type` tells a folder. Without one of these, LobeHub Server is asked
+-- about that kind of source, so they can also be granted later.
+GRANT SELECT (id, user_id, workspace_id, visibility, is_deleted, file_id, file_type, metadata) ON documents TO lobehub_agent_runtime;
+GRANT SELECT (id, user_id, workspace_id, agent_id, document_id, access_self, deleted_at, updated_at) ON agent_documents TO lobehub_agent_runtime;
+GRANT SELECT (id, user_id, workspace_id, visibility, is_deleted) ON knowledge_bases, projects TO lobehub_agent_runtime;
+GRANT SELECT (id, user_id, workspace_id, visibility, is_deleted, project_id) ON goals TO lobehub_agent_runtime;
+GRANT SELECT (id, created_by_user_id, workspace_id, visibility, is_deleted) ON tasks TO lobehub_agent_runtime;
