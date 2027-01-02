@@ -19,6 +19,7 @@ import {
   OAuthErrorCode,
   refreshAuthorization,
   registerClient,
+  RegistrationRejectedError,
   startAuthorization,
 } from '@modelcontextprotocol/client';
 import debug from 'debug';
@@ -201,6 +202,40 @@ export const selectRegistrationAuthMethod = (
 };
 
 /**
+ * Token endpoint metadata may include methods reserved for pre-registered
+ * clients. Only a specific DCR rejection permits a single public PKCE attempt.
+ */
+const canRetryPublicRegistration = (
+  error: unknown,
+  metadata: AuthorizationServerMetadata,
+): boolean => {
+  if (
+    !RegistrationRejectedError.isInstance(error) ||
+    error.status !== 400 ||
+    !metadata.token_endpoint_auth_methods_supported?.includes('none') ||
+    !metadata.code_challenge_methods_supported?.includes('S256')
+  )
+    return false;
+
+  try {
+    const rejection: unknown = JSON.parse(error.body);
+    return (
+      typeof rejection === 'object' &&
+      rejection !== null &&
+      'error' in rejection &&
+      rejection.error === 'invalid_client_metadata' &&
+      'error_description' in rejection &&
+      typeof rejection.error_description === 'string' &&
+      /^token_endpoint_auth_method is (?:not supported|unsupported)\.?$/i.test(
+        rejection.error_description.trim(),
+      )
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
  * RFC 7591 Dynamic Client Registration — used when the user did not provide a
  * client_id. Returns the issued client_id (+ optional client_secret).
  */
@@ -211,19 +246,34 @@ export const registerDynamicClient = async (params: {
   redirectUri: string;
   scopes?: string[];
 }): Promise<OAuthClientInformationFull> => {
-  return registerClient(params.authorizationServerUrl, {
-    clientMetadata: {
-      client_name: params.clientName ?? BRANDING_NAME,
-      grant_types: ['authorization_code', 'refresh_token'],
-      redirect_uris: [params.redirectUri],
-      response_types: ['code'],
+  const register = (method: RegistrationAuthMethod) =>
+    registerClient(params.authorizationServerUrl, {
+      clientMetadata: {
+        client_name: params.clientName ?? BRANDING_NAME,
+        grant_types: ['authorization_code', 'refresh_token'],
+        redirect_uris: [params.redirectUri],
+        response_types: ['code'],
+        scope: params.scopes?.join(' '),
+        token_endpoint_auth_method: method,
+      },
+      fetchFn: connectorFetch,
+      metadata: params.metadata,
       scope: params.scopes?.join(' '),
-      token_endpoint_auth_method: selectRegistrationAuthMethod(params.metadata),
-    },
-    fetchFn: connectorFetch,
-    metadata: params.metadata,
-    scope: params.scopes?.join(' '),
-  });
+    });
+
+  const method = selectRegistrationAuthMethod(params.metadata);
+  try {
+    return await register(method);
+  } catch (error) {
+    if (method === 'none' || !canRetryPublicRegistration(error, params.metadata)) throw error;
+
+    log('DCR rejected %s, retrying with none', method);
+    const registration = await register('none');
+    if (registration.token_endpoint_auth_method !== 'none' || registration.client_secret != null)
+      throw new Error('The server did not confirm a public client registration.');
+
+    return registration;
+  }
 };
 
 /**

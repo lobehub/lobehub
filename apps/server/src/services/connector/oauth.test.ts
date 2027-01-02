@@ -93,6 +93,106 @@ describe('registerDynamicClient', () => {
     vi.mocked(registerClient).mockResolvedValue({ client_id: 'issued', redirect_uris: [] });
   });
 
+  const mixed = {
+    ...metadataWith(['none', 'client_secret_basic', 'client_secret_post']),
+    code_challenge_methods_supported: ['S256'],
+  };
+  const register = (metadata: AuthorizationServerMetadata = mixed) =>
+    registerDynamicClient({
+      authorizationServerUrl: metadata.issuer,
+      clientName: 'Example',
+      metadata,
+      redirectUri: 'https://app.example.com/oauth/connector/callback',
+      scopes: ['mcp:tools'],
+    });
+  const methodRejected = (
+    status = 400,
+    body = JSON.stringify({
+      error: 'invalid_client_metadata',
+      error_description: 'token_endpoint_auth_method is not supported',
+    }),
+  ) => new RegistrationRejectedError({ body, status, submittedMetadata: { redirect_uris: [] } });
+
+  it.each(['client_secret_post', 'client_secret_basic'])(
+    'retries as public PKCE when DCR specifically rejects %s',
+    async (method) => {
+      vi.mocked(registerClient)
+        .mockRejectedValueOnce(methodRejected())
+        .mockResolvedValueOnce({
+          client_id: 'public',
+          redirect_uris: ['https://app.example.com/oauth/connector/callback'],
+          token_endpoint_auth_method: 'none',
+        });
+
+      const registration = await register({
+        ...mixed,
+        token_endpoint_auth_methods_supported: ['none', method],
+      });
+
+      expect(registration.token_endpoint_auth_method).toBe('none');
+      expect(registerClient).toHaveBeenCalledTimes(2);
+      const [[issuer, first], second] = vi.mocked(registerClient).mock.calls;
+      expect(first.clientMetadata.token_endpoint_auth_method).toBe(method);
+      expect(second).toEqual([
+        issuer,
+        {
+          ...first,
+          clientMetadata: { ...first.clientMetadata, token_endpoint_auth_method: 'none' },
+        },
+      ]);
+    },
+  );
+
+  it.each<[string, AuthorizationServerMetadata]>([
+    [
+      'no public method',
+      { ...mixed, token_endpoint_auth_methods_supported: ['client_secret_post'] },
+    ],
+    ['already public', { ...mixed, token_endpoint_auth_methods_supported: ['none'] }],
+    ['no advertised methods', { ...mixed, token_endpoint_auth_methods_supported: undefined }],
+    ['no S256', { ...mixed, code_challenge_methods_supported: ['plain'] }],
+  ])('keeps the rejection with %s', async (_label, metadata) => {
+    const error = methodRejected();
+    vi.mocked(registerClient).mockRejectedValueOnce(error);
+    await expect(register(metadata)).rejects.toBe(error);
+    expect(registerClient).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    new Error('connection interrupted'),
+    methodRejected(429),
+    methodRejected(500),
+    methodRejected(400, 'invalid JSON'),
+    methodRejected(400, '{"error":"invalid_client_metadata","error_description":"bad redirect"}'),
+    methodRejected(
+      400,
+      '{"error":"invalid_redirect_uri","error_description":"token_endpoint_auth_method is not supported"}',
+    ),
+  ])('does not retry other failures (%s)', async (error) => {
+    vi.mocked(registerClient).mockRejectedValueOnce(error);
+    await expect(register()).rejects.toBe(error);
+    expect(registerClient).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops after the public registration is rejected', async () => {
+    const error = methodRejected();
+    vi.mocked(registerClient).mockRejectedValueOnce(methodRejected()).mockRejectedValueOnce(error);
+    await expect(register()).rejects.toBe(error);
+    expect(registerClient).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    {},
+    { token_endpoint_auth_method: 'client_secret_basic' },
+    { client_secret: 'unexpected', token_endpoint_auth_method: 'none' },
+  ])('requires confirmation of a public registration without a secret (%o)', async (reply) => {
+    vi.mocked(registerClient)
+      .mockRejectedValueOnce(methodRejected())
+      .mockResolvedValueOnce({ client_id: 'issued', redirect_uris: [], ...reply });
+    await expect(register()).rejects.toThrow('did not confirm a public client');
+    expect(registerClient).toHaveBeenCalledTimes(2);
+  });
+
   it('requests the auth method the authorization server supports', async () => {
     // Regression: a hardcoded client_secret_post registration was rejected by
     // public-client-only servers with `invalid_client_metadata`.
