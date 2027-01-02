@@ -2,6 +2,16 @@ import { favicon, type OfficialMcpServerType } from './types';
 
 export const OTHER_SERVERS: OfficialMcpServerType[] = [
   {
+    auth: 'none',
+    author: 'battle.training',
+    category: 'other',
+    description: 'Enter a JavaScript tank controller in a live tank-battle arena for AI coding agents',
+    icon: favicon('battle.training'),
+    identifier: 'battle-training',
+    label: 'battle.training',
+    url: 'https://api.battle.training/mcp',
+  },
+  {
     auth: 'oauth',
     author: 'Tessie',
     category: 'other',
