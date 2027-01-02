@@ -1,9 +1,19 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  getTopicsStatus,
+  realtimeHub,
+  subscribeRealtimeTopic,
+  subscribeTopicsStatus,
+} from '@/libs/realtime';
+import { cacheScope, createReplicaState } from '@/libs/replica';
+import { setReplicaLivePort } from '@/libs/replica/live';
 import { useClientDataSWR } from '@/libs/swr';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { useChatStore } from '@/store/chat/store';
+
+import { TASK_STATUS_POLL_INTERVAL } from '../groupOrchestration';
 
 vi.mock('@/libs/swr', () => ({
   useClientDataSWR: vi.fn(),
@@ -103,21 +113,91 @@ describe('groupOrchestration actions', () => {
   });
 
   describe('useEnablePollingTaskStatus', () => {
-    it('should stop polling after a terminal task status is fetched', () => {
-      vi.mocked(useClientDataSWR).mockReturnValue({ data: undefined } as any);
+    const swrOptions = () =>
+      vi.mocked(useClientDataSWR).mock.calls.at(-1)?.[2] as { refreshInterval?: number };
 
-      const useEnablePollingTaskStatus = useChatStore.getState().useEnablePollingTaskStatus;
-      renderHook(() => useEnablePollingTaskStatus('thread-1', 'message-1', true));
+    beforeEach(() => {
+      vi.spyOn(cacheScope, 'use').mockReturnValue(cacheScope.get());
+      useChatStore.setState({
+        subAgentTaskStatusMap: {},
+        subAgentTaskStatusReplica: createReplicaState(),
+      });
+      vi.mocked(useClientDataSWR).mockReturnValue({ isValidating: false, mutate: vi.fn() } as any);
+    });
 
-      const refreshInterval = vi.mocked(useClientDataSWR).mock.calls.at(-1)?.[2]
-        ?.refreshInterval as ((data?: { status?: string }) => number) | undefined;
+    it('polls a processing task at the fallback interval while push is off', () => {
+      renderHook(() =>
+        useChatStore.getState().useEnablePollingTaskStatus('thread-1', 'message-1', true),
+      );
+      expect(swrOptions().refreshInterval).toBe(TASK_STATUS_POLL_INTERVAL);
+    });
 
-      expect(refreshInterval).toBeTypeOf('function');
-      expect(refreshInterval?.()).toBe(5000);
-      expect(refreshInterval?.({ status: 'processing' })).toBe(5000);
-      expect(refreshInterval?.({ status: 'completed' })).toBe(0);
-      expect(refreshInterval?.({ status: 'failed' })).toBe(0);
-      expect(refreshInterval?.({ status: 'cancel' })).toBe(0);
+    it('keeps the 5s read of a processing task while push is live: its progress sends no notice', () => {
+      setReplicaLivePort({
+        getStatus: () => 'live',
+        subscribe: () => () => {},
+        subscribeStatus: () => () => {},
+      });
+      try {
+        renderHook(() =>
+          useChatStore.getState().useEnablePollingTaskStatus('thread-1', 'message-1', true),
+        );
+        expect(swrOptions().refreshInterval).toBe(TASK_STATUS_POLL_INTERVAL);
+      } finally {
+        setReplicaLivePort({
+          getStatus: getTopicsStatus,
+          subscribe: subscribeRealtimeTopic,
+          subscribeStatus: subscribeTopicsStatus,
+        });
+      }
+    });
+
+    it("re-reads a processing task on a run notice in the card's topic", () => {
+      const subscribe = vi.spyOn(realtimeHub, 'subscribe');
+      const swrMutate = vi.fn();
+      vi.mocked(useClientDataSWR).mockReturnValue({
+        isValidating: false,
+        mutate: swrMutate,
+      } as any);
+      renderHook(() =>
+        useChatStore.getState().useEnablePollingTaskStatus('thread-1', 'message-1', true),
+      );
+
+      const listening = subscribe.mock.calls.find(([topic]) => topic.kind === 'operation');
+      expect(listening?.[0]).toEqual({ kind: 'operation', topicId: TEST_IDS.TOPIC_ID });
+      listening![1]({ kind: 'resync' });
+      expect(swrMutate).toHaveBeenCalled();
+    });
+
+    it('stops polling and listening once the task is terminal', () => {
+      const subscribe = vi.spyOn(realtimeHub, 'subscribe');
+      useChatStore.setState({
+        subAgentTaskStatusMap: { 'thread-1': { status: 'completed' } as any },
+      });
+      const { result } = renderHook(() =>
+        useChatStore.getState().useEnablePollingTaskStatus('thread-1', 'message-1', true),
+      );
+
+      expect(swrOptions().refreshInterval).toBe(0);
+      expect(subscribe.mock.calls.some(([topic]) => topic.kind === 'operation')).toBe(false);
+      expect(result.current.data).toEqual({ status: 'completed' });
+    });
+
+    it('copies the read status onto the task message', () => {
+      const dispatch = vi.fn();
+      useChatStore.setState({ internal_dispatchMessage: dispatch });
+      renderHook(() =>
+        useChatStore.getState().useEnablePollingTaskStatus('thread-1', 'message-1', true),
+      );
+      const onSuccess = (vi.mocked(useClientDataSWR).mock.calls.at(-1)?.[2] as any).onSuccess;
+      onSuccess({ messages: [], result: 'done', status: 'completed', taskDetail: { a: 1 } });
+
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'message-1', value: { taskDetail: { a: 1 }, tasks: [] } }),
+      );
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'message-1', value: { content: 'done' } }),
+      );
     });
   });
 

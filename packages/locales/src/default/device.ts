@@ -88,15 +88,76 @@ export default {
   'showcase.menu.ctaUpgrade': 'Upgrade',
   'showcase.toolbar.ctaCreate': 'Create cloud machine',
   'showcase.toolbar.ctaUpgrade': 'Get cloud machine',
+  'streaming.access.desc':
+    'Paired devices can view and control this computer at any time, with nobody here to allow it. Pairing shows the same six digits on both screens, so do it while both devices are at hand.',
+  'streaming.access.listFailed':
+    "Couldn't load this account's devices. Paired devices are still listed below.",
+  'streaming.access.noDevices': 'No other LobeHub desktop on this account yet.',
+  'streaming.access.noneBody':
+    'Pair one before you leave this computer, or nothing can reach it while nobody is here.',
+  'streaming.access.noneTitle': 'No device is paired yet.',
+  'streaming.access.offline': 'Offline. Pair when {{name}} is online.',
+  'streaming.access.pair': 'Pair…',
+  'streaming.access.paired': 'Paired',
+  'streaming.access.revoke': 'Revoke',
+  'streaming.access.revoked': 'Revoked. {{name}} will be asked next time.',
+  'streaming.access.simulators.desc':
+    'Devices of this account open the Simulators on this Mac without asking. A device whose key changed is still asked.',
+  'streaming.access.simulators.title': 'Simulators',
+  'streaming.access.title': 'Unattended Access',
+  'streaming.access.unattended': 'Unattended',
+  'streaming.access.unattendedTip':
+    'This device can view it with nobody there to allow it. Click to pair again.',
+  'streaming.access.unpaired': 'Not paired',
+  'streaming.pair.cancel': 'Cancel',
+  'streaming.pair.confirmNote':
+    'Once paired, {{name}} can view and control this computer at any time. You can revoke it under Unattended Access.',
+  'streaming.pair.confirmQuestion': 'Do these match the digits on {{name}}?',
+  'streaming.pair.connecting': 'Connecting to {{name}}…',
+  'streaming.pair.done': 'Done',
+  'streaming.pair.failed.cancelled': 'Nothing was saved.',
+  'streaming.pair.failed.denied': 'It was declined on {{name}}. Nothing was saved.',
+  'streaming.pair.failed.identityChanged':
+    '{{name}} proves a different identity than before. Compare the digits again from Remote view first, then pair.',
+  'streaming.pair.failed.noAnswer':
+    '{{name}} didn’t answer. Check that LobeHub there is up to date and online, or pair from {{name}}.',
+  'streaming.pair.failed.offline': '{{name}} is offline.',
+  'streaming.pair.failed.other': 'The connection didn’t complete. Nothing was saved; try again.',
+  'streaming.pair.failed.outdated':
+    'LobeHub on {{name}} is too old to pair. Update it, then try again.',
+  'streaming.pair.failed.title': 'Not paired',
+  'streaming.pair.failed.viewing': 'Close the remote view of {{name}} first, then pair.',
+  'streaming.pair.intro.host': '{{name}} shows six digits. Pair only if they match the ones here.',
+  'streaming.pair.intro.viewer':
+    'On {{name}}, check that it shows the same digits as here, then allow it there.',
+  'streaming.pair.match': 'They Match, Pair',
+  'streaming.pair.paired.host': '{{name}} can now view and control this computer with nobody here.',
+  'streaming.pair.paired.title': 'Paired with {{name}}',
+  'streaming.pair.paired.viewer':
+    'This device can now connect to {{name}} with nobody there to allow it.',
+  'streaming.pair.retry': 'Try Again',
+  'streaming.pair.title': 'Pair with {{name}}',
+  'streaming.pair.waitingConfirm': 'Waiting for {{name}} to confirm…',
+  'streaming.pair.waitingDevice': 'Waiting for {{name}}…',
+  'streaming.pairNudge.body':
+    'To reach this computer once you have left it, pair your other devices now. Both screens show the same six digits.',
+  'streaming.pairNudge.done': 'Done',
+  'streaming.pairNudge.later':
+    'You can pair later under Devices › this computer › Unattended Access.',
+  'streaming.pairNudge.title': 'This computer can be controlled remotely now',
   'streaming.access.accessibility.desc':
     'System Settings is open on {{name}}. Turn on LobeHub in the Accessibility list there, then try again.',
+  'streaming.access.consent.compareTitle': 'Compare the digits with {{name}}',
   'streaming.access.consent.expires': 'The request is declined after 30 seconds without an answer.',
   'streaming.access.consent.stepAllow':
-    'Click “Allow”. To skip this next time, click “Always Allow This Device”.',
-  'streaming.access.consent.stepFind': 'On that Mac, find the “Screen Streaming Request” window.',
+    'Allow it there. If it shows six digits, allow only when they match the ones here.',
+  'streaming.access.consent.stepCompare':
+    '{{name}} shows six digits. Allow there only if they match the ones here.',
+  'streaming.access.consent.stepFind':
+    'On that computer, find the LobeHub request from this device.',
   'streaming.access.consent.title': 'Allow viewing on {{name}}',
   'streaming.access.denied.desc':
-    'The request was declined, or nobody answered within 30 seconds. Send it again, then click “Allow” on that Mac.',
+    'The request was declined, or nobody answered within 30 seconds. Send it again, then click “Allow” on that computer.',
   'streaming.access.denied.retry': 'Send request again',
   'streaming.access.denied.title': 'Viewing {{name}} needs approval',
   'streaming.access.retry': 'Try again',
@@ -122,7 +183,7 @@ export default {
   'streaming.clipboard.sync': 'Sync automatically',
   'streaming.clipboard.syncFailed': 'Clipboard sync is not working: {{detail}}',
   'streaming.clipboard.syncOutdated':
-    'Update LobeHub on the remote Mac to bring what you copy there back here',
+    'Update LobeHub on the remote computer to bring what you copy there back here',
   'streaming.clipboard.syncTooLarge': 'Not synced: the copied content is over 10 MB',
   'streaming.clipboard.title': 'Clipboard',
   'streaming.clipboard.writeFailed': 'Could not write to this clipboard: {{detail}}',
@@ -130,47 +191,90 @@ export default {
   'streaming.connection.connecting': 'Connecting',
   'streaming.connection.ended': 'Ended',
   'streaming.connection.reconnecting': 'Reconnecting',
-  'streaming.ended.busy': 'This Mac is already being viewed from another device',
+  'streaming.ended.app_gone':
+    'LobeHub stopped unexpectedly, so the session ended. Open LobeHub and try again.',
+  'streaming.ended.app_quit': 'LobeHub quit, so the session ended.',
+  'streaming.ended.busy': 'That computer is already being viewed from another device',
   'streaming.ended.close': 'Close window',
   'streaming.ended.closePortal': 'Close',
+  'streaming.ended.closed': 'The session was closed',
+  'streaming.ended.code': 'Code',
   'streaming.ended.connect_timeout':
-    'The Mac did not answer. Make sure it is online and runs the latest LobeHub.',
-  'streaming.ended.connection_failed': 'Could not connect to the Mac',
+    'The remote computer did not answer. Make sure it is online and runs the latest LobeHub.',
+  'streaming.ended.connection_failed': 'Could not connect to the remote computer',
   'streaming.ended.connection_lost': 'The connection was lost',
-  'streaming.ended.disconnected_on_host': 'Disconnected on the Mac',
+  'streaming.ended.copyDetails': 'Copy Details',
+  'streaming.ended.disconnected_on_host': 'Disconnected on the remote computer',
+  'streaming.ended.helper_gone':
+    "LobeHub's streaming helper on this Mac stopped. Open LobeHub and try again.",
   'streaming.ended.host_exited': 'Streaming stopped unexpectedly',
+  'streaming.ended.host_restarting': 'LobeHub on {{name}} is restarting. Try again in a moment.',
   'streaming.ended.host_start_failed':
-    "Remote view couldn't start on this Mac. Update LobeHub and try again.",
+    "Remote view couldn't start on this computer. Update LobeHub and try again.",
+  'streaming.ended.host_stopped':
+    'Remote control on {{name}} stopped. It was turned off there, or the PC is restarting.',
+  'streaming.ended.identity_changed':
+    '{{name}} now proves its identity with a different key. If it was reinstalled, that is expected: compare the six digits on both screens to trust it again. Otherwise, someone may be pretending to be it.',
+  'streaming.ended.identity_invalid':
+    'The connection to {{name}} couldn’t prove who is on the other end, so it was closed. Try again later; if it keeps happening, something on the network may be tampering with it.',
   'streaming.ended.local_network_denied':
     "LobeHub can't reach your local network. If it's already on in System Settings → Privacy & Security → Local Network, restart LobeHub. Otherwise, turn it on there first.",
   'streaming.ended.not_personal': 'Only your own devices can be viewed',
-  'streaming.ended.peer_closed': 'The Mac ended the session',
+  'streaming.ended.peer_closed': 'The remote computer ended the session',
   'streaming.ended.peer_local_network_denied':
     "LobeHub on {{name}} can't reach the local network. Restart LobeHub on that Mac. If that doesn't help, turn it on there in System Settings → Privacy & Security → Local Network.",
+  'streaming.ended.publisher_failed':
+    "Streaming couldn't start on {{name}}. Restart LobeHub there and try again.",
+  'streaming.ended.publishing_unavailable':
+    "{{name}} can't be viewed yet. If it's a Windows PC, turn on remote control there: LobeHub › Settings › Devices › This computer.",
+  'streaming.ended.rejected': '{{name}} turned the session down',
   'streaming.ended.relay_unavailable':
-    "These two Macs can't connect directly, and relayed connections aren't included in your plan. Put both on the same network and try again.",
+    "These two devices can't connect directly, and this month's relayed connections are used up. Put both on the same network, or upgrade your plan for more.",
+  'streaming.ended.remote_control_asking':
+    'No one at {{name}} answered in time. Someone at that PC needs to turn on remote control.',
+  'streaming.ended.remote_control_declined':
+    "Remote control wasn't turned on at {{name}}: someone there said no, or Windows didn't allow it.",
+  'streaming.ended.remote_control_failed':
+    "Remote control couldn't be turned on at {{name}}. Turn it on there in LobeHub › Settings › Devices › This computer.",
+  'streaming.ended.remote_control_off':
+    '{{name}} has not turned on remote control. On that PC, open LobeHub › Settings › Devices › This computer and turn on "Allow remote control of this PC".',
+  'streaming.ended.remote_control_other_account':
+    'Remote control on {{name}} was turned on for another LobeHub account. On that PC, sign in to this account and turn it on again.',
+  'streaming.ended.remote_control_other_user':
+    'Someone else is signed in to Windows on {{name}}. Remote control works for the Windows user who turned it on.',
+  'streaming.ended.remote_control_outdated':
+    'Remote control on {{name}} is updating to match LobeHub. Try again in a minute.',
+  'streaming.ended.remote_control_unreachable':
+    "Remote control is on but {{name}} isn't answering. Restart LobeHub on that PC, then try again.",
   'streaming.ended.replaced': 'A newer session replaced this one',
-  'streaming.ended.self': 'This is the Mac you are using',
+  'streaming.ended.self': 'This is the computer you are using',
   'streaming.ended.signed_out': 'You signed out',
   'streaming.ended.target_cannot_stream':
-    'This device cannot be viewed remotely. Update LobeHub on that Mac.',
-  'streaming.ended.target_offline': 'The Mac is offline',
+    'This device cannot be viewed remotely. Update LobeHub on that computer.',
+  'streaming.ended.target_offline': 'The remote computer is offline',
   'streaming.ended.title': 'Remote view ended',
   'streaming.ended.unknown': 'The session ended',
   'streaming.ended.viewer_closed': 'Closed',
+  'streaming.ended.viewer_failed':
+    "Remote view couldn't start on this Mac. Restart LobeHub and try again.",
   'streaming.error.adb_missing':
     'That computer has no adb. Install Android Platform Tools there to stream a phone.',
   'streaming.error.audio_unavailable': 'Sound is unavailable',
   'streaming.error.boot_failed': 'The Simulator could not boot',
-  'streaming.error.consent_denied': 'Viewing the desktop was not allowed on the Mac',
+  'streaming.error.consent_denied': 'Viewing the desktop was not allowed on the remote computer',
   'streaming.error.input_unavailable':
-    'You can watch but not control. Controlling the desktop needs Accessibility permission for LobeHub on that Mac.',
+    'You can watch but not control. LobeHub needs permission to control that Mac; a guide is now open on it.',
   'streaming.error.screen_recording_denied':
     'That Mac has not given LobeHub Screen Recording permission. System Settings is now open on it.',
   'streaming.error.source_stopped': 'What you were viewing has stopped',
-  'streaming.error.source_unavailable': 'This is no longer available on the Mac',
+  'streaming.error.secure_desktop':
+    'The remote computer is waiting for someone to answer a prompt. Answer it from the whole desktop.',
+  'streaming.error.source_unavailable': 'This is no longer available on the remote computer',
+  'streaming.error.too_many_windows': 'Up to 16 windows can be out at once. Put one back first.',
   'streaming.error.unknown': 'Something went wrong',
-  'streaming.error.windows_unavailable': "This Mac's windows could not be listed",
+  'streaming.error.window_unavailable': 'That window is no longer open on the remote computer',
+  'streaming.error.windows_unavailable': "The remote computer's windows could not be listed",
+  'streaming.files.dragOutFailed': "Couldn't bring the files over. {{reason}}",
   'streaming.files.cancel': 'Cancel',
   'streaming.files.clear': 'Clear finished',
   'streaming.files.dismiss': 'Dismiss',
@@ -178,23 +282,131 @@ export default {
   'streaming.files.doneRenamed': 'Saved to Downloads as {{name}}',
   'streaming.files.drop': 'Drop to send to {{name}}',
   'streaming.files.dropDesc': 'Files are saved to its Downloads folder',
+  'streaming.files.dropInto': 'Drop into {{app}}',
+  'streaming.files.dropOnDesktop': 'Drop on the desktop',
+  'streaming.files.dropOutside':
+    'Let go outside the picture to only save them to Downloads on {{name}}',
   'streaming.files.dropRefused': 'Files can be sent while you view the desktop',
+  'streaming.files.dropUnsupported': "{{name}} can't receive files yet",
   'streaming.files.failed.cancelled': 'Cancelled',
   'streaming.files.failed.downloads_denied':
     "LobeHub on {{name}} can't save to Downloads. Allow it on that Mac in System Settings → Privacy & Security → Files & Folders.",
+  'streaming.files.failed.downloads_deniedPc': "LobeHub on {{name}} couldn't save to Downloads.",
   'streaming.files.failed.ended': 'The view ended before this file was sent',
   'streaming.files.failed.folder': "Folders can't be sent yet. Compress it and send the archive.",
   'streaming.files.failed.not_allowed': 'Open the desktop first, then send the file again',
   'streaming.files.failed.outdated': 'Update LobeHub on {{name}} to receive files',
+  'streaming.files.failed.too_large_for_relay':
+    'Over a relayed connection, files can be up to {{message}}. Put both devices on the same network to send it.',
   'streaming.files.failed.unreadable': "This file couldn't be read",
   'streaming.files.failed.write_failed': "{{name}} couldn't save this file: {{message}}",
+  'streaming.files.placed': 'Dropped into {{app}}',
+  'streaming.files.placedUnknown': 'Dropped where you let go',
   'streaming.files.progress': '{{sent}} of {{size}}',
   'streaming.files.queued': 'Waiting',
   'streaming.files.reveal': 'Show in Finder',
+  'streaming.files.revealPc': 'Show in File Explorer',
   'streaming.files.title': 'File transfer',
+  'streaming.home.cancel': 'Cancel',
+  'streaming.home.noPicture': 'A picture shows here after the first session',
+  'streaming.home.pair': 'Pair…',
+  'streaming.home.pairCodeNote': 'Allow it on {{name}} when it shows these digits.',
+  'streaming.home.pairConnecting': 'Connecting to {{name}}…',
+  'streaming.home.pairFailedDenied': 'It was declined on {{name}}.',
+  'streaming.home.pairFailedIdentity':
+    "{{name}}'s identity key changed, so it can't pair from here. Check it in LobeHub's Devices page.",
+  'streaming.home.pairFailedOther':
+    "The pairing didn't finish. Try again while someone is at {{name}}.",
+  'streaming.home.pairFailedOutdated': 'Update LobeHub on {{name}}, then try again.',
+  'streaming.home.pairFailedTitle': "Couldn't pair with {{name}}",
+  'streaming.home.pairFailedViewing': 'Close the remote view of {{name}} first, then pair.',
+  'streaming.home.pairPairedNote':
+    'It opens from here with nobody there. Someone at {{name}} can revoke this under Unattended Access.',
+  'streaming.home.pairPairedTitle': 'Paired with {{name}}',
+  'streaming.home.pairTitle': 'Pair with {{name}}',
+  'streaming.home.pairWaiting': 'Waiting for {{name}}…',
+  'streaming.home.unattended': 'Unattended',
+  'streaming.home.addComputer': 'Add Computer',
+  'streaming.home.addComputerNote':
+    "Install LobeHub on another Mac or Windows PC and sign in with the same account. It shows up here once it's online.",
+  'streaming.home.apps': 'Apps',
+  'streaming.home.appsOffline': "Offline · its apps open when it's back",
+  'streaming.home.computers': 'Computers',
+  'streaming.home.connecting': 'Connecting to LobeHub…',
+  'streaming.home.copyDownloadLink': 'Copy Download Link',
+  'streaming.home.desktop': 'Desktop',
+  'streaming.home.done': 'Done',
+  'streaming.home.earlier': 'Earlier',
+  'streaming.home.emptyTitle': 'No other computers yet',
+  'streaming.home.highPerformance': 'High Performance',
+  'streaming.home.lastConnection': 'Last time: {{route}} · {{ms}} ms',
+  'streaming.home.lastConnectionRoute': 'Last time: {{route}}',
+  'streaming.home.lastSeen': 'Offline · {{time}}',
+  'streaming.home.loading': 'Loading your computers…',
+  'streaming.home.noAppsYet':
+    'No apps yet. Pop a window out of a computer and its app shows up here.',
+  'streaming.home.noHostNote':
+    'LobeHub Remote works through LobeHub on this Mac. Open LobeHub and your computers show up here.',
+  'streaming.home.noHostTitle': "LobeHub isn't running",
+  'streaming.home.notRunning': "{{name}} is online, but LobeHub isn't open there.",
+  'streaming.home.offlineNote':
+    "{{name}} can be opened when it's awake and LobeHub is running on it.",
+  'streaming.home.online': 'Online',
+  'streaming.home.open': 'Open',
+  'streaming.home.openDesktop': 'Open Desktop',
+  'streaming.home.openLobeHub': 'Open LobeHub',
+  'streaming.home.recent': 'Recent',
+  'streaming.home.recentDesktop': '{{name}} desktop',
+  'streaming.home.recentEmpty': 'Computers and apps you open show up here.',
+  'streaming.home.remoteControlOff':
+    "Remote control is off on {{name}}. Turn it on in LobeHub's settings there.",
+  'streaming.home.route.direct': 'Direct',
+  'streaming.home.route.lan': 'Local network',
+  'streaming.home.route.relay': 'Relay',
+  'streaming.home.search': 'Search',
+  'streaming.home.signedOutNote':
+    "LobeHub Remote shows the computers on your LobeHub account. Sign in there and they'll appear here.",
+  'streaming.home.signedOutTitle': 'Sign in to LobeHub',
+  'streaming.home.today': 'Today',
+  'streaming.home.tryAgain': 'Try Again',
+  'streaming.home.unavailable': "Couldn't load your computers. Check your connection.",
+  'streaming.home.yesterday': 'Yesterday',
+  'streaming.fitWindow': 'Fit to screen',
   'streaming.fold.angle': 'Fold angle',
   'streaming.fold.close': 'Fold',
   'streaming.fold.open': 'Unfold',
+  'streaming.hostPermissions.accessibility.detail':
+    'Required · lets clicks and typing from your other devices reach this Mac',
+  'streaming.hostPermissions.accessibility.title': 'Accessibility',
+  'streaming.hostPermissions.allow': 'Allow…',
+  'streaming.hostPermissions.allowed': 'Allowed',
+  'streaming.hostPermissions.check': 'Check Permissions…',
+  'streaming.hostPermissions.done': 'Done',
+  'streaming.hostPermissions.inputMonitoring.detail':
+    'Optional · when you view another computer from this one, ⌘Tab and ⌘Space go to it',
+  'streaming.hostPermissions.inputMonitoring.title': 'Input Monitoring',
+  'streaming.hostPermissions.later': 'Later',
+  'streaming.hostPermissions.localNetwork.detail':
+    'Optional · connects directly, and faster, on the same network',
+  'streaming.hostPermissions.localNetwork.title': 'Local Network',
+  'streaming.hostPermissions.noProblem': 'No problems so far',
+  'streaming.hostPermissions.screen.detail': 'Required · lets your other devices see this screen',
+  'streaming.hostPermissions.screen.title': 'Screen Recording',
+  'streaming.hostPermissions.subtitle':
+    'Allow each one once. It shows as Allowed here as soon as you do; LobeHub does not need to restart.',
+  'streaming.hostPermissions.title': 'Remote view on this Mac',
+  'streaming.hostPermissions.unavailable': 'Native streaming is not running on this Mac.',
+  'streaming.identity.retrust': 'Compare Digits and Trust Again',
+  'streaming.identity.unverified': 'Identity not verified',
+  'streaming.identity.unverifiedDesc':
+    '{{name}} runs an older LobeHub and can’t prove it is the device you think. You can view it this time, but it can’t allow this device from now on.',
+  'streaming.keyboard.commandAsCtrl': 'Ctrl',
+  'streaming.keyboard.commandAsWindows': 'Windows key',
+  'streaming.keyboard.commandSends': '⌘ sends',
+  'streaming.keyboard.ctrlAsCommand': '⌘ Command',
+  'streaming.keyboard.ctrlAsCtrl': '⌃ Control',
+  'streaming.keyboard.ctrlSends': 'Ctrl sends',
+  'streaming.keyboard.title': 'Keyboard',
   'streaming.keys.appSwitch': 'Recent apps',
   'streaming.keys.back': 'Back',
   'streaming.keys.home': 'Home',
@@ -216,7 +428,28 @@ export default {
   'streaming.localNetwork.restartPeerSent':
     'LobeHub on {{name}} is restarting. Try again in a moment.',
   'streaming.localNetwork.restartPeerUnsupported':
-    'LobeHub on {{name}} is too old to restart from here. Restart it on that Mac.',
+    'LobeHub on {{name}} is too old to restart from here. Restart it on that computer.',
+  'streaming.menu.about': 'About {{name}}',
+  'streaming.menu.appExpose': 'App Exposé',
+  'streaming.menu.bringAllToFront': 'Bring All to Front',
+  'streaming.menu.edit': 'Edit',
+  'streaming.menu.fullScreen': 'Enter Full Screen',
+  'streaming.menu.hide': 'Hide {{name}}',
+  'streaming.menu.hideOthers': 'Hide Others',
+  'streaming.menu.hideToolbar': 'Hide Toolbar',
+  'streaming.menu.keepDock': 'Keep Dock Shown',
+  'streaming.menu.minimize': 'Minimize',
+  'streaming.menu.missionControl': 'Mission Control',
+  'streaming.menu.nextSpace': 'Next Space',
+  'streaming.menu.pin': 'Pin on Top',
+  'streaming.menu.previousSpace': 'Previous Space',
+  'streaming.menu.quit': 'Quit {{name}}',
+  'streaming.menu.showAll': 'Show All',
+  'streaming.menu.showToolbar': 'Show Toolbar',
+  'streaming.menu.unpin': 'Unpin',
+  'streaming.menu.view': 'View',
+  'streaming.menu.window': 'Window',
+  'streaming.menu.zoom': 'Zoom',
   'streaming.openFailed': 'Could not open remote view: {{message}}',
   'streaming.portal.openInWindow': 'Open in a window (desktop included)',
   'streaming.portal.title': '{{name}} · Simulator',
@@ -228,8 +461,113 @@ export default {
   'streaming.quality.scaleSharp': 'Sharp (2×)',
   'streaming.quality.scaleStandard': 'Standard (1×)',
   'streaming.quality.title': 'Picture quality',
+  'streaming.remoteControl.denied':
+    'Not turned on: Windows did not allow installing the remote control service. Click "Yes" in that window.',
+  'streaming.remoteControl.desc':
+    'View and operate this PC from your other devices, including programs running as administrator, Windows permission prompts and the lock screen.',
+  'streaming.remoteControl.dialog.can.apps':
+    'Programs, including ones running as administrator (games, installers)',
+  'streaming.remoteControl.dialog.can.lock': 'The lock screen',
+  'streaming.remoteControl.dialog.can.prompts': 'The permission prompts Windows shows',
+  'streaming.remoteControl.dialog.cancel': 'Cancel',
+  'streaming.remoteControl.dialog.continue': 'Continue',
+  'streaming.remoteControl.dialog.intro':
+    'Once it is on, you can view and operate this PC from your other devices, a Mac for example:',
+  'streaming.remoteControl.dialog.service':
+    'For this, LobeHub installs the "remote control service". It runs in the background with system rights and only lets in devices you allowed. You can turn it off here at any time.',
+  'streaming.remoteControl.dialog.uacAdmin':
+    'After you click Continue, Windows shows a window like this one. It says "Unknown publisher" because LobeHub for Windows is not digitally signed yet. That is expected: click "Yes".',
+  'streaming.remoteControl.dialog.uacStandard':
+    'After you click Continue, Windows asks for an administrator\'s password in a window like this one. It says "Unknown publisher" because LobeHub for Windows is not digitally signed yet. That is expected.',
+  'streaming.remoteControl.failed':
+    'Could not turn on remote control. Try again, or restart LobeHub.',
+  'streaming.remoteControl.issue.otherAccount':
+    'Turned on for another LobeHub account. Turn it off and on again to use it with this one.',
+  'streaming.remoteControl.issue.otherUser':
+    'Another Windows user is signed in at this PC, so it cannot be controlled remotely right now.',
+  'streaming.remoteControl.issue.outdated':
+    'The remote control service is updating to match LobeHub. If this stays, update LobeHub to the latest version.',
+  'streaming.remoteControl.notSignedIn': 'Sign in to LobeHub first, then turn on remote control.',
+  'streaming.remoteControl.otherUser':
+    '{{name}} is signed in to another Windows user right now, so it cannot be controlled remotely.',
+  'streaming.remoteControl.retry': 'Try again',
+  'streaming.remoteControl.running': 'Remote control service running',
+  'streaming.remoteControl.title': 'Allow remote control of this PC',
+  'streaming.remoteControl.uac.no': 'No',
+  'streaming.remoteControl.uac.publisher': 'Publisher: Unknown',
+  'streaming.remoteControl.uac.question':
+    'Do you want to allow this app from an unknown publisher to make changes to your device?',
+  'streaming.remoteControl.uac.title': 'User Account Control',
+  'streaming.remoteControl.uac.yes': 'Yes',
+  'streaming.remoteControlGuide.intro':
+    'For safety, remote control has to be turned on once at that computer itself. At {{name}}:',
+  'streaming.remoteControlGuide.ok': 'Got it',
+  'streaming.remoteControlGuide.outro': 'Once it is on, come back here to view and operate it.',
+  'streaming.remoteControlGuide.step1': 'Open LobeHub and go to Settings › Devices › This computer',
+  'streaming.remoteControlGuide.step2': 'Turn on "Allow remote control of this PC"',
+  'streaming.remoteControlGuide.step3': 'When Windows asks whether to allow it, click "Yes"',
+  'streaming.remoteControlGuide.title': '{{name}} has not turned on remote control',
+  'streaming.rdp.wrongPassword':
+    'Windows did not accept this password. Use the Microsoft account password, not the PIN.',
+  'streaming.rdp.accountRefused':
+    'Windows refused this account for Remote Desktop: it may be locked, disabled or not allowed to sign in remotely.',
+  'streaming.rdp.certificateRefused': "The PC's certificate was not trusted, so nothing was sent.",
+  'streaming.rdp.failedCode':
+    'Remote Desktop did not start ({{code}}). Try again; if it keeps happening, send us this code.',
+  'streaming.rdp.certificate': 'Verify the certificate for {{name}}',
+  'streaming.rdp.choose':
+    'Windows can read, change, and delete files in this folder during the session. Open Transfer in This PC to copy files.',
+  'streaming.rdp.clipboardPermission':
+    'Allow clipboard access for LobeHub Remote in macOS settings to sync copied text.',
+  'streaming.rdp.connecting': 'Connecting to Windows Remote Desktop…',
+  'streaming.rdp.copied': '{{name}} is in This PC › LobeHub on {{computer}}.',
+  'streaming.rdp.copiedMany': '{{count}} items are in This PC › LobeHub on {{computer}}.',
+  'streaming.rdp.copyFailed': 'Could not copy {{name}}. {{reason}}',
+  'streaming.rdp.copying': 'Copying {{name}}…',
+  'streaming.rdp.copyingMany': 'Copying {{count}} items…',
+  'streaming.rdp.dragOutFailed': "Couldn't copy the files from Windows. {{reason}}",
+  'streaming.rdp.dropped': 'Dropped {{name}} on {{pc}}.',
+  'streaming.rdp.droppedMany': 'Dropped {{count}} items on {{pc}}.',
+  'streaming.rdp.ended': 'Left high-performance mode. Back to the normal stream…',
+  'streaming.rdp.leave': 'Back to the normal stream',
+  'streaming.rdp.driverRestart':
+    "Windows' display driver restarted. Reconnecting high-performance mode…",
+  'streaming.rdp.udpFallback':
+    'The UDP connection dropped. Reconnecting high-performance mode over TCP…',
+  'streaming.rdp.username': 'Windows username',
+  'streaming.rdp.failed':
+    'Could not sign in. Check the certificate, Windows password, and remote access permissions.',
+  'streaming.rdp.filesFailed':
+    'The files copied on Windows could not be put on this Mac’s clipboard.',
+  'streaming.rdp.filesTooLarge':
+    'What was copied on Windows is over {{size}}, so it stayed there. Copy it into This PC › LobeHub on {{computer}} instead.',
+  'streaming.rdp.mode': 'High Performance (RDP)',
+  'streaming.rdp.noPicture': 'Windows desktop unavailable',
+  'streaming.rdp.options': 'Options',
+  'streaming.rdp.optClipboard': 'Sync clipboard',
+  'streaming.rdp.optFolder': 'Share a folder with Windows',
+  'streaming.rdp.optFps60': '60 fps',
+  'streaming.rdp.optUdp': 'UDP (smoother on weak networks)',
+  'streaming.rdp.password': 'Password (not your PIN)',
+  'streaming.rdp.required': 'Enter your Windows username and password.',
+  'streaming.rdp.signIn': 'Connect',
+  'streaming.rdp.signInNote': "Windows locks this PC's screen while you're connected.",
+  'streaming.rdp.signInTitle': 'Sign in to {{name}}',
+  'streaming.rdp.resume': 'If the Windows PC is locked, unlock it there and try again.',
+  'streaming.rdp.scale': 'Remote Desktop Scale',
+  'streaming.rdp.scaleFast': 'Fast',
+  'streaming.rdp.scaleFastHint': 'One pixel per point: less to send, softer text',
+  'streaming.rdp.scaleNextTime': 'The new scale applies the next time you connect.',
+  'streaming.rdp.scaleSharp': 'Sharp',
+  'streaming.rdp.scaleSharpHint': 'Every pixel of this screen, text at its usual size',
+  'streaming.rdp.trust': 'Trust once',
+  'streaming.rdp.unavailable':
+    'Cannot reach Remote Desktop. Check that it is enabled on the Windows PC.',
+  'streaming.rdp.verify':
+    'Compare this SHA-256 fingerprint with the Remote Desktop certificate on the PC. Continue only if they match.',
   'streaming.remoteView': 'Remote view',
   'streaming.remoteViewDesc': "View and control this Mac's desktop or a Simulator in a new window",
+  'streaming.remoteViewDescPc': "View and control this PC's desktop in a new window",
   'streaming.simulator.desc': 'Open Simulator in panel',
   'streaming.simulator.title': 'Simulator',
   'streaming.sound.off': 'Turn sound on',
@@ -238,6 +576,7 @@ export default {
   'streaming.source.desktop': 'Desktop',
   'streaming.source.groupAndroid': 'Android phones',
   'streaming.source.groupMac': 'Mac',
+  'streaming.source.groupPc': 'PC',
   'streaming.source.groupSimulators': 'Simulators',
   'streaming.source.offline': 'Offline',
   'streaming.source.placeholder': 'Choose what to view',
@@ -250,15 +589,14 @@ export default {
   'streaming.status.chooseSource': 'Choose the desktop or a Simulator to view',
   'streaming.status.connecting': 'Connecting to {{name}}…',
   'streaming.status.reconnecting': 'Connection interrupted. Reconnecting…',
+  'streaming.status.remoteControlAsking':
+    'Waiting for someone at {{name}} to turn on remote control…',
   'streaming.status.waitingPicture': 'Waiting for the picture…',
-  'streaming.unattended.desc':
-    'You chose "Always allow" for these devices, so they view this desktop without asking. After you revoke one, it is asked again next time.',
-  'streaming.unattended.empty': 'None yet. Viewing this desktop asks every time.',
-  'streaming.unattended.grantedAt': 'Allowed {{time}}',
-  'streaming.unattended.loadFailed': 'Could not load the list',
-  'streaming.unattended.revoke': 'Revoke',
-  'streaming.unattended.revoked': 'Revoked. {{name}} will be asked next time.',
-  'streaming.unattended.title': 'Devices that view this Mac without asking',
+  'streaming.systemKeys.allow': 'Allow',
+  'streaming.systemKeys.desc':
+    'Allow LobeHub to use Input Monitoring and Accessibility so every shortcut, ⌘Tab and ⌘Space included, goes to {{name}}. LobeHub may need a restart afterwards.',
+  'streaming.systemKeys.dismiss': 'Dismiss',
+  'streaming.systemKeys.title': '⌘Tab and ⌘Space still act on this Mac',
   'streaming.unlock.notAllowed':
     'This Mac can’t be unlocked from here. Allow viewing its desktop, and allow LobeHub under Privacy & Security → Accessibility on that Mac.',
   'streaming.unlock.placeholder': 'Login password of {{name}}',
@@ -272,9 +610,38 @@ export default {
   'streaming.unlock.vaultName': 'Mac login password · {{name}}',
   'streaming.unlock.vaultStale':
     'The password saved in Vault no longer unlocks this Mac. Enter it again.',
+  'streaming.welcome.apps.detail':
+    "An app you pop out gets its own Dock icon and shows up in ⌘Tab and Spotlight. They're kept in Applications › LobeHub Remote in your home folder.",
+  'streaming.welcome.apps.title': "Use its apps like this Mac's own",
+  'streaming.welcome.keys.detail':
+    '⌘Tab, ⌘Space and every other shortcut you press in the picture go there. The first time, allow LobeHub to use Input Monitoring.',
+  'streaming.welcome.keys.title': 'Shortcuts go to {{name}}',
+  'streaming.welcome.pcFiles.detail':
+    "Drop files onto the picture: they're saved to Downloads on {{name}} and dropped into the window you let go over.",
+  'streaming.welcome.pcFiles.title': 'Drag files in',
+  'streaming.welcome.pcKeys.detail':
+    '⌘C, ⌘V and other ⌘ shortcuts arrive as Ctrl, ⌘Tab switches its apps and ⌘Space opens Start. To send the Windows key instead, pick it under the keyboard button in the toolbar. The first time, allow LobeHub to use Input Monitoring.',
+  'streaming.welcome.pcKeys.title': 'Mac shortcuts work on {{name}}',
+  'streaming.welcome.pcPopOut.detail':
+    'Hold ⌥⌘ and point at a window in the picture, or use the window button in the toolbar. It becomes a window on this Mac and keeps its own title bar and buttons.',
+  'streaming.welcome.pcPopOut.title': 'Take one window out',
+  'streaming.welcome.pcRdp.detail':
+    'The bolt beside Fit in the toolbar switches to Remote Desktop: sharper text and smoother scrolling. You sign in to Windows, and the PC locks while you use it.',
+  'streaming.welcome.pcRdp.title': 'Switch to Remote Desktop when it needs to be smoother',
+  'streaming.welcome.pcSubtitle':
+    'Its screen, sound and clipboard are connected. A few things are worth knowing.',
+  'streaming.welcome.popOut.detail':
+    'Hold ⌥⌘ and point at a window in the picture, or use the window button in the toolbar. It becomes a window on this Mac that you can move and resize on its own.',
+  'streaming.welcome.popOut.title': 'Take one window out',
+  'streaming.welcome.start': 'Get Started',
+  'streaming.welcome.subtitle':
+    'Its screen, sound and clipboard are connected. Three things are worth knowing.',
+  'streaming.welcome.title': 'Use {{name}} on this Mac',
   'streaming.window.desktop': 'Whole desktop',
   'streaming.window.empty': 'No windows on screen',
+  'streaming.window.layers': 'All Windows',
   'streaming.window.loading': 'Listing windows…',
+  'streaming.window.popOut': 'Pop Out',
   'streaming.window.title': 'Stream one window',
   'picker.offlineGroup': 'Offline ({{count}})',
   'picker.thisDevice': 'This device',
@@ -286,12 +653,10 @@ export default {
   'workingDirectory.errorDetailHide': 'Hide details',
   'workingDirectory.errorDetailShow': 'Show details',
   'workingDirectory.browseDescription': 'Choose a folder on the connected device.',
-  'workingDirectory.browseFolders': 'Browse folders',
-  'workingDirectory.enterPathManually': 'Enter path manually',
   'workingDirectory.folderUnreadable': 'No permission to open this folder',
   'workingDirectory.foldersEmpty': 'No subfolders. You can select this folder.',
   'workingDirectory.foldersLoadFailed':
-    'Could not load folders. Check the device connection and folder permissions, then retry or enter a path manually.',
+    'Could not load folders. Check the device connection and folder permissions, then retry or type a path above.',
   'workingDirectory.foldersLoading': 'Loading folders…',
   'workingDirectory.deviceWaking': 'Waking the cloud device… This can take up to two minutes.',
   'workingDirectory.deviceWakeFailed': 'Could not wake this cloud device. Try again.',

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   checkGuard: vi.fn(),
   composeWriting: vi.fn(),
   ensureWorkflowStarted: vi.fn(),
+  evaluateAutoPersonaEligibility: vi.fn(),
   getServerDB: vi.fn(),
   isHourlyMemoryExtractionCancellationRequested: vi.fn(),
 }));
@@ -17,6 +18,7 @@ vi.mock('@/database/server', () => ({
 
 vi.mock('@/server/services/memory/userMemory/persona/service', () => ({
   buildUserPersonaJobInput: mocks.buildUserPersonaJobInput,
+  evaluateAutoPersonaEligibility: mocks.evaluateAutoPersonaEligibility,
   UserPersonaService: vi.fn(function () {
     return { composeWriting: mocks.composeWriting };
   }),
@@ -134,8 +136,8 @@ describe('personaUpdateHandler persona writer failures', () => {
     return context.run.mock.results[index]?.value;
   };
 
-  const makeContext = (userIds: string[]) => ({
-    requestPayload: { userIds },
+  const makeContext = (userIds: string[], extra?: { automatic?: boolean; force?: boolean }) => ({
+    requestPayload: { ...extra, userIds },
     run: createStepRunner(),
     workflowRunId: 'wfr_persona',
   });
@@ -145,11 +147,17 @@ describe('personaUpdateHandler persona writer failures', () => {
     mocks.checkGuard.mockReset();
     mocks.composeWriting.mockReset();
     mocks.ensureWorkflowStarted.mockReset();
+    mocks.evaluateAutoPersonaEligibility.mockReset();
     mocks.getServerDB.mockReset();
     mocks.isHourlyMemoryExtractionCancellationRequested.mockReset();
     mocks.buildUserPersonaJobInput.mockResolvedValue({ memoryIds: [] });
     mocks.checkGuard.mockResolvedValue({ result: true });
     mocks.ensureWorkflowStarted.mockResolvedValue({ started: true });
+    mocks.evaluateAutoPersonaEligibility.mockResolvedValue({
+      eligible: true,
+      mode: 'weekly_refresh',
+      preserveUserEdits: false,
+    });
     mocks.getServerDB.mockResolvedValue({});
     mocks.isHourlyMemoryExtractionCancellationRequested.mockResolvedValue(false);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -238,5 +246,39 @@ describe('personaUpdateHandler persona writer failures', () => {
     mocks.composeWriting.mockRejectedValue(error);
 
     await expect(personaUpdateHandler(makeContext(['user-1']) as never)).rejects.toBe(error);
+  });
+
+  it('skips ineligible users and passes automatic + preserveUserEdits for eligible users on automatic runs', async () => {
+    mocks.evaluateAutoPersonaEligibility
+      .mockResolvedValueOnce({ eligible: false, reason: 'recently_updated' })
+      .mockResolvedValueOnce({
+        eligible: true,
+        mode: 'weekly_refresh',
+        preserveUserEdits: true,
+      });
+    mocks.composeWriting.mockResolvedValue({
+      backingDocumentId: 'doc_bg_2',
+      document: { id: 'persona_2', version: 3 },
+      historyId: 'hist_2',
+    });
+
+    const context = makeContext(['user-recent', 'user-due'], { automatic: true, force: false });
+
+    await expect(personaUpdateHandler(context as never)).resolves.toEqual({
+      message: 'User persona processed via workflow.',
+      processedUsers: 1,
+      skippedUsers: 1,
+    });
+    expect(mocks.buildUserPersonaJobInput).toHaveBeenCalledTimes(1);
+    expect(mocks.buildUserPersonaJobInput).toHaveBeenCalledWith(expect.anything(), 'user-due', {
+      preserveUserEdits: true,
+    });
+    expect(mocks.composeWriting).toHaveBeenCalledWith(
+      expect.objectContaining({
+        automatic: true,
+        operationId: 'wfr_persona',
+        userId: 'user-due',
+      }),
+    );
   });
 });

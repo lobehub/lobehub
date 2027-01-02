@@ -57,6 +57,22 @@ describe('LobeCloudflareAI', () => {
     });
   });
 
+  it('should send chats through the given fetch', async () => {
+    const send = vi.fn<typeof fetch>(async () => new Response(createTextStream(textEncoder)));
+    const globalFetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('not this one'));
+    const instance = new LobeCloudflareAI({
+      apiKey: 'test_api_key',
+      baseURLOrAccountID: accountID,
+      fetch: send,
+    });
+
+    const response = await instance.chat({ messages: [], model: 'test-model' });
+
+    expect(response.status).toBe(200);
+    expect(send).toHaveBeenCalledOnce();
+    expect(globalFetch).not.toHaveBeenCalled();
+  });
+
   describe('chat', () => {
     beforeEach(() => {
       instance = new LobeCloudflareAI({

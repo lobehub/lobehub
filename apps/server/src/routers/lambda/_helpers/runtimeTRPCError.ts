@@ -100,3 +100,33 @@ export const createRuntimeTRPCError = (
 
   return undefined;
 };
+
+/**
+ * The error-spec pseudo-statuses from 470 up (`ProviderBizError`,
+ * `UpstreamGatewayError`, ...) and real 5xx mark runtime or upstream faults,
+ * which stay a 500.
+ */
+const UPSTREAM_FAULT_STATUS = 470;
+
+/**
+ * Map only a refusal the caller can act on: a budget or plan limit, a usage
+ * block, an invalid key, a BYOK provider 4xx. Returns `undefined` for anything
+ * else, upstream faults included, which stay the caller's 500.
+ *
+ * A rejected provider key is not the caller's session: a 401 would make the
+ * client log the user out, so it answers PRECONDITION_FAILED instead.
+ */
+export const createRuntimeRefusalTRPCError = (error: unknown): TRPCError | undefined => {
+  const runtimeStatus = getRuntimeErrorStatus(error);
+  if (runtimeStatus !== undefined && runtimeStatus >= UPSTREAM_FAULT_STATUS) return;
+
+  const runtimeError = createRuntimeTRPCError(error);
+  if (!runtimeError || runtimeError.code === 'INTERNAL_SERVER_ERROR') return;
+  if (runtimeError.code !== 'UNAUTHORIZED') return runtimeError;
+
+  return new TRPCError({
+    cause: runtimeError.cause,
+    code: 'PRECONDITION_FAILED',
+    message: runtimeError.message,
+  });
+};

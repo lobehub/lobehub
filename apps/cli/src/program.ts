@@ -46,6 +46,7 @@ import { registerRecallCommand } from './commands/recall';
 import { registerSearchCommand } from './commands/search';
 import { registerSessionGroupCommand } from './commands/session-group';
 import { registerSkillCommand } from './commands/skill';
+import { registerSlideCommand } from './commands/slide';
 import { registerStatusCommand } from './commands/status';
 import { registerTaskCommand } from './commands/task';
 import { registerTermCommand } from './commands/term';
@@ -59,6 +60,7 @@ import { registerWebhookCommand } from './commands/webhook';
 import { registerWidgetCommand } from './commands/widget';
 import { registerWorkCommand } from './commands/work';
 import { registerWorkspaceCommand } from './commands/workspace';
+import { registerWrappedCommand } from './commands/wrapped';
 import { createBaseProgram } from './programBase';
 import { executeToolCall } from './tools';
 
@@ -83,6 +85,14 @@ export function createProgram() {
         Number.isFinite(parsedTimeout) ? parsedTimeout : undefined,
       );
       process.stdout.write(JSON.stringify(result));
+    });
+
+  program
+    .command('visitor-worker', { hidden: true })
+    .description('Internal command: serve one share visitor behind the visitor fence')
+    .action(async () => {
+      const { runVisitorWorker } = await import('./device/visitorFence/worker');
+      await runVisitorWorker();
     });
 
   registerLoginCommand(program);
@@ -118,6 +128,7 @@ export function createProgram() {
   registerArtifactCommand(program);
   registerHeteroCommand(program);
   registerSkillCommand(program);
+  registerSlideCommand(program);
   registerSessionGroupCommand(program);
   registerTaskCommand(program);
   registerTermCommand(program);
@@ -139,6 +150,7 @@ export function createProgram() {
   registerWebhookCommand(program);
   registerAutomationCommand(program);
   registerWorkspaceCommand(program);
+  registerWrappedCommand(program);
   registerUserCommand(program);
   registerVerifyCommand(program);
   // First-class review-loop entry: `lh acceptance list|view|feedback|accept|reject`.

@@ -8,6 +8,7 @@ import { ApiKeyModel } from '@/database/models/apiKey';
 import { authEnv } from '@/envs/auth';
 import { assertOIDCUserActive, revocableIssuedAt } from '@/libs/oidc-provider/access-control';
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
+import { MCP_PATH } from '@/libs/oidc-provider/mcpEndpoint';
 import {
   findClientOwner,
   getOpenPlatformFlags,
@@ -22,14 +23,25 @@ const log = debug('lobe-hono:auth-middleware');
 
 const AGENT_INBOX_PATH = '/api/v1/agent/inbox';
 
-/** A deployment's MCP endpoint may serve the same inbox to the same key (Cloud's `/mcp`). */
-const MCP_PATH = '/mcp';
-
 const isUnder = (pathname: string, base: string) =>
   pathname === base || pathname.startsWith(`${base}/`);
 
+/** The MCP endpoint may serve the same inbox to the same key (`businessMcpExtension`). */
 const isAgentInboxPath = (pathname: string) =>
   isUnder(pathname, AGENT_INBOX_PATH) || isUnder(pathname, MCP_PATH);
+
+const ANTHROPIC_COMPAT_PATH = '/api/v1/anthropic';
+
+/**
+ * Anthropic SDKs and Claude Code send their key as `x-api-key`, so the
+ * Anthropic-compatible routes accept a LobeHub API key there too. Only that
+ * format: an operation token in the same header belongs to the relay.
+ */
+const anthropicApiKeyHeader = (c: Context) => {
+  if (!isUnder(new URL(c.req.url).pathname, ANTHROPIC_COMPAT_PATH)) return;
+  const key = c.req.header('x-api-key')?.trim();
+  return key && validateApiKeyFormat(key) ? key : undefined;
+};
 
 /**
  * Standard Hono authentication middleware
@@ -50,7 +62,7 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
 
   // Get Authorization header (standard Bearer token)
   const authorizationHeader = c.req.header('Authorization');
-  const bearerToken = extractBearerToken(authorizationHeader);
+  const bearerToken = extractBearerToken(authorizationHeader) ?? anthropicApiKeyHeader(c);
 
   let userId: string | null = null;
   let authType: string | null = null;

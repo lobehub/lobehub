@@ -3,7 +3,6 @@
 import { agentDisplayName } from '@lobechat/types';
 import {
   Button,
-  createStaticStyles,
   DropdownMenuPopup,
   DropdownMenuPortal,
   DropdownMenuPositioner,
@@ -11,6 +10,8 @@ import {
   DropdownMenuTrigger,
   Text,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronsUpDownIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,53 +25,55 @@ import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
 import { useDensity } from '@/styles/density';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import AgentList from './AgentList';
+import { agentSelectTriggerMarker } from './markers.stylex';
 import { useResolvedHomeAgentId, useSelectHomeAgent } from './useResolvedHomeAgentId';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  chevron: css`
-    color: ${cssVar.colorTextDescription};
-    opacity: 0;
-    transition: opacity 0.2s ${cssVar.motionEaseOut};
-  `,
-  name: css`
-    font-size: ${densityVars.fontSize};
-    line-height: ${densityVars.lineHeight};
-  `,
-  popup: css`
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
+const styles = stylex.create({
+  chevron: {
+    color: cssVar.colorTextDescription,
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(':hover', agentSelectTriggerMarker)]: 1,
+      [stylex.when.ancestor('[data-popup-open]', agentSelectTriggerMarker)]: 1,
+    },
+    transition: `opacity 0.2s ${cssVar.motionEaseOut}`,
+  },
+  name: {
+    fontSize: densityTokens['--lobe-density-font-size'],
+    lineHeight: densityTokens['--lobe-density-line-height'],
+  },
+  popup: {
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
 
-    width: 360px;
-    max-width: calc(100vw - 16px);
-  `,
-  trigger: css`
-    gap: 8px;
-    justify-content: flex-start;
+    width: '360px',
+    maxWidth: 'calc(100vw - 16px)',
+  },
+  trigger: {
+    gap: '8px',
+    justifyContent: 'flex-start',
 
-    width: fit-content;
-    min-width: 0;
-    max-width: 100%;
-    height: auto;
-    margin-inline-start: -2px;
-    padding: 2px;
-    border: 0;
+    width: 'fit-content',
+    minWidth: 0,
+    maxWidth: '100%',
+    height: 'auto',
+    marginInlineStart: '-2px',
+    padding: '2px',
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
 
-    background: transparent;
-
-    &:hover .agent-select-chevron,
-    &[data-popup-open] .agent-select-chevron {
-      opacity: 1;
-    }
-
-    &[data-popup-open] {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-}));
+    backgroundColor: {
+      'default': 'transparent',
+      ':is([data-popup-open])': cssVar.colorFillTertiary,
+    },
+    backgroundImage: 'none',
+  },
+});
 
 const AgentSelect = memo(() => {
   const { t } = useTranslation(['chat', 'common']);
@@ -122,7 +125,7 @@ const AgentSelect = memo(() => {
         <Button
           aria-expanded={open}
           aria-haspopup={'menu'}
-          className={styles.trigger}
+          className={stylex.props(styles.trigger, agentSelectTriggerMarker).className}
           variant={'ghost'}
         >
           <AgentAvatar
@@ -133,15 +136,20 @@ const AgentSelect = memo(() => {
             shape={'square'}
             size={compact ? 20 : 24}
           />
-          <Text ellipsis className={styles.name} style={{ minWidth: 0 }} weight={600}>
+          <Text
+            ellipsis
+            className={stylex.props(styles.name).className}
+            style={{ minWidth: 0 }}
+            weight={600}
+          >
             {displayTitle}
           </Text>
-          <ChevronsUpDownIcon className={`${styles.chevron} agent-select-chevron`} size="1em" />
+          <ChevronsUpDownIcon size="1em" {...stylex.props(styles.chevron)} />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuPortal>
         <DropdownMenuPositioner placement={'bottomLeft'} sideOffset={8}>
-          <DropdownMenuPopup className={styles.popup}>
+          <DropdownMenuPopup className={stylex.props(styles.popup).className}>
             <AgentList
               activeAgentId={displayAgentId}
               error={error}

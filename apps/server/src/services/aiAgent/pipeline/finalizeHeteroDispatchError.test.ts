@@ -90,6 +90,20 @@ describe('finalizeHeteroDispatchError', () => {
     });
   });
 
+  it('keeps the raw gateway code on the lifecycle error', async () => {
+    await finalizeHeteroDispatchError(createDeps(), {
+      ...baseParams,
+      dispatchCode: 'DEVICE_NOT_FOUND',
+      errorType: ChatErrorType.ManagedDeviceUnreachable,
+    });
+
+    expect(mocks.completeOperation.mock.calls[0][0].error).toEqual({
+      code: 'DEVICE_NOT_FOUND',
+      message: baseParams.message,
+      type: ChatErrorType.ManagedDeviceUnreachable,
+    });
+  });
+
   it('keeps the lifecycle error unchanged for other dispatch failures', async () => {
     await finalizeHeteroDispatchError(createDeps(), baseParams);
 

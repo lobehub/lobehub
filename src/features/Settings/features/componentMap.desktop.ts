@@ -1,6 +1,7 @@
 import Billing from '@/business/client/BusinessSettingPages/Billing';
 import CodingPlans from '@/business/client/BusinessSettingPages/CodingPlans';
 import Credits from '@/business/client/BusinessSettingPages/Credits';
+import Invoices from '@/business/client/BusinessSettingPages/Invoices';
 import Plans from '@/business/client/BusinessSettingPages/Plans';
 import Referral from '@/business/client/BusinessSettingPages/Referral';
 import Usage from '@/business/client/BusinessSettingPages/Usage';
@@ -69,5 +70,6 @@ export const componentMap = {
   [SettingsTabs.CodingPlans]: CodingPlans,
   [SettingsTabs.Credits]: Credits,
   [SettingsTabs.Billing]: Billing,
+  [SettingsTabs.Invoices]: Invoices,
   [SettingsTabs.Referral]: Referral,
 };

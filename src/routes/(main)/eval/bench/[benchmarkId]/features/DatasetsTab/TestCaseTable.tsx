@@ -1,8 +1,8 @@
 import {
   ActionIcon,
   Button,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- Table renders the selected row cells without a slot
   createStaticStyles,
-  cssVar,
   DropdownMenu,
   Flexbox,
   Input,
@@ -11,108 +11,108 @@ import {
   type TableColumn,
   Text,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Ellipsis, ExternalLink, FileUp, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import SegmentBar from '../../../../features/SegmentBar';
 
-const styles = createStaticStyles(({ css }) => ({
-  filterButton: css`
-    cursor: pointer;
-
-    padding-block: 4px;
-    padding-inline: 8px;
-    border: none;
-
-    font-size: ${cssVar.fontSizeSM};
-    font-weight: 500;
-    text-transform: capitalize;
-
-    background: transparent;
-
-    transition:
-      color 0.15s ease,
-      background 0.15s ease;
-
-    &[data-active='true'] {
-      color: ${cssVar.colorText};
-      background: ${cssVar.colorFillSecondary};
-    }
-
-    &[data-active='false'] {
-      color: ${cssVar.colorTextTertiary};
-
-      &:hover {
-        color: ${cssVar.colorText};
-      }
-    }
-
-    &:not(:first-child) {
-      border-inline-start: 1px solid ${cssVar.colorBorderSecondary};
-    }
-
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimary};
-      outline-offset: -1px;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      transition: none;
-    }
-  `,
-  filterContainer: css`
-    overflow: hidden;
-    display: flex;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusSM};
-  `,
-  filtersRow: css`
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-
-    padding-block: ${densityVars.contentGap};
-    padding-inline: ${densityVars.cardPadding};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-  `,
+const styles = stylex.create({
+  filterButton: {
+    cursor: 'pointer',
+    paddingBlock: '4px',
+    paddingInline: '8px',
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    borderInlineStartWidth: { 'default': null, ':not(:first-child)': '1px' },
+    borderInlineStartStyle: { 'default': null, ':not(:first-child)': 'solid' },
+    borderInlineStartColor: { 'default': null, ':not(:first-child)': cssVar.colorBorderSecondary },
+    fontSize: cssVar.fontSizeSM,
+    fontWeight: 500,
+    textTransform: 'capitalize',
+    color: {
+      'default': null,
+      ':is([data-active="true"])': cssVar.colorText,
+      ':is([data-active="false"])': cssVar.colorTextTertiary,
+      ':is([data-active="false"]:hover)': cssVar.colorText,
+    },
+    backgroundColor: {
+      'default': 'transparent',
+      ':is([data-active="true"])': cssVar.colorFillSecondary,
+    },
+    backgroundImage: 'none',
+    transition: {
+      'default': 'color 0.15s ease, background 0.15s ease',
+      '@media (prefers-reduced-motion: reduce)': 'none',
+    },
+    outlineWidth: { 'default': null, ':focus-visible': '2px' },
+    outlineStyle: { 'default': null, ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimary },
+    outlineOffset: { 'default': null, ':focus-visible': '-1px' },
+  },
+  filterContainer: {
+    overflow: 'hidden',
+    display: 'flex',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusSM,
+  },
+  filtersRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+  },
   // Summary strip — leads the table with the case total as a mono figure plus a
   // proportional read of the difficulty mix across the loaded cases.
-  summaryDot: css`
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
-  `,
-  summaryRow: css`
-    display: flex;
-    gap: ${densityVars.sectionGap};
-    align-items: center;
+  summaryDot: {
+    width: '8px',
+    height: '8px',
+    borderRadius: '999px',
+  },
+  summaryRow: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-section-gap'],
+    alignItems: 'center',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+  },
+  summaryValue: {
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: cssVar.fontSizeLG,
+    fontWeight: 600,
+    lineHeight: 1,
+    color: cssVar.colorText,
+  },
+  tableHeader: {
+    fontSize: cssVar.fontSizeSM,
+    color: cssVar.colorTextTertiary,
+  },
+});
 
-    padding-block: ${densityVars.contentGap};
-    padding-inline: ${densityVars.cardPadding};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  summaryValue: css`
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: ${cssVar.fontSizeLG};
-    font-weight: 600;
-    line-height: 1;
-    color: ${cssVar.colorText};
-  `,
+// The selected row's cells are rendered by the Table; no prop reaches them.
+const fallback = createStaticStyles(({ css, cssVar }) => ({
   table: css`
     .row-selected > td,
     .row-selected:hover > td {
       background: ${cssVar.colorPrimaryBg};
     }
   `,
-  tableHeader: css`
-    font-size: ${cssVar.fontSizeSM};
-    color: ${cssVar.colorTextTertiary};
-  `,
 }));
-
 interface TestCaseTableProps {
   datasetEvalMode?: string | null;
   diffFilter: 'all' | 'easy' | 'medium' | 'hard';
@@ -304,9 +304,9 @@ const TestCaseTable = memo<TestCaseTableProps>(
 
     return (
       <>
-        <div className={styles.summaryRow}>
+        <div {...stylex.props(styles.summaryRow)}>
           <Flexbox gap={2}>
-            <span className={styles.summaryValue}>{total}</span>
+            <span {...stylex.props(styles.summaryValue)}>{total}</span>
             <Text color={cssVar.colorTextTertiary} fontSize={12}>
               {t('benchmark.detail.stats.cases')}
             </Text>
@@ -318,15 +318,14 @@ const TestCaseTable = memo<TestCaseTableProps>(
                 {(['easy', 'medium', 'hard'] as const).map((d) => (
                   <Flexbox horizontal align="center" gap={6} key={d}>
                     <span
-                      className={styles.summaryDot}
-                      style={{
+                      {...sx(styles.summaryDot, {
                         background:
                           d === 'easy'
                             ? cssVar.colorSuccess
                             : d === 'medium'
                               ? cssVar.colorWarning
                               : cssVar.colorError,
-                      }}
+                      })}
                     />
                     <Text color={cssVar.colorTextTertiary} fontSize={12}>
                       {t(`difficulty.${d}`)} {difficulty.counts[d]}
@@ -337,7 +336,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
             </Flexbox>
           )}
         </div>
-        <div className={styles.filtersRow}>
+        <div {...stylex.props(styles.filtersRow)}>
           <Flexbox horizontal align="center" gap={8}>
             <Input
               placeholder={t('testCase.search.placeholder')}
@@ -349,11 +348,11 @@ const TestCaseTable = memo<TestCaseTableProps>(
                 onSearchChange(e.target.value);
               }}
             />
-            <div className={styles.filterContainer}>
+            <div {...stylex.props(styles.filterContainer)}>
               {(['all', 'easy', 'medium', 'hard'] as const).map((f) => (
                 <button
-                  className={styles.filterButton}
                   data-active={diffFilter === f}
+                  {...stylex.props(styles.filterButton)}
                   key={f}
                   onClick={() => {
                     onDiffFilterChange(f);
@@ -375,9 +374,9 @@ const TestCaseTable = memo<TestCaseTableProps>(
             </Flexbox>
           )}
         </div>
-        <div className={styles.table}>
+        <div className={fallback.table}>
           <Table
-            classNames={{ header: { cell: styles.tableHeader } }}
+            classNames={{ header: { cell: stylex.props(styles.tableHeader).className } }}
             columns={columns}
             dataSource={testCases}
             pagination={false}

@@ -21,6 +21,28 @@ const createDisconnectedGitHubServer = (): LobehubSkillServer => ({
 });
 
 describe('lobehubSkillStoreSelectors', () => {
+  it('asks for the account in the tools of a provider with several', () => {
+    const state = (...names: string[]) =>
+      ({
+        lobehubSkillServers: [
+          {
+            accounts: names.map((name) => ({ id: `lnk_market_${name}`, name })),
+            identifier: 'linear',
+            isConnected: true,
+            name: 'Linear',
+            status: LobehubSkillStatus.CONNECTED,
+            tools: [{ inputSchema: { properties: {}, type: 'object' }, name: 'run' }],
+          },
+        ],
+      }) as unknown as ToolStore;
+    const required = (s: ToolStore) =>
+      lobehubSkillStoreSelectors.lobehubSkillAsLobeTools(s)[0].manifest.api[0].parameters.required;
+    expect(required(state('a'))).toBeUndefined();
+    expect(required(state('a', 'b'))).toEqual(['link_id']);
+    expect(lobehubSkillStoreSelectors.getDisconnectTotal('linear')(state('a', 'b'))).toBe(2);
+    expect(lobehubSkillStoreSelectors.getDisconnectTotal('github')(state('a'))).toBe(1);
+  });
+
   describe('getServers', () => {
     it('should return empty array when no servers exist', () => {
       const state = { ...initialState } as ToolStore;

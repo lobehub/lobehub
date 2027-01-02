@@ -137,12 +137,15 @@ describe('MessageModel.create tool message failures', () => {
     const error = await messageModel
       .create({
         content: '',
-        plugin: { apiName: 'Bash', arguments: '{}', identifier: 'claude-code', type: 'default' },
-        // Postgres jsonb rejects the `\u0000` escape; only content/arguments/state/error
-        // are sanitized, so this fails inside the plugin insert.
-        pluginIntervention: { rejectedReason: 'bad\u0000input', status: 'rejected' } as any,
+        // Force a real PostgreSQL error inside the plugin insert (not an index-size error).
+        plugin: {
+          apiName: 'Bash',
+          arguments: '{}',
+          identifier: 'claude-code',
+          type: sql`1 / 0` as any,
+        },
         role: 'tool',
-        tool_call_id: 'toolu_dbcov_c_null_byte',
+        tool_call_id: 'toolu_dbcov_c_plugin_error',
         topicId,
       })
       .catch((e: unknown) => e);
@@ -150,8 +153,8 @@ describe('MessageModel.create tool message failures', () => {
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).name).not.toBe(TOOL_CALL_ID_TOO_LONG_ERROR_NAME);
     const cause = ((error as Error).cause ?? error) as { code?: string; message: string };
-    expect(cause.code).toBe('22P05');
-    expect(cause.message).toMatch(/unsupported Unicode escape sequence/);
+    expect(cause.code).toBe('22012');
+    expect(cause.message).toMatch(/division by zero/);
     expect(await serverDB.select().from(messages).where(eq(messages.userId, userId))).toEqual([]);
   });
 });

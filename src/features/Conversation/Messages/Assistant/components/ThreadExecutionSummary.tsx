@@ -4,6 +4,9 @@ import { useTranslation } from 'react-i18next';
 
 import { useChatStore } from '@/store/chat';
 import { threadSelectors } from '@/store/chat/selectors';
+import { useDensity } from '@/styles/density';
+
+import { STEP_TRIGGER_STYLES } from '../../../components/stepTriggerStyles';
 
 interface ThreadExecutionSummaryProps {
   messageId: string;
@@ -19,6 +22,7 @@ export const getThreadExecutionStepCount = (toolCalls?: number): number =>
  */
 const ThreadExecutionSummary = memo<ThreadExecutionSummaryProps>(({ messageId }) => {
   const { t } = useTranslation('chat');
+  const { density } = useDensity();
   const thread = useChatStore(threadSelectors.getIsolationThreadBySourceMsgId(messageId));
   const openThreadInPortal = useChatStore((s) => s.openThreadInPortal);
 
@@ -39,7 +43,7 @@ const ThreadExecutionSummary = memo<ThreadExecutionSummaryProps>(({ messageId })
   return (
     <Accordion
       indicatorPlacement="inline"
-      styles={{ trigger: { paddingBlock: 4, paddingInline: 4 } }}
+      styles={STEP_TRIGGER_STYLES[density]}
       value={[]}
       variant={'borderless'}
       items={[

@@ -89,7 +89,11 @@ export async function runHeartbeatTick(
 
   const runner = new TaskRunnerService(db, userId, wsId);
   try {
-    await runner.runTask({ taskId, trigger: 'heartbeat' });
+    await runner.runTask({
+      taskId,
+      trigger: 'heartbeat',
+      ...(tickToken && { automationOccurrence: tickToken }),
+    });
   } catch (e) {
     // Concurrent tick / manual run already running this task — treat as a
     // graceful skip. runTask's own rollback only fires when *it* set running,

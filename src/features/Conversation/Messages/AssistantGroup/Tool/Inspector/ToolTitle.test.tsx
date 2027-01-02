@@ -1,4 +1,5 @@
 import { LocalSystemApiName, LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
+import { registerBuiltinToolCopies } from '@lobechat/builtin-tools/toolCopy';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -102,6 +103,28 @@ describe('ToolTitle', () => {
 
     rerender(<ToolTitle apiName={'execute'} identifier={'some-database'} />);
     expect(screen.getByText('Ran an operation')).toBeInTheDocument();
+  });
+
+  it('titles a call with the copy its tool registered', () => {
+    registerBuiltinToolCopies({
+      'downstream-tool': {
+        'en-US': {
+          apis: { execute: { action: 'Run SQL', running: 'Running SQL', settled: 'Ran SQL' } },
+          title: 'Downstream tool',
+        },
+      },
+    });
+    const { rerender } = render(
+      <ToolTitle isLoading apiName={'execute'} identifier={'downstream-tool'} />,
+    );
+    expect(screen.getByText('Running SQL')).toBeInTheDocument();
+
+    rerender(<ToolTitle apiName={'execute'} identifier={'downstream-tool'} />);
+    expect(screen.getByText('Ran SQL')).toBeInTheDocument();
+
+    // Waiting for approval: it has not run, so it must not read as done.
+    rerender(<ToolTitle isNotRun apiName={'execute'} identifier={'downstream-tool'} />);
+    expect(screen.getByText('Run SQL')).toBeInTheDocument();
   });
 
   describe('model-written description rendering', () => {

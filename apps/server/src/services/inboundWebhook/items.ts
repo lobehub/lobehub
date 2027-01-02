@@ -1,5 +1,13 @@
-import type { InboundWebhookItem, InboundWebhookRouteItem } from '@lobechat/types';
-import { genericWebhookIdentifierOf } from '@lobechat/types';
+import type {
+  InboundWebhookBranchItem,
+  InboundWebhookBranchTargetItem,
+  InboundWebhookItem,
+} from '@lobechat/types';
+import {
+  genericWebhookIdentifierOf,
+  normalizeGenericWebhookBranches,
+  resolveWebhookDeliveryPlan,
+} from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { visibleDeliveryChannels } from '@/business/server/channel/deliveryChannels';
@@ -53,22 +61,24 @@ async function deliveryChannels(
   rows: InboundWebhookView[],
   actor: InboundWebhookActor,
 ) {
-  const routeRefs = rows.flatMap((r) => (r.kind === 'generic' ? (r.config.routes ?? []) : []));
+  const branchTargets = rows.flatMap((r) =>
+    r.kind === 'generic' ? normalizeGenericWebhookBranches(r.config).flatMap((b) => b.targets) : [],
+  );
   const channelIds = [
     ...new Set([
-      ...rows.flatMap((r) => r.config.delivery?.channelId ?? []),
-      ...routeRefs.map((route) => route.channelId),
+      ...rows.flatMap((r) => (r.kind === 'mcp_events' ? (r.config.delivery?.channelId ?? []) : [])),
+      ...branchTargets.map((target) => target.channelId),
     ]),
   ];
   const threadIds = [
     ...new Set([
-      ...rows.flatMap((r) => r.config.delivery?.threadId ?? []),
-      ...routeRefs.flatMap((route) => (route.threadId ? [route.threadId] : [])),
+      ...rows.flatMap((r) => (r.kind === 'mcp_events' ? (r.config.delivery?.threadId ?? []) : [])),
+      ...branchTargets.flatMap((target) => (target.threadId ? [target.threadId] : [])),
     ]),
   ];
   if (!channelIds.length)
     return {
-      channels: new Map<string, { projectId: string | null; title: string }>(),
+      channels: new Map<string, { isDirect?: boolean; projectId: string | null; title: string }>(),
       threads: [],
     };
   const [channels, threads] = await Promise.all([
@@ -192,40 +202,113 @@ export async function inboundWebhookItems(
             (t) => t.id === (row.topicId ?? pinnedTopicId(row)) && t.agentId === row.agentId,
           )
         : undefined;
-      const target = row.config.delivery;
+      const normalizedBranches =
+        row.kind === 'generic' ? normalizeGenericWebhookBranches(row.config) : [];
+      const isTopicOnlyGeneric =
+        normalizedBranches.length === 1 &&
+        Boolean(normalizedBranches[0].fallback) &&
+        normalizedBranches[0].targets.length === 0;
+      const deliveryPlan = resolveWebhookDeliveryPlan(row);
+      const target =
+        row.kind === 'mcp_events'
+          ? row.config.delivery
+          : deliveryPlan.kind === 'direct'
+            ? deliveryPlan.delivery
+            : undefined;
       const channel = target && delivery.channels.get(target.channelId);
       const thread =
         target?.threadId &&
         delivery.threads.find((t) => t.id === target.threadId && t.channelId === target.channelId);
-      const routes: InboundWebhookRouteItem[] | undefined =
-        agentRow && row.kind === 'generic' && row.config.routes?.length
-          ? row.config.routes
-              .filter((route) => canConfigure || delivery.channels.has(route.channelId))
-              .map((route) => {
-                const routeChannel = delivery.channels.get(route.channelId);
-                const routeThread =
-                  route.threadId &&
-                  delivery.threads.find(
-                    (t) => t.id === route.threadId && t.channelId === route.channelId,
-                  );
-                return {
-                  channelId: route.channelId,
-                  channelTitle: routeChannel ? routeChannel.title : null,
-                  enabled: route.enabled !== false,
-                  id: route.id,
-                  instructions: route.instructions,
-                  projectId: routeChannel ? routeChannel.projectId : null,
-                  threadId: route.threadId ?? null,
-                  threadTitle:
-                    routeChannel && routeThread
-                      ? routeThread.content.slice(0, THREAD_TITLE_LENGTH) || null
-                      : null,
-                };
-              })
+      const canSeeRoute = (route: { channelId: string }) =>
+        canConfigure || delivery.channels.has(route.channelId);
+      const hiddenActiveKeys = new Set<string>();
+      if (agentRow && row.kind === 'generic') {
+        for (const branch of normalizedBranches) {
+          if (branch.enabled === false) continue;
+          for (const branchTarget of branch.targets) {
+            if (branchTarget.enabled === false) continue;
+            if (!canSeeRoute(branchTarget)) {
+              hiddenActiveKeys.add(
+                branchTarget.threadId
+                  ? `${branchTarget.channelId}:${branchTarget.threadId}`
+                  : branchTarget.channelId,
+              );
+            }
+          }
+        }
+      }
+      const hiddenRouteCount = hiddenActiveKeys.size;
+      const projectTarget = (
+        branchTarget: (typeof normalizedBranches)[number]['targets'][number],
+      ): InboundWebhookBranchTargetItem => {
+        const targetChannel = delivery.channels.get(branchTarget.channelId);
+        const targetThread =
+          branchTarget.threadId &&
+          delivery.threads.find(
+            (t) => t.id === branchTarget.threadId && t.channelId === branchTarget.channelId,
+          );
+        return {
+          channelId: branchTarget.channelId,
+          channelTitle: targetChannel ? targetChannel.title : null,
+          ...(branchTarget.enabled === false ? { enabled: false } : {}),
+          id: branchTarget.id,
+          instructions: branchTarget.instructions ?? '',
+          ...(targetChannel?.isDirect ? { isDirect: true } : {}),
+          projectId: targetChannel ? targetChannel.projectId : null,
+          threadId: branchTarget.threadId ?? null,
+          threadTitle:
+            targetChannel && targetThread
+              ? targetThread.content.slice(0, THREAD_TITLE_LENGTH) || null
+              : null,
+        };
+      };
+      const projectedBranches: InboundWebhookBranchItem[] | undefined =
+        agentRow && row.kind === 'generic' && !isTopicOnlyGeneric
+          ? (() => {
+              const list: InboundWebhookBranchItem[] = [];
+              for (const branch of normalizedBranches) {
+                const visibleTargets = branch.targets.filter(canSeeRoute);
+                const hiddenActiveTargets = branch.targets.filter(
+                  (t) => t.enabled !== false && !canSeeRoute(t),
+                );
+                if (!canConfigure && branch.targets.length > 0 && visibleTargets.length === 0) {
+                  if (branch.fallback) {
+                    list.push({
+                      condition: '',
+                      enabled: branch.enabled !== false,
+                      fallback: true,
+                      ...(branch.enabled !== false && hiddenActiveTargets.length > 0
+                        ? { hiddenTargetCount: hiddenActiveTargets.length }
+                        : {}),
+                      id: branch.id,
+                      targets: [],
+                    });
+                  }
+                  continue;
+                }
+                list.push({
+                  condition: branch.fallback ? '' : (branch.condition ?? ''),
+                  enabled: branch.enabled !== false,
+                  ...(branch.fallback ? { fallback: true } : {}),
+                  ...(branch.enabled !== false && hiddenActiveTargets.length > 0
+                    ? { hiddenTargetCount: hiddenActiveTargets.length }
+                    : {}),
+                  id: branch.id,
+                  targets: visibleTargets.map(projectTarget),
+                });
+              }
+              const onlyEmptyElse =
+                list.length === 1 &&
+                Boolean(list[0].fallback) &&
+                list[0].targets.length === 0 &&
+                !list[0].hiddenTargetCount;
+              return !canConfigure && onlyEmptyElse ? undefined : list;
+            })()
           : undefined;
       return [
         {
           agent: agentRow ? toAgentItem(agentRow) : null,
+          ...(projectedBranches?.length ? { branches: projectedBranches } : {}),
           canCheck: kind.canCheck,
           canConfigure,
           canManage,
@@ -233,6 +316,7 @@ export async function inboundWebhookItems(
             target && channel
               ? {
                   id: target.channelId,
+                  ...(channel.isDirect ? { isDirect: true } : {}),
                   projectId: channel.projectId,
                   threadId: target.threadId ?? null,
                   threadTitle: thread ? thread.content.slice(0, THREAD_TITLE_LENGTH) || null : null,
@@ -254,6 +338,7 @@ export async function inboundWebhookItems(
           // Holds no secret: the key goes in a header. Shown wherever the agent is.
           endpoint: row.kind === 'generic' && agentRow ? genericWebhookEndpoint(row.id) : null,
           expiresAt: kind.expiresAt?.(row) ?? null,
+          ...(hiddenRouteCount ? { hiddenRouteCount } : {}),
           id: row.id,
           identifier:
             row.kind === 'generic' ? genericWebhookIdentifierOf(row) : row.config.eventName,
@@ -262,7 +347,6 @@ export async function inboundWebhookItems(
           lastDeliveryAt: row.lastDeliveryAt?.toISOString() ?? null,
           lastError: row.lastError,
           name: row.name,
-          ...(routes?.length ? { routes } : {}),
           source: kind.source(row),
           status: row.status as InboundWebhookItem['status'],
           topic: topicRow ? { id: topicRow.id, title: topicRow.title } : null,

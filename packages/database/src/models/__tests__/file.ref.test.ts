@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../core/getTestDB';
 import { deleteTestUsers } from '../../core/testCleanup';
 import { bindFileRef } from '../../repositories/fileRef';
+import { ATTACHED_ON_UPLOAD_MS } from '../../repositories/fileRefBackfill';
 import { KnowledgeRepo } from '../../repositories/knowledge';
 import { agents, files, knowledgeBaseFiles, knowledgeBases, users } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
@@ -62,6 +63,20 @@ describe('FileModel.create ref', () => {
     });
   });
 
+  it('marks a library ref the server chose because the upload named none', async () => {
+    const { id } = await new FileModel(serverDB, userId).create({
+      ...baseFile,
+      metadata: { width: 10 },
+      ref: { defaulted: true, type: 'library' },
+    });
+
+    expect(await stored(id)).toMatchObject({
+      metadata: { refDefaulted: true, width: 10 },
+      refId: null,
+      refType: 'library',
+    });
+  });
+
   it('leaves the ref id empty for a ref that does not exist yet', async () => {
     const { id } = await new FileModel(serverDB, userId).create({
       ...baseFile,
@@ -111,6 +126,58 @@ describe('bindFileRef', () => {
 
     expect(bound).toEqual(['agent-avatar']);
     expect(await stored('workspace-logo')).toMatchObject({ refId: null });
+  });
+
+  // Lobot uploads name no ref, so the server files them as library material; sending one in a
+  // message must still list it under that message, not leave it in the Drive.
+  it('claims a fresh upload that named no ref for the message that sends it', async () => {
+    const stale = new Date(Date.now() - ATTACHED_ON_UPLOAD_MS - 60_000);
+    await insertFiles([
+      { id: 'defaulted', metadata: { refDefaulted: true, width: 10 }, refType: 'library' },
+      { id: 'chosen-library', refType: 'library' },
+      { id: 'filed', metadata: { refDefaulted: true }, refType: 'library' },
+      { createdAt: stale, id: 'old', metadata: { refDefaulted: true }, refType: 'library' },
+      {
+        id: 'theirs',
+        metadata: { refDefaulted: true },
+        refType: 'library',
+        userId: otherUserId,
+      },
+    ]);
+    await serverDB.insert(knowledgeBases).values({ id: 'kb_claim', name: 'Notes', userId });
+    await serverDB
+      .insert(knowledgeBaseFiles)
+      .values({ fileId: 'filed', knowledgeBaseId: 'kb_claim', userId });
+
+    const bound = await bindFileRef(serverDB, {
+      fileIds: ['defaulted', 'chosen-library', 'filed', 'old', 'theirs'],
+      ref: { id: 'cmsg_1', type: 'channel_message' },
+      userId,
+    });
+
+    expect(bound).toEqual(['defaulted']);
+    expect(await stored('defaulted')).toMatchObject({
+      metadata: { width: 10 },
+      refId: 'cmsg_1',
+      refType: 'channel_message',
+    });
+    expect((await stored('defaulted'))?.metadata).not.toHaveProperty('refDefaulted');
+    // A file the user put in the Drive, filed into a library, or kept there a while stays put.
+    for (const id of ['chosen-library', 'filed', 'old', 'theirs'])
+      expect(await stored(id)).toMatchObject({ refId: null, refType: 'library' });
+  });
+
+  it('leaves an upload that named no ref in the Drive when a document uses it', async () => {
+    await insertFiles([{ id: 'defaulted', metadata: { refDefaulted: true }, refType: 'library' }]);
+
+    const bound = await bindFileRef(serverDB, {
+      fileIds: ['defaulted'],
+      ref: { id: 'doc_1', type: 'document' },
+      userId,
+    });
+
+    expect(bound).toEqual([]);
+    expect(await stored('defaulted')).toMatchObject({ refId: null, refType: 'library' });
   });
 
   it('binds nothing for no files', async () => {

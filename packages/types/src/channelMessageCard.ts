@@ -1,6 +1,7 @@
 import type { A2uiSurfaceRecord } from '@lobehub/a2ui/types';
 
 import type { ChannelMemberGrantStatus } from './channel';
+import type { DeviceGrantScope } from './deviceGrant';
 
 /**
  * `metadata.deviceGrant` of the message an Agent posts in its direct conversation with a device
@@ -22,6 +23,10 @@ export interface ChannelDeviceGrantRequest {
 
 /** A request card as its reader sees it: `expired` once the grant was replaced or removed. */
 export type ChannelDeviceGrantCard = ChannelDeviceGrantRequest & {
+  /** When a scoped per-person grant ends; null or absent means until revoked. */
+  expiresAt?: Date | null;
+  /** Which scope was approved; `everyone` is the Channel-wide grant in `channel_member_grants`. */
+  scope?: DeviceGrantScope | 'everyone';
   status: ChannelMemberGrantStatus | 'expired';
 };
 
@@ -32,12 +37,20 @@ export type ChannelDeviceGrantCard = ChannelDeviceGrantRequest & {
  * request time, so the card reads without the run. Decided with `device.decideDeviceExec`.
  */
 export interface ChannelDeviceExecRequest {
+  /** The Agent whose run asked, when the request came from one. */
+  agentId?: string | null;
   /** The Agent whose run asked. */
   agentName: string | null;
+  /** The Channel the run started in, when it came from a Channel job. */
+  channelId?: string | null;
+  /** Display title of the Channel the run started in, when applicable. */
+  channelTitle?: string | null;
   /** The command the run wanted to execute, cut to a short preview. */
   command: string | null;
   deviceId: string;
   deviceName: string | null;
+  /** The agent run that asked, when the request came from one. */
+  operationId?: string | null;
   requesterName: string | null;
   requesterUserId: string;
   requestId: string;
@@ -46,12 +59,55 @@ export interface ChannelDeviceExecRequest {
 }
 
 /**
- * An exec request card as its reader sees it. `approved` carries the grant's expiry; `expired`
- * once the request was withdrawn, or the grant it became has since ended.
+ * An exec request card as its reader sees it. `approved` carries the grant's expiry and scope;
+ * `expired` once the request was withdrawn, a `once` grant was spent, or the grant ended.
  */
 export type ChannelDeviceExecRequestCard = ChannelDeviceExecRequest & {
   expiresAt: Date | null;
+  lastUsedAt?: Date | null;
+  scope?: DeviceGrantScope;
   status: 'approved' | 'expired' | 'pending' | 'rejected';
+};
+
+/**
+ * `metadata.deviceStreamRequest` of the message an Agent posts in its direct conversation with a
+ * computer's owner when a colleague asks to watch or control that computer. Only `requestId` (a
+ * `device_exec_grants` row) is authoritative; the rest is the server's snapshot at request time.
+ * Decided with `device.decideDeviceStream`, taken back with `device.revokeDeviceStream`.
+ */
+export interface ChannelDeviceStreamRequest {
+  /** What was asked for; `control` includes watching. */
+  access: 'control' | 'view';
+  /** The Agent the request came through: whose run it is for, or whose profile it was made on. */
+  agentId: string;
+  agentName: string | null;
+  deviceId: string;
+  deviceName: string | null;
+  /** The run the request is for; the grant can then end with it. */
+  operationId: string | null;
+  /** Why, in the colleague's words. */
+  reason: string | null;
+  requesterName: string | null;
+  requesterUserId: string;
+  requestId: string;
+  /** The workspace the computer is shared into; the decision is made in it. */
+  workspaceId: string;
+}
+
+/**
+ * A stream request card as the computer's owner sees it. `expired` once the request was withdrawn,
+ * or what it was allowed ended or was taken back.
+ */
+export type ChannelDeviceStreamRequestCard = ChannelDeviceStreamRequest & {
+  /** When an approval ends at the latest; null until there is one. */
+  expiresAt: Date | null;
+  /** What the owner allowed, which may be less than `access`; null until they did. */
+  grantedAccess: 'control' | 'view' | null;
+  /** The run in `operationId` has not settled, so an approval may follow it. */
+  runActive: boolean;
+  status: 'approved' | 'expired' | 'pending' | 'rejected';
+  /** Whether an approval ends with the run or lasts until `expiresAt`; null until there is one. */
+  until: 'run' | 'time' | null;
 };
 
 /**

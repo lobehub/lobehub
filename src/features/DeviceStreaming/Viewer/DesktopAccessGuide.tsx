@@ -6,6 +6,12 @@ import { type LucideIcon, MonitorCheckIcon, MonitorCogIcon, MonitorXIcon } from 
 import { useTranslation } from 'react-i18next';
 
 const styles = stylex.create({
+  code: {
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '28px',
+    fontVariantNumeric: 'tabular-nums',
+    letterSpacing: '0.2em',
+  },
   content: { maxWidth: '360px' },
   steps: {
     display: 'flex',
@@ -32,15 +38,28 @@ const ICONS: Record<DesktopAccess, LucideIcon> = {
 
 interface DesktopAccessGuideProps {
   access: DesktopAccess;
+  /** The six digits the person at the Mac compares with this screen, while they do. */
+  code?: string;
   deviceName: string;
   onRetry: () => void;
 }
 
-const DesktopAccessGuide = ({ access, deviceName: name, onRetry }: DesktopAccessGuideProps) => {
+/** Six digits as two groups of three, the way they are read aloud. */
+const groupCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
+
+const DesktopAccessGuide = ({
+  access,
+  code,
+  deviceName: name,
+  onRetry,
+}: DesktopAccessGuideProps) => {
   const { t } = useTranslation('device');
+  const comparing = access === 'consent' && !!code;
 
   const steps = {
-    consent: [t('streaming.access.consent.stepFind'), t('streaming.access.consent.stepAllow')],
+    consent: comparing
+      ? [t('streaming.access.consent.stepCompare', { name })]
+      : [t('streaming.access.consent.stepFind'), t('streaming.access.consent.stepAllow')],
     denied: [],
     screenRecording: [
       t('streaming.access.screenRecording.stepFind'),
@@ -57,7 +76,16 @@ const DesktopAccessGuide = ({ access, deviceName: name, onRetry }: DesktopAccess
         style={{ color: cssVar.colorTextTertiary }}
       />
       <Flexbox gap={12} {...stylex.props(styles.content)}>
-        <Text weight={600}>{t(`streaming.access.${access}.title`, { name })}</Text>
+        <Text weight={600}>
+          {comparing
+            ? t('streaming.access.consent.compareTitle', { name })
+            : t(`streaming.access.${access}.title`, { name })}
+        </Text>
+        {comparing && (
+          <Text aria-label={code} {...stylex.props(styles.code)}>
+            {groupCode(code)}
+          </Text>
+        )}
         {steps.length > 0 && (
           <ol {...stylex.props(styles.steps)}>
             {steps.map((step) => (

@@ -6,7 +6,9 @@ import type { FormGroupItem } from '@lobehub/ui/form';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useHeteroCodingPlanAuth } from '@/business/client/heteroQuota/useHeteroCodingPlanAuth';
 import { ProviderItemRender } from '@/components/ModelSelect';
+import { useCodexLoginControl } from '@/features/CodexHostedLogin/useCodexLoginControl';
 import {
   buildServerDefaultModelOptions,
   MODEL_PICKER_STYLE,
@@ -23,17 +25,32 @@ const PROVIDER_VALUE_PREFIX = 'provider:';
 
 type FormRows = Extract<FormGroupItem['children'], unknown[]>;
 
+type AuthSegmentValue = HeterogeneousAuthMode | 'coding-plan';
+
 /**
  * The settings rows for how a CLI agent signs in: the Subscription / API
- * switch, then the provider and models API auth uses. Empty for agents that
- * only have their own login.
+ * switch (or Coding Plan / Own Subscription / API when the account has an
+ * active Coding Plan for this engine), then the login Codex uses in the cloud,
+ * or the provider and models API auth uses. Empty for agents that only have
+ * their own login.
  */
 export const useHeteroAuthRows = (agentId: string, canEdit: boolean): FormRows => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'chat']);
   const navigate = useWorkspaceAwareNavigate();
   const builtinAiModelList = useAiInfraStore((s) => s.builtinAiModelList);
   const auth = useHeteroAuthMode(agentId, canEdit);
   const { authMode, boundProvider } = auth;
+  const codingPlanAuth = useHeteroCodingPlanAuth({
+    agentId,
+    canEdit,
+    isLocalDesktop: auth.isLocalDesktop,
+    providerType: auth.type,
+  });
+  const codexLogin = useCodexLoginControl(
+    auth.type === 'codex' &&
+      authMode === 'subscription' &&
+      !(codingPlanAuth.active && codingPlanAuth.codingPlanSelected),
+  );
 
   if (!auth.supported) return [];
 
@@ -51,33 +68,92 @@ export const useHeteroAuthRows = (agentId: string, canEdit: boolean): FormRows =
     </Button>
   );
 
+  const segmentValue: AuthSegmentValue =
+    authMode === 'api'
+      ? 'api'
+      : codingPlanAuth.active && codingPlanAuth.codingPlanSelected
+        ? 'coding-plan'
+        : 'subscription';
+
+  const segmentOptions = codingPlanAuth.active
+    ? [
+        {
+          label: codingPlanAuth.codingPlanLabel ?? 'Coding Plan',
+          value: 'coding-plan' as const,
+        },
+        {
+          label: codingPlanAuth.ownSubscriptionLabel ?? t('heterogeneousStatus.auth.subscription'),
+          value: 'subscription' as const,
+        },
+        {
+          disabled: !auth.apiAvailable && authMode !== 'api',
+          label: t('heterogeneousStatus.auth.api'),
+          value: 'api' as const,
+        },
+      ]
+    : [
+        { label: t('heterogeneousStatus.auth.subscription'), value: 'subscription' as const },
+        {
+          disabled: !auth.apiAvailable && authMode !== 'api',
+          label: t('heterogeneousStatus.auth.api'),
+          value: 'api' as const,
+        },
+      ];
+
+  const handleSegmentChange = async (value: AuthSegmentValue) => {
+    if (value === 'api') {
+      await auth.setAuthMode('api');
+      return;
+    }
+    if (authMode !== 'subscription') {
+      await auth.setAuthMode('subscription');
+    }
+    if (codingPlanAuth.active) {
+      if (value === 'coding-plan') {
+        await codingPlanAuth.selectCodingPlan();
+      } else {
+        await codingPlanAuth.selectOwnSubscription();
+      }
+    }
+  };
+
+  const authDesc =
+    codingPlanAuth.active && authMode !== 'api' && codingPlanAuth.description
+      ? codingPlanAuth.description
+      : (auth.apiUnavailableReason ??
+        t(
+          auth.serverDefaultLoading && !auth.apiAvailable
+            ? 'heterogeneousStatus.apiMode.serverDefault.checking'
+            : 'heterogeneousStatus.auth.desc',
+        ));
+
   const rows: FormRows = [
     row(
       t('heterogeneousStatus.auth.label'),
       <Flexbox horizontal align={'center'} gap={8}>
         {auth.retryable && !auth.apiAvailable && retryButton}
-        <Segmented<HeterogeneousAuthMode>
-          disabled={!canEdit}
-          value={authMode}
-          options={[
-            { label: t('heterogeneousStatus.auth.subscription'), value: 'subscription' },
-            {
-              disabled: !auth.apiAvailable && authMode !== 'api',
-              label: t('heterogeneousStatus.auth.api'),
-              value: 'api',
-            },
-          ]}
-          onChange={(value) => void auth.setAuthMode(value)}
+        <Segmented<AuthSegmentValue>
+          disabled={!canEdit || Boolean(codingPlanAuth.pending)}
+          options={segmentOptions}
+          value={segmentValue}
+          onChange={(value) => void handleSegmentChange(value)}
         />
       </Flexbox>,
-      auth.apiUnavailableReason ??
-        t(
-          auth.serverDefaultLoading && !auth.apiAvailable
-            ? 'heterogeneousStatus.apiMode.serverDefault.checking'
-            : 'heterogeneousStatus.auth.desc',
-        ),
+      authDesc,
     ),
   ];
+
+  // The login belongs to the viewer, not to the agent, so `canEdit` does not apply to it.
+  if (codexLogin)
+    rows.push(
+      row(
+        t('codexLogin.setting.title', { ns: 'chat' }),
+        <Flexbox horizontal gap={8}>
+          {codexLogin.actions}
+        </Flexbox>,
+        codexLogin.description,
+      ),
+    );
 
   // Off this desktop the binding is not used, and cannot be checked either.
   if (authMode !== 'api' || !auth.isLocalDesktop) return rows;

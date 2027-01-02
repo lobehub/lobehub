@@ -50,6 +50,9 @@ const (
 	// ClientServiceSetClientEnabledProcedure is the fully-qualified name of the ClientService's
 	// SetClientEnabled RPC.
 	ClientServiceSetClientEnabledProcedure = "/lobehub.oidc.v1.ClientService/SetClientEnabled"
+	// ClientServiceMarkClientIssuerMigratedProcedure is the fully-qualified name of the ClientService's
+	// MarkClientIssuerMigrated RPC.
+	ClientServiceMarkClientIssuerMigratedProcedure = "/lobehub.oidc.v1.ClientService/MarkClientIssuerMigrated"
 	// ClientServiceRotateClientSecretProcedure is the fully-qualified name of the ClientService's
 	// RotateClientSecret RPC.
 	ClientServiceRotateClientSecretProcedure = "/lobehub.oidc.v1.ClientService/RotateClientSecret"
@@ -67,6 +70,9 @@ type ClientServiceClient interface {
 	// Also deletes the grants and tokens of the app.
 	DeleteClient(context.Context, *v1.DeleteClientRequest) (*v1.DeleteClientResponse, error)
 	SetClientEnabled(context.Context, *v1.SetClientEnabledRequest) (*v1.SetClientEnabledResponse, error)
+	// Records that the app has moved to the issuer that new apps get. From then on
+	// it counts as new, so the address of the main service refuses it as well.
+	MarkClientIssuerMigrated(context.Context, *v1.MarkClientIssuerMigratedRequest) (*v1.MarkClientIssuerMigratedResponse, error)
 	// Returns FAILED_PRECONDITION for an app that does not use a secret.
 	RotateClientSecret(context.Context, *v1.RotateClientSecretRequest) (*v1.RotateClientSecretResponse, error)
 	// Creates the single-use token that lets a program register one app.
@@ -120,6 +126,12 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(clientServiceMethods.ByName("SetClientEnabled")),
 			connect.WithClientOptions(opts...),
 		),
+		markClientIssuerMigrated: connect.NewClient[v1.MarkClientIssuerMigratedRequest, v1.MarkClientIssuerMigratedResponse](
+			httpClient,
+			baseURL+ClientServiceMarkClientIssuerMigratedProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("MarkClientIssuerMigrated")),
+			connect.WithClientOptions(opts...),
+		),
 		rotateClientSecret: connect.NewClient[v1.RotateClientSecretRequest, v1.RotateClientSecretResponse](
 			httpClient,
 			baseURL+ClientServiceRotateClientSecretProcedure,
@@ -137,14 +149,15 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 
 // clientServiceClient implements ClientServiceClient.
 type clientServiceClient struct {
-	listClients             *connect.Client[v1.ListClientsRequest, v1.ListClientsResponse]
-	getClient               *connect.Client[v1.GetClientRequest, v1.GetClientResponse]
-	createClient            *connect.Client[v1.CreateClientRequest, v1.CreateClientResponse]
-	updateClient            *connect.Client[v1.UpdateClientRequest, v1.UpdateClientResponse]
-	deleteClient            *connect.Client[v1.DeleteClientRequest, v1.DeleteClientResponse]
-	setClientEnabled        *connect.Client[v1.SetClientEnabledRequest, v1.SetClientEnabledResponse]
-	rotateClientSecret      *connect.Client[v1.RotateClientSecretRequest, v1.RotateClientSecretResponse]
-	createRegistrationToken *connect.Client[v1.CreateRegistrationTokenRequest, v1.CreateRegistrationTokenResponse]
+	listClients              *connect.Client[v1.ListClientsRequest, v1.ListClientsResponse]
+	getClient                *connect.Client[v1.GetClientRequest, v1.GetClientResponse]
+	createClient             *connect.Client[v1.CreateClientRequest, v1.CreateClientResponse]
+	updateClient             *connect.Client[v1.UpdateClientRequest, v1.UpdateClientResponse]
+	deleteClient             *connect.Client[v1.DeleteClientRequest, v1.DeleteClientResponse]
+	setClientEnabled         *connect.Client[v1.SetClientEnabledRequest, v1.SetClientEnabledResponse]
+	markClientIssuerMigrated *connect.Client[v1.MarkClientIssuerMigratedRequest, v1.MarkClientIssuerMigratedResponse]
+	rotateClientSecret       *connect.Client[v1.RotateClientSecretRequest, v1.RotateClientSecretResponse]
+	createRegistrationToken  *connect.Client[v1.CreateRegistrationTokenRequest, v1.CreateRegistrationTokenResponse]
 }
 
 // ListClients calls lobehub.oidc.v1.ClientService.ListClients.
@@ -201,6 +214,15 @@ func (c *clientServiceClient) SetClientEnabled(ctx context.Context, req *v1.SetC
 	return nil, err
 }
 
+// MarkClientIssuerMigrated calls lobehub.oidc.v1.ClientService.MarkClientIssuerMigrated.
+func (c *clientServiceClient) MarkClientIssuerMigrated(ctx context.Context, req *v1.MarkClientIssuerMigratedRequest) (*v1.MarkClientIssuerMigratedResponse, error) {
+	response, err := c.markClientIssuerMigrated.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // RotateClientSecret calls lobehub.oidc.v1.ClientService.RotateClientSecret.
 func (c *clientServiceClient) RotateClientSecret(ctx context.Context, req *v1.RotateClientSecretRequest) (*v1.RotateClientSecretResponse, error) {
 	response, err := c.rotateClientSecret.CallUnary(ctx, connect.NewRequest(req))
@@ -228,6 +250,9 @@ type ClientServiceHandler interface {
 	// Also deletes the grants and tokens of the app.
 	DeleteClient(context.Context, *v1.DeleteClientRequest) (*v1.DeleteClientResponse, error)
 	SetClientEnabled(context.Context, *v1.SetClientEnabledRequest) (*v1.SetClientEnabledResponse, error)
+	// Records that the app has moved to the issuer that new apps get. From then on
+	// it counts as new, so the address of the main service refuses it as well.
+	MarkClientIssuerMigrated(context.Context, *v1.MarkClientIssuerMigratedRequest) (*v1.MarkClientIssuerMigratedResponse, error)
 	// Returns FAILED_PRECONDITION for an app that does not use a secret.
 	RotateClientSecret(context.Context, *v1.RotateClientSecretRequest) (*v1.RotateClientSecretResponse, error)
 	// Creates the single-use token that lets a program register one app.
@@ -277,6 +302,12 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(clientServiceMethods.ByName("SetClientEnabled")),
 		connect.WithHandlerOptions(opts...),
 	)
+	clientServiceMarkClientIssuerMigratedHandler := connect.NewUnaryHandlerSimple(
+		ClientServiceMarkClientIssuerMigratedProcedure,
+		svc.MarkClientIssuerMigrated,
+		connect.WithSchema(clientServiceMethods.ByName("MarkClientIssuerMigrated")),
+		connect.WithHandlerOptions(opts...),
+	)
 	clientServiceRotateClientSecretHandler := connect.NewUnaryHandlerSimple(
 		ClientServiceRotateClientSecretProcedure,
 		svc.RotateClientSecret,
@@ -303,6 +334,8 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 			clientServiceDeleteClientHandler.ServeHTTP(w, r)
 		case ClientServiceSetClientEnabledProcedure:
 			clientServiceSetClientEnabledHandler.ServeHTTP(w, r)
+		case ClientServiceMarkClientIssuerMigratedProcedure:
+			clientServiceMarkClientIssuerMigratedHandler.ServeHTTP(w, r)
 		case ClientServiceRotateClientSecretProcedure:
 			clientServiceRotateClientSecretHandler.ServeHTTP(w, r)
 		case ClientServiceCreateRegistrationTokenProcedure:
@@ -338,6 +371,10 @@ func (UnimplementedClientServiceHandler) DeleteClient(context.Context, *v1.Delet
 
 func (UnimplementedClientServiceHandler) SetClientEnabled(context.Context, *v1.SetClientEnabledRequest) (*v1.SetClientEnabledResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.oidc.v1.ClientService.SetClientEnabled is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) MarkClientIssuerMigrated(context.Context, *v1.MarkClientIssuerMigratedRequest) (*v1.MarkClientIssuerMigratedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.oidc.v1.ClientService.MarkClientIssuerMigrated is not implemented"))
 }
 
 func (UnimplementedClientServiceHandler) RotateClientSecret(context.Context, *v1.RotateClientSecretRequest) (*v1.RotateClientSecretResponse, error) {

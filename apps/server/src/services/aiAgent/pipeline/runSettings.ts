@@ -10,7 +10,7 @@ import type { AgentConfigWithId } from '@/server/services/agent';
 
 import type { RunFacts } from '../runFacts';
 import { timezoneFromSettings } from '../sentAt';
-import type { AgentShareGate } from '../shareGate';
+import type { AgentShareGate } from '../shareGate/types';
 
 const log = debug('lobe-server:ai-agent-service');
 

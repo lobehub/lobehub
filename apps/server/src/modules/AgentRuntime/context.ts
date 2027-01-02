@@ -1,4 +1,8 @@
-import { type AgentState, type SandboxContextSnapshot } from '@lobechat/agent-runtime';
+import {
+  type AgentState,
+  type RunIdentity,
+  type SandboxContextSnapshot,
+} from '@lobechat/agent-runtime';
 import type { SkillIndexSnapshot } from '@lobechat/context-engine';
 import type { AgentDocumentIndexSnapshot } from '@lobechat/context-engine/agent-document';
 import {
@@ -36,7 +40,7 @@ export interface RuntimeExecutorContext {
    * its presence alone is the signal every per-step consumer keys off. Forwarded
    * into `ToolExecutionContext.agentShareVisitor` so
    * `BuiltinToolsExecutor.execute` can re-check the visitor's grants right
-   * before dispatch — see `isShareBlockedDataToolCall` in `shareGate/dispatch.ts`.
+   * before dispatch — see `isShareBlockedBuiltinDispatch`.
    */
   agentShareVisitor?: AgentShareVisitorContext;
   /**
@@ -116,6 +120,8 @@ export interface RuntimeExecutorContext {
     >,
   ) => Promise<boolean>;
   operationId: string;
+  /** Which rows of the topic this run wrote, so it reads its own branch back. */
+  run?: RunIdentity;
   /**
    * Register the one-shot deadline for a parked shell command.
    *
@@ -160,3 +166,9 @@ export interface RuntimeExecutorContext {
    */
   workspaceId?: string;
 }
+
+/** Prompt compilation is read-only and may run before a stream or tool executor exists. */
+export type RuntimePromptContext = Omit<
+  RuntimeExecutorContext,
+  'streamManager' | 'toolExecutionService'
+>;

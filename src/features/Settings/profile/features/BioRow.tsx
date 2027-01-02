@@ -1,6 +1,6 @@
 'use client';
 
-import { Flexbox, Input, Spin } from '@lobehub/ui';
+import { Center, Flexbox, Input, Spin } from '@lobehub/ui';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -36,9 +36,9 @@ const BioRow = () => {
 
   return (
     <ProfileRow anchor={'profile-bio'} label={t('profile.bio')}>
-      <Flexbox horizontal align="center" gap={8}>
-        {saving && <Spin size="small" style={{ opacity: 0.5 }} />}
+      <Flexbox horizontal align="center" gap={8} style={{ minWidth: 0 }}>
         <Input
+          aria-busy={saving}
           defaultValue={bio}
           disabled={saving}
           key={bio}
@@ -49,6 +49,9 @@ const BioRow = () => {
           onBlur={() => void handleSave()}
           onPressEnter={() => void handleSave()}
         />
+        <Center flex={'none'} width={14}>
+          {saving && <Spin size="small" style={{ opacity: 0.5 }} />}
+        </Center>
       </Flexbox>
     </ProfileRow>
   );

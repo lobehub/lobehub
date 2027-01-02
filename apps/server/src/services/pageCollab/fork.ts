@@ -1,5 +1,5 @@
 import type { HeadlessEditor } from '@lobehub/editor/headless';
-import type { SerializedEditorState, SerializedLexicalNode } from 'lexical';
+import type { SerializedEditorState } from 'lexical';
 import * as Y from 'yjs';
 
 import { createDocumentHeadlessEditor } from '@/server/services/agentDocuments/headlessEditor';
@@ -7,7 +7,7 @@ import { createDocumentHeadlessEditor } from '@/server/services/agentDocuments/h
 import { IYjsService, YjsPlugin } from './editorYjs';
 import type { PageDraft } from './session';
 
-type SerializedEditor = SerializedEditorState<SerializedLexicalNode>;
+type SerializedEditor = SerializedEditorState;
 
 type Listener = (...args: any[]) => void;
 
@@ -109,7 +109,7 @@ export const openPageFork = async (
 };
 
 // Mirrors the unexported `idToChar` in @lobehub/editor's LiteXML plugin.
-const liteXMLIdOf = (nodeKey: string) =>
+export const liteXMLIdOf = (nodeKey: string) =>
   ((Number(nodeKey) * 7211 + 1e6) % 1_679_616).toString(36).padStart(4, '0');
 
 // LiteXML id → an id from the node's Yjs item, identical in every fork of the room.

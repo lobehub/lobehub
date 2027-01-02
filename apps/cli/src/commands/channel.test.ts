@@ -32,6 +32,7 @@ const {
   listThreads,
   readMessages,
   readMessage,
+  gatherThread,
   react,
   renameThread,
   sendMessage,
@@ -51,6 +52,7 @@ const {
   listThreads: vi.fn(),
   readMessages: vi.fn(),
   readMessage: vi.fn(),
+  gatherThread: vi.fn(),
   react: vi.fn(),
   renameThread: vi.fn(),
   sendMessage: vi.fn(),
@@ -79,6 +81,7 @@ vi.mock('../api/client', () => ({
       listThreads: { query: listThreads },
       readMessages: { query: readMessages },
       readMessage: { query: readMessage },
+      gatherThread: { mutate: gatherThread },
       react: { mutate: react },
       renameThread: { mutate: renameThread },
       sendMessage: { mutate: sendMessage },
@@ -156,6 +159,16 @@ describe('Channel CLI', () => {
     expect(result.message.id).toBe(historyMessage.id);
     expect(result.nextOffset).toBeNull();
     expect(result.offset).toBe(12000);
+  });
+  it('lists the Threads of another Channel through the run’s own route', async () => {
+    const threads = { nextBefore: null, threads: [] };
+    listThreads.mockResolvedValue(threads);
+    await run(['channel', 'thread', 'list', '--channel', 'chn_other', '--json']);
+    expect(listThreads).toHaveBeenCalledWith({ channelId: 'chn_other' });
+    expect(output).toHaveBeenCalledWith(threads);
+    await expect(
+      run(['channel', 'thread', 'list', '--channel', 'chn_other', '--status', 'active']),
+    ).rejects.toThrow('--status');
   });
   it('lists the Channel Threads and reads one by its id', async () => {
     const threads = { nextBefore: null, threads: [] };
@@ -838,6 +851,31 @@ describe('Channel CLI', () => {
         'pass <threadId> and --channel',
       );
     });
+  });
+
+  it('moves the exchange, or the named messages, into a Thread as the running Agent', async () => {
+    const gathered = { moved: 3, threadId: 'cht_new', title: 'Release plan' };
+    gatherThread.mockResolvedValue(gathered);
+    await run(['channel', 'thread', 'gather', '--title', 'Release plan', '--json']);
+    expect(gatherThread).toHaveBeenLastCalledWith({ title: 'Release plan' });
+    expect(output).toHaveBeenLastCalledWith(gathered);
+
+    await run(['channel', 'thread', 'gather', 'msg-1', 'msg-2', '-t', 'Plan', '--requested']);
+    expect(gatherThread).toHaveBeenLastCalledWith({
+      messageIds: ['msg-1', 'msg-2'],
+      requested: true,
+      title: 'Plan',
+    });
+  });
+
+  it('refuses to move messages into a Thread outside a Channel run', async () => {
+    hasOperationToken.mockReturnValue(false);
+    vi.stubEnv('LOBEHUB_OPERATION_ID', '');
+    await expect(run(['channel', 'thread', 'gather', '-t', 'Plan'])).rejects.toThrow(
+      'needs a running Agent conversation',
+    );
+    vi.unstubAllEnvs();
+    expect(gatherThread).not.toHaveBeenCalled();
   });
 
   it('renames the current or a named Thread in a Channel run', async () => {

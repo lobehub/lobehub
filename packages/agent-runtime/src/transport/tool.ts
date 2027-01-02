@@ -2,6 +2,7 @@ import type {
   ChatToolPayload,
   RuntimeStepContext,
   StepContextTodoItem,
+  ToolRepeatSignal,
   WorkRegistrationIntent,
 } from '@lobechat/types';
 
@@ -22,6 +23,8 @@ export interface ToolRunResult {
   deviceExecutionTime?: number;
   error?: unknown;
   executionTime?: number;
+  /** Optional repeat/progress hint for the runtime repeat guard. */
+  repeatSignal?: ToolRepeatSignal;
   state?: Record<string, any>;
   /** Tool result requests the current runtime flow to stop. */
   stop?: boolean;
@@ -113,7 +116,11 @@ export interface ToolRunContext {
   activatedSkills?: unknown[];
   activeDeviceId?: string;
   agentId?: string;
-  assistantMessageId?: string;
+  /**
+   * The assistant message that made the call. Tools identify the call by it, so
+   * it stays the same when an approved call resumes from its own row.
+   */
+  assistantMessageId: string;
   callIndex: number;
   /**
    * Todo items as of this tool call, reconstructed from message history. Tool
@@ -126,6 +133,11 @@ export interface ToolRunContext {
   messageId?: string;
   mode: 'batch' | 'single';
   operationId: string;
+  /**
+   * The message this step continues from: the assistant message, or the call's
+   * own row when `skipCreateToolMessage` resumes it. Use `assistantMessageId`
+   * to say which message made the call.
+   */
   parentMessageId: string;
   parsedArgs: Record<string, unknown>;
   /** Reuse the parent tool message when resuming after intervention. */

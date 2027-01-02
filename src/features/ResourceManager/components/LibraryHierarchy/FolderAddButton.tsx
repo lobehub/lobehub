@@ -19,6 +19,9 @@ import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { usePermission } from '@/hooks/usePermission';
 import { useFileStore } from '@/store/file';
 import { useTreeStore } from '@/store/tree';
+import { sx } from '@/styles/sx';
+
+import { styles } from './styles';
 
 interface FolderAddButtonProps {
   folderId: string;
@@ -27,8 +30,7 @@ interface FolderAddButtonProps {
 /**
  * Per-folder create entry on a tree row: everything it creates lands INSIDE
  * this folder, unlike the sidebar-level AddButton which targets the folder the
- * URL is currently in. Revealed on row hover (see styles.ts
- * `.hierarchy-node-actions`).
+ * URL is currently in. Revealed on row hover (see styles.ts `nodeActions`).
  */
 const FolderAddButton = memo<FolderAddButtonProps>(({ folderId }) => {
   const { t } = useTranslation('file');
@@ -168,8 +170,8 @@ const FolderAddButton = memo<FolderAddButtonProps>(({ folderId }) => {
 
   return (
     <div
-      className={'hierarchy-node-actions'}
       data-open={menuOpen}
+      {...sx(styles.nodeActions, 'hierarchy-node-actions')}
       onClick={stopPropagation}
       onPointerDown={stopPropagation}
     >

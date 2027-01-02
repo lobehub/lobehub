@@ -32,6 +32,8 @@ export type ChatPayloadForTransformStream = {
  */
 export interface StreamContext {
   chunkIndex?: number;
+  /** Thinking blocks a Claude reply has opened so far, redacted ones included. */
+  claudeThinkingBlocks?: number;
   id: string;
   /** Options used to price `usage.cost`, forwarded so hooks can reprice the same usage. */
   pricingOptions?: ComputeChatCostOptions;
@@ -430,7 +432,7 @@ const SOCKET_DISCONNECT_PATTERN = /ECONNRESET|EPIPE|socket hang up|other side cl
  * failed to parse, so it is a provider stream interruption, not a `ProviderBizError` that the
  * router later rewraps as a harness `StreamChunkError`.
  */
-const isUpstreamDisconnect = (errorData: { causeMessage?: unknown; message?: unknown }) =>
+export const isUpstreamDisconnect = (errorData: { causeMessage?: unknown; message?: unknown }) =>
   (typeof errorData.message === 'string' &&
     (errorData.message === 'terminated' || SOCKET_DISCONNECT_PATTERN.test(errorData.message))) ||
   (typeof errorData.causeMessage === 'string' &&

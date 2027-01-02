@@ -9,8 +9,7 @@ import { useKnowledgeBaseStore } from '@/store/library';
  * The guarded library actions the row menu and the settings page share: each
  * opens its confirmation and reports the outcome. Callers decide who may see them.
  */
-export const useLibraryActions = (id: string, options: { onDeleted?: () => void } = {}) => {
-  const { onDeleted } = options;
+export const useLibraryActions = (id: string) => {
   const { t } = useTranslation(['file', 'common', 'chat']);
   const removeKnowledgeBase = useKnowledgeBaseStore((s) => s.removeKnowledgeBase);
   const publishKnowledgeBaseToWorkspace = useKnowledgeBaseStore(
@@ -24,18 +23,17 @@ export const useLibraryActions = (id: string, options: { onDeleted?: () => void 
       content: t('library.list.confirmRemoveLibrary'),
       okButtonProps: { danger: true },
       okText: t('delete', { ns: 'common' }),
-      onOk: async () => {
-        try {
-          await removeKnowledgeBase(id);
-        } catch {
-          toast.error(t('operationFailed', { ns: 'common' }));
-          return;
-        }
-        onDeleted?.();
+      // Not awaited: deleting the files can take a while. The dialog closes, the
+      // library leaves every list, and its own pages return to the library index.
+      onOk: () => {
+        removeKnowledgeBase(id).catch((error) => {
+          console.error(error);
+          toast.error(t('library.list.removeFailed'));
+        });
       },
       title: t('header.actions.deleteLibrary'),
     });
-  }, [id, onDeleted, removeKnowledgeBase, t]);
+  }, [id, removeKnowledgeBase, t]);
 
   const confirmPublish = useCallback(() => {
     confirmModal({

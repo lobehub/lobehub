@@ -140,6 +140,7 @@ const AGENT_PROFILE_KEYS = [
   'openingQuestions',
   'provider',
   'slug',
+  'steerCapability',
   'title',
   'updatedAt',
   'userId',

@@ -13,6 +13,7 @@ import type {
   ChannelConnectorRequest,
   ChannelDeviceExecRequestCard,
   ChannelDeviceGrantCard,
+  ChannelDeviceStreamRequestCard,
   ChannelMessageSurface,
 } from './channelMessageCard';
 import type { ChannelPinnedMessage } from './channelPin';
@@ -79,9 +80,12 @@ export type ChannelMemberRole = 'admin' | 'member' | 'owner';
  * - `active`: in the channel.
  * - `left`: the person left on their own.
  * - `removed`: an admin removed the person or Agent.
+ * - `temporary`: an Agent its person @mentioned in their direct conversation with another Agent.
+ *   It answers there without joining: it is no member, and only what @mentions it or is said in a
+ *   Thread of its own reaches it.
  * Either former state can be added back.
  */
-export type ChannelMemberStatus = 'active' | 'left' | 'removed';
+export type ChannelMemberStatus = 'active' | 'left' | 'removed' | 'temporary';
 
 /** Channel-specific execution environment; Agent settings always come from the Agent. */
 export interface ChannelMemberConfig {
@@ -137,6 +141,11 @@ export type ChannelMemberMetadata = Record<string, unknown> & {
    * that is the Agent member's `config.muted`.
    */
   notificationsMuted?: boolean;
+  /**
+   * Agent members only: the owner of this private workspace Agent opened it to everyone in this
+   * Channel, and nowhere else. It answers the others as its owner.
+   */
+  openedBy?: string;
   /**
    * The member is timed out here until this ISO time, or for good when `'permanent'`: it cannot
    * post or react, and an Agent is not woken, not even by an @mention. An admin sets and clears
@@ -396,10 +405,6 @@ export type ChannelAgentGrantMetadata = Record<string, unknown>;
 export const CHANNEL_CREDENTIAL_GRANT_SCOPES = ['once', 'thread', 'channel', 'agent'] as const;
 export type ChannelCredentialGrantScope = (typeof CHANNEL_CREDENTIAL_GRANT_SCOPES)[number];
 
-/** Expiry choices for `thread` / `channel` / `agent` grants; `once` has none. */
-export const CHANNEL_CREDENTIAL_GRANT_EXPIRIES = ['7d', '30d', 'never'] as const;
-export type ChannelCredentialGrantExpiry = (typeof CHANNEL_CREDENTIAL_GRANT_EXPIRIES)[number];
-
 export type ChannelCredentialGrantRevokeReason =
   'agent_deleted' | 'agent_removed' | 'credential_deleted' | 'credential_rotated' | 'grantor';
 
@@ -407,6 +412,8 @@ export interface ChannelContextMessage {
   /** `id` is the actual user/Agent id, or NULL after author deletion. */
   author: { id: string | null; name: string; type: ChannelMemberActorType };
   content: string;
+  /** When it was sent, ISO 8601 in UTC. */
+  createdAt?: string;
   credentials?: ChannelMessageCredential[];
   /** Stable references; URLs and document contents are resolved at execution time. */
   fileIds?: string[];
@@ -518,12 +525,17 @@ export interface ChannelSentMessage {
   url: string;
 }
 
-/** Threads of the current Channel, to see what runs in them and act on one. */
+/** Threads of the current Channel, or of `channelId`, to see what runs in them and act on one. */
 export interface ChannelListThreadsParams {
   /** Only Threads where you (the calling Agent) have a queued or running reply. */
   activeOnly?: boolean;
   /** Exclusive cursor: the threadId a previous page ended on (`nextBefore`). */
   before?: string;
+  /**
+   * Another group Channel both the run's Agent and requester are in, instead of the run's own. A
+   * Task run has none of its own, so it always names one.
+   */
+  channelId?: string;
   limit?: number;
 }
 
@@ -556,7 +568,7 @@ export interface ChannelThreadSummary {
   /** The Thread this run answers in. */
   current: boolean;
   /** Latest message in the Thread, excerpted. */
-  lastMessage: { author: string; content: string } | null;
+  lastMessage: { author: string; content: string; createdAt?: string } | null;
   messageCount: number;
   /** The root message on the main timeline, excerpted: what the Thread is about. */
   root: string;
@@ -581,6 +593,26 @@ export interface ChannelCreateThreadParams {
 export interface ChannelCreatedThread {
   agent: { agentId: string; name: string };
   messageId: string;
+  threadId: string;
+  title: string;
+}
+
+/** Moves messages already on the main timeline into a Thread under the earliest of them. */
+export interface ChannelGatherThreadParams {
+  /**
+   * Your requester's messages and your replies to them. Omit for this exchange: their latest
+   * messages to you and what you answered.
+   */
+  messageIds?: string[];
+  /** The person asked for it, which allows it where Agents may not open Threads on their own. */
+  requested?: boolean;
+  /** Short title for the Thread. */
+  title: string;
+}
+
+export interface ChannelGatheredThread {
+  /** How many messages moved; the earliest one stays on the main timeline and is not counted. */
+  moved: number;
   threadId: string;
   title: string;
 }
@@ -642,6 +674,12 @@ export interface ChannelInputManifest {
   resumed?: boolean;
   /** Fixed at claim time. */
   self: { agentId: string; memberId: string; name: string };
+  /**
+   * Set when the Agent answers without being a member (`ChannelMemberStatus` `temporary`). It reads
+   * the conversation from `fromSequence` on, a few messages before the request, and the whole of a
+   * Thread that is its own. `hostName` is the Agent whose direct conversation it is.
+   */
+  temporary?: { fromSequence: number; hostName: string | null; ownThread: boolean };
   threadId: string | null;
   /** Main-channel prefix visible to this branch; null for main. */
   threadRootSequence: number | null;
@@ -821,6 +859,11 @@ export interface ChannelListItem {
   sharedAgentHandle?: string | null;
   status: ChannelStatus;
   /**
+   * Server-computed: a direct conversation where the caller may @mention an Agent that is not in it,
+   * which then answers without joining (`ChannelMemberStatus` `temporary`). Absent on older payloads.
+   */
+  takesTemporaryAgents?: boolean;
+  /**
    * The newest @mention of the caller in each Thread from the last 30 days, read or not; set by
    * the Channel list. The read position cannot tell whether one was seen, so the client's
    * per-Thread reads decide.
@@ -872,6 +915,8 @@ export interface ChannelPublicMessage {
   deviceExecRequest?: ChannelDeviceExecRequestCard | null;
   /** An Agent's request card for the reader's private device, with the grant's current status. */
   deviceGrant?: ChannelDeviceGrantCard | null;
+  /** A colleague asking to watch or control the reader's computer, with its current status. */
+  deviceStreamRequest?: ChannelDeviceStreamRequestCard | null;
   /** Set once the author has edited the text; shown as "(edited)". */
   editedAt?: Date | null;
   fileIds: string[];

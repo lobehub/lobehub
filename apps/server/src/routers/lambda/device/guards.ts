@@ -1,16 +1,22 @@
-import { isManagedCloudDevice } from '@lobechat/types';
+import { isHiddenBrainDevice, isManagedCloudDevice } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { type WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import {
   type DeviceModel,
   ManagedDeviceRegistrationConflictError,
   WorkspaceDevicePrivateConflictError,
 } from '@/database/models/device';
-import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
+import { DeviceExecGrantModel, resolveExecCallerContext } from '@/database/models/deviceExecGrant';
 
-import { canEditWorkspaceDevice, canOperateWorkspaceDevice } from '../deviceWorkspaceGuard';
+import {
+  canEditWorkspaceDevice,
+  canOperateWorkspaceDevice,
+  HIDDEN_BRAIN_OPERABLE_REFUSAL,
+} from '../deviceWorkspaceGuard';
 
 /**
  * Identity sources a client may claim for itself. The managed cloud device
@@ -68,9 +74,34 @@ export const toRegistrationError = (error: unknown) =>
  * shared infra every member works on, so any member may operate it; a private
  * one stays limited to the enrolling member or a workspace owner.
  */
+export { HIDDEN_BRAIN_OPERABLE_REFUSAL };
+
+/**
+ * Refuse any direct device route (including read-only file/git/info queries and
+ * registration edits) that targets a hidden coding-plan Brain node.
+ */
+export const assertDeviceNotHiddenBrain = async (
+  ctx: {
+    deviceModel: DeviceModel;
+    workspaceId?: string;
+  },
+  deviceId: string,
+): Promise<void> => {
+  const row = ctx.workspaceId
+    ? await ctx.deviceModel.findWorkspaceDeviceById?.(deviceId)
+    : await ctx.deviceModel.findPersonalByDeviceId?.(deviceId);
+  if (row && isHiddenBrainDevice(row)) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
+  }
+};
+
 export const assertDeviceOperable = async (
   ctx: {
     deviceModel: DeviceModel;
+    prefetchedPersonalDevice?: {
+      deviceId: string;
+      row: Awaited<ReturnType<DeviceModel['findPersonalByDeviceId']>>;
+    };
     userId: string;
     workspaceId?: string;
     workspaceRole?: WorkspaceRole;
@@ -78,10 +109,22 @@ export const assertDeviceOperable = async (
   deviceId: string,
   action: string,
 ) => {
-  if (!ctx.workspaceId) return;
+  if (!ctx.workspaceId) {
+    const personal =
+      ctx.prefetchedPersonalDevice?.deviceId === deviceId
+        ? ctx.prefetchedPersonalDevice.row
+        : await ctx.deviceModel.findPersonalByDeviceId?.(deviceId);
+    if (personal && isHiddenBrainDevice(personal)) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
+    }
+    return personal;
+  }
 
   const row = await ctx.deviceModel.findWorkspaceDeviceById(deviceId);
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
+  if (isHiddenBrainDevice(row)) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
+  }
   if (!canOperateWorkspaceDevice(ctx.workspaceRole, ctx.userId, row)) {
     throw new TRPCError({
       code: 'FORBIDDEN',
@@ -91,6 +134,88 @@ export const assertDeviceOperable = async (
           : `Only the enrolling member or a workspace owner can ${action} on this private device.`,
     });
   }
+  if (isManagedCloudDevice(row) && managedDeviceProvider.assertMemberAccess) {
+    try {
+      await managedDeviceProvider.assertMemberAccess(
+        { userId: ctx.userId, workspaceId: ctx.workspaceId },
+        deviceId,
+      );
+    } catch (error) {
+      if (error instanceof TRPCError) throw error;
+      throw new TRPCError({
+        cause: error,
+        code: 'FORBIDDEN',
+        message: error instanceof Error ? error.message : 'Cloud device access denied.',
+      });
+    }
+  }
+  return row;
+};
+
+/** The one refusal a caller can lift: by asking a manager of the device for an exec grant. */
+export class DeviceExecNeedsApproval extends TRPCError {
+  constructor() {
+    super({
+      code: 'FORBIDDEN',
+      message:
+        'Running commands on this device needs approval. Ask the device owner or a workspace owner to run `lh device grant`.',
+    });
+  }
+}
+
+/** The agent run behind the call, when its own signed token made it. */
+export const operationIdOf = async (ctx: {
+  oidcAuth?: unknown;
+  serverDB: ConstructorParameters<typeof DeviceExecGrantModel>[0];
+  userId: string;
+  workspaceId?: string;
+}): Promise<string | undefined> => {
+  const auth = ctx.oidcAuth as
+    | {
+        device_exec_operation_id?: unknown;
+        device_exec_workspace_id?: unknown;
+        operation_id?: unknown;
+        purpose?: unknown;
+        sub?: unknown;
+      }
+    | undefined;
+  if (auth?.purpose === 'cli-sandbox') {
+    const claim = auth.device_exec_operation_id;
+    // Legacy sandbox tokens are ordinary user-scoped credentials.
+    if (claim === undefined && auth.device_exec_workspace_id === undefined) return undefined;
+    const denied = () =>
+      new TRPCError({
+        code: 'FORBIDDEN',
+        message: 'The operation is not active in the caller scope.',
+      });
+    if (
+      typeof claim !== 'string' ||
+      !claim ||
+      auth.sub !== ctx.userId ||
+      auth.device_exec_workspace_id !== (ctx.workspaceId ?? 'personal')
+    )
+      throw denied();
+
+    // The source sandbox token lives longer than the operation. Recheck the
+    // durable owner, workspace and active run on every grant/approval call;
+    // otherwise stale or cross-workspace source tokens could reuse a run grant.
+    const operation = await new AgentOperationModel(
+      ctx.serverDB,
+      ctx.userId,
+      ctx.workspaceId,
+    ).findOwnOperationById(claim);
+    if (
+      !operation ||
+      operation.userId !== ctx.userId ||
+      operation.workspaceId !== (ctx.workspaceId ?? null) ||
+      operation.status !== 'running' ||
+      operation.metadata?.agentShareVisitor
+    )
+      throw denied();
+    return claim;
+  }
+  const claim = auth?.operation_id;
+  return typeof claim === 'string' && claim ? claim : undefined;
 };
 
 /**
@@ -98,47 +223,71 @@ export const assertDeviceOperable = async (
  * every member of a public one, but a command runs with the machine's own
  * privileges, so it needs more: the device's managers (its enroller, a
  * workspace owner) may always exec, anyone else needs an active grant from
- * `device_exec_grants`. Callers must already have passed `assertDeviceOperable`.
+ * `device_exec_grants` whose scope covers this caller (and run, when from one).
+ * Callers must already have passed `assertDeviceOperable`.
  *
- * Resolves the matching grant id, or `undefined` for a manager.
+ * Pass `{ consume: true }` when actually executing or minting a token, so a
+ * `once` grant is atomically spent and flagged `singleUse: true`. Read-only
+ * checks (like `isDeviceExecAllowed`) omit it and never spend a `once` grant.
  */
 export const assertDeviceExecAllowed = async (
   ctx: {
     deviceModel: DeviceModel;
+    oidcAuth?: unknown;
     serverDB: ConstructorParameters<typeof DeviceExecGrantModel>[0];
     userId: string;
     workspaceId?: string;
     workspaceRole?: WorkspaceRole;
   },
   deviceId: string,
-): Promise<{ grantId?: string }> => {
+  options?: {
+    /** A row checked in this invocation, never one kept from an earlier call. */
+    checked?: Awaited<ReturnType<typeof assertDeviceOperable>>;
+    consume?: boolean;
+  },
+): Promise<{ grantId?: string; singleUse?: boolean }> => {
   if (!ctx.workspaceId) return {};
 
-  const row = await ctx.deviceModel.findWorkspaceDeviceById(deviceId);
+  const checked = options?.checked;
+  const row =
+    checked?.deviceId === deviceId && checked.workspaceId === ctx.workspaceId
+      ? checked
+      : await ctx.deviceModel.findWorkspaceDeviceById(deviceId);
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
+  const operationId = await operationIdOf(ctx);
   if (canEditWorkspaceDevice(ctx.workspaceRole, ctx.userId, row.userId, row)) return {};
 
   const grants = new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId);
-  const grant = await grants.findActive(deviceId, ctx.userId);
-  if (!grant) {
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message:
-        'Running commands on this device needs approval. Ask the device owner or a workspace owner to run `lh device grant`.',
-    });
+  const callerContext = await resolveExecCallerContext(ctx.serverDB, {
+    operationId,
+    userId: ctx.userId,
+  });
+
+  if (options?.consume) {
+    const acquired = await grants.acquireActive(deviceId, ctx.userId, callerContext);
+    if (!acquired) {
+      throw new DeviceExecNeedsApproval();
+    }
+    return { grantId: acquired.grant.id, singleUse: acquired.singleUse };
   }
-  return { grantId: grant.id };
+
+  const grant = await grants.findActive(deviceId, ctx.userId, callerContext);
+  if (!grant) {
+    throw new DeviceExecNeedsApproval();
+  }
+  return { grantId: grant.id, singleUse: grant.scope === 'once' };
 };
 
 /**
  * Whether the caller may run commands on the device, for a client that shows an
- * action only to those who can take it.
+ * action only to those who can take it. Read-only: never consumes a `once` grant.
  */
 export const isDeviceExecAllowed = async (
-  ...args: Parameters<typeof assertDeviceExecAllowed>
+  ctx: Parameters<typeof assertDeviceExecAllowed>[0],
+  deviceId: string,
 ): Promise<boolean> => {
   try {
-    await assertDeviceExecAllowed(...args);
+    await assertDeviceExecAllowed(ctx, deviceId, { consume: false });
     return true;
   } catch (error) {
     if (error instanceof TRPCError && error.code === 'FORBIDDEN') return false;

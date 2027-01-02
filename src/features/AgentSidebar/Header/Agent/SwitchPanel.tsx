@@ -17,7 +17,7 @@ import { homeAgentListSelectors } from '@/store/home/selectors';
 const SwitchPanel = memo<PropsWithChildren>(({ children }) => {
   const { t } = useTranslation('common');
   const navigate = useWorkspaceAwareNavigate();
-  const { pathname } = useActiveLocation();
+  const { pathname, search } = useActiveLocation();
   const { error, mutate } = useFetchAgentList();
   const isInit = useHomeStore(homeAgentListSelectors.isAgentListInit);
   const activeId = useAgentStore((s) => s.activeAgentId);
@@ -46,9 +46,9 @@ const SwitchPanel = memo<PropsWithChildren>(({ children }) => {
 
   const handleSelect = useCallback(
     (id: string) => {
-      navigate(resolvePreservedAgentUrl(pathname, id));
+      navigate(resolvePreservedAgentUrl({ pathname, search }, id));
     },
-    [navigate, pathname],
+    [navigate, pathname, search],
   );
 
   return (

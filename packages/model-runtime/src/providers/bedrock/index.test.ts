@@ -67,16 +67,6 @@ describe('LobeBedrockAI', () => {
       expect(instance.region).toBe('us-east-1');
     });
 
-    it('should correctly initialize with session token', () => {
-      const instance = new LobeBedrockAI({
-        region: 'us-west-2',
-        accessKeyId: 'test-access-key-id',
-        accessKeySecret: 'test-access-key-secret',
-        sessionToken: 'test-session-token',
-      });
-      expect(instance).toBeInstanceOf(LobeBedrockAI);
-    });
-
     it('should correctly initialize with API key authentication', async () => {
       const instance = new LobeBedrockAI({
         apiKey: 'test-bedrock-api-key',

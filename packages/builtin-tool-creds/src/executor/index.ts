@@ -10,7 +10,7 @@ import { ComposioServerStatus } from '@/store/tool/slices/composioStore/types';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/slices/auth/selectors';
 
-import { buildInjectCredsResult } from '../injectResult';
+import { buildInjectCredsFailure, buildInjectCredsOutcome } from '../injectResult';
 import { CredsIdentifier } from '../manifest';
 import { buildRequestCredsInputResult } from '../requestCredsInput';
 import type {
@@ -362,30 +362,10 @@ class CredsExecutor extends BaseExecutor<typeof CredsApiName> {
         unsupportedInSandbox,
       });
 
-      const summary = buildInjectCredsResult(params.keys, result as any);
-
-      return {
-        content: summary.content,
-        state: {
-          credentials: summary.credentials,
-          envVarsByKey: summary.envVarsByKey,
-          injected: summary.injected,
-          notFound: summary.notFound,
-          success: summary.notFound.length === 0,
-          unsupportedInSandbox: summary.unsupportedInSandbox,
-        },
-        success: true,
-      };
+      return buildInjectCredsOutcome(params.keys, result as any);
     } catch (error) {
       log('[CredsExecutor] injectCredsToSandbox - error:', error);
-      return {
-        content: `Failed to inject credentials: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error: {
-          message: error instanceof Error ? error.message : 'Failed to inject credentials',
-          type: 'InjectCredentialsFailed',
-        },
-        success: false,
-      };
+      return buildInjectCredsFailure(error, params.keys);
     }
   };
 

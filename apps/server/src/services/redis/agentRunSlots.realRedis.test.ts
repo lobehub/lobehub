@@ -137,6 +137,14 @@ describe.skipIf(!url)('agentRunSlots redis domain (real Redis)', () => {
     expect(await domain.renew(owner, 'op-gone', ttlMs, { parked: false })).toBe(false);
   });
 
+  it('names who holds a slot, without those that wait for one', async () => {
+    const owner = { workspaceId: 'w-holders' };
+    expect(await domain.holders(owner)).toEqual([]);
+    await domain.acquire(owner, 'op-a', { limit: 1, ttlMs });
+    await domain.acquire(owner, 'op-b', { limit: 1, ttlMs, waitingSince: new Date() });
+    expect(await domain.holders(owner)).toEqual(['op-a']);
+  });
+
   it('hands a freed slot to the caller that waited longest', async () => {
     const owner = { workspaceId: 'w3' };
     const wait = (at: number) => ({ limit: 1, ttlMs, waitingSince: new Date(at) });

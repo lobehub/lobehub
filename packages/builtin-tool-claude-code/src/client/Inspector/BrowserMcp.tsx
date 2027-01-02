@@ -1,23 +1,7 @@
 'use client';
 
-import { inspectorTextStyles, shinyTextStyles } from '@lobechat/shared-tool-ui/styles';
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspector, BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
-import type { LucideIcon } from 'lucide-react';
-import {
-  AppWindow,
-  Camera,
-  Globe,
-  Keyboard,
-  Monitor,
-  MousePointerClick,
-  MoveVertical,
-  ScanText,
-  TextCursorInput,
-  X,
-} from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -29,34 +13,6 @@ import {
   isBrowserMcpApiName,
   parseBrowserMcpApi,
 } from './browserMcpLabels';
-
-const styles = stylex.create({
-  chip: {
-    overflow: 'hidden',
-    display: 'inline-flex',
-    flexShrink: 1,
-    gap: '6px',
-    alignItems: 'center',
-    minWidth: '0',
-    marginInlineStart: '6px',
-    paddingBlock: '2px',
-    paddingInline: '10px',
-    borderRadius: '999px',
-    fontSize: '12px',
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
-  },
-  icon: { flexShrink: 0, color: cssVar.colorTextDescription },
-  value: {
-    overflow: 'hidden',
-    minWidth: '0',
-    fontFamily: cssVar.fontFamilyCode,
-    fontSize: '12px',
-    color: cssVar.colorText,
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-});
 
 interface BrowserMcpArgs {
   dx?: number;
@@ -72,22 +28,10 @@ interface BrowserMcpArgs {
   y?: number;
 }
 
-const API_ICONS: Record<BrowserMcpApi, LucideIcon> = {
-  click: MousePointerClick,
-  closeTab: X,
-  fill: TextCursorInput,
-  listTabs: AppWindow,
-  navigate: Globe,
-  press: Keyboard,
-  readPage: ScanText,
-  screenshot: Camera,
-  scroll: MoveVertical,
-  setViewport: Monitor,
-  snapshot: ScanText,
-  switchTab: AppWindow,
-};
+/** What these act on is a key or an address, not prose. */
+const CODE_APIS = new Set<BrowserMcpApi>(['click', 'closeTab', 'press', 'switchTab']);
 
-/** Lead with the host — `https://` is noise and eats the chip's width. */
+/** Lead with the host — `https://` is noise and eats the row's width. */
 const stripProtocol = (url: string): string => url.replace(/^https?:\/\//i, '');
 
 /** Arrow + distance reads in any locale, unlike "Scrolled down 500px". */
@@ -101,7 +45,7 @@ const formatScroll = ({ dx, dy }: BrowserMcpArgs): string => {
 /**
  * The one detail worth putting on the collapsed row. Screenshot / snapshot /
  * readPage take no arguments — their label already says everything, so they get
- * no chip rather than an empty one.
+ * no subject rather than an empty one.
  */
 const getChipValue = (api: BrowserMcpApi, args: BrowserMcpArgs): string => {
   switch (api) {
@@ -152,20 +96,9 @@ const BrowserMcpInspector = memo<BuiltinInspectorProps<BrowserMcpArgs>>(
       defaultValue: browserMcpLabelFallback(api, isRunning),
     });
     const value = getChipValue(api, args || partialArgs || {});
-    const Icon = API_ICONS[api];
 
     return (
-      <div className={inspectorTextStyles.root}>
-        <span className={cx(isRunning && shinyTextStyles.shinyText)}>
-          {value ? `${label}:` : label}
-        </span>
-        {value && (
-          <span {...stylex.props(styles.chip)}>
-            <Icon className={stylex.props(styles.icon).className} size="1em" />
-            <span {...stylex.props(styles.value)}>{value}</span>
-          </span>
-        )}
-      </div>
+      <InspectorRow active={isRunning} code={CODE_APIS.has(api)} subject={value} title={label} />
     );
   },
 );

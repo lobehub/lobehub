@@ -1,4 +1,5 @@
 import {
+  getHeterogeneousAgentSteerCapability,
   HETEROGENEOUS_PROVIDER_BINDING_LOCAL_ONLY_ERROR,
   isExternalAgentType,
 } from '@lobechat/heterogeneous-agents';
@@ -11,6 +12,7 @@ import {
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
+import { resolveHeteroBrainRoute } from '@/business/server/heteroBrainRoute';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import {
   createAgentStateManager,
@@ -22,6 +24,7 @@ import { redisService } from '@/server/services/redis';
 
 import type { ExecRunContext } from '../../types';
 import { traceHeteroStage } from '../sendTracing';
+import { dispatchBrainHandRun } from './brainHand';
 import { isDeferredHeteroDispatchEnabled, shouldDeferHeteroDispatch } from './deferDispatchGate';
 import { deferCliDeviceDispatch, dispatchToCliDevice, dispatchToWakingCliDevice } from './device';
 import { recordHeteroDeviceRoute } from './deviceRoute';
@@ -31,7 +34,7 @@ import { dispatchToPlatformDevice } from './remote';
 import { resolveHeteroRouting } from './routing';
 import { spawnInCloudSandbox } from './sandbox';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
-import { failHeteroDispatch, heteroErrorResult, settleInOrder } from './utils';
+import { failHeteroDispatch, heteroErrorResult, markRunPlaceholder, settleInOrder } from './utils';
 
 export type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
 
@@ -80,6 +83,16 @@ const dispatchHeteroAgentImpl = async (
   } = input;
 
   const isRemoteHetero = isExternalAgentType(heteroType);
+  const staticSteerCapability = getHeterogeneousAgentSteerCapability(heteroType);
+  let resolvedLiveSteer: boolean | undefined =
+    staticSteerCapability === 'supported'
+      ? true
+      : staticSteerCapability === 'unsupported'
+        ? false
+        : undefined;
+  const onResolvedLiveSteer = (liveSteer: boolean) => {
+    resolvedLiveSteer = liveSteer;
+  };
   const { shareGate } = ctx;
   // A share visitor's run executes as the creator but streams only to the
   // visitor: the gateway registers the op under this id, the token it returns
@@ -184,7 +197,7 @@ const dispatchHeteroAgentImpl = async (
     () => isDeferredHeteroDispatchEnabled(deps.userId),
   );
 
-  // Three independent waits, overlapped:
+  // Four independent waits, overlapped:
   // - the verify plan: the builder runs elsewhere and this request ends once
   //   it is dispatched, so the plan has to be in place before the dispatch or
   //   the builder finds no criteria to file evidence against. It never throws,
@@ -193,7 +206,9 @@ const dispatchHeteroAgentImpl = async (
   //   token (sandbox runs only, so it waits for the routing), recovery
   //   history, sandbox placement, system contexts and the CLI request (the
   //   JWT is still minted only after the row above persisted);
-  // - the routing: execution plans and device workspaces, reads only.
+  // - the routing: execution plans and device workspaces, reads only;
+  // - the operation id on the reply placeholder, which has to land before the
+  //   producer starts writing that row. Best-effort: it never throws.
   // A failure rethrows in this order, the order they used to run in.
   const routingPromise = traceHeteroStage('resolve_routing', () =>
     resolveHeteroRouting(deps, ctx, input),
@@ -209,6 +224,7 @@ const dispatchHeteroAgentImpl = async (
       }),
     ),
     routingPromise,
+    markRunPlaceholder(deps, { assistantMessageId, operationId }),
   ]);
   const {
     cliDeviceId,
@@ -243,6 +259,10 @@ const dispatchHeteroAgentImpl = async (
   const childOperation = {
     assistantMessageId,
     heteroType,
+    ...(resolvedLiveSteer !== undefined && { liveSteer: resolvedLiveSteer }),
+    ...(heterogeneousProvider?.authMode && {
+      steerScope: { authMode: heterogeneousProvider.authMode },
+    }),
     hooks: serializedHooks,
     startedAt: new Date().toISOString(),
     ...(isRemoteHetero && remoteDeviceId
@@ -539,46 +559,105 @@ const dispatchHeteroAgentImpl = async (
       prepared,
     };
     let failure: ExecAgentResult | undefined;
-    switch (heteroPlan.kind) {
-      case 'sandbox': {
-        failure = await traceHeteroStage('sandbox_spawn', () =>
-          spawnInCloudSandbox(deps, run, {
-            deviceAccessDenied,
-            disabledCredentialKeys: agentConfig.chatConfig?.disabledCredentialKeys,
-            heteroType,
-            prepared,
-          }),
-        );
-        break;
-      }
-      case 'device-wakeable': {
-        // Wakes the device and dispatches after the response, once it is
-        // online (or when the wait times out, through the offline handling).
-        failure = await traceHeteroStage('waking_device_dispatch', () =>
-          dispatchToWakingCliDevice(deps, run, {
-            ...cliDispatchParams,
-            device: wakeableCliDevices.find((device) => device.deviceId === heteroPlan.deviceId)!,
-            heteroPlan,
-          }),
-        );
-        break;
-      }
-      case 'device': {
-        // Behind `agent_deferred_hetero_dispatch` a plain chat send answers
-        // now and the device steps run after the response.
-        if (await deferDispatchPromise) {
-          deferCliDeviceDispatch(deps, run, { ...cliDispatchParams, heteroPlan });
+    // Brain-Hand separation: when the deployment assigns an isolated hidden
+    // Brain node, dispatch the CLI to the Brain (`lh device exec` mode for any
+    // local provider, or legacy `lobe_cc` MCP proxy for Claude Code).
+    // Only forward a topic's recorded `heteroRunAccount` when it belongs to
+    // the current execution target (`cliDeviceId ?? '__agent__'`), so moving a
+    // topic to another device never carries over a stale per-device override
+    // (such as `device-login`) ahead of the agent's pinned coding plan.
+    const topicRunAccount = prepared.topic?.metadata?.heteroRunAccount;
+    const topicRunAccountTarget = cliDeviceId ?? '__agent__';
+    const topicAccountId =
+      topicRunAccount?.deviceId === topicRunAccountTarget && topicRunAccount.accountId
+        ? topicRunAccount.accountId
+        : undefined;
+    const brainRoute =
+      !callerToolsRequested && !shareGate
+        ? await traceHeteroStage('resolve_brain_route', () =>
+            resolveHeteroBrainRoute({
+              ...(topicAccountId && { accountId: topicAccountId }),
+              agentId: resolvedAgentId,
+              agentType: heteroType,
+              ...(cliDeviceId && { handDeviceId: cliDeviceId }),
+              operationId,
+              userId: deps.userId,
+              ...(deps.workspaceId && { workspaceId: deps.workspaceId }),
+            }),
+          )
+        : undefined;
+
+    if (brainRoute) {
+      const wakeableHandDevice =
+        heteroPlan.kind === 'device-wakeable'
+          ? wakeableCliDevices.find((device) => device.deviceId === heteroPlan.deviceId)
+          : undefined;
+      failure = await traceHeteroStage('brain_hand_dispatch', () =>
+        dispatchBrainHandRun(deps, run, {
+          agentConfig,
+          appContext,
+          brainRoute,
+          cliDeviceWorkspaceId,
+          handPlan: heteroPlan,
+          heteroType,
+          onResolvedLiveSteer,
+          prepared,
+          ...(wakeableHandDevice ? { wakeableHandDevice } : {}),
+        }),
+      );
+    } else {
+      switch (heteroPlan.kind) {
+        case 'sandbox': {
+          failure = await traceHeteroStage('sandbox_spawn', () =>
+            spawnInCloudSandbox(deps, run, {
+              deviceAccessDenied,
+              disabledCredentialKeys: agentConfig.chatConfig?.disabledCredentialKeys,
+              heteroType,
+              heterogeneousProvider,
+              onResolvedLiveSteer,
+              prepared,
+            }),
+          );
           break;
         }
-        failure = await traceHeteroStage('device_dispatch', () =>
-          dispatchToCliDevice(deps, run, { ...cliDispatchParams, heteroPlan }),
-        );
-        break;
-      }
-      default: {
-        failure = await traceHeteroStage('device_dispatch', () =>
-          dispatchToCliDevice(deps, run, { ...cliDispatchParams, heteroPlan }),
-        );
+        case 'device-wakeable': {
+          // Wakes the device and dispatches after the response, once it is
+          // online (or when the wait times out, through the offline handling).
+          failure = await traceHeteroStage('waking_device_dispatch', () =>
+            dispatchToWakingCliDevice(deps, run, {
+              ...cliDispatchParams,
+              device: wakeableCliDevices.find((device) => device.deviceId === heteroPlan.deviceId)!,
+              heteroPlan,
+              onResolvedLiveSteer,
+            }),
+          );
+          break;
+        }
+        case 'device': {
+          // Behind `agent_deferred_hetero_dispatch` a plain chat send answers
+          // now and the device steps run after the response.
+          if (await deferDispatchPromise) {
+            deferCliDeviceDispatch(deps, run, { ...cliDispatchParams, heteroPlan });
+            break;
+          }
+          failure = await traceHeteroStage('device_dispatch', () =>
+            dispatchToCliDevice(deps, run, {
+              ...cliDispatchParams,
+              heteroPlan,
+              onResolvedLiveSteer,
+            }),
+          );
+          break;
+        }
+        default: {
+          failure = await traceHeteroStage('device_dispatch', () =>
+            dispatchToCliDevice(deps, run, {
+              ...cliDispatchParams,
+              heteroPlan,
+              onResolvedLiveSteer,
+            }),
+          );
+        }
       }
     }
     if (failure) return failure;
@@ -601,6 +680,7 @@ const dispatchHeteroAgentImpl = async (
     autoStarted: true,
     createdAt: new Date().toISOString(),
     heteroType,
+    ...(resolvedLiveSteer !== undefined && { liveSteer: resolvedLiveSteer }),
     message: 'Hetero agent dispatched successfully',
     operationId,
     status: 'created',

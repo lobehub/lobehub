@@ -13,8 +13,10 @@
  * that producers have no business pulling in).
  */
 export {
+  ANTIGRAVITY_RELAY_GEMINI_DIR_ENV,
   type AntigravityAcpLaunch,
   buildAntigravityAcpLaunch,
+  type BuildAntigravityAcpLaunchOptions,
   getAntigravitySpawnEnv,
 } from '../adapters/antigravity/launch';
 export {
@@ -98,6 +100,7 @@ export {
   DshAcpSession,
   type DshAcpSessionHandle,
   type DshAcpSessionOptions,
+  isDshAcpSessionNotFoundError,
   resolveDshSpawnCommand,
   spawnDshAcpSession,
   type SpawnDshAcpSessionOptions,
@@ -196,6 +199,11 @@ export {
   prepareClaudeCodeLobeHubCli,
   resolveLobeHubCliPluginDir,
 } from './lobeHubCliPlugin';
+export {
+  createTerminalErrorStopGuard,
+  type CreateTerminalErrorStopGuardOptions,
+  type TerminalErrorStopGuard,
+} from './terminalErrorStop';
 // NOTE: `resolveCliCommand` is intentionally NOT re-exported here. It runs
 // `promisify(execFile)` at module load, which throws under a partial
 // `node:child_process` mock — and this barrel is widely imported (e.g. for

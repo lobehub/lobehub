@@ -101,14 +101,14 @@ describe('FeatureFlagsSchema', () => {
     const result = FeatureFlagsSchema.safeParse({
       cloud_device_bundle: ['user-123', 'rollout:10'],
       cloud_device_bundle_workspaces: ['workspace-123'],
-      webhook: true,
+      artboard: true,
     });
 
     expect(result.success).toBe(true);
     expect(result.data).toMatchObject({
       cloud_device_bundle: ['user-123', 'rollout:10'],
       cloud_device_bundle_workspaces: ['workspace-123'],
-      webhook: true,
+      artboard: true,
     });
   });
 
@@ -121,10 +121,10 @@ describe('FeatureFlagsSchema', () => {
 
   it('should keep the subscription account rollout of a published snapshot', () => {
     for (const value of [true, false, ['user-123', 'rollout:10']]) {
-      const result = FeatureFlagsSchema.safeParse({ subscription_account: value, webhook: true });
+      const result = FeatureFlagsSchema.safeParse({ subscription_account: value, artboard: true });
 
       expect(result.success).toBe(true);
-      expect(result.data).toMatchObject({ subscription_account: value, webhook: true });
+      expect(result.data).toMatchObject({ subscription_account: value, artboard: true });
     }
   });
 
@@ -132,11 +132,11 @@ describe('FeatureFlagsSchema', () => {
     for (const value of [true, false, ['workspace-123', 'workspace-456']]) {
       const result = FeatureFlagsSchema.safeParse({
         subscription_account_workspaces: value,
-        webhook: true,
+        artboard: true,
       });
 
       expect(result.success).toBe(true);
-      expect(result.data).toMatchObject({ subscription_account_workspaces: value, webhook: true });
+      expect(result.data).toMatchObject({ subscription_account_workspaces: value, artboard: true });
     }
   });
 
@@ -351,10 +351,10 @@ describe('mapFeatureFlagsEnvToState', () => {
   );
 
   it('should drop a retired flag a published snapshot still holds', () => {
-    const result = FeatureFlagsSchema.safeParse({ agent_share: true, webhook: true });
+    const result = FeatureFlagsSchema.safeParse({ agent_share: true, artboard: true });
 
     expect(result.success).toBe(true);
-    expect(result.data).toEqual({ webhook: true });
+    expect(result.data).toEqual({ artboard: true });
   });
 
   it('should always report the new tiers as on for released clients that still read the flag', () => {
@@ -385,6 +385,31 @@ describe('mapFeatureFlagsEnvToState', () => {
     );
   });
 
+  it('should keep large documents off by default and enable them per user, rollout or globally', () => {
+    expect(DEFAULT_FEATURE_FLAGS.large_document).toBe(false);
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableLargeDocument).toBe(
+      false,
+    );
+    expect(FeatureFlagsSchema.parse({ large_document: ['user-123', 'rollout:10'] })).toEqual({
+      large_document: ['user-123', 'rollout:10'],
+    });
+
+    expect(mapFeatureFlagsEnvToState({ large_document: true }).enableLargeDocument).toBe(true);
+
+    const config = { large_document: ['user-123'] };
+    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableLargeDocument).toBe(true);
+    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableLargeDocument).toBe(false);
+    expect(mapFeatureFlagsEnvToState(config).enableLargeDocument).toBe(false);
+
+    expect(
+      mapFeatureFlagsEnvToState({ large_document: ['rollout:100'] }, 'user-789')
+        .enableLargeDocument,
+    ).toBe(true);
+    expect(
+      mapFeatureFlagsEnvToState({ large_document: ['rollout:0'] }, 'user-789').enableLargeDocument,
+    ).toBe(false);
+  });
+
   it('should keep topic previews off by default and enable them for listed users', () => {
     expect(DEFAULT_FEATURE_FLAGS.topic_preview).toBe(false);
     expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableTopicPreview).toBe(
@@ -409,15 +434,13 @@ describe('mapFeatureFlagsEnvToState', () => {
     expect(mapFeatureFlagsEnvToState(config).enableDashboard).toBe(false);
   });
 
-  it('should keep MCP Apps views off by default and enable them per user or globally', () => {
-    expect(DEFAULT_FEATURE_FLAGS.mcp_apps).toBe(false);
-    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableMcpApps).toBe(false);
+  it('should always report MCP Apps as on for released clients that still read the flag', () => {
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS).enableMcpApps).toBe(true);
 
-    expect(mapFeatureFlagsEnvToState({ mcp_apps: true }).enableMcpApps).toBe(true);
-
-    const config = { mcp_apps: ['user-123'] };
-    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableMcpApps).toBe(true);
-    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableMcpApps).toBe(false);
+    // A value published before the flag was retired no longer decides anything
+    const stale = FeatureFlagsSchema.parse({ mcp_apps: ['user-123'] });
+    expect(stale).toEqual({});
+    expect(mapFeatureFlagsEnvToState(stale, 'user-456').enableMcpApps).toBe(true);
   });
 
   it('should keep the artboard off outside development and enable it per user or globally', () => {
@@ -429,6 +452,16 @@ describe('mapFeatureFlagsEnvToState', () => {
     const config = { artboard: ['user-123'] };
     expect(mapFeatureFlagsEnvToState(config, 'user-123').enableArtboard).toBe(true);
     expect(mapFeatureFlagsEnvToState(config, 'user-456').enableArtboard).toBe(false);
+  });
+
+  it('should keep next message suggestions off outside development and enable them per user', () => {
+    expect(
+      mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableNextMessageSuggestion,
+    ).toBe(false);
+
+    const config = { next_message_suggestion: ['user-123'] };
+    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableNextMessageSuggestion).toBe(true);
+    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableNextMessageSuggestion).toBe(false);
   });
 
   it('should turn agent knowledge spaces on by default and still limit them per user', () => {
@@ -472,7 +505,6 @@ describe('mapFeatureFlagsEnvToState', () => {
       market: true,
       speech_to_text: true,
       changelog: false,
-      api_key_manage: false,
       cloud_promotion: true,
       commercial_hide_github: false,
       commercial_hide_docs: true,
@@ -485,7 +517,6 @@ describe('mapFeatureFlagsEnvToState', () => {
       showProvider: true,
       showOpenAIApiKey: true,
       showOpenAIProxyUrl: false,
-      showApiKeyManage: false,
       showAiImage: true,
       showChangelog: false,
       enableCheckUpdates: true,
@@ -589,12 +620,21 @@ describe('mapFeatureFlagsEnvToState', () => {
   });
 });
 
-describe('webhook flag', () => {
-  it('defaults off and only enables allowlisted users', () => {
-    expect(DEFAULT_FEATURE_FLAGS.webhook).toBe(false);
-    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'u1').enableWebhook).toBe(false);
-    expect(mapFeatureFlagsEnvToState({ webhook: true }, 'u1').enableWebhook).toBe(true);
-    expect(mapFeatureFlagsEnvToState({ webhook: ['u1'] }, 'u1').enableWebhook).toBe(true);
-    expect(mapFeatureFlagsEnvToState({ webhook: ['u1'] }, 'u2').enableWebhook).toBe(false);
+describe('retired webhook flag', () => {
+  it('always reports webhooks as on for released clients that still read the flag', () => {
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'u1').enableWebhook).toBe(true);
+
+    // A value published before the flag was retired no longer decides anything
+    const stale = FeatureFlagsSchema.parse({ webhook: ['u1'] });
+    expect(stale).toEqual({});
+    expect(mapFeatureFlagsEnvToState(stale, 'u2').enableWebhook).toBe(true);
+  });
+});
+
+describe('removed api_key_manage flag', () => {
+  it('strips stale api_key_manage values from published config', () => {
+    const stale = FeatureFlagsSchema.parse({ api_key_manage: false });
+    expect(stale).toEqual({});
+    expect(mapFeatureFlagsEnvToState(stale, 'u1')).not.toHaveProperty('showApiKeyManage');
   });
 });

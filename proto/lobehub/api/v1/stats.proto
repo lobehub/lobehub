@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package lobehub.api.v1;
+
+// StatsService has the numbers of the usage page. All of them are about the
+// signed-in user, or about the workspace that the request names in X-Workspace-Id.
+//
+// The main server answers the same with tRPC. packages/trpc/src/goApi/methods.ts
+// says which procedure is which method.
+service StatsService {
+  // Returns the models that answered the most messages, the busiest first.
+  rpc RankModels(RankModelsRequest) returns (RankModelsResponse);
+  // Returns how many messages each day of the last year has.
+  rpc GetMessageHeatmap(GetMessageHeatmapRequest) returns (GetMessageHeatmapResponse);
+  // Returns how many tokens each day of the last year took.
+  rpc GetTokenHeatmap(GetTokenHeatmapRequest) returns (GetTokenHeatmapResponse);
+}
+
+message RankModelsRequest {}
+
+message RankModelsResponse {
+  repeated ModelRank models = 1;
+}
+
+message ModelRank {
+  string model = 1;
+  int64 count = 2;
+}
+
+message GetMessageHeatmapRequest {}
+
+message GetMessageHeatmapResponse {
+  // Every day from a year ago until today, also those without a message.
+  repeated HeatmapDay days = 1;
+}
+
+message GetTokenHeatmapRequest {}
+
+message GetTokenHeatmapResponse {
+  // Every day from a year ago until today, also those without a token.
+  repeated HeatmapDay days = 1;
+}
+
+message HeatmapDay {
+  // YYYY-MM-DD
+  string date = 1;
+  int64 count = 2;
+  // From 0 for nothing to 4 for the most.
+  int32 level = 3;
+}

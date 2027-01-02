@@ -95,7 +95,6 @@ describe('settings useCategory', () => {
       SettingsTabs.Conversation,
       SettingsTabs.Hotkey,
       SettingsTabs.Notification,
-      SettingsTabs.Referral,
     ]);
     // Memory settings are one entry of the Agent group, not a section of memory pages.
     expect(groupKeys(SettingsGroupKey.Agent)?.at(-1)).toBe(SettingsTabs.Memory);
@@ -103,17 +102,23 @@ describe('settings useCategory', () => {
     expect(groupKeys(SettingsGroupKey.System)).toEqual([SettingsTabs.Labs, SettingsTabs.About]);
 
     // The personal subscription is the personal space's, like a workspace's.
+    // Invoices live as a tab inside Usage & balance; Referral rewards sit under Plans & billing.
     expect(groupKeys(SettingsGroupKey.Subscription)).toEqual([
       SettingsTabs.Plans,
       SettingsTabs.Usage,
-      SettingsTabs.Billing,
+      SettingsTabs.Referral,
     ]);
-    // Connection keeps the MCP shortcut even when webhook-gated entries are hidden.
-    expect(groupKeys(SettingsGroupKey.Connection)).toEqual([SettingsTabs.Mcp]);
+    expect(groupKeys(SettingsGroupKey.Connection)).toEqual([
+      SettingsTabs.Mcp,
+      SettingsTabs.Automations,
+      SettingsTabs.Webhooks,
+    ]);
     expect(groupKeys(SettingsGroupKey.Data)).toEqual([
       SettingsTabs.Stats,
       SettingsTabs.Storage,
       SettingsTabs.Trash,
+      SettingsTabs.APIKey,
+      SettingsTabs.OAuthApps,
     ]);
 
     // Every tab has exactly one home.
@@ -163,7 +168,7 @@ describe('settings useCategory', () => {
       SettingsTabs.Plans,
       SettingsTabs.CodingPlans,
       SettingsTabs.Usage,
-      SettingsTabs.Billing,
+      SettingsTabs.Referral,
     ]);
     expect(items?.find((item) => item.key === SettingsTabs.CodingPlans)?.label).toBe(
       'Business tab',
@@ -180,7 +185,6 @@ describe('settings useCategory', () => {
 
     expect(keys).not.toContain('messenger');
     expect(keys).toContain(SettingsTabs.Provider);
-    expect(keys).not.toContain(SettingsTabs.OAuthApps);
   });
 
   it('hides Provider when provider settings are disabled', () => {
@@ -193,34 +197,17 @@ describe('settings useCategory', () => {
     expect(keys).not.toContain(SettingsTabs.Provider);
   });
 
-  const renderWithApiKeyFlag = (showApiKeyManage: boolean) =>
-    renderHook(() => useCategory(), {
-      wrapper: ({ children }: { children: ReactNode }) => (
-        <Provider
-          createStore={() =>
-            initServerConfigStore({
-              featureFlags: { ...mapFeatureFlagsEnvToState({}), showApiKeyManage },
-              serverConfig: { aiProvider: {}, telemetry: {} },
-            })
-          }
-        >
-          {children}
-        </Provider>
-      ),
-    }).result.current.flatMap((group) => group.items.map((item) => item.key));
+  it('always lists API Key once in the space Data group', () => {
+    const { result } = renderHook(() => useCategory(), {
+      wrapper: createWrapper(true),
+    });
 
-  it('lists API Key once when the deployment enables it', () => {
-    expect(renderWithApiKeyFlag(true).filter((key) => key === SettingsTabs.APIKey)).toHaveLength(1);
-  });
+    const allKeys = result.current.flatMap((group) => group.items.map((item) => item.key));
+    const dataGroup = result.current.find((group) => group.key === SettingsGroupKey.Data);
 
-  // The retired Advanced Tools switch used to reveal API Key past the
-  // deployment flag; a value still stored for it must not.
-  it('hides API Key when the deployment disables it, even with the retired switch stored', () => {
-    useUserStore.setState({
-      settings: { general: { isDevMode: true } },
-    } as unknown as Parameters<typeof useUserStore.setState>[0]);
-
-    expect(renderWithApiKeyFlag(false)).not.toContain(SettingsTabs.APIKey);
+    expect(allKeys.filter((key) => key === SettingsTabs.APIKey)).toHaveLength(1);
+    expect(dataGroup?.scope).toBe('space');
+    expect(dataGroup?.items.map((item) => item.key)).toContain(SettingsTabs.APIKey);
   });
 
   // Diagnostics (route key `advanced`) holds only desktop rows; the global
@@ -246,30 +233,26 @@ describe('settings useCategory', () => {
     expect(keysWithGateway(true)).not.toContain(SettingsTabs.Advanced);
   });
 
-  it('shows OAuth Apps when the Labs preference is enabled', () => {
-    useUserStore.setState({
-      preference: {
-        ...initialUserStoreState.preference,
-        lab: { ...initialUserStoreState.preference.lab, enableOAuthApps: true },
-      },
-    });
-
+  it('always shows OAuth Apps in the space Data group', () => {
     const { result } = renderHook(() => useCategory(), {
       wrapper: createWrapper(true),
     });
+    const dataGroup = result.current.find((group) => group.key === SettingsGroupKey.Data);
     const systemGroup = result.current.find((group) => group.key === SettingsGroupKey.System);
 
-    expect(systemGroup?.items.map((item) => item.key)).toContain(SettingsTabs.OAuthApps);
+    expect(dataGroup?.scope).toBe('space');
+    expect(dataGroup?.items.map((item) => item.key)).toContain(SettingsTabs.OAuthApps);
+    expect(systemGroup?.items.map((item) => item.key)).not.toContain(SettingsTabs.OAuthApps);
   });
 });
 
 describe('settings useCategory automations', () => {
-  const connectionKeys = (enableWebhook: boolean) => {
+  const connectionKeys = () => {
     const Wrapper = ({ children }: { children: ReactNode }) => (
       <Provider
         createStore={() =>
           initServerConfigStore({
-            featureFlags: { ...mapFeatureFlagsEnvToState({}), enableWebhook },
+            featureFlags: mapFeatureFlagsEnvToState({}),
             serverConfig: { aiProvider: {}, telemetry: {} },
           })
         }
@@ -289,7 +272,7 @@ describe('settings useCategory automations', () => {
       <Provider
         createStore={() =>
           initServerConfigStore({
-            featureFlags: { ...mapFeatureFlagsEnvToState({}), enableWebhook: true },
+            featureFlags: mapFeatureFlagsEnvToState({}),
             serverConfig: { aiProvider: {}, telemetry: {} },
           })
         }
@@ -306,13 +289,8 @@ describe('settings useCategory automations', () => {
     );
   });
 
-  // Unreleased: the tab follows the `webhook` flag (LOBE-UX-015).
-  it('hides Automations while MCP Events is off', () => {
-    expect(connectionKeys(false) ?? []).not.toContain(SettingsTabs.Automations);
-  });
-
   it('keeps Automations and Webhooks now that connectors live in the Marketplace', () => {
-    const keys = connectionKeys(true) ?? [];
+    const keys = connectionKeys() ?? [];
 
     expect(keys).not.toContain(SettingsTabs.Connector);
     expect(keys).not.toContain('integrations');

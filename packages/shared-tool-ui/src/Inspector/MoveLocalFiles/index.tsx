@@ -2,12 +2,10 @@
 
 import type { MoveFilesState } from '@lobechat/tool-runtime';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cssVar, cx, Icon, Text } from '@lobehub/ui';
-import { Check, X } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { inspectorTextStyles, shinyTextStyles } from '../../styles';
+import { InspectorRow } from '../../components/InspectorRow';
 
 interface MoveFilesArgs {
   items?: Array<{ newPath?: string; oldPath?: string }>;
@@ -24,34 +22,16 @@ export const createMoveLocalFilesInspector = (translationKey: string) => {
 
       const totalCount = pluginState?.totalCount ?? itemsCount;
       const successCount = pluginState?.successCount;
-      const allSucceeded =
-        successCount !== undefined && totalCount > 0 && successCount === totalCount;
-
-      const showShiny = isArgumentsStreaming || isLoading;
+      const active = isArgumentsStreaming || isLoading;
+      const partlyFailed = !active && successCount !== undefined && successCount < totalCount;
 
       return (
-        <div className={inspectorTextStyles.root}>
-          <span
-            className={cx(showShiny && shinyTextStyles.shinyText)}
-            style={{ marginInlineEnd: 6 }}
-          >
-            {t(translationKey as any)}
-          </span>
-          {totalCount > 0 && (
-            <Text code as={'span'} fontSize={12}>
-              {successCount === undefined ? totalCount : `${successCount}/${totalCount}`}
-            </Text>
-          )}
-          {!isLoading && successCount !== undefined && (
-            <span style={{ marginInlineStart: 4 }}>
-              {allSucceeded ? (
-                <Icon color={cssVar.colorSuccess} icon={Check} />
-              ) : (
-                <Icon color={cssVar.colorError} icon={X} />
-              )}
-            </span>
-          )}
-        </div>
+        <InspectorRow
+          active={active}
+          error={partlyFailed && `${successCount}/${totalCount}`}
+          subject={totalCount > 0 && t('builtins.inspector.items', { count: totalCount })}
+          title={t(translationKey as any)}
+        />
       );
     },
   );

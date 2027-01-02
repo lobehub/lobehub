@@ -20,6 +20,8 @@ const RANDOM: [RegExp, string][] = [
 const HTTP_DATE = /[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT/g;
 const ISO_DATE = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g;
 const CLOCK_SLACK_SECONDS = 20;
+/** The shortest tokens live for half a minute, which is no whole number of minutes. */
+const SHORT_TOKEN_SECONDS = 30;
 
 /**
  * Replaces what differs between two runs of the same steps: random values become labels numbered
@@ -41,8 +43,13 @@ export class Normalizer {
   }
 
   private time(seconds: number) {
+    // The time that clears a cookie is a fixed value, not a distance from now.
+    if (seconds === 0) return seconds;
     const distance = seconds - Date.now() / 1000;
     const rounded = Math.round(distance / 60) * 60;
+    // It is signed right before, so what little time went by only makes it shorter.
+    if (distance > CLOCK_SLACK_SECONDS && distance <= SHORT_TOKEN_SECONDS)
+      return `<now+${SHORT_TOKEN_SECONDS}>`;
     return Math.abs(distance - rounded) <= CLOCK_SLACK_SECONDS ? `<now+${rounded}>` : seconds;
   }
 

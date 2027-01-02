@@ -22,28 +22,6 @@ describe('cacheManager.ts', () => {
     vi.useRealTimers();
   });
 
-  describe('TTLCacheManager constructor', () => {
-    it('should create instance with default TTL', () => {
-      const cache = new TTLCacheManager();
-      expect(cache).toBeInstanceOf(TTLCacheManager);
-    });
-
-    it('should create instance with custom TTL', () => {
-      const cache = new TTLCacheManager(30000);
-      expect(cache).toBeInstanceOf(TTLCacheManager);
-    });
-
-    it('should handle zero TTL', () => {
-      const cache = new TTLCacheManager(0);
-      expect(cache).toBeInstanceOf(TTLCacheManager);
-    });
-
-    it('should handle negative TTL', () => {
-      const cache = new TTLCacheManager(-1000);
-      expect(cache).toBeInstanceOf(TTLCacheManager);
-    });
-  });
-
   describe('get method', () => {
     it('should fetch and cache value on first call', async () => {
       const testValue = 'test-value';

@@ -6,8 +6,10 @@ import {
   findWorktreesAwaitingChoice,
   getStatusDeviceId,
   isLinkedWorktreeCheckout,
+  pickUsageAlert,
   shouldShowCiLabel,
   shouldShowGitSkeleton,
+  withoutListedPullRequests,
   WORKTREE_DISCOVERY_MS,
   worktreeRefreshInterval,
 } from '../overviewData';
@@ -188,5 +190,50 @@ describe('worktreeRefreshInterval', () => {
     ).toBe(0);
     expect(worktreeRefreshInterval([entry()], live)).toBe(0);
     expect(worktreeRefreshInterval(undefined, live)).toBe(0);
+  });
+});
+
+describe('pickUsageAlert', () => {
+  it('says nothing while every reading is normal', () => {
+    expect(pickUsageAlert({ cpuPercent: 52, diskPercent: 70, memoryPercent: 54 }, true)).toBe(
+      undefined,
+    );
+  });
+
+  it('flags the fullest resource past the high line, with its level', () => {
+    expect(pickUsageAlert({ cpuPercent: 85, diskPercent: 95.4, memoryPercent: 54 }, true)).toEqual({
+      level: 'critical',
+      metric: 'disk',
+      percent: 95,
+    });
+    expect(pickUsageAlert({ cpuPercent: 81, diskPercent: null, memoryPercent: 54 }, true)).toEqual({
+      level: 'high',
+      metric: 'cpu',
+      percent: 81,
+    });
+  });
+
+  it('ignores disk on a device that does not report it', () => {
+    expect(pickUsageAlert({ cpuPercent: 10, diskPercent: 99, memoryPercent: 10 }, false)).toBe(
+      undefined,
+    );
+  });
+});
+
+describe('withoutListedPullRequests', () => {
+  const pr = { url: 'https://github.com/lobehub/lobehub/pull/26429' };
+
+  it('drops the output card of a PR the Overview already lists', () => {
+    const works = [
+      { id: 'pr', url: 'https://github.com/lobehub/lobehub/pull/26429/' },
+      { id: 'doc', url: null },
+      { id: 'other', url: 'https://github.com/lobehub/lobehub/pull/1' },
+    ];
+    expect(withoutListedPullRequests(works, [pr]).map((work) => work.id)).toEqual(['doc', 'other']);
+  });
+
+  it('keeps every output when the topic lists no PR', () => {
+    const works = [{ id: 'pr', url: pr.url }];
+    expect(withoutListedPullRequests(works, undefined)).toEqual(works);
   });
 });

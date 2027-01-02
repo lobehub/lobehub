@@ -1,46 +1,45 @@
 import { shinyTextStyles as sharedShinyTextStyles } from '@lobechat/shared-tool-ui/styles';
-import { createStaticStyles, css } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 
-export const dotLoading = css`
-  &::after {
-    content: '\\2026'; /* ascii code for the ellipsis character */
+const ellipsis = stylex.keyframes({
+  to: { width: '1.25em' },
+});
 
-    overflow: hidden;
-    display: inline-block;
+const styles = stylex.create({
+  dotLoading: {
+    '::after': {
+      content: "'\\2026'", // ascii code for the ellipsis character
 
-    width: 0;
+      overflow: 'hidden',
+      display: 'inline-block',
 
-    vertical-align: bottom;
+      width: 0,
 
-    animation: ellipsis steps(4, end) 900ms infinite;
-  }
+      verticalAlign: 'bottom',
 
-  @keyframes ellipsis {
-    to {
-      width: 1.25em;
-    }
-  }
+      animationName: ellipsis,
+      animationDuration: '900ms',
+      animationTimingFunction: 'steps(4, end)',
+      animationIterationCount: 'infinite',
+    },
+  },
+  elapsedTime: {
+    color: cssVar.colorTextTertiary,
+  },
+  errorText: {
+    color: cssVar.colorError,
+  },
+});
 
-  @keyframes ellipsis {
-    to {
-      width: 1.25em;
-    }
-  }
-`;
+export const dotLoading = styles.dotLoading;
 
-export const elapsedTimeStyles = createStaticStyles(({ css, cssVar }) => ({
-  elapsedTime: css`
-    color: ${cssVar.colorTextTertiary};
-  `,
-}));
+export const elapsedTimeStyles = {
+  elapsedTime: styles.elapsedTime,
+};
 
-export const errorTextStyles = createStaticStyles(({ css, cssVar }) => ({
-  errorText: css`
-    color: ${cssVar.colorError};
-  `,
-}));
-
+/** `shinyText` needs lobe-ui's `textStyles.shiny` beside it; see the shared definition. */
 export const shinyTextStyles = {
-  errorText: errorTextStyles.errorText,
+  errorText: styles.errorText,
   shinyText: sharedShinyTextStyles.shinyText,
 };

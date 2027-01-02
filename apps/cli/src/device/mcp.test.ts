@@ -132,6 +132,60 @@ describe('executeDeviceMcpCall', () => {
   });
 });
 
+describe('one-use model receipt', () => {
+  const tool = (apiName: string, workspaceId: string) => ({
+    apiName,
+    arguments: '{}',
+    workspaceId,
+    singleDispatch: true,
+    expectedSchema: { type: 'object', properties: {} },
+    params: {
+      name: 'model-fixture',
+      type: 'stdio' as const,
+      command: process.execPath,
+      args: [
+        fileURLToPath(
+          new URL(
+            '../../../../src/libs/mcp/__tests__/fixtures/modelResultStdio.mjs',
+            import.meta.url,
+          ),
+        ),
+      ],
+    },
+  });
+  it('isolates each concurrent media upload by issuer and workspace, preserving structured and embedded content', async () => {
+    const outcomes = await Promise.all(
+      ['first', 'second'].map((id) =>
+        executeDeviceMcpCall(tool('read', id), () => ({
+          serverUrl: 'https://fixture.invalid',
+          token: id,
+          tokenType: 'apiKey',
+        })),
+      ),
+    );
+    for (const response of outcomes) {
+      expect(response.success).toBe(true);
+      expect(response.content).toContain('![](https://files.example/frame.png)');
+      expect(response.content).toContain('<resource type="audio"');
+      expect(response.content).toContain('memo://local/1');
+      expect(response.content).toContain('memo://local/2');
+      expect(response.content).toContain('{"answer":42}');
+      expect(JSON.stringify(response)).not.toContain('not-for-model');
+    }
+    expect(uploadFileBuffer).toHaveBeenCalledTimes(4);
+    for (const id of ['first', 'second']) {
+      expect(createLambdaClient).toHaveBeenCalledWith(expect.objectContaining({ token: id }), id);
+    }
+  });
+  it('keeps a reported failure distinct from a transport failure', async () => {
+    const failure = await executeDeviceMcpCall(tool('fail', 'one'), () => undefined);
+    expect(failure).toMatchObject({ success: false, toolReportedError: true });
+    const unavailable = await executeDeviceMcpCall(tool('missing', 'one'), () => undefined);
+    expect(unavailable.success).toBe(false);
+    expect(unavailable.toolReportedError).toBeUndefined();
+  });
+});
+
 describe('executeDeviceMcpCall with MCP Apps', () => {
   it(
     'marks the view of a result when the call announces MCP Apps',

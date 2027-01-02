@@ -28,7 +28,11 @@ import type {
 } from '../schemas/generation';
 import { generationBatches, generations, generationTopics } from '../schemas/generation';
 import type { LobeChatDatabase, Transaction } from '../type';
-import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
+import {
+  buildEntireWorkspaceWhere,
+  buildWorkspacePayload,
+  buildWorkspaceWhere,
+} from '../utils/workspace';
 import { FileModel } from './file';
 
 /** Layers whose URLs are resolved at once; a decomposition has at most seven. */
@@ -58,16 +62,30 @@ export class GenerationModel {
   private fileModel: FileModel;
   private fileService: FileService;
 
-  constructor(db: LobeChatDatabase, userId: string, workspaceId?: string) {
+  private entireWorkspace: boolean;
+
+  /**
+   * @param options.entireWorkspace Reach every member's generations, private and trashed ones
+   *   included. Only for a caller already verified as an administrator of the workspace.
+   */
+  constructor(
+    db: LobeChatDatabase,
+    userId: string,
+    workspaceId?: string,
+    { entireWorkspace = false }: { entireWorkspace?: boolean } = {},
+  ) {
     this.db = db;
     this.userId = userId;
     this.workspaceId = workspaceId;
+    this.entireWorkspace = entireWorkspace;
     this.fileModel = new FileModel(db, userId, workspaceId);
     this.fileService = new FileService(db, userId, workspaceId);
   }
 
-  private ownership = () =>
-    and(
+  private ownership = () => {
+    if (this.entireWorkspace) return buildEntireWorkspaceWhere(this.workspaceId, generations);
+
+    return and(
       buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, generations),
       exists(
         this.db
@@ -89,6 +107,7 @@ export class GenerationModel {
           ),
       ),
     );
+  };
 
   private async findFileAccess(id: string, trx: Transaction) {
     const [result] = await trx

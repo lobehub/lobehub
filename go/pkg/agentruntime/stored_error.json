@@ -1,0 +1,865 @@
+{
+  "agents": [
+    "antigravity",
+    "amp",
+    "claude-code",
+    "codebuddy",
+    "codex",
+    "copilot",
+    "cursor",
+    "droid",
+    "devin",
+    "grok-build",
+    "kimi-code",
+    "opencode",
+    "pi",
+    "qoder",
+    "trae",
+    "deepseek-harness"
+  ],
+  "failures": [
+    {
+      "kind": "auth_required",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "no API key for provider route"
+        },
+        {
+          "ignoreCase": true,
+          "source": "ACP request failed \\(authenticate\\)"
+        },
+        {
+          "ignoreCase": true,
+          "source": "\\bnot logged in\\b"
+        },
+        {
+          "ignoreCase": true,
+          "source": "\\bcould not authenticate\\. "
+        },
+        {
+          "ignoreCase": true,
+          "source": "missing environment variable:\\W*\\w*(?:KEY|TOKEN)\\b"
+        }
+      ]
+    },
+    {
+      "kind": "model_unavailable",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "issue with the selected model"
+        },
+        {
+          "ignoreCase": true,
+          "source": "is not supported when using Codex with a ChatGPT account"
+        },
+        {
+          "ignoreCase": false,
+          "source": "(?m:^Model unavailable: )"
+        }
+      ]
+    },
+    {
+      "kind": "resume_thread_not_found",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "session is not resumable"
+        },
+        {
+          "ignoreCase": true,
+          "source": "--resume requires a valid session id"
+        },
+        {
+          "ignoreCase": true,
+          "source": "no rollout found for thread id"
+        }
+      ]
+    },
+    {
+      "kind": "cli_not_found",
+      "patterns": [
+        {
+          "ignoreCase": false,
+          "source": "\\bspawn \\S+ ENOENT\\b"
+        },
+        {
+          "ignoreCase": false,
+          "source": "\\bCLI was not found\\b"
+        },
+        {
+          "ignoreCase": false,
+          "source": "\\bwas not found\\. Install it and make sure\\b"
+        }
+      ]
+    },
+    {
+      "kind": "working_directory_not_found",
+      "patterns": [
+        {
+          "ignoreCase": false,
+          "source": "(?m:^Working directory does not exist: )"
+        }
+      ]
+    },
+    {
+      "kind": "cli_outdated",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "requires a newer version of Codex"
+        },
+        {
+          "ignoreCase": false,
+          "source": "(?m:^Cannot verify Pi version\\b)"
+        },
+        {
+          "ignoreCase": false,
+          "source": "(?m:^Pi >= \\S+ \\(stable\\) is required)"
+        }
+      ]
+    },
+    {
+      "kind": "network_drop",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "ACP request timed out: session\\/new"
+        },
+        {
+          "ignoreCase": false,
+          "source": "getaddrinfo ENOTFOUND"
+        },
+        {
+          "ignoreCase": true,
+          "source": "(?m:^(?:TypeError: )?fetch failed$)"
+        },
+        {
+          "ignoreCase": true,
+          "source": "connection error, send a message to continue retrying"
+        },
+        {
+          "ignoreCase": true,
+          "source": "stream disconnected before completion: Empty response"
+        },
+        {
+          "ignoreCase": false,
+          "source": "\\bECONNREFUSED\\b"
+        },
+        {
+          "ignoreCase": false,
+          "source": "\\bECONNRESET\\b"
+        },
+        {
+          "ignoreCase": true,
+          "source": "\\bUnable to connect to API\\b"
+        },
+        {
+          "ignoreCase": true,
+          "source": "stream closed before response\\.completed"
+        },
+        {
+          "ignoreCase": false,
+          "source": "(?m:^Reconnecting\\.\\.\\. )"
+        },
+        {
+          "ignoreCase": true,
+          "source": "\\bRPC produced no events for \\d+ms"
+        }
+      ]
+    },
+    {
+      "kind": "server_throttle",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "exceeded retry limit, last status: 429\\b"
+        }
+      ]
+    },
+    {
+      "kind": "server_overloaded",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "\\b529 Overloaded\\b"
+        },
+        {
+          "ignoreCase": false,
+          "source": "\\bAPI Error: 5\\d{2}\\b"
+        },
+        {
+          "ignoreCase": true,
+          "source": "\\bSelected model is at capacity\\b"
+        }
+      ]
+    },
+    {
+      "kind": "cli_crashed",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "\\bexited unexpectedly \\(code "
+        }
+      ]
+    }
+  ],
+  "guides": {
+    "auth_required": "auth_required",
+    "cli_not_found": "cli_not_found",
+    "overloaded": "server_overloaded",
+    "rate_limit": "usage_limit",
+    "working_directory_not_found": "working_directory_not_found"
+  },
+  "help": {
+    "auth_required": {
+      "antigravity": {
+        "agentType": "antigravity",
+        "code": "auth_required",
+        "command": "agy",
+        "docsUrl": "https://antigravity.google/docs/cli/install/",
+        "message": "Antigravity could not authenticate. Run `agy` and sign in, then retry."
+      },
+      "amp": {
+        "agentType": "amp",
+        "code": "auth_required",
+        "command": "amp",
+        "docsUrl": "https://ampcode.com/manual",
+        "message": "Amp could not authenticate. Run `amp login` or configure AMP_API_KEY, then retry."
+      },
+      "claude-code": {
+        "agentType": "claude-code",
+        "code": "auth_required",
+        "command": "claude",
+        "docsUrl": "https://docs.anthropic.com/en/docs/claude-code/setup",
+        "message": "Claude Code could not authenticate. Sign in again or refresh its credentials, then retry."
+      },
+      "codebuddy": {
+        "agentType": "codebuddy",
+        "code": "auth_required",
+        "command": "codebuddy",
+        "docsUrl": "https://www.codebuddy.ai/docs/cli/installation",
+        "message": "CodeBuddy could not authenticate. Run `codebuddy`, use `/login`, then retry."
+      },
+      "codex": {
+        "agentType": "codex",
+        "code": "auth_required",
+        "command": "codex",
+        "docsUrl": "https://github.com/openai/codex#installing-and-running-codex-cli",
+        "message": "Codex could not authenticate. Sign in again or refresh its credentials, then retry."
+      },
+      "copilot": {
+        "agentType": "copilot",
+        "code": "auth_required",
+        "command": "copilot",
+        "docsUrl": "https://docs.github.com/en/copilot/how-tos/copilot-cli",
+        "message": "GitHub Copilot CLI could not authenticate. Run `copilot login` in your terminal, then retry."
+      },
+      "cursor": {
+        "agentType": "cursor",
+        "code": "auth_required",
+        "command": "agent",
+        "docsUrl": "https://cursor.com/docs/cli/installation",
+        "message": "Cursor could not authenticate. Run `agent login`, then retry."
+      },
+      "droid": {
+        "agentType": "droid",
+        "code": "auth_required",
+        "command": "droid",
+        "docsUrl": "https://docs.factory.ai/cli/getting-started/quickstart",
+        "message": "Factory Droid could not authenticate. Run `droid` to sign in or configure FACTORY_API_KEY, then retry."
+      },
+      "devin": {
+        "agentType": "devin",
+        "code": "auth_required",
+        "command": "devin",
+        "docsUrl": "https://docs.devin.ai/cli/enterprise/devin-auth",
+        "message": "Devin could not authenticate. Run `devin auth login`, then retry."
+      },
+      "grok-build": {
+        "agentType": "grok-build",
+        "code": "auth_required",
+        "command": "grok",
+        "docsUrl": "https://docs.x.ai/build/overview",
+        "message": "Grok Build could not authenticate. Run `grok login`, then retry."
+      },
+      "kimi-code": {
+        "agentType": "kimi-code",
+        "code": "auth_required",
+        "command": "kimi",
+        "docsUrl": "https://moonshotai.github.io/kimi-code/en/",
+        "message": "Kimi Code could not authenticate. Run `kimi`, use `/login`, then retry."
+      },
+      "opencode": {
+        "agentType": "opencode",
+        "code": "auth_required",
+        "command": "opencode",
+        "docsUrl": "https://opencode.ai/docs",
+        "message": "OpenCode could not authenticate. Sign in again or refresh its credentials, then retry."
+      },
+      "pi": {
+        "agentType": "pi",
+        "code": "auth_required",
+        "command": "pi",
+        "docsUrl": "https://github.com/earendil-works/pi",
+        "message": "Pi could not authenticate. Run `pi`, use `/login`, then retry."
+      },
+      "qoder": {
+        "agentType": "qoder",
+        "code": "auth_required",
+        "command": "qodercli",
+        "docsUrl": "https://docs.qoder.com/cli/authentication",
+        "message": "Qoder could not authenticate. Run `qoder login` or `qodercli login`, then retry."
+      },
+      "trae": {
+        "agentType": "trae",
+        "code": "auth_required",
+        "command": "traecli",
+        "docsUrl": "https://docs.volcengine.com/docs/86677/2387326?lang=zh",
+        "message": "TRAE CLI could not authenticate. Sign in through TRAE Enterprise, then retry."
+      }
+    },
+    "cli_not_found": {
+      "antigravity": {
+        "agentType": "antigravity",
+        "code": "cli_not_found",
+        "command": "agy",
+        "docsUrl": "https://antigravity.google/docs/cli/install/",
+        "installCommands": [
+          "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+        ],
+        "message": "Antigravity CLI was not found. Install it and make sure `agy` can be executed."
+      },
+      "amp": {
+        "agentType": "amp",
+        "code": "cli_not_found",
+        "command": "amp",
+        "docsUrl": "https://ampcode.com/manual",
+        "installCommands": [
+          "curl -fsSL https://ampcode.com/install.sh | bash",
+          "brew install ampcode/tap/ampcode"
+        ],
+        "message": "Amp CLI was not found. Install it and make sure `amp` can be executed."
+      },
+      "claude-code": {
+        "agentType": "claude-code",
+        "code": "cli_not_found",
+        "command": "claude",
+        "docsUrl": "https://docs.anthropic.com/en/docs/claude-code/setup",
+        "installCommands": [
+          "curl -fsSL https://claude.ai/install.sh | bash",
+          "brew install --cask claude-code"
+        ],
+        "message": "Claude Code CLI was not found. Install it and make sure `claude` can be executed."
+      },
+      "codebuddy": {
+        "agentType": "codebuddy",
+        "code": "cli_not_found",
+        "command": "codebuddy",
+        "docsUrl": "https://www.codebuddy.ai/docs/cli/installation",
+        "installCommands": [
+          "npm install -g @tencent-ai/codebuddy-code",
+          "brew install Tencent-CodeBuddy/tap/codebuddy-code"
+        ],
+        "message": "CodeBuddy CLI was not found. Install it and make sure `codebuddy` can be executed."
+      },
+      "codex": {
+        "agentType": "codex",
+        "code": "cli_not_found",
+        "command": "codex",
+        "docsUrl": "https://github.com/openai/codex#installing-and-running-codex-cli",
+        "installCommands": [
+          "npm install -g @openai/codex",
+          "brew install --cask codex"
+        ],
+        "message": "Codex CLI was not found. Install it and make sure `codex` can be executed."
+      },
+      "copilot": {
+        "agentType": "copilot",
+        "code": "cli_not_found",
+        "command": "copilot",
+        "docsUrl": "https://docs.github.com/en/copilot/how-tos/copilot-cli",
+        "installCommands": [
+          "curl -fsSL https://gh.io/copilot-install | bash",
+          "npm install -g @github/copilot"
+        ],
+        "message": "GitHub Copilot CLI was not found. Install it and make sure `copilot` can be executed."
+      },
+      "cursor": {
+        "agentType": "cursor",
+        "code": "cli_not_found",
+        "command": "agent",
+        "docsUrl": "https://cursor.com/docs/cli/installation",
+        "installCommands": [
+          "curl https://cursor.com/install -fsS | bash"
+        ],
+        "message": "Cursor CLI was not found. Install it and make sure `agent` can be executed."
+      },
+      "droid": {
+        "agentType": "droid",
+        "code": "cli_not_found",
+        "command": "droid",
+        "docsUrl": "https://docs.factory.ai/cli/getting-started/quickstart",
+        "installCommands": [
+          "curl -fsSL https://app.factory.ai/cli | sh",
+          "irm https://app.factory.ai/cli/windows | iex"
+        ],
+        "message": "Factory Droid CLI was not found. Install it and make sure `droid` can be executed."
+      },
+      "devin": {
+        "agentType": "devin",
+        "code": "cli_not_found",
+        "command": "devin",
+        "docsUrl": "https://docs.devin.ai/cli",
+        "installCommands": [
+          "curl -fsSL https://cli.devin.ai/install.sh | bash",
+          "irm https://static.devin.ai/cli/setup.ps1 | iex"
+        ],
+        "message": "Devin CLI was not found. Install it and make sure `devin` can be executed."
+      },
+      "grok-build": {
+        "agentType": "grok-build",
+        "code": "cli_not_found",
+        "command": "grok",
+        "docsUrl": "https://docs.x.ai/build/overview",
+        "installCommands": [
+          "curl -fsSL https://x.ai/cli/install.sh | bash",
+          "irm https://x.ai/cli/install.ps1 | iex"
+        ],
+        "message": "Grok Build CLI was not found. Install it and make sure `grok` can be executed."
+      },
+      "kimi-code": {
+        "agentType": "kimi-code",
+        "code": "cli_not_found",
+        "command": "kimi",
+        "docsUrl": "https://moonshotai.github.io/kimi-code/en/",
+        "installCommands": [
+          "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
+          "irm https://code.kimi.com/kimi-code/install.ps1 | iex"
+        ],
+        "message": "Kimi Code CLI was not found. Install it and make sure `kimi` can be executed."
+      },
+      "opencode": {
+        "agentType": "opencode",
+        "code": "cli_not_found",
+        "command": "opencode",
+        "docsUrl": "https://opencode.ai/docs",
+        "installCommands": [
+          "curl -fsSL https://opencode.ai/install | bash"
+        ],
+        "message": "OpenCode CLI was not found. Install it and make sure `opencode` can be executed."
+      },
+      "pi": {
+        "agentType": "pi",
+        "code": "cli_not_found",
+        "command": "pi",
+        "docsUrl": "https://github.com/earendil-works/pi",
+        "installCommands": [
+          "npm install -g @earendil-works/pi-coding-agent"
+        ],
+        "message": "Pi CLI was not found. Install it and make sure `pi` can be executed."
+      },
+      "qoder": {
+        "agentType": "qoder",
+        "code": "cli_not_found",
+        "command": "qodercli",
+        "docsUrl": "https://docs.qoder.com/cli/installation",
+        "installCommands": [
+          "curl -fsSL https://qoder.com/install | bash",
+          "npm install -g @qoder-ai/qodercli"
+        ],
+        "message": "Qoder CLI was not found. Install it and make sure `qodercli` can be executed."
+      },
+      "trae": {
+        "agentType": "trae",
+        "code": "cli_not_found",
+        "command": "traecli",
+        "docsUrl": "https://docs.volcengine.com/docs/86677/2387326?lang=zh",
+        "installCommands": [],
+        "message": "TRAE CLI was not found. Install it and make sure `traecli` can be executed."
+      }
+    }
+  },
+  "kinds": {
+    "auth_required": {
+      "guideCode": "auth_required",
+      "spec": {
+        "attribution": "user",
+        "category": "auth",
+        "countAsFailure": false,
+        "errorRef": "H1001",
+        "isFallback": false,
+        "numericId": 1001,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "usage_limit": {
+      "guideCode": "rate_limit",
+      "spec": {
+        "attribution": "user",
+        "category": "quota",
+        "countAsFailure": false,
+        "errorRef": "H2001",
+        "isFallback": false,
+        "numericId": 2001,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "credit_limit": {
+      "guideCode": "rate_limit",
+      "spec": {
+        "attribution": "user",
+        "category": "quota",
+        "countAsFailure": false,
+        "errorRef": "H2002",
+        "isFallback": false,
+        "numericId": 2002,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "server_overloaded": {
+      "guideCode": "overloaded",
+      "spec": {
+        "attribution": "provider",
+        "category": "capacity",
+        "countAsFailure": true,
+        "errorRef": "H3001",
+        "isFallback": false,
+        "numericId": 3001,
+        "retryable": true,
+        "severity": "warning"
+      }
+    },
+    "server_throttle": {
+      "guideCode": "overloaded",
+      "spec": {
+        "attribution": "provider",
+        "category": "capacity",
+        "countAsFailure": true,
+        "errorRef": "H3002",
+        "isFallback": false,
+        "numericId": 3002,
+        "retryable": true,
+        "severity": "warning"
+      }
+    },
+    "invalid_request": {
+      "spec": {
+        "attribution": "harness",
+        "category": "request",
+        "countAsFailure": true,
+        "errorRef": "H4001",
+        "isFallback": false,
+        "numericId": 4001,
+        "retryable": false,
+        "severity": "error"
+      }
+    },
+    "unsupported_attachment": {
+      "spec": {
+        "attribution": "user",
+        "category": "request",
+        "countAsFailure": false,
+        "errorRef": "H4002",
+        "isFallback": false,
+        "numericId": 4002,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "network_drop": {
+      "guideCode": "overloaded",
+      "spec": {
+        "attribution": "system",
+        "category": "network",
+        "countAsFailure": true,
+        "errorRef": "H5001",
+        "isFallback": false,
+        "numericId": 5001,
+        "retryable": true,
+        "severity": "warning"
+      }
+    },
+    "aborted": {
+      "spec": {
+        "attribution": "user",
+        "category": "lifecycle",
+        "countAsFailure": false,
+        "errorRef": "H6001",
+        "isFallback": false,
+        "numericId": 6001,
+        "retryable": false,
+        "severity": "info"
+      }
+    },
+    "max_turns": {
+      "spec": {
+        "attribution": "harness",
+        "category": "lifecycle",
+        "countAsFailure": true,
+        "errorRef": "H6002",
+        "isFallback": false,
+        "numericId": 6002,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "resume_thread_not_found": {
+      "spec": {
+        "attribution": "harness",
+        "category": "session",
+        "countAsFailure": true,
+        "errorRef": "H7001",
+        "isFallback": false,
+        "numericId": 7001,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "resume_cwd_mismatch": {
+      "spec": {
+        "attribution": "harness",
+        "category": "session",
+        "countAsFailure": true,
+        "errorRef": "H7002",
+        "isFallback": false,
+        "numericId": 7002,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "cli_not_found": {
+      "guideCode": "cli_not_found",
+      "spec": {
+        "attribution": "user",
+        "category": "environment",
+        "countAsFailure": false,
+        "errorRef": "H8001",
+        "isFallback": false,
+        "numericId": 8001,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "working_directory_not_found": {
+      "guideCode": "working_directory_not_found",
+      "spec": {
+        "attribution": "user",
+        "category": "environment",
+        "countAsFailure": false,
+        "errorRef": "H8002",
+        "isFallback": false,
+        "numericId": 8002,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "cli_crashed": {
+      "spec": {
+        "attribution": "harness",
+        "category": "environment",
+        "countAsFailure": true,
+        "errorRef": "H8003",
+        "isFallback": false,
+        "numericId": 8003,
+        "retryable": false,
+        "severity": "error"
+      }
+    },
+    "cli_outdated": {
+      "spec": {
+        "attribution": "user",
+        "category": "environment",
+        "countAsFailure": false,
+        "errorRef": "H8004",
+        "isFallback": false,
+        "numericId": 8004,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "model_unavailable": {
+      "spec": {
+        "attribution": "provider",
+        "category": "provider",
+        "countAsFailure": true,
+        "errorRef": "H9001",
+        "isFallback": false,
+        "numericId": 9001,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "agent_failed": {
+      "spec": {
+        "attribution": "harness",
+        "category": "provider",
+        "countAsFailure": true,
+        "errorRef": "H9002",
+        "isFallback": true,
+        "numericId": 9002,
+        "retryable": false,
+        "severity": "error"
+      }
+    }
+  },
+  "quota": {
+    "credit": [
+      {
+        "ignoreCase": true,
+        "source": "you['’]?ve reached your .{0,40}\\blimit\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "credit balance is too low"
+      },
+      {
+        "ignoreCase": true,
+        "source": "balance cannot cover this request"
+      },
+      {
+        "ignoreCase": true,
+        "source": "insufficient balance"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\bcredit limit exceeded\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\bspending limit covers only\\b"
+      },
+      {
+        "ignoreCase": false,
+        "source": "预扣费额度失败"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\/usage-credits\\b"
+      }
+    ],
+    "remedy": [
+      {
+        "ignoreCase": true,
+        "source": "\\/usage-credits\\b"
+      }
+    ],
+    "resetAt": {
+      "ignoreCase": true,
+      "source": "\\bresets?\\s+(?:at\\s+)?(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:?\\d{2}))"
+    },
+    "reset": [
+      {
+        "ignoreCase": true,
+        "source": "\\bresets?\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\b(?:refresh|renew)(?:ed|es|s)?\\b"
+      },
+      {
+        "ignoreCase": false,
+        "source": "后可继续使用"
+      },
+      {
+        "ignoreCase": false,
+        "source": "(?:额度|配额|上限)[^。]{0,12}(?:重置|刷新|恢复)"
+      }
+    ],
+    "throttle": [
+      {
+        "ignoreCase": true,
+        "source": "not your usage limit"
+      },
+      {
+        "ignoreCase": true,
+        "source": "server is temporarily limiting requests"
+      }
+    ],
+    "user": [
+      {
+        "ignoreCase": true,
+        "source": "you['’]?ve hit your limit"
+      },
+      {
+        "ignoreCase": true,
+        "source": "you['’]?ve hit your \\S+ limit"
+      },
+      {
+        "ignoreCase": true,
+        "source": "you['’]?ve reached your .{0,40}\\blimit\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "credit balance is too low"
+      },
+      {
+        "ignoreCase": true,
+        "source": "balance cannot cover this request"
+      },
+      {
+        "ignoreCase": true,
+        "source": "insufficient balance"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\bcredit limit exceeded\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\bspending limit covers only\\b"
+      },
+      {
+        "ignoreCase": false,
+        "source": "预扣费额度失败"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\/usage-credits\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\b(?:individual|third-party) quota reached\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "usage limit reached"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\blimit reached\\b"
+      },
+      {
+        "ignoreCase": false,
+        "source": "使用上限"
+      }
+    ],
+    "windows": [
+      {
+        "name": "seven_day",
+        "ignoreCase": true,
+        "source": "\\bweekly\\b|\\b7[\\s-]?day\\b|\\bseven[\\s-]?day\\b|每周|7\\s*天|七天"
+      },
+      {
+        "name": "five_hour",
+        "ignoreCase": true,
+        "source": "\\b5[\\s-]?hour\\b|\\bfive[\\s-]?hour\\b|\\bsession limit\\b|5\\s*小时"
+      }
+    ]
+  },
+  "refusals": {
+    "planGate": {
+      "ignoreCase": true,
+      "source": "available on paid plans only|is not included in this plan|needs a Plus, Pro or Max subscription|requires Auto or a top-up package|require a Max plan or a paid Workspace plan"
+    },
+    "refs": {
+      "OnboardingRequired": "C1005",
+      "PlanModelNotIncluded": "C2012",
+      "UsageSecurityBlocked": "C1004"
+    }
+  }
+}

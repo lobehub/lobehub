@@ -1,6 +1,7 @@
 'use client';
 
 import { Block, Icon, Tag } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { Layers } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import ImageItem from '@/components/ImageItem';
 
 import { ActionButtons } from './ActionButtons';
+import { generationItemMarker } from './markers.stylex';
 import { styles } from './styles';
 import { type SuccessStateProps } from './types';
 import { getThumbnailMaxWidth } from './utils';
@@ -33,7 +35,7 @@ export const SuccessState = memo<SuccessStateProps>(
     return (
       <Block
         align={'center'}
-        className={styles.imageContainer}
+        className={stylex.props(generationItemMarker, styles.imageContainer).className}
         justify={'center'}
         variant={'filled'}
         style={{
@@ -52,7 +54,11 @@ export const SuccessState = memo<SuccessStateProps>(
         />
         {onOpenLayers && layerCount > 0 && (
           // Always visible, unlike the hover actions, so a layered result reads as one
-          <Tag className={styles.layerBadge} icon={<Icon icon={Layers} />} onClick={onOpenLayers}>
+          <Tag
+            className={stylex.props(styles.layerBadge).className}
+            icon={<Icon icon={Layers} />}
+            onClick={onOpenLayers}
+          >
             {t('generation.layers.badge', { count: layerCount })}
           </Tag>
         )}

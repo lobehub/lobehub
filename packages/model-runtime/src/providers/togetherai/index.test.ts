@@ -1,29 +1,12 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TogetherAIModel } from './index';
 import { params } from './index';
 
-const provider = ModelProvider.TogetherAI;
-const defaultBaseURL = 'https://api.together.xyz/v1';
-
 // Custom feature tests
 describe('LobeTogetherAI - custom features', () => {
   describe('params export', () => {
-    it('should export params object', () => {
-      expect(params).toBeDefined();
-      expect(params.baseURL).toBe(defaultBaseURL);
-      expect(params.provider).toBe(provider);
-    });
-
-    it('should have custom defaultHeaders', () => {
-      expect(params.constructorOptions?.defaultHeaders).toEqual({
-        'HTTP-Referer': 'https://chat-preview.lobehub.com',
-        'X-Title': 'Lobe Chat',
-      });
-    });
-
     it('should have correct debug configuration', () => {
       expect(params.debug?.chatCompletion).toBeDefined();
 

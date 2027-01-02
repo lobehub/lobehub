@@ -5,6 +5,12 @@ import {
   type QuotaDisplayReading,
   toQuotaWindow,
 } from '@lobechat/heterogeneous-agents/quota';
+import type { CodexHostedLoginAccount } from '@lobechat/types';
+
+import {
+  matchesVisibilityFilter,
+  type VisibilityFilterValue,
+} from '@/components/VisibilityFilter/filter';
 
 export type SubscriptionProvider = 'claude-code' | 'codex' | 'kimi-code';
 
@@ -116,6 +122,20 @@ export const meterWindows = (view: Pick<AccountView, AccountWindowKey>): Account
   return (['session', 'weekly'] as const).filter((key) => !!view[key]);
 };
 
+/**
+ * Whether a row is the account LobeHub keeps the person's Codex login of. The
+ * login sits on a personal row, so a workspace lists that ChatGPT account under
+ * another id: there the provider's own account id tells.
+ */
+export const isHostedLoginAccount = (
+  account: { externalAccountId?: string | null; id: string; provider: string },
+  login: Pick<CodexHostedLoginAccount, 'externalAccountId' | 'id'> | null | undefined,
+): boolean =>
+  !!login &&
+  account.provider === 'codex' &&
+  (account.id === login.id ||
+    (!!login.externalAccountId && account.externalAccountId === login.externalAccountId));
+
 const PROVIDER_ORDER: Record<string, number> = { 'claude-code': 0, 'codex': 1, 'kimi-code': 2 };
 
 /** Accounts in rotation first, then grouped by provider, then by name. */
@@ -150,5 +170,37 @@ export const matchesKeyword = (
   if (!needle) return true;
   return [account.label, account.email, displayPlanTier(account)].some((field) =>
     field?.toLowerCase().includes(needle),
+  );
+};
+
+/**
+ * Whether the viewer's Codex login gets a row below the listed accounts: to sign
+ * in, offered only to someone with a cloud machine to use it on, or to show an
+ * account no listed row stands for. The login is the viewer's own, so the
+ * filters treat it as a private Codex account.
+ */
+export const needsHostedLoginRow = ({
+  accounts,
+  hasCloudMachine,
+  keyword,
+  login,
+  provider,
+  visibility,
+}: {
+  /** The accounts before the filters. */
+  accounts: Parameters<typeof isHostedLoginAccount>[0][];
+  hasCloudMachine: boolean;
+  keyword: string;
+  login: CodexHostedLoginAccount | null;
+  /** The provider filter, `undefined` for all. */
+  provider?: SubscriptionProvider;
+  visibility: VisibilityFilterValue;
+}): boolean => {
+  if (provider && provider !== 'codex') return false;
+  if (!matchesVisibilityFilter(true, visibility)) return false;
+  if (!login) return hasCloudMachine && !keyword.trim();
+  return (
+    !accounts.some((account) => isHostedLoginAccount(account, login)) &&
+    matchesKeyword(login, keyword)
   );
 };

@@ -10,7 +10,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildFileParseWorker } from '../../../../../scripts/buildFileParseWorker.mjs';
 import { PARSED_FILE_CONTENT_MAX_CHARS } from '../document/parsedFileCap';
 import { FILE_PARSE_WORKER_PATH_ENV } from './artifact';
-import { FileParseError, parseDatasetInWorker, parseFileInWorker } from './index';
+import {
+  chunkContentInWorker,
+  FileParseError,
+  parseDatasetInWorker,
+  parseFileInWorker,
+} from './index';
 
 // The real build artifact in real processes: this is what a deployment runs. A 100k-row sparse range keeps
 // a worker busy for ~1.5s, which on the request thread would stall every timer for as long.
@@ -76,7 +81,48 @@ const trackTimerProgress = () => {
   };
 };
 
+/** A one-page PDF whose properties hold NULs, which is how the software of many scanners ends them. */
+const pdfWithNulInProperties = (text: string) => {
+  const content = `BT /F1 12 Tf 20 100 Td (${text}) Tj ET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    String.raw`<< /Producer (Scanner 1.3e\000) /Author (Studio\0002027) >>`,
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((body, index) => {
+    const offset = pdf.length;
+    pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
+    return String(offset).padStart(10, '0');
+  });
+  const size = objects.length + 1;
+  const rows = ['0000000000 65535 f ', ...offsets.map((offset) => `${offset} 00000 n `)];
+  return `${pdf}xref\n0 ${size}\n${rows.join('\n')}\ntrailer\n<< /Size ${size} /Root 1 0 R /Info 6 0 R >>\nstartxref\n${pdf.length}\n%%EOF`;
+};
+
 describe('file parse worker artifact', () => {
+  it('leaves no NUL in the properties of a PDF', async () => {
+    const file = await write('scan.pdf', pdfWithNulInProperties('Scanned page'));
+    // PostgreSQL stores neither text nor jsonb with one.
+    const nul = String.raw`\u0000`;
+
+    for (const mode of ['document', 'file'] as const) {
+      const parsed = await parseFileInWorker(file, { mode });
+      expect(parsed.content).toContain('Scanned page');
+      expect(JSON.stringify(parsed)).not.toContain(nul);
+      // The digits after one are text, not the rest of a broken escape.
+      expect(parsed.metadata).toMatchObject({
+        loaderSpecific: { pdfInfo: { Author: 'Studio2027', Producer: 'Scanner 1.3e' } },
+      });
+    }
+
+    const chunks = await chunkContentInWorker('scan.pdf', await readFile(file));
+    expect(JSON.stringify(chunks)).not.toContain(nul);
+  });
+
   it(
     'parses a spreadsheet with a huge declared range without stalling the main thread',
     async () => {

@@ -26,6 +26,12 @@ const scheduledAt = new Date('2026-12-14T03:30:00.000Z');
 const routed = { externalAccountId: 'ext-a' };
 
 describe('buildRunAccountRecord', () => {
+  it('records the hosted login a sandbox run was sent on', () => {
+    expect(
+      buildRunAccountRecord({ hostedAccountId: 'acc-1', sandbox: true, scheduledAt }),
+    ).toMatchObject({ accountId: 'acc-1', source: 'hosted-login' });
+  });
+
   it('records a sandbox run without an account', () => {
     expect(buildRunAccountRecord({ sandbox: true, scheduledAt })).toEqual({
       scheduledAt: '2026-12-14T03:30:00.000Z',

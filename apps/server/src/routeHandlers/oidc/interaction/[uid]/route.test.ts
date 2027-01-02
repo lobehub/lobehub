@@ -4,6 +4,7 @@
 import { errors } from 'oidc-provider';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { defaultMcpEndpoint } from '@/libs/oidc-provider/mcpEndpoint';
 import { InteractionNotFoundError } from '@/server/services/oidc/types';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
@@ -170,6 +171,22 @@ describe('GET /oidc/interaction/[uid]', () => {
       policyUri: 'https://third.party/privacy',
     });
     expect(body.clientId).toBe('lca_thirdparty');
+  });
+
+  it('tells the consent page what a sign-in to the MCP endpoint can do, asked for or not', async () => {
+    mocks.getInteractionDetails.mockResolvedValue({
+      params: {
+        client_id: 'lca_app',
+        resource: defaultMcpEndpoint().url,
+        scope: 'openid offline_access',
+      },
+      prompt: { name: 'consent' },
+    });
+    mocks.getConsentClientMetadata.mockResolvedValue({ clientName: 'App' });
+
+    const response = await GET(createRequest('uid-3'), createProps('uid-3'));
+
+    expect((await response.json()).scopes).toEqual(['openid', 'offline_access', 'mcp']);
   });
 
   it('returns interaction details for a login prompt', async () => {

@@ -12,6 +12,7 @@ import {
   mcpEventSenderName,
 } from '@/features/Conversation/Markdown/plugins/McpEvent/parseMcpEvent';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
+import { densityTokens } from '@/styles/density.stylex';
 
 // Same frame and type sizes as the SCM sender, so a wake-up message from any
 // integration sits the same way in the conversation.
@@ -26,9 +27,10 @@ const styles = stylex.create({
     flex: 'none',
     alignItems: 'center',
     justifyContent: 'center',
-    inlineSize: '36px',
-    blockSize: '36px',
-    borderRadius: '8px',
+    // The user avatar's size, so an event source sits in the same slot.
+    inlineSize: `calc(${densityTokens['--lobe-density-header-avatar-size']} - 4px)`,
+    blockSize: `calc(${densityTokens['--lobe-density-header-avatar-size']} - 4px)`,
+    borderRadius: '6px',
     color: cssVar.colorText,
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
@@ -46,7 +48,7 @@ export const McpEventAvatar = memo<{ source: McpEventAttributes }>(({ source }) 
         avatar={connector.avatar}
         identifier={connector.identifier}
         name={connector.name}
-        size={ICON_SIZE.xl}
+        size={ICON_SIZE.sm}
         sourceType={connector.sourceType}
       />
     </span>

@@ -20,6 +20,7 @@ import {
   resolveTaskPatchInvariants,
 } from '@/server/services/task/patchValidation';
 import {
+  heartbeatIntervalSchema,
   schedulePatternSchema,
   scheduleTimezoneSchema,
 } from '@/server/services/task/scheduleValidation';
@@ -39,16 +40,7 @@ const updateSchema = z.object({
   context: z.record(z.string(), z.unknown()).optional(),
   description: z.string().optional(),
   editorData: z.unknown().optional(),
-  // 0 clears the interval (disables heartbeat); any positive value must be
-  // ≥600s (10 min) to match the UI minimum and prevent sub-minute ticks if an
-  // LLM calls setTaskSchedule with a tiny number.
-  heartbeatInterval: z
-    .number()
-    .int()
-    .refine((v) => v === 0 || v >= 600, {
-      message: 'heartbeatInterval must be 0 (disabled) or at least 600 seconds (10 minutes)',
-    })
-    .optional(),
+  heartbeatInterval: heartbeatIntervalSchema.optional(),
   heartbeatTimeout: z.number().min(1).nullish(),
   instruction: z.string().optional(),
   name: z.string().optional(),

@@ -116,7 +116,7 @@ describe('buildChainView MCP App views', () => {
   const viewKey = (tools: unknown[]) =>
     buildChainView(
       { blocks: [{ content: '', id: 'step1', tools }] as AssistantContentBlock[], id: 'group' },
-      { enableMcpApps: true, hasActiveOperation: true, isGenerating: true },
+      { hasActiveOperation: true, isGenerating: true },
     ).segments.flatMap((segment) => (segment.kind === 'workflow' ? segment.blocks : []))[0]
       ?.renderKey;
 
@@ -193,10 +193,7 @@ describe('buildChainView image reads', () => {
     'lobe-image-generation',
   );
   const mcpApp = tool('app', 'show', { mcpApp: { resourceUri: 'ui://dash/view' } }, 'dash');
-  const workflowRows = (
-    tools: unknown[],
-    state: { enableMcpApps?: boolean; showImageReads?: boolean },
-  ) =>
+  const workflowRows = (tools: unknown[], state: { showImageReads?: boolean }) =>
     buildChainView(
       { blocks: [{ content: '', id: 'step', tools }] as AssistantContentBlock[], id: 'group' },
       { hasActiveOperation: false, isGenerating: false, ...state },
@@ -225,7 +222,6 @@ describe('buildChainView image reads', () => {
     ).toHaveLength(3);
     expect(
       workflowRows([tool('a', 'Grep'), mcpApp, tool('b', 'Bash')], {
-        enableMcpApps: true,
         showImageReads: false,
       }),
     ).toHaveLength(3);
@@ -422,5 +418,40 @@ describe('shouldInlineWorkflowSegment and trailing reasoning after breakout tool
       { hasActiveOperation: true, isGenerating: true },
     );
     expect(emptyShellView.showTailRunningIndicator).toBe(true);
+  });
+
+  describe('tail running indicator below a tool with an empty result row', () => {
+    const showsTail = (tool: object, laterBlocks: object[] = []) =>
+      buildChainView(
+        {
+          blocks: [
+            { content: 'Starting the login.', id: 'step-1', tools: [{ ...activateTool, ...tool }] },
+            ...laterBlocks,
+          ] as AssistantContentBlock[],
+          id: 'step-1',
+        },
+        { hasActiveOperation: true, isGenerating: true },
+      ).showTailRunningIndicator;
+
+    it('stays hidden while the long command is waited on, its row already counts the time', () => {
+      expect(showsTail({ result: { content: '', id: 'r1', state: { status: 'pending' } } })).toBe(
+        false,
+      );
+    });
+
+    it('shows once the tool has settled', () => {
+      expect(showsTail({ result: { content: 'done', id: 'r1' } })).toBe(true);
+      expect(showsTail({ result: { content: '', contentLength: 12, id: 'r1' } })).toBe(true);
+      expect(showsTail({ result: { content: '', error: { type: 'x' }, id: 'r1' } })).toBe(true);
+      expect(
+        showsTail({ intervention: { status: 'aborted' }, result: { content: '', id: 'r1' } }),
+      ).toBe(true);
+    });
+
+    it('shows once the next step has started, even if the tool returned nothing', () => {
+      expect(
+        showsTail({ result: { content: '', id: 'r1' } }, [{ content: '', id: 'step-2' }]),
+      ).toBe(true);
+    });
   });
 });

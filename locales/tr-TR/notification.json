@@ -165,7 +165,6 @@
   "subscription_one_time_expired_legacy_action": "{{successor}} planını görüntüle",
   "subscription_one_time_expired_legacy_title": "{{plan}} planınız sona erdi",
   "subscription_one_time_expired_title": "{{plan}} planınız sona erdi",
-  "subscription_one_time_expiring": "Tek seferlik {{plan}} planınız sona erdiğinde hesabınız daha düşük kullanım limitlerine sahip, bulut makinesi olmayan Ücretsiz plana geçer. Bu avantajları, aylık bulut makinesi çalışma süresi dahil geri kazanmak için plan sona erdiğinde planlar sayfasından {{plan}} planını yenileyin.",
   "subscription_one_time_expiring_action": "Planları görüntüle",
   "subscription_one_time_expiring_discontinued": "Tek seferlik {{plan}} planınız sona erdiğinde hesabınız daha düşük kullanım limitlerine sahip Ücretsiz plana geçer. {{plan}} artık sunulmuyor; plan sona erdiğinde her ay bulut makinesi çalışma süresi içeren satıştaki planlar için planlar sayfasına bakın.",
   "subscription_one_time_expiring_final_action": "Planları görüntüle",

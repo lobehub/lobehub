@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -40,8 +40,15 @@ const forceExpire = async (id: string) => {
     .where(eq(resourceTransferRequests.id, id));
 };
 
+const cleanFixtures = async () => {
+  // Remove requests through their workspace first. Deleting the recipient
+  // before the owner can otherwise fail while PostgreSQL checks the FK.
+  await serverDB.delete(workspaces).where(inArray(workspaces.id, [workspaceId, otherWorkspaceId]));
+  await serverDB.delete(users).where(inArray(users.id, [initiatorId, recipientId, outsiderId]));
+};
+
 beforeEach(async () => {
-  await serverDB.delete(users);
+  await cleanFixtures();
   await serverDB
     .insert(users)
     .values([{ id: initiatorId }, { id: recipientId }, { id: outsiderId }]);
@@ -51,9 +58,7 @@ beforeEach(async () => {
   ]);
 });
 
-afterEach(async () => {
-  await serverDB.delete(users);
-});
+afterEach(cleanFixtures);
 
 describe('ResourceTransferRequestModel', () => {
   describe('create', () => {

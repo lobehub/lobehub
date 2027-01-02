@@ -4,9 +4,6 @@ import { Github } from '@lobehub/icons';
 import {
   Button,
   confirmModal,
-  createStaticStyles,
-  cssVar,
-  cx,
   DropdownMenu,
   type DropdownMenuProps,
   Flexbox,
@@ -15,6 +12,8 @@ import {
   toast,
   Tooltip,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import { EyeOffIcon, GlobeIcon, MoreHorizontalIcon, Trash2Icon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
@@ -25,7 +24,7 @@ import UserAvatar from '@/components/UserAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { useDensity } from '@/styles/density';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { describeError } from './errorMessage';
 import { repositoryPath } from './repository';
@@ -33,92 +32,80 @@ import { useCanEditEnvironment } from './useCanEditEnvironment';
 import { useConfirmRemoveEnvironment } from './useConfirmRemoveEnvironment';
 import { type SandboxEnvironment, useEnvironmentActions } from './useEnvironmentData';
 
-const styles = createStaticStyles(({ css }) => ({
+const styles = stylex.create({
   /**
    * The counts. They shrink last: a long repository path gives way first
    * (its shrink weight is far higher), but with the panel open the list is a
    * third of the frame and even the facts alone can outrun it, so they
    * truncate rather than run under the avatar and the menu.
    */
-  facts: css`
-    overflow: hidden;
-    flex: 0 1 auto;
-
-    min-width: 0;
-
-    font-size: ${cssVar.fontSizeSM};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  iconTile: css`
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-
-    width: 48px;
-    height: 48px;
-    border-radius: 12px;
-
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorFillTertiary};
-  `,
+  facts: {
+    overflow: 'hidden',
+    flexGrow: '0',
+    flexShrink: '1',
+    flexBasis: 'auto',
+    minWidth: '0',
+    fontSize: cssVar.fontSizeSM,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  iconTile: {
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '48px',
+    height: '48px',
+    borderRadius: '12px',
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
   /** Compact density: 36px tile in a 52px row (6px padding, 20px + 2 + 18px text). */
-  iconTileCompact: css`
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
-  `,
-  metaDivider: css`
-    flex: none;
-    width: 1px;
-    height: 10px;
-    background: ${cssVar.colorBorderSecondary};
-  `,
-  repository: css`
-    overflow: hidden;
-    flex: 0 1000 auto;
-
-    min-width: 0;
-
-    font-size: ${cssVar.fontSizeSM};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  row: css`
-    cursor: pointer;
-
-    padding-block: ${densityVars.contentGap};
-    padding-inline: ${densityVars.contentGap};
-    border-radius: ${cssVar.borderRadius};
-
-    transition: background 0.15s ease;
-
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimary};
-      outline-offset: -1px;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      transition: none;
-    }
-  `,
-  rowActive: css`
-    background: ${cssVar.colorFillSecondary};
-
-    &:hover {
-      background: ${cssVar.colorFillSecondary};
-    }
-  `,
-  rowCompact: css`
-    padding-block: 6px;
-  `,
-}));
+  iconTileCompact: {
+    width: '36px',
+    height: '36px',
+    borderRadius: '10px',
+  },
+  metaDivider: {
+    flex: 'none',
+    width: '1px',
+    height: '10px',
+    backgroundColor: cssVar.colorBorderSecondary,
+    backgroundImage: 'none',
+  },
+  repository: {
+    overflow: 'hidden',
+    flexGrow: '0',
+    flexShrink: '1000',
+    flexBasis: 'auto',
+    minWidth: '0',
+    fontSize: cssVar.fontSizeSM,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  row: {
+    cursor: 'pointer',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderRadius: cssVar.borderRadius,
+    transition: {
+      'default': 'background 0.15s ease',
+      '@media (prefers-reduced-motion: reduce)': 'none',
+    },
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+    outline: { 'default': null, ':focus-visible': `2px solid ${cssVar.colorPrimary}` },
+    outlineOffset: { 'default': null, ':focus-visible': '-1px' },
+  },
+  rowActive: {
+    backgroundColor: { 'default': cssVar.colorFillSecondary, ':hover': cssVar.colorFillSecondary },
+    backgroundImage: 'none',
+  },
+  rowCompact: {
+    paddingBlock: '6px',
+  },
+});
 
 interface EnvironmentItemProps {
   environment: SandboxEnvironment;
@@ -240,10 +227,13 @@ const EnvironmentItem = memo<EnvironmentItemProps>((props) => {
     <Flexbox
       horizontal
       align={'center'}
-      className={cx(styles.row, compact && styles.rowCompact, selected && styles.rowActive)}
       gap={tokens.sectionGap}
       role={'button'}
       tabIndex={0}
+      className={
+        stylex.props(styles.row, compact && styles.rowCompact, selected && styles.rowActive)
+          .className
+      }
       onClick={onSelect}
       onKeyDown={(event) => {
         // Mirror native button keyboard semantics for the div-as-button row —
@@ -255,7 +245,7 @@ const EnvironmentItem = memo<EnvironmentItemProps>((props) => {
         }
       }}
     >
-      <div className={cx(styles.iconTile, compact && styles.iconTileCompact)}>
+      <div {...stylex.props(styles.iconTile, compact && styles.iconTileCompact)}>
         <Github size={ICON_SIZE.xl} />
       </div>
 
@@ -307,13 +297,13 @@ const EnvironmentItem = memo<EnvironmentItemProps>((props) => {
                 that can afford to. */}
           {repository && (
             <>
-              <Text className={styles.repository} type={'secondary'}>
+              <Text className={stylex.props(styles.repository).className} type={'secondary'}>
                 {repository}
               </Text>
-              <span className={styles.metaDivider} />
+              <span {...stylex.props(styles.metaDivider)} />
             </>
           )}
-          <Text className={styles.facts} type={'secondary'}>
+          <Text className={stylex.props(styles.facts).className} type={'secondary'}>
             {t('environments.meta.createdAt', {
               time: dayjs(environment.createdAt).fromNow(),
             })}

@@ -6,6 +6,7 @@
 import { detectFormat, parseDataset } from '@lobechat/eval-dataset-parser';
 import { isFileParseBudgetError, loadFile, UnsupportedFileTypeError } from '@lobechat/file-loaders';
 import { preflightXlsxZip } from '@lobechat/file-loaders/src/xlsxBudget';
+import { stripNullBytes } from '@lobechat/utils/sanitizeNullBytes';
 
 import { ChunkingLoader } from '@/libs/document-loaders';
 
@@ -78,7 +79,9 @@ if (!process.send) throw new Error('fileParseWorker requires an IPC channel');
 process.once('message', async (job: FileParseJob) => {
   let message: FileParseWorkerMessage;
   try {
-    message = { type: 'result', value: await runJob(job) };
+    // PostgreSQL stores no NUL, and files have them where nobody looks: many scanners end the
+    // properties of a PDF with one. Without this such a file could never be saved.
+    message = { type: 'result', value: stripNullBytes(await runJob(job)) };
   } catch (error) {
     message = { error: serializeError(error), type: 'error' };
   }

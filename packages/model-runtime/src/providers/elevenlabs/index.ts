@@ -2,9 +2,15 @@ import { AgentRuntimeErrorType } from '@lobechat/types';
 import { ModelProvider } from 'model-bank';
 
 import type { LobeRuntimeAI } from '../../core/BaseAI';
-import type { TextToSpeechOptions, TextToSpeechPayload } from '../../types/tts';
+import type {
+  CloneVoiceOptions,
+  CloneVoicePayload,
+  TextToSpeechOptions,
+  TextToSpeechPayload,
+} from '../../types/tts';
 import { AgentRuntimeError } from '../../utils/createError';
 import type { ModelIdMappingOptions } from '../../utils/modelIdMapping';
+import { cloneElevenLabsVoice } from './cloneVoice';
 import { createElevenLabsSpeech, normalizeElevenLabsBaseURL } from './createSpeech';
 
 export interface LobeElevenLabsAIParams extends ModelIdMappingOptions {
@@ -32,6 +38,15 @@ export class LobeElevenLabsAI implements LobeRuntimeAI {
     this.baseURL = normalizeElevenLabsBaseURL(baseURL);
     this.id = id || ModelProvider.ElevenLabs;
     this.modelIdMapping = modelIdMapping;
+  }
+
+  cloneVoice(payload: CloneVoicePayload, options?: CloneVoiceOptions) {
+    return cloneElevenLabsVoice(payload, {
+      ...options,
+      apiKey: this.apiKey,
+      baseURL: this.baseURL,
+      provider: this.id,
+    });
   }
 
   textToSpeech(payload: TextToSpeechPayload, options?: TextToSpeechOptions) {

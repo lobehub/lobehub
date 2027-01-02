@@ -62,9 +62,10 @@ export const libraryCardStyles = stylex.create({
     lineHeight: '20px',
     color: cssVar.colorTextSecondary,
   },
+  // Four columns at most: a column is never narrower than a quarter of the row.
   grid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+    gridTemplateColumns: `repeat(auto-fill, minmax(max(min(240px, 100%), calc((100% - 3 * ${densityTokens['--lobe-density-section-gap']}) / 4)), 1fr))`,
     gap: densityTokens['--lobe-density-section-gap'],
   },
   name: {

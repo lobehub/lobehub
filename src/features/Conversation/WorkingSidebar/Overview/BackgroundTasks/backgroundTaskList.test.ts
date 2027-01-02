@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import {
   collectBackgroundTasks,
   findLiveOperation,
-  FINISHED_TASKS_PREVIEW,
   groupBackgroundTasks,
   locateToolCall,
   outputDirectoryOf,
@@ -131,25 +130,19 @@ describe('groupBackgroundTasks', () => {
   const items = collectBackgroundTasks(
     [
       toolMessage('run', task({ taskId: 'run' })),
-      ...Array.from({ length: FINISHED_TASKS_PREVIEW + 2 }, (_, i) =>
-        toolMessage(`done-${i}`, task({ endedAt: 1000 + i, status: 'completed', taskId: `d${i}` })),
-      ),
+      toolMessage('ok', task({ endedAt: 1000, status: 'completed', taskId: 'ok' })),
+      toolMessage('bad', task({ endedAt: 1001, status: 'failed', taskId: 'bad' })),
+      toolMessage('halt', task({ endedAt: 1002, status: 'stopped', taskId: 'halt' })),
     ],
     isLive,
   );
 
-  it('shows every running task and the most recent finished ones', () => {
-    const groups = groupBackgroundTasks(items, false);
-    expect(groups.running.map((item) => item.task.taskId)).toEqual(['run']);
-    expect(groups.finished).toHaveLength(FINISHED_TASKS_PREVIEW);
-    expect(groups.finished[0].task.taskId).toBe(`d${FINISHED_TASKS_PREVIEW + 1}`);
-    expect(groups.hiddenCount).toBe(2);
-  });
-
-  it('shows all finished tasks on request', () => {
-    const groups = groupBackgroundTasks(items, true);
-    expect(groups.finished).toHaveLength(FINISHED_TASKS_PREVIEW + 2);
-    expect(groups.hiddenCount).toBe(0);
+  it('keeps failed tasks in view and folds the ones that ended as asked', () => {
+    const groups = groupBackgroundTasks(items);
+    const ids = (list: typeof items) => list.map((item) => item.task.taskId).sort();
+    expect(ids(groups.running)).toEqual(['run']);
+    expect(ids(groups.attention)).toEqual(['bad']);
+    expect(ids(groups.settled)).toEqual(['halt', 'ok']);
   });
 });
 

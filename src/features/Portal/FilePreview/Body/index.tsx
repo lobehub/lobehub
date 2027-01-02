@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
-import Loading from '@/components/Loading/CircleLoading';
 import FileNotFound from '@/features/FileNotFound';
 import FileViewer from '@/features/FileViewer';
+import FileLoading from '@/features/FileViewer/FileLoading';
 import ImageEditTools from '@/features/FileViewer/ImageEditTools';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 import { useChatStore } from '@/store/chat';
@@ -26,6 +26,7 @@ const getDefaultTab = (chunkText?: string) =>
 
 const FilePreview = () => {
   const previewFileId = useChatStore(chatPortalSelectors.previewFileId);
+  const previewFileName = useChatStore(chatPortalSelectors.previewFileName);
   const chunkText = useChatStore(chatPortalSelectors.chunkText);
   const activeTopicId = useChatStore((s) => s.activeTopicId);
   const { t } = useTranslation('portal');
@@ -33,13 +34,21 @@ const FilePreview = () => {
   const topicKey = activeTopicId ?? NO_TOPIC_KEY;
   const [tabByTopic, setTabByTopic] = useState<Record<string, FilePreviewTab>>({});
   const tab = tabByTopic[topicKey] ?? getDefaultTab(chunkText);
-  const { data, Editor, error, fromSource, isLoading, mutate } = usePreviewFileItem();
+  const { data, Editor, error, fromSource, isLoading, Loading, mutate } = usePreviewFileItem();
 
   useEffect(() => {
     setTabByTopic((prev) => ({ ...prev, [topicKey]: getDefaultTab(chunkText) }));
   }, [chunkText, previewFileId, topicKey]);
 
-  if (isLoading) return <Loading />;
+  if (isLoading)
+    return Loading ? (
+      <Loading />
+    ) : (
+      // The insets of the viewer below, so the drawing stays put when it takes over.
+      <Flexbox height={'100%'} paddingBlock={'8px 12px'} paddingInline={4}>
+        <FileLoading fileName={data?.name ?? previewFileName} fileType={data?.fileType} />
+      </Flexbox>
+    );
   // The backend answers a deleted / access-revoked file with 404 (and a
   // resolved-nothing on some list paths) — both are terminal, not retryable.
   // Other failures offer Reload.

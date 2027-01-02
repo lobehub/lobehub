@@ -134,9 +134,10 @@ const formatCursor = (message: any) =>
 
 /**
  * One page of a mail list, whether it came from `list` or `search`: the same
- * columns, the same next-page hint, so the two commands stay interchangeable.
+ * columns, with the next-page flag accepted by the calling command.
  */
 const printMessagePage = (
+  flag: '--before' | '--cursor',
   messages: any[],
   limit: number,
   nextCursor?: string,
@@ -157,10 +158,10 @@ const printMessagePage = (
   printTable(rows, ['ID', '', 'FROM', 'SUBJECT', 'RECEIVED']);
 
   if (nextCursor) {
-    console.log(`\nNext page: ${pc.dim(`--cursor ${nextCursor}`)}`);
+    console.log(`\nNext page: ${pc.dim(`${flag} ${nextCursor}`)}`);
   } else if (messages.length === limit) {
     // A host that predates `nextCursor` still pages: the last row is the keyset.
-    console.log(`\nNext page: ${pc.dim(`--cursor ${formatCursor(messages.at(-1))}`)}`);
+    console.log(`\nNext page: ${pc.dim(`${flag} ${formatCursor(messages.at(-1))}`)}`);
   }
 };
 
@@ -599,6 +600,7 @@ const registerEmailSubcommands = (email: Command) => {
         }
 
         printMessagePage(
+          '--before',
           messages,
           limit,
           undefined,
@@ -683,6 +685,7 @@ const registerEmailSubcommands = (email: Command) => {
         }
 
         printMessagePage(
+          '--cursor',
           page?.messages ?? [],
           limit,
           page?.nextCursor ? formatCursor(page.nextCursor) : undefined,

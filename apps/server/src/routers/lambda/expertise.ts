@@ -421,10 +421,10 @@ export const expertiseRouter = router({
       ctx.expertiseRuleRepository.mergeRules(input.fromId, input.intoId),
     ),
 
-  /** Puts an archived rule back into practice. */
+  /** Puts an archived rule back into practice, taking it out of the rule it was merged into. */
   restoreLesson: expertiseWriteProcedure
     .input(z.object({ lessonId: z.string() }))
-    .mutation(async ({ ctx, input }) => ctx.expertiseModel.restoreLesson(input.lessonId)),
+    .mutation(async ({ ctx, input }) => ctx.expertiseRuleRepository.restoreRule(input.lessonId)),
 
   /** A group the reviewer opens by hand; it mounts on them, so every acceptance can add to it. */
   createRuleGroup: expertiseWriteProcedure

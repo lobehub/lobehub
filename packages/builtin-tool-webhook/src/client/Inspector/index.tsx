@@ -1,10 +1,8 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspector, BuiltinInspectorProps } from '@lobechat/types';
-import { cssVar, cx, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
-
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
 
 import {
   type CreateWebhookArgs,
@@ -54,26 +52,13 @@ const WebhookInspector = ({
         : undefined;
 
   return (
-    <div className={cx(inspectorTextStyles.root, pending && shinyTextStyles.shinyText)}>
-      <span>{title}</span>
-      {subject && <span className={highlightTextStyles.primary}>{subject}</span>}
-      {typeof count === 'number' && !failed && (
-        <Text
-          code
-          as={'span'}
-          color={cssVar.colorTextSecondary}
-          fontSize={12}
-          style={{ marginInlineStart: 6 }}
-        >
-          {count}
-        </Text>
-      )}
-      {failed && (
-        <Text as={'span'} color={cssVar.colorError} fontSize={12} style={{ marginInlineStart: 6 }}>
-          {t('builtins.builtin-webhook.inspector.failed')}
-        </Text>
-      )}
-    </div>
+    <InspectorRow
+      active={pending}
+      error={failed && t('builtins.builtin-webhook.inspector.failed')}
+      meta={typeof count === 'number' && !failed && t('builtins.inspector.items', { count })}
+      subject={subject}
+      title={title}
+    />
   );
 };
 

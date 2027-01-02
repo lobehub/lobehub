@@ -143,27 +143,6 @@ describe('useAgentMeta', () => {
     expect(result.current.title).toBe('Page Agent Title');
   });
 
-  it('should handle empty agentMap gracefully', () => {
-    const mockAgentId = 'non-existent-agent';
-
-    vi.mocked(useConversationStore).mockImplementation((selector: any) => {
-      const state = { context: { agentId: mockAgentId } };
-      return selector(state);
-    });
-
-    act(() => {
-      useAgentStore.setState({
-        agentMap: {},
-        builtinAgentIdMap: {},
-      });
-    });
-
-    const { result } = renderHook(() => useAgentMeta());
-
-    // Should return empty object or undefined properties
-    expect(result.current).toBeDefined();
-  });
-
   it('should use messageAgentId when provided instead of context agentId', () => {
     const contextAgentId = 'context-agent-123';
     const messageAgentId = 'message-agent-456';

@@ -3,12 +3,18 @@ import type { BuiltinToolContext, ToolAfterCallContext } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
+  createDocument,
+  explainMissingDocument,
+  readDocument,
   invalidateSpy,
   getDocumentStoreStateSpy,
   listRevokedDocumentReads,
   readKnowledge,
   semanticSearchForChat,
 } = vi.hoisted(() => ({
+  createDocument: vi.fn(),
+  explainMissingDocument: vi.fn(),
+  readDocument: vi.fn(),
   listRevokedDocumentReads: vi.fn(),
   readKnowledge: vi.fn(),
   semanticSearchForChat: vi.fn(),
@@ -23,7 +29,12 @@ vi.mock('@/store/document', () => ({
   getDocumentStoreState: getDocumentStoreStateSpy,
 }));
 vi.mock('@/services/agentDocument', () => ({
-  agentDocumentService: { listRevokedDocumentReads, readDocument: async () => undefined },
+  agentDocumentService: {
+    createDocument,
+    explainMissingDocument,
+    listRevokedDocumentReads,
+    readDocument,
+  },
 }));
 vi.mock('@/services/rag', () => ({ ragService: { semanticSearchForChat } }));
 vi.mock('@/services/work', () => ({ workService: {} }));
@@ -151,5 +162,69 @@ describe('agentDocumentsExecutor reading from the other knowledge bases', () => 
       knowledgeIds: ['kb_2'],
       query: 'churn',
     });
+  });
+});
+
+describe('agentDocumentsExecutor with a wrong reference', () => {
+  const invoke = async (apiName: string, params: object) => {
+    const { agentDocumentsExecutor } = await import('./lobe-agent-documents');
+    return agentDocumentsExecutor.invoke(apiName, params, {
+      agentId: 'agent-1',
+      messageId: 'msg_1',
+    } as BuiltinToolContext);
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    invalidateSpy.mockResolvedValue(undefined);
+  });
+
+  it('reads the only document a miscopied id can mean', async () => {
+    const id = '7f2b6c1e-0a3d-4e5f-8a9b-1c2d3e4f5a6b';
+    readDocument.mockImplementation(async (params: { id: string }) =>
+      params.id === id ? { content: 'body', documentId: 'docs_1', id, title: 'Plan' } : undefined,
+    );
+    explainMissingDocument.mockResolvedValue({
+      documents: [{ id, title: 'Plan' }],
+      kind: 'similar',
+    });
+
+    const requestedId = id.replace('1c2d', '1c2');
+    expect(await invoke(AgentDocumentsApiName.readDocument, { id: requestedId })).toMatchObject({
+      content: expect.stringContaining('body'),
+      state: { id, requestedId },
+      success: true,
+    });
+    expect(explainMissingDocument).toHaveBeenCalledWith({ agentId: 'agent-1', id: requestedId });
+  });
+
+  it('still refuses when the server cannot explain the reference', async () => {
+    readDocument.mockResolvedValue(undefined);
+    explainMissingDocument.mockRejectedValue(new Error('No procedure found'));
+
+    const result = await invoke(AgentDocumentsApiName.readDocument, {
+      id: '11111111-2222-3333-4444-555555555555',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('says that a document without its parent was saved at the root', async () => {
+    createDocument.mockResolvedValue({
+      documentId: 'docs_1',
+      id: 'doc-1',
+      parentProblem: 'Parent not found: docs_gone.',
+      title: 'Plan',
+    });
+
+    const result = await invoke(AgentDocumentsApiName.createDocument, {
+      content: 'body',
+      parentId: 'docs_gone',
+      title: 'Plan',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('Parent not found: docs_gone.');
+    expect(result.content).toContain('moveDocuments');
   });
 });

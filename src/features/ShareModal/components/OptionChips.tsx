@@ -1,85 +1,75 @@
-import { createStaticStyles, cx, type DropdownItem, DropdownMenu, Icon } from '@lobehub/ui';
+import { type DropdownItem, DropdownMenu, Icon } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, ChevronDownIcon, PlusIcon } from 'lucide-react';
 
 import { ICON_SIZE } from '@/const/iconSize';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  chip: css`
-    cursor: pointer;
+const styles = stylex.create({
+  chip: {
+    cursor: 'pointer',
 
-    display: inline-flex;
-    flex: none;
-    gap: 6px;
-    align-items: center;
+    display: 'inline-flex',
+    flex: 'none',
+    gap: '6px',
+    alignItems: 'center',
 
-    height: 30px;
-    padding-inline: ${densityVars.contentGap};
-    border: 1px dashed ${cssVar.colorBorder};
-    border-radius: 15px;
+    height: '30px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderWidth: '1px',
+    borderStyle: 'dashed',
+    borderColor: { 'default': cssVar.colorBorder, ':hover': cssVar.colorTextQuaternary },
+    borderRadius: '15px',
 
-    font-size: 13px;
-    color: ${cssVar.colorTextSecondary};
+    fontSize: '13px',
+    color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
 
-    background: transparent;
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
 
-    transition:
-      background 150ms ${cssVar.motionEaseOut},
-      color 150ms ${cssVar.motionEaseOut},
-      border-color 150ms ${cssVar.motionEaseOut};
+    transition: `background 150ms ${cssVar.motionEaseOut}, color 150ms ${cssVar.motionEaseOut}, border-color 150ms ${cssVar.motionEaseOut}`,
 
-    &:hover {
-      border-color: ${cssVar.colorTextQuaternary};
-      color: ${cssVar.colorText};
-    }
+    outline: { 'default': null, ':focus-visible': `2px solid ${cssVar.colorPrimaryBorder}` },
+    outlineOffset: { 'default': null, ':focus-visible': '1px' },
+  },
+  chipActive: {
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: { 'default': cssVar.colorText, ':hover': cssVar.colorText },
+    color: { 'default': cssVar.colorBgContainer, ':hover': cssVar.colorBgContainer },
+    opacity: { 'default': null, ':hover': 0.88 },
+    backgroundColor: cssVar.colorText,
+    backgroundImage: 'none',
+  },
+  select: {
+    cursor: 'pointer',
 
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimaryBorder};
-      outline-offset: 1px;
-    }
-  `,
-  chipActive: css`
-    border: 1px solid ${cssVar.colorText};
-    color: ${cssVar.colorBgContainer};
-    background: ${cssVar.colorText};
+    display: 'inline-flex',
+    flex: 'none',
+    gap: '6px',
+    alignItems: 'center',
 
-    &:hover {
-      border-color: ${cssVar.colorText};
-      color: ${cssVar.colorBgContainer};
-      opacity: 0.88;
-    }
-  `,
-  select: css`
-    cursor: pointer;
+    height: '30px',
+    paddingInline: '10px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorder,
+    borderRadius: cssVar.borderRadius,
 
-    display: inline-flex;
-    flex: none;
-    gap: 6px;
-    align-items: center;
+    fontSize: '13px',
+    color: cssVar.colorText,
 
-    height: 30px;
-    padding-inline: 10px;
-    border: 1px solid ${cssVar.colorBorder};
-    border-radius: ${cssVar.borderRadius};
+    backgroundColor: { 'default': cssVar.colorBgContainer, ':hover': cssVar.colorFillQuaternary },
+    backgroundImage: 'none',
 
-    font-size: 13px;
-    color: ${cssVar.colorText};
-
-    background: ${cssVar.colorBgContainer};
-
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimaryBorder};
-      outline-offset: 1px;
-    }
-  `,
-  selectLabel: css`
-    color: ${cssVar.colorTextDescription};
-  `,
-}));
+    outline: { 'default': null, ':focus-visible': `2px solid ${cssVar.colorPrimaryBorder}` },
+    outlineOffset: { 'default': null, ':focus-visible': '1px' },
+  },
+  selectLabel: {
+    color: cssVar.colorTextDescription,
+  },
+});
 
 interface ToggleChipProps {
   checked: boolean;
@@ -90,8 +80,8 @@ interface ToggleChipProps {
 export const ToggleChip = ({ checked, label, onChange }: ToggleChipProps) => (
   <button
     aria-pressed={checked}
-    className={cx(styles.chip, checked && styles.chipActive)}
     type={'button'}
+    {...stylex.props(styles.chip, checked && styles.chipActive)}
     onClick={() => onChange(!checked)}
   >
     <Icon icon={checked ? CheckIcon : PlusIcon} />
@@ -128,8 +118,8 @@ export const SelectChip = <T extends string>({
 
   return (
     <DropdownMenu items={items} placement={'bottomLeft'}>
-      <button className={styles.select} type={'button'}>
-        <span className={styles.selectLabel}>{label}</span>
+      <button type={'button'} {...stylex.props(styles.select)}>
+        <span {...stylex.props(styles.selectLabel)}>{label}</span>
         {current?.label}
         <Icon icon={ChevronDownIcon} style={{ opacity: 0.5 }} />
       </button>

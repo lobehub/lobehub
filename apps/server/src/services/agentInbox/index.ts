@@ -10,6 +10,7 @@ import {
   setAgentInboxWebhook,
 } from '@/business/server/agentInboxWebhook';
 import { agentOperations, agents } from '@/database/schemas';
+import { legacyOperation } from '@/database/utils/operationSource';
 import { createAgentNotifyRouter } from '@/server/routers/lambda/agentNotify';
 import { HETERO_OPERATION_SILENCE_MS } from '@/server/services/agentRuntime/operationLease';
 import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
@@ -129,6 +130,7 @@ export class AgentInboxService {
         and(
           eq(agentOperations.agentId, this.agentId),
           eq(agentOperations.status, 'running'),
+          legacyOperation(),
           isNotNull(sql`${agentOperations.metadata} -> ${EXTERNAL_INBOX_METADATA_KEY}::text`),
         ),
       )
@@ -205,6 +207,7 @@ export class AgentInboxService {
               fresh.map((run) => run.id),
             ),
             eq(agentOperations.status, 'running'),
+            legacyOperation(),
           ),
         )
         .returning({ id: agentOperations.id, userId: agentOperations.userId });
@@ -233,7 +236,13 @@ export class AgentInboxService {
     const [operation] = await this.db
       .select()
       .from(agentOperations)
-      .where(and(eq(agentOperations.id, runId), eq(agentOperations.agentId, this.agentId)))
+      .where(
+        and(
+          legacyOperation(),
+          eq(agentOperations.id, runId),
+          eq(agentOperations.agentId, this.agentId),
+        ),
+      )
       .limit(1);
     const entry = operation && inboxEntry(operation.metadata);
     if (!operation || !entry || !operation.topicId) {
@@ -276,7 +285,13 @@ export class AgentInboxService {
         ...(entry.state === 'pending' && { metadata: takenPatch(now.toISOString()) }),
         updatedAt: now,
       })
-      .where(and(eq(agentOperations.id, operation.id), eq(agentOperations.status, 'running')));
+      .where(
+        and(
+          legacyOperation(),
+          eq(agentOperations.id, operation.id),
+          eq(agentOperations.status, 'running'),
+        ),
+      );
     await this.markWorking(operation);
     return { expiresAt: new Date(now.getTime() + HETERO_OPERATION_SILENCE_MS).toISOString() };
   };

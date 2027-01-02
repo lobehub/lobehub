@@ -146,6 +146,28 @@ describe('LibraryExecutionRuntime', () => {
       }
     });
 
+    it('preserves the raw reference as requestedId when normalizing a knowledge-base read', async () => {
+      knowledge.readKnowledge.mockResolvedValue({
+        content: '<file/>',
+        state: { files: [{ fileId: 'docs_team', filename: 'Handbook' }] },
+        success: true,
+      });
+
+      const result = await runtime.readDocument({ id: 'docs_team,' }, context);
+
+      expect(knowledge.readKnowledge).toHaveBeenCalledWith({
+        fileIds: ['docs_team'],
+        limit: undefined,
+        offset: undefined,
+      });
+      expect(result.state).toEqual({
+        id: 'docs_team',
+        requestedId: 'docs_team,',
+        source: 'library',
+        title: 'Handbook',
+      });
+    });
+
     it('reports an unreadable file as a failure, not as an empty document', async () => {
       knowledge.readKnowledge.mockResolvedValue({
         content: '<file error/>',
@@ -310,7 +332,10 @@ describe('LibraryExecutionRuntime', () => {
       await runtime.readDocument({ id: 'docs_deleted' }, context),
       await runtime.replaceDocumentContent({ content: 'x', id: 'docs_deleted' }, context),
     ])
-      expect(result).toEqual({ content: 'Document not found: docs_deleted', success: false });
+      expect(result).toMatchObject({
+        content: expect.stringContaining('Document not found: docs_deleted.'),
+        success: false,
+      });
     expect(knowledge.readKnowledge).not.toHaveBeenCalled();
     expect(knowledge.updateDocument).not.toHaveBeenCalled();
   });

@@ -1,6 +1,8 @@
 'use client';
 
-import { Block, ContextMenuTrigger, createStaticStyles, cssVar, Flexbox, Text } from '@lobehub/ui';
+import { Block, ContextMenuTrigger, Flexbox, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import type { KeyboardEvent } from 'react';
 import { memo } from 'react';
 
@@ -16,39 +18,44 @@ import { goalItemPath } from './goalItemPath';
 import GoalPrivateMark from './GoalPrivateMark';
 import { GoalProgress } from './GoalProgress';
 import GoalStatusGlyph from './GoalStatusGlyph';
+import { goalListRowMarker } from './markers.stylex';
 import type { GoalItemProps } from './types';
 import { useGoalItemMenu } from './useGoalMenuItems';
 
-const styles = createStaticStyles(({ css }) => ({
-  row: css`
-    min-width: 0;
-    border-radius: 0;
+/* A phone row wraps: the title takes the first line, agent / progress / menu
+   the second. Same breakpoint as GoalProgress. */
+const PHONE = '@media (width <= 767px)';
+const HOVERED = ':is(:hover, [data-popup-open])';
 
-    & + & {
-      border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-    }
-
-    &:hover,
-    &[data-popup-open] {
-      background: ${cssVar.colorFillQuaternary};
-    }
-
-    /* A phone row wraps: the title takes the first line, agent / progress / menu
-       the second. Same breakpoint as GoalProgress. */
-    @media (width <= 767px) {
-      flex-wrap: wrap;
-      row-gap: 6px;
-    }
-  `,
-  title: css`
-    flex: 1;
-    min-width: 0;
-
-    @media (width <= 767px) {
-      flex-basis: 100%;
-    }
-  `,
-}));
+const styles = stylex.create({
+  row: {
+    minWidth: 0,
+    borderRadius: 0,
+    // A row after another one draws the divider above itself (`& + &`); rows
+    // are the only, contiguous children of the list.
+    borderBlockStartWidth: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', goalListRowMarker)]: '1px',
+    },
+    borderBlockStartStyle: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', goalListRowMarker)]: 'solid',
+    },
+    borderBlockStartColor: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', goalListRowMarker)]: cssVar.colorBorderSecondary,
+    },
+    backgroundColor: { default: null, [HOVERED]: cssVar.colorFillQuaternary },
+    backgroundImage: { default: null, [HOVERED]: 'none' },
+    flexWrap: { default: null, [PHONE]: 'wrap' },
+    rowGap: { default: null, [PHONE]: '6px' },
+  },
+  title: {
+    flex: '1',
+    minWidth: 0,
+    flexBasis: { default: null, [PHONE]: '100%' },
+  },
+});
 
 export const GoalListItem = memo<GoalItemProps>(({ globalScopeId, goal: item, projectId }) => {
   const density = useInterfaceDensity();
@@ -82,7 +89,7 @@ export const GoalListItem = memo<GoalItemProps>(({ globalScopeId, goal: item, pr
         clickable
         horizontal
         align={'center'}
-        className={styles.row}
+        className={stylex.props(styles.row, goalListRowMarker).className}
         gap={12}
         justify={'space-between'}
         paddingBlock={(listRowHeight - 28) / 2}
@@ -93,7 +100,7 @@ export const GoalListItem = memo<GoalItemProps>(({ globalScopeId, goal: item, pr
         onClick={handleClick}
         onKeyDown={handleKeyDown}
       >
-        <Flexbox className={styles.title} gap={4}>
+        <Flexbox className={stylex.props(styles.title).className} gap={4}>
           <Flexbox horizontal align={'center'} gap={7}>
             <GoalStatusGlyph size={ICON_SIZE.sm} status={goal.status} />
             <Text ellipsis fontSize={density === 'compact' ? 14 : 15} weight={600}>

@@ -59,7 +59,7 @@ export default class BrowserWindowsCtr extends ControllerModule {
       return { success: true };
     } catch (error) {
       console.error('[BrowserWindowsCtr] Failed to open settings:', error);
-      return { error: error.message, success: false };
+      return { error: (error as Error).message, success: false };
     }
   }
 
@@ -133,6 +133,7 @@ export default class BrowserWindowsCtr extends ControllerModule {
   setWindowMinimumSize(params: WindowMinimumSizeParams) {
     this.withSenderIdentifier((identifier) => {
       const currentSize = this.app.browserManager.getWindowSize(identifier);
+      if (!currentSize) return;
       const nextWindowSize = {
         ...currentSize,
       };
@@ -184,7 +185,7 @@ export default class BrowserWindowsCtr extends ControllerModule {
     } catch (error) {
       console.error('[BrowserWindowsCtr] Error while processing route interception:', error);
       return {
-        error: error.message,
+        error: (error as Error).message,
         intercepted: false,
         path,
         source,
@@ -231,7 +232,7 @@ export default class BrowserWindowsCtr extends ControllerModule {
     } catch (error) {
       console.error('[BrowserWindowsCtr] Failed to create multi-instance window:', error);
       return {
-        error: error.message,
+        error: (error as Error).message,
         success: false,
       };
     }
@@ -251,7 +252,7 @@ export default class BrowserWindowsCtr extends ControllerModule {
     } catch (error) {
       console.error('[BrowserWindowsCtr] Failed to get windows by template:', error);
       return {
-        error: error.message,
+        error: (error as Error).message,
         success: false,
       };
     }
@@ -268,7 +269,7 @@ export default class BrowserWindowsCtr extends ControllerModule {
     } catch (error) {
       console.error('[BrowserWindowsCtr] Failed to close windows by template:', error);
       return {
-        error: error.message,
+        error: (error as Error).message,
         success: false,
       };
     }

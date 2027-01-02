@@ -30,13 +30,10 @@ interface ClientRun {
 export const deferClientSkillsTool = async <Run extends ClientRun>(
   run: Run,
   {
-    agentId,
     disableTools,
     messages,
     resumed,
   }: {
-    /** The agent whose profile the context build reads skills from. */
-    agentId?: string;
     disableTools?: boolean;
     messages: UIChatMessage[];
     /** The run continues an existing state instead of starting one. */
@@ -56,7 +53,7 @@ export const deferClientSkillsTool = async <Run extends ClientRun>(
     // The skill list is only looked up for a run that could defer at all.
     if (!canDeferSkillsTool({ chatConfig, hasSkills: false, messages })) return run;
 
-    const hasSkills = await resolveClientRunHasSkills({ agentConfig, agentId, messages });
+    const hasSkills = await resolveClientRunHasSkills({ agentConfig, messages });
     if (!canDeferSkillsTool({ chatConfig, hasSkills, messages })) return run;
   }
 

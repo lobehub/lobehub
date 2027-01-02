@@ -1,7 +1,8 @@
 'use client';
 
 import { getGoalOriginalInput } from '@lobechat/utils/goalOriginalInput';
-import { Button, createStaticStyles, Flexbox, Tag, Text, toast } from '@lobehub/ui';
+import { Button, Flexbox, Tag, Text, toast } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { ArchiveIcon, ArchiveRestoreIcon, PauseIcon, PlayIcon } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,6 +15,7 @@ import AgentBreadcrumb from '@/features/AgentBreadcrumb';
 import { useAgentRoutePath } from '@/features/AgentBreadcrumb/useAgentRoutePath';
 import { FavoriteButton, useCurrentFavoritePath } from '@/features/Favorites';
 import NavHeader from '@/features/NavHeader';
+import { useFoldNavPanelBesidePortal } from '@/features/NavPanel/hooks/useFoldNavPanelBesidePortal';
 import { PortalContent } from '@/features/Portal/router';
 import { usePortalPanelWidth } from '@/features/Portal/usePortalPanelWidth';
 import RightPanel from '@/features/RightPanel';
@@ -25,8 +27,6 @@ import { usePermission } from '@/hooks/usePermission';
 import { useResourceManageable } from '@/hooks/useResourceManageable';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
-import { useGlobalStore } from '@/store/global';
-import { systemStatusSelectors } from '@/store/global/selectors';
 import { goalSelectors, useGoalStore } from '@/store/goal';
 
 import GoalAgentModelConfig from './GoalAgentModelConfig';
@@ -56,11 +56,7 @@ import { useGoalChatPanel } from './useGoalChatPanel';
  * (node → task → topic conversation).
  */
 
-const styles = createStaticStyles(({ css }) => ({
-  header: css`
-    padding-block: 8px 4px;
-  `,
-}));
+const styles = stylex.create({ header: { paddingBlockStart: '8px', paddingBlockEnd: '4px' } });
 
 /** A goal 404s outside its own scope; reading it through another scope tells where it lives. */
 const probeGoalGraph = (client: ScopedLambdaClient, id: string, signal: AbortSignal) =>
@@ -104,6 +100,13 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
   );
   const clearPortalStack = useChatStore((s) => s.clearPortalStack);
 
+  // A goal with a supervision record is bound to it; any other goal opens on
+  // the conversation it was created from.
+  const useFetchGoalSourceTopic = useGoalStore((s) => s.useFetchGoalSourceTopic);
+  const sourceTopicWanted = !!snapshot && !goalManagerConversation(snapshot.goal);
+  const { error: sourceTopicError } = useFetchGoalSourceTopic(goalId, sourceTopicWanted);
+  const sourceTopic = useGoalStore(goalSelectors.goalSourceTopic(goalId));
+
   // While the exploration map runs fullscreen its overlay carries the portal
   // panel; ours unmounts so exactly one PortalContent is alive at a time.
   const [graphFullscreen, setGraphFullscreen] = useState(false);
@@ -113,50 +116,10 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
   // under the 'goal' scope: resizing here never affects the chat surface.
   const { maxWidth, minWidth, updateWidth, width } = usePortalPanelWidth(currentViewType, 'goal');
 
-  /**
-   * Give a drill-down its reading room by folding the app rail, not the goal.
-   *
-   * Opened beside the goal, the Portal used to leave both panes cramped — the
-   * goal's title wrapping to four lines, its task rows truncated to a few
-   * characters. Folding the goal pane itself was tried and is wrong: it hides
-   * the task's own verification state, which is exactly what the reader drilled
-   * in to check. The rail is the one thing on screen that no one is reading.
-   *
-   * `showLeftPanel` is a persisted preference, so this only ever restores what
-   * it collapsed: a user who already works with the rail folded is left alone,
-   * and one who folds or opens it themselves while a drill-down is up keeps
-   * that choice.
-   */
-  const showLeftPanel = useGlobalStore(systemStatusSelectors.showLeftPanel);
-  const toggleLeftPanel = useGlobalStore((s) => s.toggleLeftPanel);
-  const collapsedRailRef = useRef(false);
+  // Give a drill-down its reading room by folding the app rail, not the goal,
+  // without mutating the user's persisted sidebar preference.
+  useFoldNavPanelBesidePortal(showPortal && !graphFullscreen);
   const titleInputRef = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    if (showPortal) {
-      if (showLeftPanel && !collapsedRailRef.current) {
-        collapsedRailRef.current = true;
-        toggleLeftPanel(false);
-      }
-      return;
-    }
-    if (collapsedRailRef.current) {
-      collapsedRailRef.current = false;
-      toggleLeftPanel(true);
-    }
-  }, [showPortal, showLeftPanel, toggleLeftPanel]);
-
-  // Leaving the page with the rail still folded would strand it on every other
-  // surface, so give it back on the way out.
-  useEffect(
-    () => () => {
-      if (collapsedRailRef.current) {
-        collapsedRailRef.current = false;
-        useGlobalStore.getState().toggleLeftPanel(true);
-      }
-    },
-    [],
-  );
 
   // A send-back's hand-off normally lands with the request; when the main Agent
   // cannot take it up, the panel stops waiting and stays where it opened.
@@ -204,6 +167,13 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
     chat.agentId ?? managerConversation?.agentId ?? goal.agentId ?? undefined;
   const panelExpandable = !!supervisingAgentId;
   const chatVisible = chat.open && panelExpandable;
+  // A goal handed to another agent since keeps its conversation with the old
+  // one, so the panel, which talks to the current agent, does not open it.
+  const sourceTopicId =
+    !chat.sourceOpened && sourceTopic?.agentId === supervisingAgentId
+      ? sourceTopic?.topicId
+      : undefined;
+  const sourceTopicLoading = sourceTopic === undefined && !sourceTopicError;
 
   /**
    * One entry, one destination. A goal with a supervision conversation opens that
@@ -320,7 +290,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
           />
           <Flexbox flex={1} style={{ overflowY: 'auto' }}>
             <WideScreenContainer gap={20} paddingBlock={16}>
-              <Flexbox className={styles.header} gap={8}>
+              <Flexbox className={stylex.props(styles.header).className} gap={8}>
                 <GoalDetailTitle
                   creatorUserId={goal.userId}
                   goalId={goal.id}
@@ -478,8 +448,8 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
               onCollapse={() => chat.setOpen(false)}
               onInitialMessageConsumed={chat.consumeInitialMessage}
             />
-          ) : chat.awaitingRecord ? (
-            // The supervision record is on its way: show it loading, not the
+          ) : chat.awaitingRecord || (supervisingAgentId && sourceTopicLoading) ? (
+            // The conversation to open is on its way: show it loading, not the
             // side conversation's empty welcome.
             <Flexbox flex={1} padding={16}>
               <ConversationSkeleton />
@@ -489,10 +459,11 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
               agentId={supervisingAgentId}
               goalId={goalId}
               initialMessage={chat.initialMessage}
-              initialTopicId={chat.topicId}
+              initialTopicId={chat.topicId ?? sourceTopicId}
               key={`${goalId}:${supervisingAgentId}:${chat.request}`}
               onCollapse={() => chat.setOpen(false)}
               onInitialMessageConsumed={chat.consumeInitialMessage}
+              onInitialTopicOpened={chat.markSourceOpened}
             />
           ) : null}
         </RightPanel>

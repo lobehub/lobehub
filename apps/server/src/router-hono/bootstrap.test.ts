@@ -7,7 +7,13 @@ const mocks = vi.hoisted(() => ({
   fileLogger: vi.fn(),
   installFetchDataCache: vi.fn(),
   register: vi.fn(),
+  createGoalNoticeSender: vi.fn((_deps: { getDB: () => Promise<unknown> }) => 'goal-notices'),
+  createTaskNoticeSender: vi.fn((_deps: { getDB: () => Promise<unknown> }) => 'task-notices'),
+  registerDocumentBodySweeper: vi.fn(),
+  registerGoalChangeListener: vi.fn(),
+  registerTaskChangeListener: vi.fn(),
   resume: vi.fn(async () => {}),
+  sweep: vi.fn(async () => {}),
 }));
 
 vi.mock('@/libs/debug-file-logger', () => {
@@ -22,6 +28,24 @@ vi.mock('@/server/services/gateway', () => ({
 vi.mock('@lobechat/database', () => ({ getServerDB: async () => 'db' }));
 vi.mock('@/business/server/agent-transfer/jobRunner', () => ({
   resumePendingAgentTransferJobs: mocks.resume,
+}));
+vi.mock('@/database/utils/documentBody', () => ({
+  registerDocumentBodySweeper: mocks.registerDocumentBodySweeper,
+}));
+vi.mock('@/database/utils/goalChanges', () => ({
+  registerGoalChangeListener: mocks.registerGoalChangeListener,
+}));
+vi.mock('@/database/utils/taskChanges', () => ({
+  registerTaskChangeListener: mocks.registerTaskChangeListener,
+}));
+vi.mock('@/server/services/realtime/goalNotices', () => ({
+  createGoalNoticeSender: mocks.createGoalNoticeSender,
+}));
+vi.mock('@/server/services/realtime/taskNotices', () => ({
+  createTaskNoticeSender: mocks.createTaskNoticeSender,
+}));
+vi.mock('@/server/services/document/bodyStorage', () => ({
+  sweepDeletedDocumentBodies: mocks.sweep,
 }));
 vi.mock('@lobechat/observability-otel/node', () => ({ register: mocks.register }));
 vi.mock('../utils/fetchDataCache', () => ({ installFetchDataCache: mocks.installFetchDataCache }));
@@ -47,6 +71,50 @@ describe('bootstrapServer', () => {
     expect(mocks.ensureRunning).toHaveBeenCalledOnce();
     expect(mocks.resume).toHaveBeenCalledWith('db');
     expect(mocks.register).toHaveBeenCalledWith({ version: expect.any(String) });
+  });
+
+  it('registers the sweeper that deletes the S3 bodies of hard-deleted documents', async () => {
+    mocks.registerDocumentBodySweeper.mockClear();
+
+    await bootstrapServer({ DATABASE_URL: 'postgres://db', NODE_ENV: 'production' });
+    const [sweeper] = mocks.registerDocumentBodySweeper.mock.calls[0] as [
+      (ids: string[]) => Promise<void>,
+    ];
+    await sweeper(['docs_1']);
+
+    expect(mocks.sweep).toHaveBeenCalledWith('db', ['docs_1']);
+  });
+
+  it('registers no sweeper without a database', async () => {
+    mocks.registerDocumentBodySweeper.mockClear();
+    mocks.registerGoalChangeListener.mockClear();
+    mocks.registerTaskChangeListener.mockClear();
+
+    await bootstrapServer({ NODE_ENV: 'production' });
+
+    expect(mocks.registerDocumentBodySweeper).not.toHaveBeenCalled();
+    expect(mocks.registerGoalChangeListener).not.toHaveBeenCalled();
+    expect(mocks.registerTaskChangeListener).not.toHaveBeenCalled();
+  });
+
+  it('announces goal changes written in the database package to the clients that show them', async () => {
+    mocks.registerGoalChangeListener.mockClear();
+
+    await bootstrapServer({ DATABASE_URL: 'postgres://db', NODE_ENV: 'production' });
+
+    expect(mocks.registerGoalChangeListener).toHaveBeenCalledWith('goal-notices');
+    const [deps] = mocks.createGoalNoticeSender.mock.calls.at(-1)!;
+    await expect(deps.getDB()).resolves.toBe('db');
+  });
+
+  it('announces task status changes written in the database package to the clients that show them', async () => {
+    mocks.registerTaskChangeListener.mockClear();
+
+    await bootstrapServer({ DATABASE_URL: 'postgres://db', NODE_ENV: 'production' });
+
+    expect(mocks.registerTaskChangeListener).toHaveBeenCalledWith('task-notices');
+    const [deps] = mocks.createTaskNoticeSender.mock.calls.at(-1)!;
+    await expect(deps.getDB()).resolves.toBe('db');
   });
 
   it('lets the hosted build register telemetry in place of the default', async () => {

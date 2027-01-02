@@ -6,7 +6,8 @@ import Projects from './index';
 
 const mocks = vi.hoisted(() => ({
   canManage: true,
-  enableProjects: () => true,
+  isHydrated: true,
+  isValidating: false,
   openCreateProjectModal: vi.fn(),
   projects: [] as { id: string; name: string; slug?: string }[] | undefined,
 }));
@@ -25,20 +26,16 @@ vi.mock('@/features/Projects/CreateProjectModal', () => ({
 vi.mock('@/features/Projects/useCanManageProject', () => ({
   useCanManageProject: () => mocks.canManage,
 }));
-vi.mock('@/store/user/selectors', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  labPreferSelectors: { enableProjects: mocks.enableProjects },
-}));
-// Only the Projects lab flag is on; other reads (e.g. interface density) fall back to defaults.
+// Every read (e.g. interface density) falls back to its default.
 vi.mock('@/store/user', () => ({
-  useUserStore: (selector: unknown) => (selector === mocks.enableProjects ? true : undefined),
+  useUserStore: () => undefined,
 }));
 vi.mock('@/store/project', () => ({
   useLoadedProjectList: () => mocks.projects,
   useProjectStore: () => () => ({
     error: undefined,
-    isHydrated: true,
-    isValidating: false,
+    isHydrated: mocks.isHydrated,
+    isValidating: mocks.isValidating,
     revalidate: vi.fn(),
   }),
 }));
@@ -61,6 +58,8 @@ const renderSection = () =>
 describe('HomeSidebar Projects section', () => {
   beforeEach(() => {
     mocks.canManage = true;
+    mocks.isHydrated = true;
+    mocks.isValidating = false;
     mocks.projects = [];
     mocks.openCreateProjectModal.mockClear();
   });
@@ -86,5 +85,23 @@ describe('HomeSidebar Projects section', () => {
 
     expect(screen.getByText('LobeHub')).toBeInTheDocument();
     expect(screen.queryByText('sidebar.emptyAction')).toBeNull();
+  });
+
+  it('hides the header spinner on cold cache miss before projects have loaded', () => {
+    mocks.projects = undefined;
+    mocks.isHydrated = true;
+    mocks.isValidating = true;
+    const { container } = renderSection();
+
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
+  it('shows the header spinner when revalidating a loaded project list', () => {
+    mocks.projects = [{ id: 'p1', name: 'LobeHub' }];
+    mocks.isHydrated = true;
+    mocks.isValidating = true;
+    const { container } = renderSection();
+
+    expect(container.querySelector('[aria-busy="true"]')).toBeInTheDocument();
   });
 });

@@ -4,8 +4,6 @@ import { createReplicaState, type ReplicaState } from '@/libs/replica';
 
 import { type ActivitySliceState } from './slices/activity/initialState';
 import { activityInitialState } from './slices/activity/initialState';
-import { type AgentMemorySliceState } from './slices/agent';
-import { agentMemoryInitialState } from './slices/agent';
 import { type MemoryDetailDisplay } from './slices/base/projection';
 import { type ContextSliceState } from './slices/context/initialState';
 import { contextInitialState } from './slices/context/initialState';
@@ -24,7 +22,6 @@ export type { PersonaData } from './slices/home/projection';
 export interface UserMemoryStoreState
   extends
     ActivitySliceState,
-    AgentMemorySliceState,
     ContextSliceState,
     ContextStorySliceState,
     HomeSliceState,
@@ -50,7 +47,6 @@ export interface UserMemoryStoreState
 
 export const initialState: UserMemoryStoreState = {
   ...activityInitialState,
-  ...agentMemoryInitialState,
   ...contextInitialState,
   ...contextStoryInitialState,
   ...homeInitialState,

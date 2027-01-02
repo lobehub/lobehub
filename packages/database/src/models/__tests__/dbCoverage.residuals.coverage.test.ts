@@ -34,7 +34,8 @@ const feedback = (): OperationFeedback => ({
   confidence: 0.9,
   evidence: [{ cue: 'correction', excerpt: '不对' }],
   fault: null,
-  feedbackVersion: 'v2',
+  feedbackVersion: 'v3',
+  labels: { aspect: ['content'], emotion: ['calm'], reaction: ['correct'] },
   reason: 'residual coverage',
   result: 'not_satisfied',
   targetMessageId: 'msg_dbcov_assistant',
@@ -50,7 +51,9 @@ beforeEach(async () => {
   ]);
   await serverDB.insert(projects).values({ id: projectId, name: 'Residuals', userId });
   await serverDB.insert(topics).values({ id: topicId, userId });
-  await serverDB.insert(agentOperations).values({ id: operationId, status: 'done', topicId, userId });
+  await serverDB
+    .insert(agentOperations)
+    .values({ id: operationId, status: 'done', topicId, userId });
   await serverDB.insert(agents).values({ id: agentId, slug: agentId, userId });
 });
 

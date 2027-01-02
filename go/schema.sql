@@ -114,6 +114,8 @@ CREATE TABLE "agents" (
 	"client_id" text,
 	"user_id" text NOT NULL,
 	"workspace_id" text,
+	"created_by_agent_id" text,
+	"created_by_operation_id" text,
 	"agency_config" jsonb,
 	"chat_config" jsonb,
 	"few_shots" jsonb,
@@ -1328,6 +1330,7 @@ CREATE TABLE "channel_member_grants" (
 	"member_id" uuid NOT NULL,
 	"device_owner_id" text NOT NULL,
 	"device_id" varchar(64) NOT NULL,
+	"device_uuid" uuid,
 	"working_directory" text NOT NULL,
 	"requested_by_member_id" uuid NOT NULL,
 	"status" text DEFAULT 'pending' NOT NULL,
@@ -1670,6 +1673,9 @@ CREATE TABLE "devices" (
 	"workspace_id" text,
 	"visibility" text DEFAULT 'private' NOT NULL,
 	"shared_from_device_id" varchar(64),
+	"owner_type" text DEFAULT 'user' NOT NULL,
+	"owner_id" text,
+	"canonical_device_uuid" uuid,
 	"device_id" varchar(64) NOT NULL,
 	"identity_source" varchar(20) NOT NULL,
 	"hostname" text,
@@ -1691,9 +1697,17 @@ CREATE TABLE "device_exec_grants" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" text NOT NULL,
 	"device_id" varchar(64) NOT NULL,
+	"device_uuid" uuid,
+	"action" text DEFAULT 'exec' NOT NULL,
+	"working_directory" text,
 	"grantee_id" text NOT NULL,
 	"granted_by" text,
-	"status" text DEFAULT 'approved' NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"scope" text DEFAULT 'once' NOT NULL,
+	"agent_id" text,
+	"channel_id" text,
+	"operation_id" text,
+	"job_id" uuid,
 	"requested_command" text,
 	"request_context" jsonb,
 	"note" text,
@@ -1701,6 +1715,22 @@ CREATE TABLE "device_exec_grants" (
 	"revoked_at" timestamp with time zone,
 	"revoked_by" text,
 	"last_used_at" timestamp with time zone,
+	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "device_workspace_bindings" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"device_uuid" uuid NOT NULL,
+	"workspace_id" text NOT NULL,
+	"visibility" text DEFAULT 'private' NOT NULL,
+	"granted_by" text NOT NULL,
+	"display_name" text,
+	"legacy_device_id" varchar(64),
+	"revision" text NOT NULL,
+	"revoked_at" timestamp with time zone,
+	"revoked_by" text,
 	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -1736,7 +1766,9 @@ CREATE TABLE "document_histories" (
 	"document_id" varchar(255) NOT NULL,
 	"user_id" text NOT NULL,
 	"workspace_id" text,
-	"editor_data" jsonb NOT NULL,
+	"editor_data" jsonb,
+	"body_key" text,
+	"body_bytes" integer,
 	"save_source" text NOT NULL,
 	"editor_ids" text[],
 	"operation_id" text,
@@ -2087,6 +2119,8 @@ CREATE TABLE "documents" (
 	"user_id" text NOT NULL,
 	"client_id" text,
 	"editor_data" jsonb,
+	"body_key" text,
+	"body_bytes" integer,
 	"slug" varchar(255),
 	"workspace_id" text,
 	"created_by_agent_id" text,
@@ -2933,6 +2967,7 @@ CREATE TABLE "oidc_clients" (
 	"workspace_id" text,
 	"enabled" boolean,
 	"last_used_at" timestamp with time zone,
+	"issuer_migrated_at" timestamp with time zone,
 	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -3018,7 +3053,6 @@ CREATE TABLE "operation_analyses" (
 	"category" text,
 	"secondary_category" text,
 	"intent" text,
-	"labels" jsonb,
 	"model" text,
 	"provider" text,
 	"feedback_version" text,
@@ -3029,6 +3063,7 @@ CREATE TABLE "operation_analyses" (
 	"reason" text,
 	"evidence" jsonb,
 	"fault" text,
+	"labels" jsonb,
 	"metadata" jsonb,
 	"review" jsonb,
 	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -3755,6 +3790,7 @@ CREATE TABLE "tasks" (
 	"current_topic_id" text,
 	"context" jsonb DEFAULT '{}'::jsonb,
 	"config" jsonb DEFAULT '{}'::jsonb,
+	"credential_allowance" jsonb,
 	"error" text,
 	"visibility" text DEFAULT 'public' NOT NULL,
 	"started_at" timestamp with time zone,
@@ -4282,6 +4318,7 @@ CREATE TABLE "user_memory_persona_document_histories" (
 CREATE TABLE "user_memory_persona_documents" (
 	"id" varchar(255) PRIMARY KEY NOT NULL,
 	"user_id" text,
+	"document_id" varchar(255),
 	"profile" varchar(255) DEFAULT 'default' NOT NULL,
 	"tagline" text,
 	"persona" text,
@@ -5237,6 +5274,8 @@ ALTER TABLE "channel_member_grants" ADD CONSTRAINT "channel_member_grants_channe
 
 ALTER TABLE "channel_member_grants" ADD CONSTRAINT "channel_member_grants_device_owner_id_users_id_fk" FOREIGN KEY ("device_owner_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
+ALTER TABLE "channel_member_grants" ADD CONSTRAINT "channel_member_grants_device_uuid_devices_id_fk" FOREIGN KEY ("device_uuid") REFERENCES "public"."devices"("id") ON DELETE set null ON UPDATE no action;
+
 ALTER TABLE "channel_member_grants" ADD CONSTRAINT "channel_member_grants_member_fk" FOREIGN KEY ("channel_id","member_id") REFERENCES "public"."channel_members"("channel_id","id") ON DELETE no action ON UPDATE no action;
 
 ALTER TABLE "channel_member_grants" ADD CONSTRAINT "channel_member_grants_requester_fk" FOREIGN KEY ("channel_id","requested_by_member_id") REFERENCES "public"."channel_members"("channel_id","id") ON DELETE no action ON UPDATE no action;
@@ -5373,13 +5412,31 @@ ALTER TABLE "devices" ADD CONSTRAINT "devices_user_id_users_id_fk" FOREIGN KEY (
 
 ALTER TABLE "devices" ADD CONSTRAINT "devices_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
 
+ALTER TABLE "devices" ADD CONSTRAINT "devices_canonical_device_uuid_devices_id_fk" FOREIGN KEY ("canonical_device_uuid") REFERENCES "public"."devices"("id") ON DELETE set null ON UPDATE no action;
+
 ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_device_uuid_devices_id_fk" FOREIGN KEY ("device_uuid") REFERENCES "public"."devices"("id") ON DELETE set null ON UPDATE no action;
 
 ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_grantee_id_users_id_fk" FOREIGN KEY ("grantee_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
 ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_granted_by_users_id_fk" FOREIGN KEY ("granted_by") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
+ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_job_id_channel_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."channel_jobs"("id") ON DELETE cascade ON UPDATE no action;
+
 ALTER TABLE "device_exec_grants" ADD CONSTRAINT "device_exec_grants_revoked_by_users_id_fk" FOREIGN KEY ("revoked_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
+
+ALTER TABLE "device_workspace_bindings" ADD CONSTRAINT "device_workspace_bindings_device_uuid_devices_id_fk" FOREIGN KEY ("device_uuid") REFERENCES "public"."devices"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "device_workspace_bindings" ADD CONSTRAINT "device_workspace_bindings_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "device_workspace_bindings" ADD CONSTRAINT "device_workspace_bindings_granted_by_users_id_fk" FOREIGN KEY ("granted_by") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+
+ALTER TABLE "device_workspace_bindings" ADD CONSTRAINT "device_workspace_bindings_revoked_by_users_id_fk" FOREIGN KEY ("revoked_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
 
 ALTER TABLE "document_comment_mentions" ADD CONSTRAINT "document_comment_mentions_comment_id_document_comments_id_fk" FOREIGN KEY ("comment_id") REFERENCES "public"."document_comments"("id") ON DELETE cascade ON UPDATE no action;
 
@@ -6317,6 +6374,8 @@ ALTER TABLE "user_memory_persona_document_histories" ADD CONSTRAINT "user_memory
 
 ALTER TABLE "user_memory_persona_documents" ADD CONSTRAINT "user_memory_persona_documents_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
+ALTER TABLE "user_memory_persona_documents" ADD CONSTRAINT "user_memory_persona_documents_document_id_documents_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."documents"("id") ON DELETE set null ON UPDATE no action;
+
 ALTER TABLE "user_memories_preferences" ADD CONSTRAINT "user_memories_preferences_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
 ALTER TABLE "user_memories_preferences" ADD CONSTRAINT "user_memories_preferences_user_memory_id_user_memories_id_fk" FOREIGN KEY ("user_memory_id") REFERENCES "public"."user_memories"("id") ON DELETE cascade ON UPDATE no action;
@@ -7171,6 +7230,8 @@ CREATE UNIQUE INDEX "channel_member_grants_member_unique" ON "channel_member_gra
 
 CREATE INDEX "channel_member_grants_owner_status_idx" ON "channel_member_grants" USING btree ("device_owner_id","status");
 
+CREATE INDEX "channel_member_grants_device_uuid_idx" ON "channel_member_grants" USING btree ("device_uuid") WHERE "channel_member_grants"."device_uuid" IS NOT NULL;
+
 CREATE INDEX "channel_members_channel_version_idx" ON "channel_members" USING btree ("channel_id","version");
 
 CREATE UNIQUE INDEX "channel_members_channel_user_unique" ON "channel_members" USING btree ("channel_id","user_id") WHERE "channel_members"."user_id" IS NOT NULL;
@@ -7212,6 +7273,8 @@ CREATE INDEX "channel_messages_agent_id_idx" ON "channel_messages" USING btree (
 CREATE INDEX "channel_messages_request_sequence_idx" ON "channel_messages" USING btree ("channel_id","thread_id","sequence") WHERE "channel_messages"."routing_status" <> 'reply';
 
 CREATE INDEX "channel_messages_routing_pending_idx" ON "channel_messages" USING btree ("channel_id","id") WHERE "channel_messages"."routing_status" = 'pending';
+
+CREATE INDEX "channel_messages_inbound_webhook_op_idx" ON "channel_messages" USING btree (("metadata"->>'webhookId'),("metadata"->>'operationId')) WHERE ("channel_messages"."metadata"->>'source') = 'inbound-webhook';
 
 CREATE INDEX "channel_sections_user_id_workspace_id_idx" ON "channel_sections" USING btree ("user_id","workspace_id");
 
@@ -7335,9 +7398,27 @@ CREATE INDEX "devices_workspace_id_idx" ON "devices" USING btree ("workspace_id"
 
 CREATE INDEX "devices_workspace_visibility_idx" ON "devices" USING btree ("workspace_id","visibility","user_id");
 
+CREATE INDEX "devices_owner_idx" ON "devices" USING btree ("owner_type","owner_id") WHERE "devices"."canonical_device_uuid" IS NULL;
+
 CREATE INDEX "device_exec_grants_lookup_idx" ON "device_exec_grants" USING btree ("workspace_id","device_id","grantee_id") WHERE "device_exec_grants"."revoked_at" IS NULL;
 
-CREATE UNIQUE INDEX "device_exec_grants_pending_unique" ON "device_exec_grants" USING btree ("workspace_id","device_id","grantee_id") WHERE "device_exec_grants"."status" = 'pending' AND "device_exec_grants"."revoked_at" IS NULL;
+CREATE INDEX "device_exec_grants_device_uuid_idx" ON "device_exec_grants" USING btree ("workspace_id","device_uuid","grantee_id") WHERE "device_exec_grants"."revoked_at" IS NULL AND "device_exec_grants"."device_uuid" IS NOT NULL;
+
+CREATE UNIQUE INDEX "device_exec_grants_pending_run_unique" ON "device_exec_grants" USING btree ("workspace_id","device_id","grantee_id","action",coalesce("operation_id", ''),coalesce("job_id"::text, '')) WHERE "device_exec_grants"."status" = 'pending' AND "device_exec_grants"."revoked_at" IS NULL;
+
+CREATE INDEX "device_exec_grants_agent_id_idx" ON "device_exec_grants" USING btree ("agent_id") WHERE "device_exec_grants"."agent_id" is not null;
+
+CREATE INDEX "device_exec_grants_channel_id_idx" ON "device_exec_grants" USING btree ("channel_id") WHERE "device_exec_grants"."channel_id" is not null;
+
+CREATE INDEX "device_exec_grants_job_id_idx" ON "device_exec_grants" USING btree ("job_id") WHERE "device_exec_grants"."job_id" is not null;
+
+CREATE UNIQUE INDEX "device_ws_bindings_active_unique" ON "device_workspace_bindings" USING btree ("device_uuid","workspace_id") WHERE "device_workspace_bindings"."revoked_at" is null;
+
+CREATE INDEX "device_ws_bindings_ws_lookup_idx" ON "device_workspace_bindings" USING btree ("workspace_id","visibility","granted_by") WHERE "device_workspace_bindings"."revoked_at" is null;
+
+CREATE UNIQUE INDEX "device_ws_bindings_legacy_id_idx" ON "device_workspace_bindings" USING btree ("workspace_id","legacy_device_id") WHERE "device_workspace_bindings"."legacy_device_id" IS NOT NULL AND "device_workspace_bindings"."revoked_at" IS NULL;
+
+CREATE INDEX "device_ws_bindings_device_uuid_idx" ON "device_workspace_bindings" USING btree ("device_uuid") WHERE "device_workspace_bindings"."revoked_at" is null;
 
 CREATE UNIQUE INDEX "document_comment_mentions_comment_id_mentioned_user_id_unique" ON "document_comment_mentions" USING btree ("comment_id","mentioned_user_id");
 
@@ -7595,6 +7676,8 @@ CREATE INDEX "generations_batch_id_idx" ON "generations" USING btree ("generatio
 
 CREATE INDEX "generations_file_id_idx" ON "generations" USING btree ("file_id");
 
+CREATE INDEX "generations_async_task_id_idx" ON "generations" USING btree ("async_task_id") WHERE "generations"."async_task_id" is not null;
+
 CREATE INDEX "generations_workspace_id_idx" ON "generations" USING btree ("workspace_id");
 
 CREATE INDEX "goals_user_id_idx" ON "goals" USING btree ("user_id");
@@ -7788,6 +7871,10 @@ CREATE INDEX "message_plugins_user_id_idx" ON "message_plugins" USING btree ("us
 CREATE INDEX "message_plugins_tool_call_id_idx" ON "message_plugins" USING btree ("tool_call_id");
 
 CREATE INDEX "message_plugins_workspace_id_idx" ON "message_plugins" USING btree ("workspace_id");
+
+CREATE INDEX "message_plugins_user_id_with_files_idx" ON "message_plugins" USING btree ("user_id") WHERE "message_plugins"."state" ? 'images' OR "message_plugins"."state" ? 'fileId';
+
+CREATE INDEX "message_plugins_workspace_id_with_files_idx" ON "message_plugins" USING btree ("workspace_id") WHERE "message_plugins"."state" ? 'images' OR "message_plugins"."state" ? 'fileId';
 
 CREATE UNIQUE INDEX "message_queries_client_id_user_id_unique" ON "message_queries" USING btree ("client_id","user_id");
 
@@ -8630,6 +8717,8 @@ CREATE INDEX "user_persona_document_histories_profile_index" ON "user_memory_per
 CREATE UNIQUE INDEX "user_persona_documents_user_id_profile_unique" ON "user_memory_persona_documents" USING btree ("user_id","profile");
 
 CREATE INDEX "user_persona_documents_user_id_index" ON "user_memory_persona_documents" USING btree ("user_id");
+
+CREATE INDEX "user_persona_documents_document_id_index" ON "user_memory_persona_documents" USING btree ("document_id");
 
 CREATE INDEX "user_memories_preferences_conclusion_directives_vector_index" ON "user_memories_preferences" USING hnsw ("conclusion_directives_vector" vector_cosine_ops);
 

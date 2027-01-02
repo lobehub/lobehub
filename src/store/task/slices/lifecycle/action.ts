@@ -66,6 +66,7 @@ export class TaskLifecycleSliceActionImpl {
     if (activeTaskId) await internal_refreshTaskDetail(activeTaskId);
   };
 
+  /** Run a Task from LobeHub's own buttons. Agent tools call `taskService.run` instead. */
   runTask = async (
     id: string,
     params?: { continueTopicId?: string; prompt?: string },
@@ -79,7 +80,7 @@ export class TaskLifecycleSliceActionImpl {
 
     let result: Awaited<ReturnType<typeof taskService.run>>;
     try {
-      result = await taskService.run(id, params);
+      result = await taskService.run(id, { ...params, startedByPerson: true });
     } catch (error) {
       log('Failed to run task %s: %O', id, error);
       try {

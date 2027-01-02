@@ -1,0 +1,16 @@
+{
+  "identities": {
+    "air": {
+      "pinnedAt": 1735300000000,
+      "publicKey": "PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw",
+      "simulatorAllowed": true,
+      "verified": "code"
+    },
+    "mini": {
+      "pinnedAt": 1735300000001,
+      "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+      "verified": "tofu"
+    }
+  },
+  "type": "peer-identities"
+}

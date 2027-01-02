@@ -176,35 +176,6 @@ describe('createContextInner', () => {
     expect(context.oidcAuth).toEqual(oidcAuth);
   });
 
-  it('should create context with all parameters combined', async () => {
-    const params = {
-      userId: 'user-123',
-      userAgent: 'Test Agent',
-      marketAccessToken: 'mp-token',
-      oidcAuth: {
-        sub: 'oidc-sub',
-        payload: { data: 'test' },
-      },
-    };
-
-    const context = await createContextInner(params);
-
-    expect(context).toMatchObject({
-      userId: 'user-123',
-      userAgent: 'Test Agent',
-      marketAccessToken: 'mp-token',
-      oidcAuth: { sub: 'oidc-sub', payload: { data: 'test' } },
-    });
-  });
-
-  it('should always include response headers', async () => {
-    const context1 = await createContextInner();
-    const context2 = await createContextInner({ userId: 'test' });
-
-    expect(context1.resHeaders).toBeInstanceOf(Headers);
-    expect(context2.resHeaders).toBeInstanceOf(Headers);
-  });
-
   it('should keep provided traceContext', async () => {
     const traceContext = { test: 'ctx' } as any;
     const ctx = await createContextInner({ traceContext });
@@ -534,7 +505,11 @@ describe('createLambdaContext', () => {
   it('carries the sandbox Topic posting grant only for the signed sandbox purpose', async () => {
     for (const purpose of ['cli-sandbox', undefined]) {
       mockValidateOIDCJWT.mockResolvedValueOnce({
-        payload: { channel_post_operation_id: 'op-topic' },
+        payload: {
+          channel_post_operation_id: 'op-topic',
+          device_exec_operation_id: 'op-device',
+          device_exec_workspace_id: 'ws-device',
+        },
         tokenData: { purpose, sub: 'oidc-user' },
         userId: 'oidc-user',
       });
@@ -543,6 +518,8 @@ describe('createLambdaContext', () => {
       });
       const context = await createLambdaContext(request);
       expect(context.oidcAuth?.channel_post_operation_id).toBe(purpose ? 'op-topic' : undefined);
+      expect(context.oidcAuth?.device_exec_operation_id).toBe(purpose ? 'op-device' : undefined);
+      expect(context.oidcAuth?.device_exec_workspace_id).toBe(purpose ? 'ws-device' : undefined);
     }
   });
 

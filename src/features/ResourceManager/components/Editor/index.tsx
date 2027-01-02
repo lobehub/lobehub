@@ -20,6 +20,7 @@ import { downloadFile } from '@/utils/client/downloadFile';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import FileContent from './FileContent';
+import { useFileDetail } from './useFileDetail';
 
 interface FileEditorProps {
   onBack?: () => void;
@@ -75,10 +76,7 @@ const FileEditorCanvas = memo<FileEditorProps>(({ onBack }) => {
 
   const currentViewItemId = useResourceManagerStore((s) => s.currentViewItemId);
 
-  const fromStore = useFileStore(fileManagerSelectors.getFileById(currentViewItemId));
-  const useFetchKnowledgeItem = useFileStore((s) => s.useFetchKnowledgeItem);
-  const { data: fromFetch } = useFetchKnowledgeItem(!fromStore ? currentViewItemId : undefined);
-  const fileDetail = fromStore ?? fromFetch;
+  const { file: fileDetail } = useFileDetail(currentViewItemId);
 
   return (
     <Flexbox horizontal height={'100%'} style={{ minHeight: 0 }} width={'100%'}>

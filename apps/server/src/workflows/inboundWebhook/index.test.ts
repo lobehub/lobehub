@@ -71,8 +71,8 @@ describe('inbound webhook wake scheduler', () => {
     expect(mocks.wake).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(mocks.wake.mock.calls).toEqual([
-      [mocks.db, 'webhook-a'],
-      [mocks.db, 'webhook-b'],
+      [mocks.db, 'webhook-a', {}, {}],
+      [mocks.db, 'webhook-b', {}, {}],
     ]);
     expect(mocks.publish).not.toHaveBeenCalled();
 
@@ -87,12 +87,58 @@ describe('inbound webhook wake scheduler', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(mocks.wake).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(1);
-    await workflow.triggerWake({ id: 'busy-webhook' });
+    await workflow.triggerWake({ id: 'busy-webhook' }, 40);
     expect(vi.getTimerCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(29_999);
     expect(mocks.wake).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(1);
     expect(mocks.wake).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('lets a new delivery wake at once although a retry is planned for later', async () => {
+    mocks.wake.mockResolvedValueOnce({ outcome: 'deferred' });
+    await workflow.triggerWake({ group: 'g', id: 'webhook' }, 0);
+    await vi.advanceTimersByTimeAsync(0);
+    await workflow.triggerWake({ group: 'g', id: 'webhook' }, 0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.wake).toHaveBeenCalledTimes(2);
+    expect(mocks.wake).toHaveBeenLastCalledWith(mocks.db, 'webhook', {}, { group: 'g' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps the wake at the end of a window beside the immediate one', async () => {
+    const wake = { group: 'g', id: 'webhook' };
+    await workflow.triggerWake(wake, 0, { keep: true });
+    await workflow.triggerWake(wake, 10, { keep: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.wake).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.wake).toHaveBeenCalledTimes(2);
+  });
+
+  it('queues the wakes of two groups beside each other', async () => {
+    mocks.appEnv.enableQueueAgentRuntime = true;
+    await workflow.triggerWake({ group: 'a', id: 'webhook' }, 0);
+    await workflow.triggerWake({ group: 'b', id: 'webhook' }, 3);
+    expect(mocks.publish.mock.calls.map(([job]) => [job.flowControl.key, job.delay])).toEqual([
+      ['inbound-webhook.wake.webhook.a', 0],
+      ['inbound-webhook.wake.webhook.b', 3],
+    ]);
+  });
+
+  it('looks again at a batch a live run was given, until it is settled', async () => {
+    const check = { delaySeconds: 10, group: 'g', token: 'batch' };
+    mocks.wake.mockResolvedValueOnce({ check, outcome: 'steered' });
+    await workflow.triggerWake({ group: 'g', id: 'webhook' }, 0);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.wake).toHaveBeenLastCalledWith(
+      mocks.db,
+      'webhook',
+      {},
+      { check: 'batch', group: 'g' },
+    );
     expect(vi.getTimerCount()).toBe(0);
   });
 

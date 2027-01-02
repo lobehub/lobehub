@@ -151,4 +151,48 @@ describe('resolvePrompt — dispatch envelope', () => {
       expect(resolved.systemPrompt).toBeUndefined();
     }
   });
+
+  it('keeps brainExec with valid handSystemInfo and rejects malformed handSystemInfo', async () => {
+    const valid = await resolvePrompt({
+      inputJson: await inputFile({
+        brainExec: {
+          deviceName: 'MacBook Pro',
+          handDeviceId: 'dev_hand_1',
+          handSystemInfo: {
+            arch: 'arm64',
+            defaultShell: '/bin/zsh',
+            desktopPath: '/Users/dev/Desktop',
+            homePath: '/Users/dev',
+            platform: 'darwin',
+          },
+          mode: 'local-system',
+        },
+        content: [{ text: 'hi', type: 'text' }],
+      }),
+    });
+    expect(valid.brainExec).toEqual({
+      deviceName: 'MacBook Pro',
+      handDeviceId: 'dev_hand_1',
+      handSystemInfo: {
+        arch: 'arm64',
+        defaultShell: '/bin/zsh',
+        desktopPath: '/Users/dev/Desktop',
+        homePath: '/Users/dev',
+        platform: 'darwin',
+      },
+      mode: 'local-system',
+    });
+
+    const invalid = await resolvePrompt({
+      inputJson: await inputFile({
+        brainExec: {
+          handDeviceId: 'dev_hand_1',
+          handSystemInfo: { homePath: 123 },
+          mode: 'local-system',
+        },
+        content: [{ text: 'hi', type: 'text' }],
+      }),
+    });
+    expect(invalid.brainExec).toBeUndefined();
+  });
 });

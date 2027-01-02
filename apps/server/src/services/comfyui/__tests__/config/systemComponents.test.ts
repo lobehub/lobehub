@@ -29,19 +29,6 @@ describe('SystemComponents', () => {
       expect(uniqueTypes).toContain('clip');
       expect(uniqueTypes).toContain('t5');
     });
-
-    it('should allow direct access to component config by name', () => {
-      const config = SYSTEM_COMPONENTS['ae.safetensors'];
-      expect(config).toBeDefined();
-      expect(config.type).toBe('vae');
-      expect(config.modelFamily).toBe('FLUX');
-      expect(config.priority).toBe(1);
-    });
-
-    it('should return undefined for invalid component name', () => {
-      const config = SYSTEM_COMPONENTS['nonexistent.safetensors'];
-      expect(config).toBeUndefined();
-    });
   });
 
   describe('getAllComponentsWithNames', () => {

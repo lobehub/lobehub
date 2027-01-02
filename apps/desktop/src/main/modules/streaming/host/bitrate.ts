@@ -33,6 +33,20 @@ export const limitBitrate = (
         min: Math.min(profile.min, maxBitrate),
       };
 
+/**
+ * The viewer's ceiling, lowered to the plan's relay bitrate while the session goes through the
+ * relay: relayed bytes are metered, direct and LAN ones are not.
+ */
+export const relayedCeiling = (
+  link: StreamLink | undefined,
+  maxBitrate: number | undefined,
+  relayMbps: number | null | undefined,
+): number | undefined => {
+  if (link !== 'relay' || relayMbps === null || relayMbps === undefined) return maxBitrate;
+  const relay = relayMbps * 1_000_000;
+  return maxBitrate === undefined ? relay : Math.min(maxBitrate, relay);
+};
+
 const PACING_HEADROOM = 2.4;
 
 export const pacingFor = (link: StreamLink | undefined, maxBitrate = 0) =>

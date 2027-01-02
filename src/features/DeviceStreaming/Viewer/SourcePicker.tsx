@@ -8,6 +8,7 @@ import type { ViewerSnapshot } from './client/ViewerClient';
 import {
   type AndroidEntry,
   androidValue,
+  desktopGroupKey,
   DISPLAY_SOURCE,
   isDesktopValue,
   type SimulatorEntry,
@@ -67,7 +68,7 @@ const AndroidLabel = memo<{ phone: AndroidEntry }>(({ phone }) => {
 AndroidLabel.displayName = 'StreamAndroidLabel';
 
 /**
- * What the viewer streams: the Mac's main display, one of its Simulators (a shut-down one boots on
+ * What the viewer streams: the computer's main display, one of its Simulators (a shut-down one boots on
  * selection) or an Android phone plugged into it. Lives in the title bar; disabled until the
  * publisher has listed its sources. A phone that has not allowed USB debugging is listed but disabled.
  */
@@ -87,7 +88,7 @@ const SourcePicker = memo<SourcePickerProps>(({ onSelect, simulatorsOnly, snapsh
     };
     const groups: SelectOptions = simulatorsOnly
       ? []
-      : [{ label: t('streaming.source.groupMac'), options: [desktop] }];
+      : [{ label: t(desktopGroupKey(sources)), options: [desktop] }];
     if (sources.simulators.length > 0) {
       groups.push({
         label: t('streaming.source.groupSimulators'),

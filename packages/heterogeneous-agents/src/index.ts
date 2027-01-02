@@ -62,6 +62,7 @@ export {
   getHeterogeneousAgentConfig,
   getHeterogeneousAgentConfigOrThrow,
   getHeterogeneousAgentRemoteInstall,
+  getHeterogeneousAgentSteerCapability,
   getHeterogeneousAgentUpdate,
   GROK_BUILD_CLI_INSTALL_COMMANDS,
   GROK_BUILD_CLI_INSTALL_DOCS_URL,
@@ -117,6 +118,7 @@ export {
 export { heteroAgentSupportsImageInput } from './imageInput';
 export { getHeterogeneousTypeLabel, HETEROGENEOUS_TYPE_LABELS } from './labels';
 export {
+  buildBrainExecPrompt,
   buildHeterogeneousSystemPrompt,
   computerUsePrompt,
   lobeHubIdentityPrompt,

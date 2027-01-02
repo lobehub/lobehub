@@ -1,7 +1,7 @@
 'use client';
 
 import type { TopicSkillCaptureState } from '@lobechat/types';
-import { Button, Flexbox } from '@lobehub/ui';
+import { Button, Flexbox, textStyles } from '@lobehub/ui';
 import { ArrowRightIcon, SparklesIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +11,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { agentSignalService } from '@/services/agentSignal';
 import { useChatStore } from '@/store/chat';
 import { shinyTextStyles } from '@/styles';
+import { sx } from '@/styles/sx';
 
 import type { SkillCaptureSuggestionResult } from './useSkillCaptureSuggestion';
 import { useSkillCaptureTracking } from './useSkillCaptureTracking';
@@ -96,7 +97,9 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, mutate, suggestio
   if (state?.status === 'running') {
     return (
       <Flexbox horizontal align={'center'} gap={8} paddingBlock={8} paddingInline={16}>
-        <span className={shinyTextStyles.shinyText}>{t('skillCapture.running')}</span>
+        <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>
+          {t('skillCapture.running')}
+        </span>
         {state.threadId && (
           <Button
             size={'small'}

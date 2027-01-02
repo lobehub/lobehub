@@ -3,6 +3,7 @@ import type {
   DataSyncConfig,
   ImessageBridgeConfig,
   NetworkProxySettings,
+  SkillSyncRecord,
   UpdateChannel,
   WindowsShellMode,
 } from '@lobechat/electron-client-ipc';
@@ -109,6 +110,13 @@ export interface ElectronMainStore {
   localFileWorkspaceRoots: string[];
   networkProxy: NetworkProxySettings;
   pendingRestoreRoute: string;
+  /** Windows remote control: the account the service was turned on for (it serves that one alone). */
+  remoteControlAccount?: { gatewayUrl: string; serverUrl: string; userId: string };
+  /**
+   * Windows remote control: the secret the service's publisher proves its pipe with, encrypted with
+   * safeStorage (base64). Saved when the user turns remote control on; empty before.
+   */
+  remoteControlPipeSecret?: string;
   /**
    * Settings → About → Remote Debugging: open the Chromium DevTools protocol port on every
    * launch, even in packaged builds, so agents can evaluate code, read store
@@ -116,12 +124,41 @@ export interface ElectronMainStore {
    */
   remoteDebuggingEnabled: boolean;
   shortcuts: Record<string, string>;
+  /**
+   * Accounts (`<serverKey>#<userId>`) that keep this computer's skill folders in step with their
+   * library. Per account, so signing in as someone else never uploads or downloads on its own.
+   */
+  skillAutoSyncAccounts: string[];
+  /** What this computer synced for each of those accounts, newest first. */
+  skillSyncRecords: Record<string, { history: SkillSyncRecord[]; lastSyncedAt?: number }>;
   storagePath: string;
+  /**
+   * Device streaming, both roles: the identity key each other device signed its sessions with, by
+   * device id, pinned the first time it signed (see modules/streaming/identity/peerIdentities).
+   */
+  streamingPeerIdentities: Record<
+    string,
+    { pinnedAt: number; publicKey: string; simulatorAllowed?: boolean; verified: 'code' | 'tofu' }
+  >;
+  /**
+   * Device streaming, publisher side: the account's devices open this Mac's Simulators without being
+   * asked, unless their key changed or they do not sign.
+   */
+  streamingSimulatorsTrustAccount: boolean;
   /**
    * Device streaming, publisher side: viewer devices allowed to stream this Mac's desktop without
    * the consent dialog, by device id. Only a SHA-256 of each viewer's credential is kept.
    */
-  streamingUnattendedViewers: Record<string, { grantedAt: number; hash: string; name: string }>;
+  streamingUnattendedViewers: Record<
+    string,
+    {
+      grantedAt: number;
+      hash: string;
+      name: string;
+      /** The identity key the viewer was allowed with; records from before it have none. */
+      publicKey: string;
+    }
+  >;
   /**
    * Device streaming, viewer side: the unattended credential each publisher Mac issued to this
    * device, by publisher device id, encrypted with safeStorage (base64).

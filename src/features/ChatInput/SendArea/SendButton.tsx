@@ -1,17 +1,20 @@
 import { SendButton as Send } from '@lobehub/editor/react';
-import { Flexbox, Tooltip } from '@lobehub/ui';
+import { Flexbox, Icon, Tooltip } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
+import { ListEnd } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 
 import { useChatInputResourceAccess } from '../hooks/useChatInputResourceAccess';
+import { useFollowUpSend } from '../hooks/useFollowUpSend';
 import { selectors, useChatInputStore } from '../store';
 import { PendingSendButton, StopButton } from './StateButton';
 
 const SendButton = memo(() => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'chat']);
   const shape = useChatInputStore((s) => s.sendButtonProps?.shape);
   const size = useChatInputStore((s) => s.sendButtonProps?.size);
   const {
@@ -26,6 +29,10 @@ const SendButton = memo(() => {
   const installing = useChatInputStore((s) => s.installingMarketMentions);
   const queuedForUploads = useChatInputStore(selectors.isSendQueuedForUploads);
   const queued = installing || queuedForUploads;
+
+  // During a run the glyph says how this one goes out: the queue icon the tray
+  // uses when it queues, the plain Send glyph when it joins the run.
+  const { alternate, queues } = useFollowUpSend();
 
   // Workspace viewer doesn't have `message:create` → backend would 403.
   // OR the permission gate into the existing disabled prop so the button
@@ -45,11 +52,15 @@ const SendButton = memo(() => {
     pending ? (
       <PendingSendButton shape={shape} size={size} />
     ) : (
+      // One element for both glyphs: a swap between pressing and releasing the
+      // mouse must not remount the button and lose the click.
       <Send
+        aria-label={t(queues ? 'input.queue' : 'input.send', { ns: 'chat' })}
         disabled={disabled || !canSend}
         shape={shape}
         size={size}
-        onClick={canSend ? () => send() : undefined}
+        onClick={canSend ? () => send({ alternate }) : undefined}
+        {...(queues && { icon: <Icon icon={ListEnd} size={ICON_SIZE.sm} /> })}
       />
     );
   const stop = <StopButton shape={shape} size={size} onStop={() => handleStop()} />;

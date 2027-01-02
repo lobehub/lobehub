@@ -1,177 +1,177 @@
-import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-export const styles = createStaticStyles(({ css, cssVar }) => ({
-  body: css`
-    overflow: auto;
-    flex: 1;
+import { processNodeMarker } from './markers.stylex';
 
-    min-height: 0;
-    padding-block: 0 8px;
-    padding-inline: 6px;
-  `,
-  cells: css`
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 80px 88px 64px 32px;
-    flex: 1;
-    align-items: center;
+const cardPadding = densityTokens['--lobe-density-card-padding'];
 
-    min-width: 0;
-  `,
-  dot: css`
-    flex: none;
-
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-
-    background: ${cssVar.colorWarning};
-  `,
-  header: css`
-    position: sticky;
-    z-index: 2;
-    inset-block-start: 0;
-
-    height: 30px;
-    margin-block-end: 4px;
-    margin-inline: -6px;
-    padding-inline: 36px 12px;
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-
-    font-size: 11.5px;
-    color: ${cssVar.colorTextTertiary};
-
-    background: ${cssVar.colorBgContainer};
-  `,
-  headerPid: css`
-    text-align: end;
-  `,
-  hot: css`
-    font-weight: 500;
-    color: ${cssVar.colorWarning} !important;
-  `,
-  kind: css`
-    flex: none;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  label: css`
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  live: css`
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-
-    i {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: ${cssVar.colorSuccess};
-    }
-  `,
-  name: css`
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    min-width: 0;
-  `,
-  node: css`
-    cursor: default;
-
-    &:hover [data-stop-cell],
-    &[aria-selected='true'] [data-stop-cell],
-    &:focus-within [data-stop-cell] {
-      visibility: visible;
-    }
-  `,
-  num: css`
-    font-size: 12.5px;
-    font-variant-numeric: tabular-nums;
-    color: ${cssVar.colorTextSecondary};
-    text-align: end;
-  `,
-  pid: css`
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 11.5px;
-    color: ${cssVar.colorTextTertiary};
-    text-align: end;
-  `,
-  section: css`
-    font-size: 11px;
-    font-weight: 600;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  sort: css`
-    cursor: pointer;
-
-    display: inline-flex;
-    gap: 3px;
-    align-items: center;
-    justify-content: flex-end;
-
-    padding: 0;
-    border: 0;
-
-    font: inherit;
-    color: inherit;
-
-    background: none;
-
-    &:hover {
-      color: ${cssVar.colorTextSecondary};
-    }
-  `,
-  sortActive: css`
-    font-weight: 500;
-    color: ${cssVar.colorText};
-  `,
-  stat: css`
-    display: inline-flex;
-    gap: 6px;
-    align-items: baseline;
-
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-    white-space: nowrap;
-
-    b {
-      font-size: 13px;
-      font-weight: 500;
-      font-variant-numeric: tabular-nums;
-      color: ${cssVar.colorText};
-    }
-  `,
-  status: css`
-    flex: none;
-
-    height: 28px;
-    padding-inline: ${densityVars.cardPadding};
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-
-    font-size: 11.5px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  stop: css`
-    justify-self: end;
-    visibility: hidden;
-  `,
-  sub: css`
-    flex: none;
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-    white-space: nowrap;
-  `,
-  title: css`
-    flex: 1;
-    padding-inline-end: 6px;
-  `,
-  toolbar: css`
-    flex: none;
-    height: 44px;
-    padding-inline: ${densityVars.cardPadding} 12px;
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-}));
+export const styles = stylex.create({
+  body: {
+    overflow: 'auto',
+    flex: '1',
+    minHeight: 0,
+    paddingBlockStart: 0,
+    paddingBlockEnd: '8px',
+    paddingInline: '6px',
+  },
+  cells: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 80px 88px 64px 32px',
+    flex: '1',
+    alignItems: 'center',
+    minWidth: 0,
+  },
+  dot: {
+    flex: 'none',
+    width: '6px',
+    height: '6px',
+    borderRadius: '50%',
+    backgroundColor: cssVar.colorWarning,
+    backgroundImage: 'none',
+  },
+  header: {
+    position: 'sticky',
+    zIndex: 2,
+    insetBlockStart: 0,
+    height: '30px',
+    marginBlockEnd: '4px',
+    marginInline: '-6px',
+    paddingInlineStart: '36px',
+    paddingInlineEnd: '12px',
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+    fontSize: '11.5px',
+    color: cssVar.colorTextTertiary,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  headerPid: {
+    textAlign: 'end',
+  },
+  hot: {
+    fontWeight: 500,
+    color: `${cssVar.colorWarning} !important`,
+  },
+  kind: {
+    flex: 'none',
+    color: cssVar.colorTextTertiary,
+  },
+  label: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  live: {
+    display: 'inline-flex',
+    gap: '6px',
+    alignItems: 'center',
+  },
+  liveDot: {
+    width: '6px',
+    height: '6px',
+    borderRadius: '50%',
+    backgroundColor: cssVar.colorSuccess,
+    backgroundImage: 'none',
+  },
+  name: {
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+    minWidth: 0,
+  },
+  node: {
+    cursor: 'default',
+  },
+  num: {
+    fontSize: '12.5px',
+    fontVariantNumeric: 'tabular-nums',
+    color: cssVar.colorTextSecondary,
+    textAlign: 'end',
+  },
+  pid: {
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '11.5px',
+    color: cssVar.colorTextTertiary,
+    textAlign: 'end',
+  },
+  section: {
+    fontSize: '11px',
+    fontWeight: 600,
+    color: cssVar.colorTextTertiary,
+  },
+  sort: {
+    cursor: 'pointer',
+    display: 'inline-flex',
+    gap: '3px',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    padding: 0,
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    font: 'inherit',
+    color: { 'default': 'inherit', ':hover': cssVar.colorTextSecondary },
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+  },
+  // The sort button's :hover outranked this in the merged emotion class.
+  sortActive: {
+    fontWeight: 500,
+    color: { 'default': cssVar.colorText, ':hover': cssVar.colorTextSecondary },
+  },
+  stat: {
+    display: 'inline-flex',
+    gap: '6px',
+    alignItems: 'baseline',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+    whiteSpace: 'nowrap',
+  },
+  statValue: {
+    fontSize: '13px',
+    fontWeight: 500,
+    fontVariantNumeric: 'tabular-nums',
+    color: cssVar.colorText,
+  },
+  status: {
+    flex: 'none',
+    height: '28px',
+    paddingInline: cardPadding,
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+    fontSize: '11.5px',
+    color: cssVar.colorTextTertiary,
+  },
+  stop: {
+    justifySelf: 'end',
+    visibility: {
+      default: 'hidden',
+      [stylex.when.ancestor(':hover', processNodeMarker)]: 'visible',
+      [stylex.when.ancestor(':is([aria-selected="true"])', processNodeMarker)]: 'visible',
+      [stylex.when.ancestor(':focus-within', processNodeMarker)]: 'visible',
+    },
+  },
+  sub: {
+    flex: 'none',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+    whiteSpace: 'nowrap',
+  },
+  title: {
+    flex: '1',
+    paddingInlineEnd: '6px',
+  },
+  toolbar: {
+    flex: 'none',
+    height: '44px',
+    paddingInlineStart: cardPadding,
+    paddingInlineEnd: '12px',
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+  },
+});

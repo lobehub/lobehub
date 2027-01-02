@@ -97,13 +97,30 @@ export function isTextReadableFile(fileType: string): boolean {
 }
 
 /**
- * Whether the agent's `readFile` should be willing to attempt reading this
- * extension at all. True for known text formats and for the special parsed
- * binary formats (pdf/doc/etc.) that have dedicated loaders. Anything else —
- * `.bin`, `.zip`, `.b64`, `.exe`, … — should be hard-rejected before the file
- * is opened, to avoid feeding a binary blob to the LLM.
+ * Packed or encoded data. Its bytes can be printable, as in base64, and still be of no use as text.
  */
-export function isReadableFileType(fileType: string): boolean {
-  const ext = fileType.toLowerCase();
-  return TEXT_READABLE_FILE_TYPES.includes(ext) || SPECIAL_PARSED_FILE_TYPES.includes(ext);
+const OPAQUE_FILE_TYPES = [
+  '7z',
+  'b64',
+  'bin',
+  'bz2',
+  'dll',
+  'dylib',
+  'exe',
+  'gz',
+  'rar',
+  'so',
+  'tar',
+  'tgz',
+  'wasm',
+  'xz',
+  'zip',
+];
+
+/**
+ * Whether the agent's `readFile` should refuse this extension before the file is opened. Any other
+ * extension, known or not, is judged by the content: no list has every language (`.R`, `.ml`, `.scm`).
+ */
+export function isOpaqueFileType(fileType: string): boolean {
+  return OPAQUE_FILE_TYPES.includes(fileType.toLowerCase());
 }

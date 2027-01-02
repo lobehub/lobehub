@@ -84,8 +84,16 @@ export const registerArtboardCommentCommands = (artboard: Command) => {
         .action(async (commentId: string, words: string[]) => {
           const agentId = runAgentId();
           const client = await getTrpcClient();
-          await client.artboard.replyAsAgent.mutate({ agentId, commentId, content: textOf(words) });
-          console.log(`replied in ${commentId}`);
+          const reply = await client.artboard.replyAsAgent.mutate({
+            agentId,
+            commentId,
+            content: textOf(words),
+          });
+          console.log(
+            reply.resolvedThread
+              ? `replied in ${commentId} and resolved it: the user had answered your question`
+              : `replied in ${commentId}`,
+          );
         }),
     [{ nameAndArgs: 'reply <commentId> <text...>', parent: artboard }],
   );

@@ -1,7 +1,22 @@
+import {
+  assertOutsideProtectedRoots,
+  defaultAgentCredentialRootDir,
+  localSystemToolGuardedPaths,
+} from '@lobechat/device-control/agent-credentials';
+import { defaultVaultFilesRootDir } from '@lobechat/device-control/vault-files';
 import type { ILocalSystemService } from '@lobechat/tool-runtime';
 
 import type LocalFileCtr from './LocalFileCtr';
 import type ShellCommandCtr from './ShellCommandCtr';
+
+const guardProtectedRoots = async (apiName: string, params: unknown, homeDir?: string) => {
+  const targets = localSystemToolGuardedPaths(apiName, params);
+  if (targets.length === 0) return;
+  await assertOutsideProtectedRoots(targets, [
+    defaultAgentCredentialRootDir(homeDir),
+    defaultVaultFilesRootDir(homeDir),
+  ]);
+};
 
 /**
  * The `LocalSystemExecutionRuntime` service behind gateway tool calls: a thin
@@ -12,20 +27,51 @@ import type ShellCommandCtr from './ShellCommandCtr';
 export const createGatewayLocalSystemService = (
   local: LocalFileCtr,
   shell: ShellCommandCtr,
+  homeDir?: string,
 ): ILocalSystemService => ({
   discoverAgentFiles: async (params) =>
     (await import('@lobechat/device-control')).discoverAgentFiles(params),
-  editLocalFile: (p) => local.handleEditFile(p),
+  editLocalFile: async (p) => {
+    await guardProtectedRoots('editLocalFile', p, homeDir);
+    return local.handleEditFile(p);
+  },
   getCommandOutput: (p) => shell.handleGetCommandOutput(p),
-  globFiles: (p) => local.handleGlobFiles(p),
-  grepContent: (p) => local.handleGrepContent(p),
+  globFiles: async (p) => {
+    await guardProtectedRoots('globFiles', p, homeDir);
+    return local.handleGlobFiles(p);
+  },
+  grepContent: async (p) => {
+    await guardProtectedRoots('grepContent', p, homeDir);
+    return local.handleGrepContent(p);
+  },
   killCommand: (p) => shell.handleKillCommand(p),
-  listLocalFiles: (p) => local.listLocalFiles(p),
-  moveLocalFiles: (p) => local.handleMoveFiles(p),
-  readLocalFile: (p) => local.readFile(p),
-  readLocalFiles: (p) => local.readFiles(p),
-  renameLocalFile: (p) => local.handleRenameFile(p),
+  listLocalFiles: async (p) => {
+    await guardProtectedRoots('listLocalFiles', p, homeDir);
+    return local.listLocalFiles(p);
+  },
+  moveLocalFiles: async (p) => {
+    await guardProtectedRoots('moveLocalFiles', p, homeDir);
+    return local.handleMoveFiles(p);
+  },
+  readLocalFile: async (p) => {
+    await guardProtectedRoots('readLocalFile', p, homeDir);
+    return local.readFile(p);
+  },
+  readLocalFiles: async (p) => {
+    await guardProtectedRoots('readLocalFiles', p, homeDir);
+    return local.readFiles(p);
+  },
+  renameLocalFile: async (p) => {
+    await guardProtectedRoots('renameLocalFile', p, homeDir);
+    return local.handleRenameFile(p);
+  },
   runCommand: (p) => shell.handleRunCommand(p),
-  searchLocalFiles: (p) => local.handleLocalFilesSearch(p),
-  writeFile: (p) => local.handleWriteFile(p),
+  searchLocalFiles: async (p) => {
+    await guardProtectedRoots('searchLocalFiles', p, homeDir);
+    return local.handleLocalFilesSearch(p);
+  },
+  writeFile: async (p) => {
+    await guardProtectedRoots('writeFile', p, homeDir);
+    return local.handleWriteFile(p);
+  },
 });

@@ -5,6 +5,7 @@ import { type ClientSession, openRemoteFs, type RemoteFs } from 'boxide';
 import matter from 'gray-matter';
 
 import type { AgentFilesInstruction, AgentFilesResponse, AgentFilesSkill } from './execAgentFiles';
+import { fastReadRemoteContext, supportsFastFs } from './fastFsClient';
 
 const INSTRUCTION_FILENAMES = ['AGENTS.md', 'AGENTS.override.md', 'CLAUDE.md'] as const;
 const SKILL_SOURCE_PARTS: readonly [string, string][] = [
@@ -132,7 +133,22 @@ export interface RemoteAgentFilesViaFsResult extends AgentFilesResponse {
 export const readRemoteAgentFilesViaFs = async (
   client: ClientSession,
   targetPath: string,
+  options?: {
+    openFs?: (
+      client: ClientSession,
+      root: string,
+      opts?: { readOnly?: boolean },
+    ) => Promise<RemoteFs>;
+  },
 ): Promise<RemoteAgentFilesViaFsResult> => {
+  if (supportsFastFs(client)) {
+    return fastReadRemoteContext<RemoteAgentFilesViaFsResult>(
+      client,
+      targetPath ? { path: targetPath } : {},
+    );
+  }
+
+  const openFs = options?.openFs ?? openRemoteFs;
   const remotePath = remotePathApiFor(targetPath);
   const startDir = targetPath ? remotePath.normalize(targetPath) : '';
   const scanned: { dir: string; result: DirScanResult }[] = [];
@@ -141,7 +157,7 @@ export const readRemoteAgentFilesViaFs = async (
   for (let depth = 0; depth < MAX_ANCESTOR_DEPTH; depth += 1) {
     let fs: RemoteFs;
     try {
-      fs = await openRemoteFs(client, current, { readOnly: true });
+      fs = await openFs(client, current, { readOnly: true });
     } catch {
       // Ancestor outside allowed roots or unreadable: stop walking upward.
       break;

@@ -3,7 +3,12 @@ import type { JWTVerifyOptions } from 'jose';
 import { decodeJwt, decodeProtectedHeader } from 'jose';
 
 import { authEnv } from '@/envs/auth';
-import { isIssuedByOidcService, issueToken, TOKEN_TYPES } from '@/libs/oidc-provider/issueToken';
+import {
+  isIssuedByOidcService,
+  issueToken,
+  isUnsupportedDeviceExecClaim,
+  TOKEN_TYPES,
+} from '@/libs/oidc-provider/issueToken';
 import { getVerificationKeys, verifyJwt as verifyWithKeys } from '@/libs/oidc-provider/tokenKeys';
 import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
 import { countAcceptedToken } from '@/libs/oidc-provider/tokenUsage';
@@ -36,6 +41,16 @@ export type HeteroOperationCapability =
   /** Post the run's own reply through `agentNotify.notify` (external agent runs). */
   | 'agent:notify'
   | 'caller:act'
+  /**
+   * Only the Channel reads (`listChannels`, `readMessages`, `readMessage`, `listThreads`) of a Task
+   * run. Unlike `channel:read`, it never writes: no reactions, no cards.
+   */
+  | 'channel:browse'
+  /**
+   * Only `channel.requestDecisions`: a scheduled Task's run puts a card to the person whose Task it
+   * is, where the Task posts its results.
+   */
+  | 'channel:decide'
   | 'channel:message'
   /**
    * Only `channel.postMessage` to the run's Agent's owner (`userId: 'owner'`): what a share
@@ -77,7 +92,7 @@ export interface HeteroOperationJwtClaims {
 }
 
 const verifyJwt = async (token: string, options: JWTVerifyOptions) =>
-  verifyWithKeys(token, await getVerificationKeys(), options);
+  verifyWithKeys(token, await getVerificationKeys(token), options);
 
 let reused: { expiresAt: number; issuedAt: number; token: string } | undefined;
 
@@ -92,7 +107,7 @@ let reused: { expiresAt: number; issuedAt: number; token: string } | undefined;
 export const signInternalJWT = async (): Promise<string> => {
   const issue = () =>
     issueToken('lobe-internal-call', { expires: authEnv.INTERNAL_JWT_EXPIRATION });
-  if (!isIssuedByOidcService('lobe-internal-call')) return issue();
+  if (!isIssuedByOidcService()) return issue();
 
   if (reused && Date.now() < (reused.issuedAt + reused.expiresAt) / 2) return reused.token;
   const issuedAt = Date.now();
@@ -116,13 +131,38 @@ export const signInternalJWT = async (): Promise<string> => {
 export const signUserJWT = async (
   userId: string,
   expiration = '5m',
-  options?: { channelPostOperationId: string },
-): Promise<string> =>
-  issueToken('cli-sandbox', {
-    claims: { channel_post_operation_id: options?.channelPostOperationId },
-    expires: expiration,
-    subject: userId,
-  });
+  options?: {
+    channelPostOperationId?: string;
+    deviceExecOperationId?: string;
+    deviceExecWorkspaceId?: string;
+  },
+): Promise<string> => {
+  const legacyClaims = { channel_post_operation_id: options?.channelPostOperationId };
+  const request = { expires: expiration, subject: userId };
+  if (!options?.deviceExecOperationId)
+    return issueToken('cli-sandbox', { ...request, claims: legacyClaims });
+
+  try {
+    return await issueToken('cli-sandbox', {
+      ...request,
+      claims: {
+        ...legacyClaims,
+        device_exec_operation_id: options.deviceExecOperationId,
+        device_exec_workspace_id: options.deviceExecWorkspaceId ?? 'personal',
+      },
+    });
+  } catch (error) {
+    if (!isUnsupportedDeviceExecClaim(error)) throw error;
+    // Retry with the existing, non-delegable sandbox credential from the same
+    // issuer. This preserves ordinary Cloud execution during a rolling upgrade;
+    // the device context route will refuse it and nested local lh cannot borrow
+    // the device owner's credentials.
+    log(
+      'OIDC issuer does not yet support device run context; using non-delegable sandbox identity',
+    );
+    return issueToken('cli-sandbox', { ...request, claims: legacyClaims });
+  }
+};
 
 /**
  * Sign a long-lived OIDC-compatible JWT for hetero-agent operations.
@@ -188,6 +228,8 @@ export const validateHeteroOperationClaims = (
         'acceptance:evidence',
         'agent:notify',
         'caller:act',
+        'channel:browse',
+        'channel:decide',
         'channel:message',
         'channel:post',
         'channel:read',
@@ -293,16 +335,58 @@ export const DEVICE_EXEC_TOKEN_TTL_SECONDS = 5 * 60;
  */
 export const signDeviceExecToken = async (params: {
   deviceId: string;
+  /** When true, the gateway accepts this token for at most one exec session. */
+  singleUse?: boolean;
   userId: string;
   workspaceId?: string;
 }): Promise<{ expiresAt: string; token: string }> =>
   withExpiry(
     await issueToken('device-exec', {
-      claims: { device_id: params.deviceId, workspace_id: params.workspaceId },
+      claims: {
+        device_id: params.deviceId,
+        ...(params.singleUse ? { single_use: true } : {}),
+        workspace_id: params.workspaceId,
+      },
       expires: `${DEVICE_EXEC_TOKEN_TTL_SECONDS}s`,
       subject: params.userId,
     }),
   );
+
+/** Lifetime of a device stream token. The viewer asks for another to go on watching. */
+export const DEVICE_STREAM_TOKEN_TTL_SECONDS = 5 * 60;
+
+/**
+ * Sign the ticket that lets `userId` into the device gateway connections of
+ * `ownerId`, to watch or control the one device `deviceId` (the owner's
+ * personal id for it). Mint it ONLY for a grant the owner gave that holds now:
+ * the gateway knows no grants, it only stops the stream when the ticket runs
+ * out or the server revokes `grantId`. It never outlives the grant.
+ */
+export const signDeviceStreamToken = async (params: {
+  access: 'control' | 'view';
+  deviceId: string;
+  grantExpiresAt: Date;
+  grantId: string;
+  ownerId: string;
+  userId: string;
+  /** Shown to the owner while the viewer is connected. */
+  viewerName?: string;
+}): Promise<{ expiresAt: string; token: string }> => {
+  const left = Math.floor((params.grantExpiresAt.getTime() - Date.now()) / 1000);
+  return withExpiry(
+    await issueToken('device-stream', {
+      claims: {
+        access: params.access,
+        device_id: params.deviceId,
+        grant_id: params.grantId,
+        owner_id: params.ownerId,
+        viewer_name: params.viewerName,
+      },
+      expires: `${Math.max(1, Math.min(left, DEVICE_STREAM_TOKEN_TTL_SECONDS))}s`,
+      subject: params.userId,
+    }),
+  );
+};
 
 /** Device-only identity. This verifier is not an alternative to OIDC user authentication. */
 export interface ManagedDevicePrincipal {

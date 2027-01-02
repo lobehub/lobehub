@@ -3,6 +3,7 @@ import {
   normalizeBuiltinToolIdentifier,
   type RuntimeStepContext,
   type SubAgentCallbacks,
+  withRepeatSignalState,
 } from '@lobechat/types';
 import { toRecord } from '@lobechat/utils/object';
 import debug from 'debug';
@@ -268,7 +269,7 @@ export class PluginTypesActionImpl {
                 type: result.error.type as any,
               }
             : undefined,
-          pluginState: result.state,
+          pluginState: withRepeatSignalState(result.state, result.repeatSignal),
         },
         context,
       );

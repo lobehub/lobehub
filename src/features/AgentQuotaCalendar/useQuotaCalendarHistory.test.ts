@@ -17,6 +17,7 @@ const mockQuotaService = vi.hoisted(() => ({
   listAccounts: vi.fn(),
   listSnapshots: vi.fn(),
   listUsageTurns: vi.fn(),
+  resolveReadableAccount: vi.fn(),
 }));
 
 vi.mock('@/services/agentQuota', () => ({ agentQuotaService: mockQuotaService }));
@@ -60,6 +61,7 @@ describe('useQuotaCalendarHistory', () => {
     mockQuotaService.getWindows.mockReset().mockResolvedValue([]);
     mockQuotaService.listSnapshots.mockReset().mockResolvedValue([reading]);
     mockQuotaService.listUsageTurns.mockReset().mockResolvedValue([]);
+    mockQuotaService.resolveReadableAccount.mockReset().mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -132,6 +134,55 @@ describe('useQuotaCalendarHistory', () => {
   it('shows the account as unavailable when the first account read fails', async () => {
     mockQuotaService.listAccounts.mockRejectedValue(new Error('offline'));
     const { result } = open();
+
+    await waitFor(() => expect(result.current.accountUnavailable).toBe(true));
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('loads read-only history via device/agent scope when the account is omitted from listAccounts', async () => {
+    mockQuotaService.listAccounts.mockResolvedValue([]);
+    mockQuotaService.resolveReadableAccount.mockResolvedValue({
+      displayName: 'Teammate',
+      externalAccountId: 'ext-private',
+      id: 'acc-private',
+      planTier: 'max',
+      provider: 'claude-code',
+      rateLimitTier: null,
+      updatedAt: new Date(),
+    });
+    const readScope = { agentId: 'agt-1', deviceId: 'dev-shared' };
+
+    const { result } = renderHook(
+      () => useQuotaCalendarHistory('claude-code', 'ext-private', readScope),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.readings).toHaveLength(1));
+    expect(result.current.accountUnavailable).toBe(false);
+    expect(result.current.loading).toBe(false);
+    expect(mockQuotaService.resolveReadableAccount).toHaveBeenCalledWith({
+      agentId: 'agt-1',
+      deviceId: 'dev-shared',
+      externalAccountId: 'ext-private',
+      provider: 'claude-code',
+    });
+    expect(mockQuotaService.getWindows).toHaveBeenCalledWith('acc-private', 200, readScope);
+    expect(mockQuotaService.listSnapshots).toHaveBeenCalledWith('acc-private', 90, readScope);
+    expect(mockQuotaService.listUsageTurns).toHaveBeenCalledWith('acc-private', 90, readScope);
+  });
+
+  it('marks the account unavailable when read-only device/agent resolution returns null', async () => {
+    mockQuotaService.listAccounts.mockResolvedValue([]);
+    mockQuotaService.resolveReadableAccount.mockResolvedValue(null);
+
+    const { result } = renderHook(
+      () =>
+        useQuotaCalendarHistory('claude-code', 'ext-private', {
+          agentId: 'agt-1',
+          deviceId: 'dev-shared',
+        }),
+      { wrapper },
+    );
 
     await waitFor(() => expect(result.current.accountUnavailable).toBe(true));
     expect(result.current.loading).toBe(false);

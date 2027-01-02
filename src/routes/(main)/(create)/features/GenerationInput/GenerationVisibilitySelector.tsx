@@ -1,6 +1,8 @@
 'use client';
 
-import { Block, createStaticStyles, cssVar, Icon } from '@lobehub/ui';
+import { Block, Icon } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { LockIcon, UsersIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +12,7 @@ import {
   getTaskVisibilityLabelKey,
 } from '@/features/AgentTasks/features/taskVisibilityLabel';
 import TaskVisibilityTag from '@/features/AgentTasks/features/TaskVisibilityTag';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 interface GenerationVisibilitySelectorProps {
   disabledReason?: string;
@@ -18,29 +20,25 @@ interface GenerationVisibilitySelectorProps {
   visibility: 'private' | 'public';
 }
 
-const styles = createStaticStyles(({ css }) => ({
-  chip: css`
-    flex-shrink: 0;
-
-    min-width: 76px;
-    max-width: 128px;
-    height: ${densityVars.rowHeight};
-
-    font-size: ${densityVars.fontSize};
-    white-space: nowrap;
-  `,
-  label: css`
-    overflow: hidden;
-
-    min-width: 0;
-
-    font-size: ${densityVars.fontSize};
-    line-height: 1.3;
-    color: ${cssVar.colorText};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-}));
+const styles = stylex.create({
+  chip: {
+    flexShrink: 0,
+    minWidth: '76px',
+    maxWidth: '128px',
+    height: densityTokens['--lobe-density-row-height'],
+    fontSize: densityTokens['--lobe-density-font-size'],
+    whiteSpace: 'nowrap',
+  },
+  label: {
+    overflow: 'hidden',
+    minWidth: 0,
+    fontSize: densityTokens['--lobe-density-font-size'],
+    lineHeight: 1.3,
+    color: cssVar.colorText,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
 
 const GenerationVisibilitySelector = memo<GenerationVisibilitySelectorProps>(
   ({ disabledReason, onChange, visibility }) => {
@@ -56,14 +54,14 @@ const GenerationVisibilitySelector = memo<GenerationVisibilitySelectorProps>(
           clickable
           horizontal
           align="center"
-          className={styles.chip}
+          className={stylex.props(styles.chip).className}
           gap={6}
           paddingBlock={4}
           paddingInline={10}
           variant={'borderless'}
         >
           <Icon color={cssVar.colorTextDescription} icon={IconComp} />
-          <span className={styles.label}>{label}</span>
+          <span {...stylex.props(styles.label)}>{label}</span>
         </Block>
       </TaskVisibilityTag>
     );

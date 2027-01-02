@@ -1,18 +1,29 @@
 import { isLocalHeterogeneousType } from '@lobechat/heterogeneous-agents';
 import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agents/errors';
-import { normalizeChatMessageError } from '@lobechat/model-runtime/errors';
+import {
+  normalizeChatMessageError,
+  type NormalizeChatMessageErrorOptions,
+} from '@lobechat/model-runtime/errors';
 import type {
   ChatErrorBudgetContext,
   ChatErrorDispatchContext,
   ChatMessageError,
 } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
+import { findToolCallIdTooLongError } from '@lobechat/utils/toolCallIdIssue';
 
 import { formatPgError, pgErrorType, unwrapPgError } from './pgError';
 
 /** Add server-only database diagnostics before shared message normalization. */
-export const formatErrorForState = (error: unknown): ChatMessageError => {
+export const formatErrorForState = (
+  error: unknown,
+  options?: NormalizeChatMessageErrorOptions,
+): ChatMessageError => {
   if (error instanceof Error) {
+    // Its cause is the refused insert, but the code says who has to fix what.
+    const longToolCallId = findToolCallIdTooLongError(error);
+    if (longToolCallId?.errorType) return normalizeChatMessageError(longToolCallId, options);
+
     const pg = unwrapPgError(error);
     if (pg) {
       return {
@@ -32,7 +43,7 @@ export const formatErrorForState = (error: unknown): ChatMessageError => {
       };
     }
   }
-  return normalizeHeterogeneousMessageError(normalizeChatMessageError(error));
+  return normalizeHeterogeneousMessageError(normalizeChatMessageError(error, options));
 };
 
 const readFiniteNumber = (value: unknown): number | undefined =>

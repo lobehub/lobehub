@@ -40,7 +40,7 @@ vi.mock('@/server/services/redis', () => ({
   },
 }));
 vi.mock('@/server/services/inboundWebhook/scheduler', () => ({
-  scheduleInboundWebhookWake: scheduleWake,
+  scheduleInboundWebhookGroupWake: scheduleWake,
 }));
 vi.mock('./kinds/mcpEvents/subscription', () => ({
   maintainMcpSubscription: vi.fn(),
@@ -107,7 +107,7 @@ describe('generic webhook ingress', () => {
       headers: { 'content-type': 'application/json', 'x-github-event': 'push' },
       query: { source: 'ci' },
     });
-    await vi.waitFor(() => expect(scheduleWake).toHaveBeenCalledWith(row.id));
+    await vi.waitFor(() => expect(scheduleWake).toHaveBeenCalledWith(row.id, expect.any(String)));
     expect((await model.findById(row.id))?.lastDeliveryAt).toBeInstanceOf(Date);
   });
 
@@ -145,7 +145,7 @@ describe('generic webhook ingress', () => {
     const { items } = await listInboundWebhookDeliveries(db, row);
     expect(items).toEqual([expect.objectContaining({ id: body.id, preview: '{"text":"hi"}' })]);
     expect(JSON.stringify(items)).not.toContain(token);
-    await vi.waitFor(() => expect(scheduleWake).toHaveBeenCalledWith(row.id));
+    await vi.waitFor(() => expect(scheduleWake).toHaveBeenCalledWith(row.id, expect.any(String)));
   });
 
   it.each([

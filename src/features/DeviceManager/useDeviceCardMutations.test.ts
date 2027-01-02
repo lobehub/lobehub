@@ -73,4 +73,13 @@ describe('useDeviceCardMutations', () => {
       expect(refreshOwnDeviceQuota).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('refreshes both device list and own-device quota after changing workspace visibility', () => {
+    const { result } = renderHook(() => useDeviceCardMutations('workspace'));
+
+    (result.current.setVisibility as unknown as { options: MutationOptions }).options.onSuccess();
+
+    expect(refreshDeviceList).toHaveBeenCalledTimes(1);
+    expect(refreshOwnDeviceQuota).toHaveBeenCalledTimes(1);
+  });
 });

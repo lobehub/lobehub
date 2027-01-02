@@ -19,6 +19,7 @@ import {
   isLoadableDocument,
   normalizePolicy,
   parseLoadRules,
+  resolveDocumentAudience,
   resolveDocumentLoadPosition,
   sortByLoadRulePriority,
 } from '..';
@@ -52,6 +53,48 @@ describe('agentDocuments checks', () => {
     expect(composed.policyLoadFormat).toBe(DocumentLoadFormat.FILE);
     expect(composed.policyLoadRule).toBe(DocumentLoadRule.BY_KEYWORDS);
     expect(composed.policy.context?.keywords).toEqual(['risk']);
+  });
+
+  describe('audience', () => {
+    it('narrows a document to its owner when it becomes always-loaded', () => {
+      const { policy } = composeToolPolicyUpdate(null, { mode: 'always' }, PolicyLoad.PROGRESSIVE);
+
+      expect(policy.context?.audience).toBe('private');
+      expect(resolveDocumentAudience(policy)).toBe('private');
+    });
+
+    it('keeps an audience somebody chose', () => {
+      expect(
+        composeToolPolicyUpdate(null, { audience: 'all', mode: 'always' }, PolicyLoad.PROGRESSIVE)
+          .policy.context?.audience,
+      ).toBe('all');
+      expect(
+        composeToolPolicyUpdate(
+          { context: { audience: 'all' } },
+          { mode: 'always' },
+          PolicyLoad.PROGRESSIVE,
+        ).policy.context?.audience,
+      ).toBe('all');
+    });
+
+    it('leaves a document that already loads everywhere alone', () => {
+      const repeated = composeToolPolicyUpdate(null, { mode: 'always' }, PolicyLoad.ALWAYS);
+      const capped = composeToolPolicyUpdate(null, { maxTokens: 500 }, PolicyLoad.ALWAYS);
+
+      expect(repeated.policy.context).not.toHaveProperty('audience');
+      expect(capped.policy.context).not.toHaveProperty('audience');
+      expect(resolveDocumentAudience(capped.policy)).toBe('all');
+    });
+
+    it('treats an unknown audience from a tool call as none given', () => {
+      const { policy } = composeToolPolicyUpdate(
+        null,
+        { audience: 'everyone' as 'all', mode: 'always' },
+        PolicyLoad.PROGRESSIVE,
+      );
+
+      expect(policy.context?.audience).toBe('private');
+    });
   });
 
   it('resolves document position from policyLoadPosition fallback', () => {

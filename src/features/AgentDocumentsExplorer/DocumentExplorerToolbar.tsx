@@ -1,13 +1,6 @@
-import {
-  ActionIcon,
-  createStaticStyles,
-  cx,
-  type DropdownItem,
-  DropdownMenu,
-  Flexbox,
-  Icon,
-  Text,
-} from '@lobehub/ui';
+import { ActionIcon, type DropdownItem, DropdownMenu, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   ArrowDownUpIcon,
   FilePlusIcon,
@@ -24,35 +17,34 @@ import type { AgentDocumentSort } from '@/store/global/initialState';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { sidebarRow } from '@/styles/density.stylex';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  toolbar: css`
+const styles = stylex.create({
+  toolbar: {
     /* Title on the column of the panel tabs' icons; the + stays on the row edge. */
-    padding-inline-start: 10px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  title: css`
-    font-size: 11px;
-    font-weight: 500;
-  `,
-  compactToolbar: css`
-    flex-shrink: 0;
-    gap: 4px;
-    height: ${sidebarRow.toolbarHeight};
-    padding-inline: ${sidebarRow.toolbarPaddingInlineStart} ${sidebarRow.toolbarPaddingInlineEnd};
-  `,
-  compactTitle: css`
-    overflow: hidden;
-    flex: 1;
-
-    min-width: 0;
-
-    font-size: ${sidebarRow.labelFontSize};
-    font-weight: ${sidebarRow.labelFontWeight};
-    color: ${cssVar.colorTextTertiary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-}));
+    paddingInlineStart: '10px',
+    color: cssVar.colorTextSecondary,
+  },
+  title: {
+    fontSize: '11px',
+    fontWeight: 500,
+  },
+  compactToolbar: {
+    flexShrink: 0,
+    gap: '4px',
+    height: sidebarRow.toolbarHeight,
+    paddingInlineStart: sidebarRow.toolbarPaddingInlineStart,
+    paddingInlineEnd: sidebarRow.toolbarPaddingInlineEnd,
+  },
+  compactTitle: {
+    overflow: 'hidden',
+    flex: '1',
+    minWidth: 0,
+    fontSize: sidebarRow.labelFontSize,
+    fontWeight: sidebarRow.labelFontWeight,
+    color: cssVar.colorTextTertiary,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
 
 const SORT_FIELDS = ['name', 'createdAt', 'updatedAt'] as const;
 const SORT_ORDERS = ['asc', 'desc'] as const;
@@ -148,13 +140,13 @@ const DocumentExplorerToolbar = memo<Props>(
       <Flexbox
         horizontal
         align={'center'}
-        className={cx(styles.toolbar, compact && styles.compactToolbar)}
+        className={stylex.props(styles.toolbar, compact && styles.compactToolbar).className}
         distribution={'space-between'}
       >
         {compact ? (
-          <span className={styles.compactTitle}>{title}</span>
+          <span {...stylex.props(styles.compactTitle)}>{title}</span>
         ) : (
-          <Text className={styles.title} type={'secondary'}>
+          <Text className={stylex.props(styles.title).className} type={'secondary'}>
             {title}
           </Text>
         )}

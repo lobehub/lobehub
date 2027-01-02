@@ -26,6 +26,8 @@ vi.mock('@/database/models/topic', () => ({
       delete: mockTopicDelete,
       findOwnersByIds: mockTopicFindOwnersByIds,
       findOwnTopicById: mockTopicFindOwnTopicById,
+      findGuardedTopics: async (ids: string[]) =>
+        (await mockTopicFindShareVisitorTopicIds(ids)).map((id: string) => ({ id, visitor: true })),
       findShareVisitorTopicIds: mockTopicFindShareVisitorTopicIds,
       settleRunningOperation: mockTopicSettleRunningOperation,
       update: mockTopicUpdate,

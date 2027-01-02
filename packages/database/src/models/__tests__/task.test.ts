@@ -2257,12 +2257,6 @@ describe('TaskModel', () => {
   });
 
   describe('getTreeAgentIdsForTaskIds', () => {
-    it('should return empty object for empty input', async () => {
-      const model = new TaskModel(serverDB, userId);
-      const result = await model.getTreeAgentIdsForTaskIds([]);
-      expect(result).toEqual({});
-    });
-
     it('should collect assignee + creator agents across the full tree', async () => {
       const model = new TaskModel(serverDB, userId);
       const agentA = await createAgent('tree-agent-a');

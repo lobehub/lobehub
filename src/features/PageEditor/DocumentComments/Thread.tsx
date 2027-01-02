@@ -1,6 +1,7 @@
 import type { DocumentCommentItem, DocumentCommentThread } from '@lobechat/types';
 import { Button, Center, Flexbox, Skeleton } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
+import type { ReactNode } from 'react';
 import { Fragment, memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -33,6 +34,12 @@ interface ThreadProps extends DocumentCommentThread {
   /** The deep-linked reply is gone from this thread ('missing') or could not be loaded ('failed'). */
   onFocusMissing?: (reason: DocumentCommentFocusMissReason) => void;
   onMutated: () => void | Promise<void>;
+  /** A reply of mine was published in this thread. */
+  onReplied?: () => void;
+  /** More action icons on the root comment. */
+  rootActions?: ReactNode;
+  /** Whether the quoted run heads the thread; see `CommentCard`. */
+  showQuote?: boolean;
 }
 
 /** At most this many placeholder rows while a thread's replies load. */
@@ -60,7 +67,18 @@ const ReplySkeleton = memo<{ compact: boolean; count: number }>(({ compact, coun
 ReplySkeleton.displayName = 'DocumentCommentReplySkeleton';
 
 const Thread = memo<ThreadProps>(
-  ({ compact = false, documentId, focus, onFocusMissing, onMutated, replyCount, root }) => {
+  ({
+    compact = false,
+    documentId,
+    focus,
+    onFocusMissing,
+    onMutated,
+    onReplied,
+    replyCount,
+    root,
+    rootActions,
+    showQuote,
+  }) => {
     const { t } = useTranslation('file');
     const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
     const { containerRef, shouldLoad } = useAutoLoadReplies(replyCount > 0);
@@ -137,8 +155,9 @@ const Thread = memo<ThreadProps>(
           optimisticComment,
           rootCommentId: root.id,
         });
+        onReplied?.();
       },
-      [createOptimistic, replyTargetId, root, visibleReplies],
+      [createOptimistic, onReplied, replyTargetId, root, visibleReplies],
     );
 
     // NOT_FOUND, or a reply from another thread, means the linked reply is gone; any other
@@ -192,11 +211,13 @@ const Thread = memo<ThreadProps>(
         ref={containerRef}
       >
         <CommentCard
+          actions={rootActions}
           comment={root}
           compact={compact}
           focusScroll={focus?.scroll}
           focusToken={focus && focus.commentId === root.id ? focus.token : undefined}
           replying={replyTargetId === root.id}
+          showQuote={showQuote}
           onMutated={onMutated}
           onReply={() => toggleReplyTarget(root.id)}
           onUpdate={handleDocumentCommentUpdate}

@@ -3,8 +3,6 @@
 import {
   ActionIcon,
   confirmModal,
-  createStaticStyles,
-  cssVar,
   type DropdownItem,
   DropdownMenu,
   Flexbox,
@@ -14,6 +12,8 @@ import {
   toast,
   Tooltip,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   Archive,
   Bot,
@@ -44,8 +44,7 @@ import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { useDensityTokens } from '@/styles/density';
-import { sidebarRow } from '@/styles/density.stylex';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
 import { useTopicsViewStore } from './store';
 import type {
@@ -59,110 +58,125 @@ import type {
 
 const THREE_MONTHS_MS = 90 * 24 * 60 * 60 * 1000;
 
-const styles = createStaticStyles(({ css }) => ({
-  addPill: css`
-    cursor: pointer;
-    user-select: none;
-
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-
-    height: ${sidebarRow.controlHeight};
-    padding-inline: ${densityVars.contentGap};
-    border: 1px dashed ${cssVar.colorBorder};
-    border-radius: calc(${sidebarRow.controlHeight} / 2);
-
-    font-size: 13px;
-    color: ${cssVar.colorTextSecondary};
-
-    transition: all 0.15s;
-
-    &:hover {
-      border-color: ${cssVar.colorPrimary};
-      color: ${cssVar.colorText};
-    }
-  `,
-  chip: css`
-    display: inline-flex;
-    align-items: stretch;
-
-    height: ${sidebarRow.controlHeight};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: calc(${sidebarRow.controlHeight} / 2);
-
-    background: ${cssVar.colorFillTertiary};
-
-    transition: border-color 0.15s;
-
-    &:hover {
-      border-color: ${cssVar.colorBorder};
-    }
-  `,
-  chipClose: css`
-    all: unset;
-
-    cursor: pointer;
-
-    display: inline-flex;
-    align-items: center;
-
-    padding-inline: 8px 12px;
-    border-start-end-radius: calc(${sidebarRow.controlHeight} / 2);
-    border-end-end-radius: calc(${sidebarRow.controlHeight} / 2);
-
-    color: ${cssVar.colorTextTertiary};
-
-    &:hover {
-      color: ${cssVar.colorText};
-      background: ${cssVar.colorFillSecondary};
-    }
-  `,
-  chipMain: css`
-    cursor: pointer;
-
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-
-    padding-block: 0;
-    padding-inline: ${densityVars.contentGap} 6px;
-
-    font-size: 13px;
-    color: ${cssVar.colorText};
-  `,
-  chipValue: css`
-    font-weight: 500;
-    color: ${cssVar.colorText};
-  `,
-  divider: css`
-    width: 1px;
-    height: 16px;
-    margin-inline: 4px;
-    background: ${cssVar.colorBorderSecondary};
-  `,
-  sortPill: css`
-    cursor: pointer;
-    user-select: none;
-
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-
-    height: ${sidebarRow.controlHeight};
-    padding-inline: ${densityVars.contentGap};
-    border-radius: calc(${sidebarRow.controlHeight} / 2);
-
-    font-size: 13px;
-    color: ${cssVar.colorText};
-
-    background: ${cssVar.colorFillTertiary};
-
-    &:hover {
-      background: ${cssVar.colorFillSecondary};
-    }
-  `,
-}));
+const styles = stylex.create({
+  addPill: {
+    cursor: 'pointer',
+    userSelect: 'none',
+    display: 'inline-flex',
+    gap: '6px',
+    alignItems: 'center',
+    height: sidebarRow.controlHeight,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderWidth: '1px',
+    borderStyle: 'dashed',
+    borderColor: {
+      'default': cssVar.colorBorder,
+      ':hover': cssVar.colorPrimary,
+    },
+    borderRadius: `calc(${sidebarRow.controlHeight} / 2)`,
+    fontSize: '13px',
+    color: {
+      'default': cssVar.colorTextSecondary,
+      ':hover': cssVar.colorText,
+    },
+    transition: 'all 0.15s',
+  },
+  chip: {
+    display: 'inline-flex',
+    alignItems: 'stretch',
+    height: sidebarRow.controlHeight,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: {
+      'default': cssVar.colorBorderSecondary,
+      ':hover': cssVar.colorBorder,
+    },
+    borderRadius: `calc(${sidebarRow.controlHeight} / 2)`,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+    transition: 'border-color 0.15s',
+  },
+  // The stylesheet had `all: unset` on this native button: every property it
+  // reset away from the UA / global button styles is written out.
+  chipClose: {
+    cursor: 'pointer',
+    boxSizing: 'content-box',
+    display: 'inline-flex',
+    alignItems: 'center',
+    margin: 0,
+    paddingBlock: 0,
+    paddingInlineStart: '8px',
+    paddingInlineEnd: '12px',
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    borderStartEndRadius: `calc(${sidebarRow.controlHeight} / 2)`,
+    borderEndEndRadius: `calc(${sidebarRow.controlHeight} / 2)`,
+    outline: 'none',
+    appearance: 'none',
+    font: 'inherit',
+    letterSpacing: 'inherit',
+    wordSpacing: 'inherit',
+    textAlign: 'inherit',
+    textIndent: 'inherit',
+    textRendering: 'inherit',
+    textShadow: 'inherit',
+    textTransform: 'inherit',
+    scrollbarWidth: 'auto',
+    color: {
+      'default': cssVar.colorTextTertiary,
+      ':hover': cssVar.colorText,
+    },
+    backgroundColor: {
+      'default': 'transparent',
+      ':hover': cssVar.colorFillSecondary,
+    },
+    backgroundImage: 'none',
+  },
+  chipMain: {
+    cursor: 'pointer',
+    display: 'inline-flex',
+    gap: '6px',
+    alignItems: 'center',
+    paddingBlock: 0,
+    paddingInlineStart: densityTokens['--lobe-density-content-gap'],
+    paddingInlineEnd: '6px',
+    fontSize: '13px',
+    color: cssVar.colorText,
+  },
+  chipValue: {
+    fontWeight: 500,
+    color: cssVar.colorText,
+  },
+  divider: {
+    width: '1px',
+    height: '16px',
+    marginInline: '4px',
+    backgroundColor: cssVar.colorBorderSecondary,
+    backgroundImage: 'none',
+  },
+  sortPill: {
+    cursor: 'pointer',
+    userSelect: 'none',
+    display: 'inline-flex',
+    gap: '6px',
+    alignItems: 'center',
+    height: sidebarRow.controlHeight,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderRadius: `calc(${sidebarRow.controlHeight} / 2)`,
+    fontSize: '13px',
+    color: cssVar.colorText,
+    // While its menu is open, global.css paints DropdownMenu triggers
+    // (.lobe-dropdown-menu-trigger[data-popup-open]) with colorFillTertiary and
+    // beat this pill's hover; StyleX outranks that rule, so the hover skips
+    // the open state instead.
+    backgroundColor: {
+      'default': cssVar.colorFillTertiary,
+      ':hover:not([data-popup-open])': cssVar.colorFillSecondary,
+    },
+    backgroundImage: 'none',
+  },
+});
 
 const STATUS_OPTIONS: { key: StatusFilter; labelKey: string }[] = [
   { key: 'all', labelKey: 'management.filters.status.all' },
@@ -220,19 +234,19 @@ interface FilterChipProps {
 
 const FilterChip = memo<FilterChipProps>(({ icon, iconNode, label, value, items, onClear }) => {
   return (
-    <span className={styles.chip}>
+    <span {...stylex.props(styles.chip)}>
       <DropdownMenu items={items}>
-        <span className={styles.chipMain}>
+        <span {...stylex.props(styles.chipMain)}>
           {iconNode ?? (icon && <Icon icon={icon} size={ICON_SIZE.xs} />)}
           <Text style={{ color: cssVar.colorTextSecondary, fontSize: 12 }}>{label}:</Text>
-          <span className={styles.chipValue}>{value}</span>
+          <span {...stylex.props(styles.chipValue)}>{value}</span>
           <Icon icon={ChevronDown} />
         </span>
       </DropdownMenu>
       <button
         aria-label={`Clear ${label}`}
-        className={styles.chipClose}
         type="button"
+        {...stylex.props(styles.chipClose)}
         onClick={(e) => {
           e.stopPropagation();
           onClear();
@@ -544,7 +558,7 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
         onChange={(key) => setStatus(key as StatusFilter)}
       />
 
-      <span className={styles.divider} />
+      <span {...stylex.props(styles.divider)} />
 
       {triggerApplied && (
         <FilterChip
@@ -585,7 +599,7 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
 
       {addFilterItems.length > 0 && (
         <DropdownMenu items={addFilterItems}>
-          <span className={styles.addPill}>
+          <span {...stylex.props(styles.addPill)}>
             <Icon icon={Plus} />
             {t('management.filters.add', {
               defaultValue: anyFilterApplied ? 'Add filter' : 'Filter',
@@ -621,10 +635,10 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
         onChange={(key) => setViewMode(key as 'card' | 'list')}
       />
 
-      <span className={styles.divider} />
+      <span {...stylex.props(styles.divider)} />
 
       <DropdownMenu items={sortItems}>
-        <span className={styles.sortPill}>
+        <span {...stylex.props(styles.sortPill)}>
           <Text style={{ color: cssVar.colorTextSecondary, fontSize: 12 }}>
             {t('management.sort.label')}:
           </Text>

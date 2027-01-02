@@ -1,6 +1,8 @@
 'use client';
 
-import { Block, Button, createStaticStyles, Flexbox, Icon, Select, Text } from '@lobehub/ui';
+import { Block, Button, Flexbox, Icon, Select, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { AlertTriangleIcon, CheckCircle2Icon, LinkIcon } from 'lucide-react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +16,7 @@ import { messengerActions, messengerSelectors, useMessengerStore } from '@/store
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import AgentSelect from '../../AgentSelect';
 import { type MessengerPlatform, PlatformBrandIcon } from '../../constants';
@@ -27,92 +29,89 @@ import {
 } from '../../scopeOptions';
 import { resolveDefaultAgentId } from './defaultAgent';
 
-export const styles = createStaticStyles(({ css, cssVar }) => ({
-  bubble: css`
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    width: 64px;
-    height: 64px;
-    border-radius: 14px;
-
-    background: ${cssVar.colorBgContainer};
-    box-shadow: ${cssVar.boxShadowTertiary};
-  `,
-  card: css`
-    width: 100%;
-    max-width: 440px;
-  `,
-  chainBubble: css`
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    width: 24px;
-    height: 24px;
-    border-radius: 999px;
-
-    color: ${cssVar.colorBgContainer};
-
-    background: ${cssVar.colorTextBase};
-  `,
-  iconRow: css`
-    display: flex;
-    gap: ${densityVars.contentGap};
-    align-items: center;
-    justify-content: center;
-
-    margin-block-end: 8px;
-  `,
-  infoRow: css`
-    display: flex;
-    gap: ${densityVars.sectionGap};
-    align-items: center;
-    justify-content: space-between;
-
-    padding-block: 10px;
-
-    & + & {
-      border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-    }
-  `,
-  infoValue: css`
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  successBubble: css`
-    color: ${cssVar.colorTextLightSolid};
-    background: ${cssVar.colorSuccess};
-  `,
-  warningBlock: css`
-    padding-block: ${densityVars.contentGap};
-    padding-inline: ${densityVars.cardPadding};
-    border-color: ${cssVar.colorWarningBorder};
-    background: ${cssVar.colorWarningBg};
-  `,
-  warningIcon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorWarning};
-  `,
-}));
+export const styles = stylex.create({
+  bubble: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '64px',
+    height: '64px',
+    borderRadius: '14px',
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+    boxShadow: cssVar.boxShadowTertiary,
+  },
+  card: {
+    width: '100%',
+    maxWidth: '440px',
+  },
+  chainBubble: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    height: '24px',
+    borderRadius: '999px',
+    color: cssVar.colorBgContainer,
+    backgroundColor: cssVar.colorTextBase,
+    backgroundImage: 'none',
+  },
+  iconRow: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-content-gap'],
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBlockEnd: '8px',
+  },
+  infoRow: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-section-gap'],
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBlock: '10px',
+    // `& + &`: the rows are the only children of their list, so every row after the first.
+    borderBlockStartWidth: { 'default': null, ':not(:first-child)': '1px' },
+    borderBlockStartStyle: { 'default': null, ':not(:first-child)': 'solid' },
+    borderBlockStartColor: { 'default': null, ':not(:first-child)': cssVar.colorBorderSecondary },
+  },
+  infoValue: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  successBubble: {
+    color: cssVar.colorTextLightSolid,
+    backgroundColor: cssVar.colorSuccess,
+    backgroundImage: 'none',
+  },
+  warningBlock: {
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderColor: cssVar.colorWarningBorder,
+    backgroundColor: cssVar.colorWarningBg,
+    backgroundImage: 'none',
+  },
+  warningIcon: {
+    flexShrink: 0,
+    color: cssVar.colorWarning,
+  },
+});
 
 const ChainBubble = () => (
-  <div className={styles.chainBubble}>
+  <div {...stylex.props(styles.chainBubble)}>
     <Icon icon={LinkIcon} size={ICON_SIZE.md} />
   </div>
 );
 
 const PlatformBubble = ({ platform }: { platform: MessengerPlatform }) => (
-  <div className={styles.bubble}>
+  <div {...stylex.props(styles.bubble)}>
     <PlatformBrandIcon platform={platform} size={ICON_DISPLAY_SIZE.sm} />
   </div>
 );
 
 export const IconRow = memo<{ platform: MessengerPlatform }>(({ platform }) => (
-  <div className={styles.iconRow}>
-    <div className={styles.bubble}>
+  <div {...stylex.props(styles.iconRow)}>
+    <div {...stylex.props(styles.bubble)}>
       <ProductLogo size={ICON_DISPLAY_SIZE.sm} type="3d" />
     </div>
     <ChainBubble />
@@ -243,7 +242,7 @@ export const ConfirmCard = memo<ConfirmCardProps>(
     };
 
     return (
-      <Flexbox align="center" className={styles.card} gap={32}>
+      <Flexbox align="center" className={stylex.props(styles.card).className} gap={32}>
         <IconRow platform={platform} />
 
         <Heading title={t('verify.confirm.title')} />
@@ -251,9 +250,9 @@ export const ConfirmCard = memo<ConfirmCardProps>(
         <Block padding={4} style={{ width: '100%' }} variant={'outlined'}>
           <Flexbox paddingInline={16}>
             {infoRows.map((row) => (
-              <div className={styles.infoRow} key={row.label}>
+              <div key={row.label} {...stylex.props(styles.infoRow)}>
                 <Text type="secondary">{row.label}</Text>
-                <Text strong className={styles.infoValue} title={row.value}>
+                <Text strong className={stylex.props(styles.infoValue).className} title={row.value}>
                   {row.value}
                 </Text>
               </div>
@@ -262,9 +261,16 @@ export const ConfirmCard = memo<ConfirmCardProps>(
         </Block>
 
         {blockingNotice && (
-          <Block className={styles.warningBlock} style={{ width: '100%' }} variant={'outlined'}>
+          <Block
+            className={stylex.props(styles.warningBlock).className}
+            style={{ width: '100%' }}
+            variant={'outlined'}
+          >
             <Flexbox horizontal gap={12}>
-              <Icon className={styles.warningIcon} icon={AlertTriangleIcon} />
+              <Icon
+                className={stylex.props(styles.warningIcon).className}
+                icon={AlertTriangleIcon}
+              />
               <Flexbox gap={8} style={{ flex: 1 }}>
                 <Text strong>{blockingNotice.title}</Text>
                 <Text style={{ fontSize: 13 }} type="secondary">
@@ -349,9 +355,9 @@ export const SuccessCard = memo<SuccessCardProps>(({ openBotUrl, platform, platf
   const { t } = useTranslation('messenger');
 
   return (
-    <Flexbox align="center" className={styles.card} gap={24}>
-      <div className={styles.iconRow}>
-        <div className={`${styles.bubble} ${styles.successBubble}`}>
+    <Flexbox align="center" className={stylex.props(styles.card).className} gap={24}>
+      <div {...stylex.props(styles.iconRow)}>
+        <div {...stylex.props(styles.bubble, styles.successBubble)}>
           <Icon icon={CheckCircle2Icon} size={ICON_DISPLAY_SIZE.sm} />
         </div>
       </div>
