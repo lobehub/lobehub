@@ -11,9 +11,11 @@ import { AdvancedSecurityFormSkeleton } from '@/components/Skeleton/Settings/tab
 import { FORM_STYLE } from '@/const/layoutTokens';
 
 import LevelTag from './LevelTag';
+import MasterKey from './MasterKey';
 import QuantumResistantTag from './QuantumResistantTag';
 import RegisteredDevices from './RegisteredDevices';
 import { type ActionFailure, useDeviceSecurity } from './useDeviceSecurity';
+import { useMasterKey } from './useMasterKey';
 
 const DEGRADED_KEYS = {
   'app-not-signed': 'deviceSecurity.degraded.appNotSigned',
@@ -54,6 +56,7 @@ const DeviceSecurity = () => {
     remove,
     status,
   } = useDeviceSecurity();
+  const masterKey = useMasterKey(status?.state === 'enrolled' ? status.publicKey : undefined);
 
   if (!status) {
     if (error)
@@ -65,7 +68,12 @@ const DeviceSecurity = () => {
 
   const confirmRemove = () =>
     confirmModal({
-      content: t('deviceSecurity.remove.confirm'),
+      content: (
+        <Flexbox gap={12}>
+          <Text>{t('deviceSecurity.remove.confirm')}</Text>
+          {masterKey.solelyHere && <Text>{t('deviceSecurity.remove.confirmMasterKey')}</Text>}
+        </Flexbox>
+      ),
       okButtonProps: { danger: true },
       okText: t('deviceSecurity.remove.action'),
       onOk: remove,
@@ -195,10 +203,20 @@ const DeviceSecurity = () => {
         variant={'filled'}
         {...FORM_STYLE}
       />
+      {status.state === 'enrolled' && registered && (
+        <MasterKey
+          masterKey={masterKey}
+          publicKey={status.publicKey}
+          requesting={pending}
+          onRequest={register}
+        />
+      )}
       <RegisteredDevices
         except={status.state === 'not-enrolled' ? undefined : status.publicKey}
         // With a damaged record, this computer cannot be told from the others.
         others={status.state !== 'unavailable' || !!status.publicKey}
+        sharing={masterKey.pending}
+        onShare={registered && masterKey.state === 'ready' ? masterKey.share : undefined}
       />
     </>
   );

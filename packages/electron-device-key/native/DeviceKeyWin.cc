@@ -4,6 +4,7 @@
 #include <bcrypt.h>
 #include <ncrypt.h>
 
+#include <algorithm>
 #include <cstdio>
 
 // Keys are persisted per Windows user by CNG, so every app of that user can open them by name.
@@ -56,24 +57,25 @@ SECURITY_STATUS OpenProvider(const std::string &backend, NCRYPT_PROV_HANDLE *pro
 
 bool IsKnown(const std::string &backend) { return backend == "tpm" || backend == "cng"; }
 
-}  // namespace
+// BCRYPT_ECCKEY_BLOB { magic, cbKey } followed by X and Y.
+constexpr DWORD kCoordinates = 64;
+constexpr DWORD kPointBlob = sizeof(BCRYPT_ECCKEY_BLOB) + kCoordinates;
 
-Result CreateKey(const std::string &backend, const std::string &keyId) {
+// CNG keys are made for one algorithm: one that signs cannot agree on a secret.
+Result Create(const std::string &backend, const std::string &keyId, LPCWSTR algorithm) {
   if (!IsKnown(backend)) return Result::Unsupported();
   Scoped<NCRYPT_PROV_HANDLE> provider;
   SECURITY_STATUS status = OpenProvider(backend, provider.out());
   if (status != ERROR_SUCCESS) return FromStatus("Opening the key store", status);
 
   Scoped<NCRYPT_KEY_HANDLE> key;
-  status = NCryptCreatePersistedKey(provider.get(), key.out(), NCRYPT_ECDSA_P256_ALGORITHM,
+  status = NCryptCreatePersistedKey(provider.get(), key.out(), algorithm,
                                     KeyName(keyId).c_str(), 0, 0);
   if (status != ERROR_SUCCESS) return FromStatus("Creating the key", status);
   status = NCryptFinalizeKey(key.get(), NCRYPT_SILENT_FLAG);
   if (status != ERROR_SUCCESS) return FromStatus("Saving the key", status);
 
-  // BCRYPT_ECCKEY_BLOB { magic, cbKey } followed by X and Y.
-  constexpr DWORD kCoordinates = 64;
-  Bytes blob(sizeof(BCRYPT_ECCKEY_BLOB) + kCoordinates);
+  Bytes blob(kPointBlob);
   DWORD size = 0;
   status = NCryptExportKey(key.get(), 0, BCRYPT_ECCPUBLIC_BLOB, nullptr, blob.data(),
                            static_cast<DWORD>(blob.size()), &size, NCRYPT_SILENT_FLAG);
@@ -83,6 +85,55 @@ Result CreateKey(const std::string &backend, const std::string &keyId) {
   Bytes point{0x04};
   point.insert(point.end(), blob.begin() + sizeof(BCRYPT_ECCKEY_BLOB), blob.end());
   return Result::Ok(std::move(point));
+}
+
+}  // namespace
+
+Result CreateKey(const std::string &backend, const std::string &keyId) {
+  return Create(backend, keyId, NCRYPT_ECDSA_P256_ALGORITHM);
+}
+
+Result CreateAgreementKey(const std::string &backend, const std::string &keyId) {
+  return Create(backend, keyId, NCRYPT_ECDH_P256_ALGORITHM);
+}
+
+Result Agree(const std::string &backend, const std::string &keyId, const Bytes &peer) {
+  if (!IsKnown(backend)) return Result::Unsupported();
+  if (peer.size() != 1 + kCoordinates || peer[0] != 0x04)
+    return Result::Error("FAILED", "Not an uncompressed point");
+  Scoped<NCRYPT_PROV_HANDLE> provider;
+  SECURITY_STATUS status = OpenProvider(backend, provider.out());
+  if (status != ERROR_SUCCESS) return FromStatus("Opening the key store", status);
+  Scoped<NCRYPT_KEY_HANDLE> key;
+  status = NCryptOpenKey(provider.get(), key.out(), KeyName(keyId).c_str(), 0, NCRYPT_SILENT_FLAG);
+  if (status != ERROR_SUCCESS) return FromStatus("Opening the key", status);
+
+  Bytes blob(kPointBlob);
+  auto *header = reinterpret_cast<BCRYPT_ECCKEY_BLOB *>(blob.data());
+  header->dwMagic = BCRYPT_ECDH_PUBLIC_P256_MAGIC;
+  header->cbKey = kCoordinates / 2;
+  std::copy(peer.begin() + 1, peer.end(), blob.begin() + sizeof(BCRYPT_ECCKEY_BLOB));
+  // The provider of the key has to import the other one too. It checks that it is on the curve.
+  Scoped<NCRYPT_KEY_HANDLE> other;
+  status = NCryptImportKey(provider.get(), 0, BCRYPT_ECCPUBLIC_BLOB, nullptr, other.out(),
+                           blob.data(), static_cast<DWORD>(blob.size()), NCRYPT_SILENT_FLAG);
+  if (status != ERROR_SUCCESS) return FromStatus("Reading the other key", status);
+
+  Scoped<NCRYPT_SECRET_HANDLE> secret;
+  status = NCryptSecretAgreement(key.get(), other.get(), secret.out(), NCRYPT_SILENT_FLAG);
+  if (status != ERROR_SUCCESS) return FromStatus("Agreeing on a secret", status);
+
+  BCryptBuffer hash{sizeof(BCRYPT_SHA256_ALGORITHM), KDF_HASH_ALGORITHM,
+                    const_cast<wchar_t *>(BCRYPT_SHA256_ALGORITHM)};
+  BCryptBufferDesc parameters{BCRYPTBUFFER_VERSION, 1, &hash};
+  Bytes derived(32);
+  DWORD size = 0;
+  // This call refuses the silent flag; the secret came without a prompt already.
+  status = NCryptDeriveKey(secret.get(), BCRYPT_KDF_HASH, &parameters, derived.data(),
+                           static_cast<DWORD>(derived.size()), &size, 0);
+  if (status != ERROR_SUCCESS) return FromStatus("Deriving the key", status);
+  if (size != derived.size()) return Result::Error("FAILED", "Unexpected secret size");
+  return Result::Ok(std::move(derived));
 }
 
 Result SignDigest(const std::string &backend, const std::string &keyId, const Bytes &digest) {

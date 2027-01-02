@@ -1,9 +1,11 @@
 package devicekey
 
 import (
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/mldsa"
+	"crypto/mlkem"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -20,6 +22,17 @@ const (
 	// registering is what the signature is for. One that was made for something
 	// else does not register a key.
 	registering = "register"
+	// encrypting vouches for the key that others encrypt to for a device.
+	encrypting = "encryption-key"
+	// sharing vouches for a share of the master key.
+	sharing = "master-key-share"
+
+	// A point on P-256, then an ML-KEM-768 key.
+	pointSize         = 65
+	encryptionKeySize = pointSize + mlkem.EncapsulationKeySize768
+	// What seal in packages/device-key/src/seal.ts makes of a master key: a point, a
+	// ciphertext of ML-KEM-768, and 32 bytes with a tag of 16.
+	sealedSize = pointSize + mlkem.CiphertextSize768 + 32 + 16
 )
 
 // encoding refuses a second way to write the same bytes, so that a key is stored
@@ -57,17 +70,36 @@ func parsePublicKey(encoded string) (publicKey, error) {
 	return p256Key{key}, nil
 }
 
-// digest is signatureDigest in packages/device-key/src/protocol.ts. Each part has
-// its length in front, so two different lists never give the same bytes.
+// digest is signatureDigest in packages/device-key/src/protocol.ts.
 func digest(algorithm, context string, payload []byte) []byte {
-	hash := sha256.New()
-	for _, part := range [][]byte{[]byte(signatureLabel), []byte(algorithm), []byte(context), payload} {
-		var length [4]byte
-		binary.BigEndian.PutUint32(length[:], uint32(len(part)))
-		hash.Write(length[:])
-		hash.Write(part)
+	hash := sha256.Sum256(frame([]byte(signatureLabel), []byte(algorithm), []byte(context), payload))
+	return hash[:]
+}
+
+// frame puts its length in front of each part, so that two different lists never
+// give the same bytes.
+func frame(parts ...[]byte) []byte {
+	var out []byte
+	for _, part := range parts {
+		out = binary.BigEndian.AppendUint32(out, uint32(len(part)))
+		out = append(out, part...)
 	}
-	return hash.Sum(nil)
+	return out
+}
+
+// encryptionKeyOf tells whether it is an encryption key that the device vouches for.
+func encryptionKeyOf(device publicKey, encryptionKey, signature string) bool {
+	raw, err := encoding.DecodeString(encryptionKey)
+	if err != nil || len(raw) != encryptionKeySize {
+		return false
+	}
+	if _, err := ecdh.P256().NewPublicKey(raw[:pointSize]); err != nil {
+		return false
+	}
+	if _, err := mlkem.NewEncapsulationKey768(raw[pointSize:]); err != nil {
+		return false
+	}
+	return signed(device, encrypting, raw, signature)
 }
 
 // signed tells whether the key made the signature.

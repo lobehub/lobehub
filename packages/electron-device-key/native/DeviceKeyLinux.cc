@@ -161,6 +161,12 @@ Result CreateKey(const std::string &, const std::string &) { return Result::Unsu
 Result SignDigest(const std::string &, const std::string &, const Bytes &) {
   return Result::Unsupported();
 }
+Result CreateAgreementKey(const std::string &, const std::string &) {
+  return Result::Unsupported();
+}
+Result Agree(const std::string &, const std::string &, const Bytes &) {
+  return Result::Unsupported();
+}
 Result DeleteKey(const std::string &, const std::string &) { return Result::Unsupported(); }
 
 }  // namespace device_key

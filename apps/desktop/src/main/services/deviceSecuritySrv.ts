@@ -1,12 +1,20 @@
 import { homedir, hostname } from 'node:os';
 import path from 'node:path';
 
-import { type DeviceKeyStatus, fromBase64Url, REGISTER_CONTEXT } from '@lobechat/device-key';
-import { DeviceKeyError, DeviceKeyStore } from '@lobechat/device-key/node';
+import {
+  type DeviceEncryptionKey,
+  type DeviceKeyStatus,
+  fromBase64Url,
+  type MasterKeyShare,
+  REGISTER_CONTEXT,
+} from '@lobechat/device-key';
+import { DeviceKeyError, DeviceKeyStore, MasterKeyVault } from '@lobechat/device-key/node';
 import type {
   DeviceSecurityFailure,
   DeviceSecurityProofResult,
   DeviceSecurityResult,
+  MasterKeyCheckResult,
+  MasterKeyShareResult,
 } from '@lobechat/electron-client-ipc';
 import { native } from '@lobechat/electron-device-key';
 
@@ -44,6 +52,8 @@ export default class DeviceSecuritySrv extends ServiceModule {
     native,
   });
 
+  private readonly vault = new MasterKeyVault(this.store);
+
   getStatus(): Promise<DeviceKeyStatus> {
     return this.store.status();
   }
@@ -54,22 +64,29 @@ export default class DeviceSecuritySrv extends ServiceModule {
     });
   }
 
-  /** Show the account's server that this computer has the key. Signs for nothing else. */
+  /**
+   * Show the account's server that this computer has the key, and tell it what others encrypt to for
+   * this computer. Signs for nothing else.
+   */
   async prove(challenge: string): Promise<DeviceSecurityProofResult> {
     try {
       const status = await this.store.status();
       if (status.state !== 'enrolled') return { failure: 'failed' };
       const { degradedReason, level, publicKey } = status;
-      const signature = await this.store.sign(REGISTER_CONTEXT, fromBase64Url(challenge));
+      const encryptionKey = await this.store.encryptionKey();
+      const signed = await this.store.signAs(REGISTER_CONTEXT, fromBase64Url(challenge));
+      // The other app removed and added this computer meanwhile.
+      if (encryptionKey.publicKey !== publicKey || signed.publicKey !== publicKey)
+        return { failure: 'failed' };
       return {
         proof: {
+          ...encryptionKey,
           degradedReason,
           deviceId: await this.app.getService(GatewayConnectionService).resolveCurrentDeviceId(),
           level,
           name: hostname(),
           platform: process.platform,
-          publicKey,
-          signature,
+          signature: signed.signature,
         },
       };
     } catch (error) {
@@ -86,6 +103,31 @@ export default class DeviceSecuritySrv extends ServiceModule {
     });
   }
 
+  /** Make the account's master key. Returns it encrypted for this computer. */
+  createMasterKey(userId: string): Promise<MasterKeyShareResult> {
+    return this.attemptShare('Creating', () => this.vault.create(userId));
+  }
+
+  /** Encrypt the master key for a device whose security code the person compared. */
+  shareMasterKey(
+    userId: string,
+    own: MasterKeyShare,
+    device: DeviceEncryptionKey & { publicKey: string },
+  ): Promise<MasterKeyShareResult> {
+    return this.attemptShare('Sharing', () => this.vault.share(userId, own, device));
+  }
+
+  /** Whether this computer can open its share. Nothing uses the master key yet. */
+  async checkMasterKey(userId: string, share: MasterKeyShare): Promise<MasterKeyCheckResult> {
+    try {
+      (await this.vault.open(userId, share)).fill(0);
+      return {};
+    } catch (error) {
+      logger.error('Opening the master key failed:', error);
+      return { failure: failureOf(error) };
+    }
+  }
+
   /** Put a key that stopped working in the log early; Settings checks again when it opens. */
   async checkAtStartup() {
     try {
@@ -97,6 +139,18 @@ export default class DeviceSecuritySrv extends ServiceModule {
         logger.error(`The device key cannot be used: ${status.problem}`);
     } catch (error) {
       logger.error('Could not check the device key:', error);
+    }
+  }
+
+  private async attemptShare(
+    action: string,
+    run: () => Promise<MasterKeyShare>,
+  ): Promise<MasterKeyShareResult> {
+    try {
+      return { share: await run() };
+    } catch (error) {
+      logger.error(`${action} the master key failed:`, error);
+      return { failure: failureOf(error) };
     }
   }
 

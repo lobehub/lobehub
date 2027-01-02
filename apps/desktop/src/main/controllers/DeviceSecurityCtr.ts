@@ -1,7 +1,11 @@
 import type {
+  CheckMasterKeyParams,
   DeviceKeyStatus,
   DeviceSecurityProofResult,
   DeviceSecurityResult,
+  MasterKeyCheckResult,
+  MasterKeyShareResult,
+  ShareMasterKeyParams,
 } from '@lobechat/electron-client-ipc';
 
 import DeviceSecuritySrv from '@/services/deviceSecuritySrv';
@@ -37,5 +41,24 @@ export default class DeviceSecurityCtr extends ControllerModule {
   @IpcMethod()
   async remove(publicKey: string | undefined): Promise<DeviceSecurityResult> {
     return this.service.remove(publicKey);
+  }
+
+  @IpcMethod()
+  async createMasterKey(userId: string): Promise<MasterKeyShareResult> {
+    return this.service.createMasterKey(userId);
+  }
+
+  @IpcMethod()
+  async shareMasterKey({
+    device,
+    own,
+    userId,
+  }: ShareMasterKeyParams): Promise<MasterKeyShareResult> {
+    return this.service.shareMasterKey(userId, own, device);
+  }
+
+  @IpcMethod()
+  async checkMasterKey({ share, userId }: CheckMasterKeyParams): Promise<MasterKeyCheckResult> {
+    return this.service.checkMasterKey(userId, share);
   }
 }

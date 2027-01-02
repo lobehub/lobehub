@@ -2,71 +2,12 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { p256 } from '@noble/curves/nist.js';
-import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { DeviceKeyErrorCode, NativeDeviceKey } from './driver';
+import type { NativeDeviceKey } from './driver';
 import { keyAlgorithm, verifySignature } from './protocol';
 import { DeviceKeyStore } from './store';
-import type { DeviceKeyBackend } from './types';
-
-const failure = (code: DeviceKeyErrorCode) => Object.assign(new Error(code), { code });
-
-/**
- * The stores of one computer; `fail` makes a store refuse, at creation or when signing. A Mac here
- * is older than macOS 26, unless a test lets it have `secure-enclave-ml-dsa`.
- */
-const createMachine = () => {
-  const keys = new Map<string, Uint8Array>();
-  const secrets = new Map<string, string>();
-  const fail: Partial<Record<DeviceKeyBackend, DeviceKeyErrorCode>> = {
-    'secure-enclave-ml-dsa': 'UNSUPPORTED',
-  };
-  const failSign: typeof fail = {};
-  const refuse = (rules: typeof fail, backend: DeviceKeyBackend) => {
-    const code = rules[backend];
-    if (code) throw failure(code);
-  };
-  const native: NativeDeviceKey = {
-    createKey: async (backend, keyId) => {
-      refuse(fail, backend);
-      const secret = p256.utils.randomSecretKey();
-      keys.set(keyId, secret);
-      if (backend === 'secure-enclave-ml-dsa') return ml_dsa65.keygen(secret).publicKey;
-      return p256.getPublicKey(secret, false);
-    },
-    deleteKey: async (backend, keyId) => {
-      refuse(fail, backend);
-      if (!keys.delete(keyId)) throw failure('NOT_FOUND');
-    },
-    deleteSecret: async (keyId) => {
-      refuse(fail, 'keyring');
-      secrets.delete(keyId);
-    },
-    readSecret: async (keyId) => {
-      refuse(fail, 'keyring');
-      const secret = secrets.get(keyId);
-      if (!secret) throw failure('NOT_FOUND');
-      return secret;
-    },
-    signDigest: async (backend, keyId, digest) => {
-      refuse(fail, backend);
-      refuse(failSign, backend);
-      const secret = keys.get(keyId);
-      if (!secret) throw failure('NOT_FOUND');
-      if (backend === 'secure-enclave-ml-dsa')
-        return ml_dsa65.sign(digest, ml_dsa65.keygen(secret).secretKey);
-      const windows = backend === 'tpm' || backend === 'cng';
-      return p256.sign(digest, secret, { format: windows ? 'compact' : 'der', prehash: false });
-    },
-    writeSecret: async (keyId, secret) => {
-      refuse(fail, 'keyring');
-      secrets.set(keyId, secret);
-    },
-  };
-  return { fail, failSign, keys, native, secrets };
-};
+import { createMachine } from './testing/machine';
 
 /** Remove the key that the store has now. */
 const remove = async (store: DeviceKeyStore) => {

@@ -91,6 +91,9 @@ func (s *Service) RegisterDeviceKey(ctx context.Context, r *apiv1.RegisterDevice
 		return nil, invalid("the signature is not of this key for this challenge")
 	}
 	user := identity.Of(ctx).UserID
+	if (r.EncryptionKey != "" || r.EncryptionKeySignature != "") && !encryptionKeyOf(key, r.EncryptionKey, r.EncryptionKeySignature) {
+		return nil, invalid("encryption_key is not one that this key vouches for")
+	}
 	known, err := s.store.takeChallenge(ctx, user, r.Challenge)
 	if err != nil {
 		return nil, err
@@ -105,11 +108,15 @@ func (s *Service) RegisterDeviceKey(ctx context.Context, r *apiv1.RegisterDevice
 	it := registration{
 		Name: strings.TrimSpace(r.Name), Platform: r.Platform, Level: r.Level, DegradedReason: r.DegradedReason,
 		DeviceID: r.DeviceId, RegisteredAt: s.now().UTC(),
+		EncryptionKey: r.EncryptionKey, EncryptionKeySignature: r.EncryptionKeySignature,
 	}
 	if before, again := keys[r.PublicKey]; again {
 		it.RegisteredAt = before.RegisteredAt
-		// An older app on the same computer does not send it.
+		// An older app on the same computer does not send these.
 		it.DeviceID = cmp.Or(it.DeviceID, before.DeviceID)
+		if it.EncryptionKey == "" {
+			it.EncryptionKey, it.EncryptionKeySignature = before.EncryptionKey, before.EncryptionKeySignature
+		}
 	}
 	kept, err := s.store.put(ctx, user, r.PublicKey, it)
 	if err != nil {
@@ -192,5 +199,6 @@ func (it registration) key(publicKey string) *apiv1.DeviceKey {
 	return &apiv1.DeviceKey{
 		PublicKey: publicKey, Name: it.Name, Platform: it.Platform, Level: it.Level,
 		DegradedReason: it.DegradedReason, DeviceId: it.DeviceID, RegisteredAt: timestamppb.New(it.RegisteredAt),
+		EncryptionKey: it.EncryptionKey, EncryptionKeySignature: it.EncryptionKeySignature,
 	}
 }

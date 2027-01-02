@@ -2,7 +2,12 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { REGISTER_CONTEXT, toBase64Url, verifySignature } from '@lobechat/device-key';
+import {
+  isEncryptionKeyOf,
+  REGISTER_CONTEXT,
+  toBase64Url,
+  verifySignature,
+} from '@lobechat/device-key';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { App } from '@/core/App';
@@ -115,8 +120,40 @@ describe('DeviceSecuritySrv', () => {
       publicKey: (status as { publicKey: string }).publicKey,
     });
     expect(verifySignature({ ...proof, context: REGISTER_CONTEXT, payload })).toBe(true);
+    expect(isEncryptionKeyOf(proof.publicKey, proof)).toBe(true);
 
     expect(await service.prove('not base64!')).toEqual({ failure: 'failed' });
+  });
+
+  it('should make the master key, and give it to another computer', async () => {
+    const first = createService();
+    await first.enroll();
+    const { share: own } = (await first.createMasterKey('ada')) as { share: any };
+    expect(await first.checkMasterKey('ada', own)).toEqual({});
+    expect(await first.checkMasterKey('bob', own)).toEqual({ failure: 'failed' });
+
+    const firstHome = mocks.home;
+    mocks.home = await mkdtemp(path.join(tmpdir(), 'device-security-'));
+    try {
+      const second = createService();
+      await second.enroll();
+      const { proof } = (await second.prove(toBase64Url(new Uint8Array(32)))) as { proof: any };
+      const { share } = (await first.shareMasterKey('ada', own, proof)) as { share: any };
+      expect(await second.checkMasterKey('ada', share)).toEqual({});
+      expect(await second.checkMasterKey('ada', own)).toEqual({ failure: 'failed' });
+      // A server that hands out its own encryption key for that computer gets nothing.
+      const { proof: server } = (await first.prove(toBase64Url(new Uint8Array(32)))) as any;
+      expect(
+        await first.shareMasterKey('ada', own, { ...server, publicKey: proof.publicKey }),
+      ).toEqual({ failure: 'failed' });
+    } finally {
+      await rm(mocks.home, { recursive: true });
+      mocks.home = firstHome;
+    }
+
+    mocks.locked = true;
+    expect(await first.checkMasterKey('ada', own)).toEqual({ failure: 'locked' });
+    expect(await first.createMasterKey('ada')).toEqual({ failure: 'locked' });
   });
 
   it('should not open the keyring because the app started', async () => {

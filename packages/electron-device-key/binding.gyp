@@ -19,14 +19,14 @@
             "actions": [
               {
                 "action_name": "swift",
-                "inputs": ["native/MLDSA.swift"],
-                "outputs": ["<(INTERMEDIATE_DIR)/MLDSA.o"],
+                "inputs": ["native/PostQuantum.swift"],
+                "outputs": ["<(INTERMEDIATE_DIR)/PostQuantum.o"],
                 "process_outputs_as_sources": 1,
                 "action": [
                   "xcrun", "--sdk", "macosx", "swiftc",
                   "-emit-object", "-parse-as-library", "-wmo", "-O",
                   "-swift-version", "5",
-                  "-module-name", "LobeHubMLDSA",
+                  "-module-name", "LobeHubPostQuantum",
                   "-target", "<(swift_arch)-apple-macosx12.0",
                   "-runtime-compatibility-version", "none",
                   "-o", "<@(_outputs)",

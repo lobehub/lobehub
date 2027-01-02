@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 
-// ML-DSA-65 in the Secure Enclave, which only Swift can use. Such a key is not a keychain key:
+// ML-DSA-65 and ML-KEM-768 in the Secure Enclave, which only Swift can use. Such a key is not a keychain key:
 // what there is to keep is `dataRepresentation`, a block that only the Secure Enclave that made it
 // can read. DeviceKeyMac.mm keeps it in the keychain.
 //
@@ -25,6 +25,16 @@ private func attempt(
   }
 }
 
+/// As for the P-256 keys: usable in the background while the screen is locked.
+private func backgroundAccess() throws -> SecAccessControl {
+  var failure: Unmanaged<CFError>?
+  guard
+    let access = SecAccessControlCreateWithFlags(
+      nil, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, .privateKeyUsage, &failure)
+  else { throw failure!.takeRetainedValue() as Error }
+  return access
+}
+
 /// Returns the block, and sets `publicKey` to the 1952 bytes of the public key.
 @_cdecl("lobehub_ml_dsa_create")
 public func createMLDSAKey(
@@ -35,13 +45,7 @@ public func createMLDSAKey(
   #if compiler(>=6.2)
     guard #available(macOS 26.0, *), SecureEnclave.isAvailable else { return nil }
     return attempt(error) {
-      var failure: Unmanaged<CFError>?
-      // As for the P-256 keys: usable in the background while the screen is locked.
-      guard
-        let access = SecAccessControlCreateWithFlags(
-          nil, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, .privateKeyUsage, &failure)
-      else { throw failure!.takeRetainedValue() as Error }
-      let key = try SecureEnclave.MLDSA65.PrivateKey(accessControl: access)
+      let key = try SecureEnclave.MLDSA65.PrivateKey(accessControl: try backgroundAccess())
       publicKey.pointee = retained(key.publicKey.rawRepresentation)
       return key.dataRepresentation
     }
@@ -63,6 +67,44 @@ public func signMLDSA(
       let key = try SecureEnclave.MLDSA65.PrivateKey(
         dataRepresentation: Data(bytes: block, count: blockLength))
       return try key.signature(for: Data(bytes: message, count: messageLength))
+    }
+  #else
+    return nil
+  #endif
+}
+
+/// Returns the block, and sets `publicKey` to the 1184 bytes of the public key.
+@_cdecl("lobehub_ml_kem_create")
+public func createMLKEMKey(
+  _ publicKey: UnsafeMutablePointer<UnsafeMutableRawPointer?>,
+  _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>
+) -> UnsafeMutableRawPointer? {
+  #if compiler(>=6.2)
+    guard #available(macOS 26.0, *), SecureEnclave.isAvailable else { return nil }
+    return attempt(error) {
+      let key = try SecureEnclave.MLKEM768.PrivateKey(accessControl: try backgroundAccess())
+      publicKey.pointee = retained(key.publicKey.rawRepresentation)
+      return key.dataRepresentation
+    }
+  #else
+    return nil
+  #endif
+}
+
+/// Returns the 32 bytes that were encapsulated for the key in `block`.
+@_cdecl("lobehub_ml_kem_decapsulate")
+public func decapsulateMLKEM(
+  _ block: UnsafeRawPointer, _ blockLength: Int,
+  _ ciphertext: UnsafeRawPointer, _ ciphertextLength: Int,
+  _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>
+) -> UnsafeMutableRawPointer? {
+  #if compiler(>=6.2)
+    guard #available(macOS 26.0, *), SecureEnclave.isAvailable else { return nil }
+    return attempt(error) {
+      let key = try SecureEnclave.MLKEM768.PrivateKey(
+        dataRepresentation: Data(bytes: block, count: blockLength))
+      let secret = try key.decapsulate(Data(bytes: ciphertext, count: ciphertextLength))
+      return secret.withUnsafeBytes { Data($0) }
     }
   #else
     return nil
