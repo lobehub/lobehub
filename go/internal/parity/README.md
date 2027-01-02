@@ -242,8 +242,9 @@ patterns and the fixed texts. Commit these with the new recordings.
 
 Both engines on the same conversations, with real Go processes, are compared by
 these tests of LobeHub Server. Go plays each conversation twice: LobeHub Server
-builds the first request of a turn, and Go builds it. All three have to ask the
-vendor the same, byte for byte:
+builds the first request of a turn and judges what each request may still hold,
+and Go does both and asks LobeHub Server nothing about it. All three have to ask
+the vendor the same, byte for byte:
 
 ```sh
 DATABASE_TEST_URL=postgresql://postgres:postgres@localhost:5432/postgres \
@@ -254,6 +255,9 @@ DATABASE_TEST_URL=postgresql://postgres:postgres@localhost:5432/postgres \
 
 They take about an hour. `AGENT_RUNTIME_INTEROP_SHARE=2/6` runs one of six shares,
 each of which needs a database and a Redis of its own. CI runs them that way in
-`go-engine-comparison.yml`. It does not run
+`go-engine-comparison.yml`. With `AGENT_RUNTIME_INTEROP_GO`, the folder `go` of
+another version, the engine of that one runs with this server, as during a
+deployment. For the other direction, run the tests of that version with this
+folder. CI does not run
 `apps/server/src/services/goAgentRuntime/turn/worker.integration.test.ts`, which
 plays Go alone and starts like them.
