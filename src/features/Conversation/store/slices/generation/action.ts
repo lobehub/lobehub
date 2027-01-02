@@ -27,6 +27,7 @@ import {
   resolveActiveTopicDocumentInitialContext,
 } from '@/store/chat/utils/activeTopicDocumentContext';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { isTrpcErrorCode } from '@/utils/trpcError';
 
 import { type Store as ConversationStore } from '../../action';
 import { dataSelectors } from '../data/selectors';
@@ -266,6 +267,12 @@ const regenerateUserMessageFromSource = async (
       message: error instanceof Error ? error.message : String(error),
       type: 'RegenerateError',
     });
+    // The server won't start a second run while this turn is taken, for example by a retry
+    // from elsewhere. It says why in words meant for the person, and nothing failed.
+    if (isTrpcErrorCode(error, 'CONFLICT') && error instanceof Error) {
+      toast.info(error.message);
+      return;
+    }
     throw error;
   }
 };
