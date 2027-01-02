@@ -1,10 +1,8 @@
 ---
 title: >-
-  Configuring Online Search Functionality - Enhancing AI's Ability to Access Web
-  Information
+  Configuring Online Search Functionality - Enhancing AI's Ability to Access Web Information
 description: >-
-  Learn how to configure the SearXNG online search functionality for LobeHub,
-  enabling AI to access the latest web information.
+  Learn how to configure the SearXNG online search functionality for LobeHub, enabling AI to access the latest web information.
 tags:
   - Online Search
   - SearXNG
@@ -41,6 +39,7 @@ Supported crawler types are listed below:
 
 | Value         | Description                                                                                                         | Environment Variable                                                        |
 | ------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `aimlapi`     | Page reading via the [AI/ML API](https://aimlapi.com) Toolbox (`exa/contents`), billed per run.                     | `AIMLAPI_API_KEY`                                                           |
 | `browserless` | Headless browser crawler based on [Browserless](https://www.browserless.io/), suitable for rendering complex pages. | `BROWSERLESS_TOKEN`                                                         |
 | `deepseek`    | Web fetch API from [DeepSeek](https://api-docs.deepseek.com/guides/search), returns the page body as Markdown.      | `DEEPSEEK_SEARCH_API_KEY` `DEEPSEEK_API_KEY`                                |
 | `exa`         | Crawler capabilities provided by [Exa](https://exa.ai/), API required.                                              | `EXA_API_KEY`                                                               |
@@ -101,6 +100,7 @@ Supported search engines include:
 
 | Value        | Description                                                                                                             | Environment Variable                                                        |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `aimlapi`    | Web search via the [AI/ML API](https://aimlapi.com) Toolbox (`web/search`), billed per run.                             | `AIMLAPI_API_KEY`                                                           |
 | `anspire`    | Search service provided by [Anspire](https://anspire.ai/).                                                              | `ANSPIRE_API_KEY`                                                           |
 | `bocha`      | Search service from [Bocha](https://open.bochaai.com/).                                                                 | `BOCHA_API_KEY`                                                             |
 | `brave`      | [Brave](https://search.brave.com/help/api), a privacy-friendly search source.                                           | `BRAVE_API_KEY`                                                             |
