@@ -1,4 +1,4 @@
-import type { AgentLobePetChatConfig, LobePetLookKind } from '@lobechat/types';
+import type { AgentLobePetChatConfig } from '@lobechat/types';
 
 export type LobePetConfig = NonNullable<AgentLobePetChatConfig['lobePet']>;
 
@@ -8,9 +8,6 @@ export const normalizeLobePetText = (value: string): string | undefined => {
   const trimmed = value.trim();
   return trimmed || undefined;
 };
-
-export const resolvePreferredLookKind = (config?: LobePetConfig): LobePetLookKind =>
-  config?.preferredLookKind ?? 'auto';
 
 export const mergeLobePetConfig = (
   current: LobePetConfig | undefined,

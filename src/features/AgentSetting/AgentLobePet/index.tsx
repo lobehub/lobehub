@@ -1,11 +1,7 @@
 'use client';
 
-import {
-  LOBE_PET_DISPLAY_NAME_MAX_LENGTH,
-  LOBE_PET_GREETING_MAX_LENGTH,
-  type LobePetLookKind,
-} from '@lobechat/types';
-import { Button, Flexbox, Input, Segmented, Tag, Text } from '@lobehub/ui';
+import { LOBE_PET_DISPLAY_NAME_MAX_LENGTH, LOBE_PET_GREETING_MAX_LENGTH } from '@lobechat/types';
+import { Button, Flexbox, Input, Tag, Text } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -27,7 +23,6 @@ import {
   type LobePetConfig,
   mergeLobePetConfig,
   normalizeLobePetText,
-  resolvePreferredLookKind,
   shouldShowLobePetCard,
 } from './helpers';
 
@@ -91,7 +86,6 @@ const AgentLobePet = memo(() => {
 
   const petConfig = config?.chatConfig?.lobePet;
   const enabled = petConfig?.enabled === true;
-  const preferredLookKind = resolvePreferredLookKind(petConfig);
   const fallbackName = meta?.name?.trim() || meta?.title?.trim() || '';
 
   const [displayName, setDisplayName] = useState(petConfig?.displayName ?? '');
@@ -160,26 +154,6 @@ const AgentLobePet = memo(() => {
               ),
               desc: t('settingAgent.lobePet.displayName.desc'),
               label: t('settingAgent.lobePet.displayName.label'),
-              minWidth: undefined,
-            },
-            {
-              children: (
-                <Segmented
-                  disabled={disabled}
-                  value={preferredLookKind}
-                  options={[
-                    { label: t('settingAgent.lobePet.lookKind.auto'), value: 'auto' },
-                    { label: t('settingAgent.lobePet.lookKind.studio'), value: 'studio' },
-                    { label: t('settingAgent.lobePet.lookKind.live2d'), value: 'live2d' },
-                    { label: t('settingAgent.lobePet.lookKind.vrm'), value: 'vrm' },
-                  ]}
-                  onChange={(value) => {
-                    void saveLobePet({ preferredLookKind: value as LobePetLookKind });
-                  }}
-                />
-              ),
-              desc: t('settingAgent.lobePet.lookKind.desc'),
-              label: t('settingAgent.lobePet.lookKind.label'),
               minWidth: undefined,
             },
             {

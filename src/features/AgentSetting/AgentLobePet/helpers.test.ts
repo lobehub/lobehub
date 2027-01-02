@@ -4,7 +4,6 @@ import {
   LOBE_PET_DOWNLOAD_URL,
   mergeLobePetConfig,
   normalizeLobePetText,
-  resolvePreferredLookKind,
   shouldShowLobePetCard,
 } from './helpers';
 
@@ -22,19 +21,15 @@ describe('AgentLobePet helpers', () => {
     expect(normalizeLobePetText('')).toBeUndefined();
   });
 
-  it('defaults preferredLookKind to auto and merges patches without losing sibling fields', () => {
-    expect(resolvePreferredLookKind(undefined)).toBe('auto');
-    expect(resolvePreferredLookKind({ preferredLookKind: 'studio' })).toBe('studio');
-
+  it('merges patches without losing sibling fields', () => {
     const merged = mergeLobePetConfig(
-      { displayName: '哈基米', enabled: true, preferredLookKind: 'studio' },
+      { displayName: '哈基米', enabled: true },
       { greeting: '随时陪你写代码' },
     );
     expect(merged).toEqual({
       displayName: '哈基米',
       enabled: true,
       greeting: '随时陪你写代码',
-      preferredLookKind: 'studio',
     });
   });
 
