@@ -470,6 +470,14 @@ final class ViewerToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     return menu
   }
 
+  /// A toolbar item now in the bar, for a popover to point at (NetworkHint).
+  func item(for action: ViewerToolbarState.Action) -> NSToolbarItem? {
+    toolbar.items.first { $0.itemIdentifier == Self.id(action) }
+  }
+
+  /// The Picture Quality menu on its own, popped up from a weak-network hint.
+  func standaloneQualityMenu() -> NSMenu { qualityMenu() }
+
   private func windowMenu() -> NSMenu {
     let menu = NSMenu()
     let whole = item(T("streaming.window.desktop"), symbol: "display") { [weak self] in self?.onSelect?(.display) }
