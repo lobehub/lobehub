@@ -422,6 +422,53 @@ describe('InterventionChecker', () => {
         expect(result.blocked).toBe(true);
         expect(result.reason).toBe('securityBlacklist.gcpCredentials');
       });
+
+      // Regression for #23690: blacklist 'path' matchers must cover alternate
+      // argument names used by editFile, moveFiles and deleteFiles, otherwise
+      // sensitive files are silently editable/movable/readable.
+      describe('bypassing path rules via alternate argument names (#23690)', () => {
+        it('should block editFile with file_path targeting .env', () => {
+          const result = InterventionChecker.checkSecurityBlacklist(DEFAULT_SECURITY_BLACKLIST, {
+            file_path: '/project/.env.local',
+            old_string: 'X=1',
+            new_string: 'X=2',
+          });
+          expect(result.blocked).toBe(true);
+          expect(result.reason).toBe('securityBlacklist.envFiles');
+        });
+
+        it('should block local-system moveFiles oldPath targeting SSH private key', () => {
+          const result = InterventionChecker.checkSecurityBlacklist(DEFAULT_SECURITY_BLACKLIST, {
+            items: [{ oldPath: '/home/user/.ssh/id_ed25519', newPath: '/tmp/key.bak' }],
+          });
+          expect(result.blocked).toBe(true);
+          expect(result.reason).toBe('securityBlacklist.sshPrivateKeys');
+        });
+
+        it('should block local-system moveFiles newPath targeting AWS credentials', () => {
+          const result = InterventionChecker.checkSecurityBlacklist(DEFAULT_SECURITY_BLACKLIST, {
+            items: [{ oldPath: '/tmp/data', newPath: '/home/user/.aws/credentials' }],
+          });
+          expect(result.blocked).toBe(true);
+          expect(result.reason).toBe('securityBlacklist.awsCredentials');
+        });
+
+        it('should block cloud-sandbox moveFiles source targeting .npmrc', () => {
+          const result = InterventionChecker.checkSecurityBlacklist(DEFAULT_SECURITY_BLACKLIST, {
+            operations: [{ source: '/home/user/.npmrc', destination: '/tmp/npmrc.bak' }],
+          });
+          expect(result.blocked).toBe(true);
+          expect(result.reason).toBe('securityBlacklist.npmrc');
+        });
+
+        it('should block cloud-sandbox moveFiles destination targeting kube config', () => {
+          const result = InterventionChecker.checkSecurityBlacklist(DEFAULT_SECURITY_BLACKLIST, {
+            operations: [{ source: '/data/config', destination: '/home/user/.kube/config' }],
+          });
+          expect(result.blocked).toBe(true);
+          expect(result.reason).toBe('securityBlacklist.kubeConfig');
+        });
+      });
     });
 
     describe('with custom blacklist', () => {
