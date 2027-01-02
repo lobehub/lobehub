@@ -23,6 +23,7 @@ import { default as comfyui } from './comfyui';
 import { default as deepseek } from './deepseek';
 import { default as doubaospeech } from './doubaospeech';
 import { default as elevenlabs } from './elevenlabs';
+import { default as empiriolabs } from './empiriolabs';
 import { default as fal } from './fal';
 import { default as fireworksai } from './fireworksai';
 import { default as fishaudio } from './fishaudio';
@@ -141,6 +142,7 @@ const staticModelMap: ModelsMap = {
   deepseek,
   doubaospeech,
   elevenlabs,
+  empiriolabs,
   fal,
   fireworksai,
   fishaudio,
@@ -285,6 +287,7 @@ export { default as comfyui } from './comfyui';
 export { default as deepseek } from './deepseek';
 export { default as doubaospeech } from './doubaospeech';
 export { default as elevenlabs } from './elevenlabs';
+export { default as empiriolabs } from './empiriolabs';
 export { default as fal, fluxSchnellParamsSchema } from './fal';
 export { default as fireworksai } from './fireworksai';
 export { default as fishaudio } from './fishaudio';
