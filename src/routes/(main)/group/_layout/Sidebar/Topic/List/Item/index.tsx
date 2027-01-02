@@ -16,6 +16,7 @@ import RingLoadingIcon from '@/components/RingLoading';
 import { ICON_SIZE } from '@/const/iconSize';
 import { TopicMigrationIndicator } from '@/features/AgentTransferMigration';
 import { useHasDraft } from '@/features/ChatInput/draftStorage';
+import FlowWaiting from '@/features/GroupFlow/FlowWaiting';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import TopicCreatorAvatar, { useTopicCreator } from '@/features/TopicCreatorAvatar';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
@@ -228,8 +229,12 @@ const TopicItem = memo<TopicItemProps>(({ id, title, fav, active, threadId, stat
 
   // Execution / attention state. In workspace mode this moves to the row's
   // trailing side so the leading slot can carry the creator identity.
-  const statusIconNode = (() => {
-    if (isWaitingForHuman) {
+  const renderStatusIcon = (flowWaiting?: 'approval' | 'hold') => {
+    if (
+      isWaitingForHuman ||
+      flowWaiting === 'approval' ||
+      (flowWaiting && !isLoading && !isRunning && !isCompleted)
+    ) {
       const visual = TOPIC_STATUS_VISUALS.waitingForHuman;
       return <Icon icon={visual.icon} size={'small'} style={{ color: visual.color }} />;
     }
@@ -255,7 +260,20 @@ const TopicItem = memo<TopicItemProps>(({ id, title, fav, active, threadId, stat
       return <Icon icon={visual.icon} size={'small'} style={{ color: visual.color }} />;
     }
     return null;
-  })();
+  };
+
+  const renderIcon = (flowWaiting?: 'approval' | 'hold') => {
+    const statusIcon = renderStatusIcon(flowWaiting);
+    // Workspace mode: the creator's round avatar is the primary visual; the
+    // row's own status icon shrinks into a bottom-right corner badge. Personal
+    // mode keeps the original status-first layout.
+    if (author) return <TopicCreatorAvatar corner={statusIcon} userId={userId} />;
+    return (
+      statusIcon ?? (
+        <Icon icon={HashIcon} size={'small'} style={{ color: cssVar.colorTextDescription }} />
+      )
+    );
+  };
 
   return (
     <Flexbox style={{ position: 'relative' }}>
@@ -273,15 +291,12 @@ const TopicItem = memo<TopicItemProps>(({ id, title, fav, active, threadId, stat
         title={title === '...' ? <DotsLoading gap={3} size={4} /> : title}
         titleColor={cssVar.colorText}
         icon={
-          // Workspace mode: the creator's round avatar is the primary visual;
-          // the row's own status icon shrinks into a bottom-right corner
-          // badge. Personal mode keeps the original status-first layout.
-          author ? (
-            <TopicCreatorAvatar corner={statusIconNode} userId={userId} />
+          activeGroupId ? (
+            <FlowWaiting groupId={activeGroupId} topicId={id}>
+              {renderIcon}
+            </FlowWaiting>
           ) : (
-            (statusIconNode ?? (
-              <Icon icon={HashIcon} size={'small'} style={{ color: cssVar.colorTextDescription }} />
-            ))
+            renderIcon()
           )
         }
         slots={{

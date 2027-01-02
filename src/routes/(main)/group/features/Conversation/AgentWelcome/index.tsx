@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useConversationStore } from '@/features/Conversation';
 import ToolAuthAlert from '@/features/Conversation/AgentWelcome/ToolAuthAlert';
-import { contextSelectors } from '@/features/Conversation/store';
+import FlowWelcome from '@/features/GroupFlow/FlowWelcome';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import SupervisorAvatar from '@/routes/(main)/group/features/GroupAvatar';
 import { useAgentStore } from '@/store/agent';
@@ -25,10 +25,17 @@ const InboxWelcome = memo(() => {
   const isInbox = useAgentStore(builtinAgentSelectors.isInboxAgent);
   const fontSize = useUserStore(userGeneralSettingsSelectors.fontSize);
   const meta = useAgentStore(agentSelectors.currentAgentMeta, isEqual);
-  const groupId = useConversationStore(contextSelectors.groupId);
+  const context = useConversationStore((s) => s.context);
+  const groupId = context.groupId;
   const [groupMeta] = useAgentGroupStore((s) => [
     agentGroupSelectors.getGroupMeta(groupId ?? '')(s),
   ]);
+
+  const leader = useAgentGroupStore((s) =>
+    agentGroupSelectors
+      .getGroupById(groupId ?? '')(s)
+      ?.agents.find((agent) => agent.isSupervisor),
+  );
 
   // Use group config for opening message and questions
   const groupOpeningMessage = useAgentGroupStore((s) =>
@@ -40,7 +47,10 @@ const InboxWelcome = memo(() => {
   );
 
   const agentSystemRoleMsg = t('agentDefaultMessageWithSystemRole', {
-    name: meta.title || t('defaultAgent', { ns: 'chat' }),
+    // The built-in leader has no name of its own.
+    name: leader?.virtual
+      ? t('groupSidebar.leader.system', { ns: 'chat' })
+      : meta.name || meta.title || t('defaultAgent', { ns: 'chat' }),
     ns: 'chat',
   });
 
@@ -56,7 +66,7 @@ const InboxWelcome = memo(() => {
   const message = useMemo(() => {
     if (openingMessage) return openingMessage;
     return agentSystemRoleMsg;
-  }, [openingMessage, agentSystemRoleMsg, meta.description]);
+  }, [openingMessage, agentSystemRoleMsg]);
 
   const displayTitle = groupMeta.title;
 
@@ -81,6 +91,7 @@ const InboxWelcome = memo(() => {
               : message}
           </Markdown>
         </Flexbox>
+        {groupId && <FlowWelcome context={context} />}
         {openingQuestions.length > 0 && (
           <OpeningQuestions mobile={mobile} questions={openingQuestions} />
         )}

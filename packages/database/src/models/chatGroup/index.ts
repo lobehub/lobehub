@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 
 import type {
   ChatGroupAgentItem,
@@ -10,7 +10,11 @@ import { agents, chatGroups, chatGroupsAgents, sessionGroups } from '../../schem
 import type { LobeChatDatabase } from '../../type';
 import { stampPrivateBuilderTopics } from '../../utils/builderTopicVisibility';
 import type { GroupMemberRole } from '../../utils/groupMembership';
-import { GROUP_SUPERVISOR_ROLE } from '../../utils/groupMembership';
+import {
+  GROUP_STANDBY_LEADER_ROLE,
+  GROUP_SUPERVISOR_ROLE,
+  isListedMembership,
+} from '../../utils/groupMembership';
 import { normalizeInboxAgentAvatar } from '../../utils/inboxAgent';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 import * as deletion from './deletion';
@@ -88,7 +92,13 @@ export class ChatGroupModel {
       })
       .from(chatGroupsAgents)
       .innerJoin(agents, eq(chatGroupsAgents.agentId, agents.id))
-      .where(and(inArray(chatGroupsAgents.chatGroupId, groupIds), this.memberAgentVisibility()))
+      .where(
+        and(
+          inArray(chatGroupsAgents.chatGroupId, groupIds),
+          isListedMembership(),
+          this.memberAgentVisibility(),
+        ),
+      )
       .orderBy(chatGroupsAgents.order, chatGroupsAgents.createdAt, chatGroupsAgents.agentId);
 
     for (const { avatar, backgroundColor, chatGroupId, slug } of rows) {
@@ -171,6 +181,7 @@ export class ChatGroupModel {
       where: and(
         inArray(chatGroupsAgents.chatGroupId, groupIds),
         this.agentsOwnership(),
+        isListedMembership(),
         this.memberAgentVisibleExists(),
       ),
       with: { agent: true },
@@ -204,6 +215,7 @@ export class ChatGroupModel {
       where: and(
         eq(chatGroupsAgents.chatGroupId, groupId),
         this.agentsOwnership(),
+        isListedMembership(),
         this.memberAgentVisibleExists(),
       ),
     });
@@ -324,6 +336,27 @@ export class ChatGroupModel {
   }
 
   /**
+   * Change some keys of the group's config and leave the rest as it is in the
+   * database. Merged in SQL: the caller's copy of the config may be older than
+   * what another tab or the leader has just written.
+   */
+  async mergeConfig(
+    id: string,
+    patch: Partial<NonNullable<ChatGroupItem['config']>>,
+  ): Promise<ChatGroupItem> {
+    const [result] = await this.db
+      .update(chatGroups)
+      .set({
+        config: sql`coalesce(${chatGroups.config}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
+      })
+      .where(and(eq(chatGroups.id, id), this.ownership()))
+      .returning();
+
+    if (!result) throw new Error('Chat group not found or access denied');
+    return result;
+  }
+
+  /**
    * Publish a private chat group into the workspace. One-way: once shared,
    * other members may have started using it, so we never let it slip back to
    * `private`. Restricted to the creator's own still-private group.
@@ -379,9 +412,17 @@ export class ChatGroupModel {
               .select({ id: chatGroupsAgents.agentId })
               .from(chatGroupsAgents)
               .where(
-                and(eq(chatGroupsAgents.chatGroupId, id), eq(chatGroupsAgents.role, 'supervisor')),
+                and(
+                  eq(chatGroupsAgents.chatGroupId, id),
+                  inArray(chatGroupsAgents.role, [
+                    GROUP_SUPERVISOR_ROLE,
+                    GROUP_STANDBY_LEADER_ROLE,
+                  ]),
+                ),
               ),
           ),
+          // A standalone agent in charge has a visibility of its own.
+          eq(agents.virtual, true),
         ),
       );
 
@@ -428,6 +469,8 @@ export class ChatGroupModel {
           .where(
             and(
               ne(agents.visibility, visibility),
+              // A standalone agent in charge has a visibility of its own.
+              eq(agents.virtual, true),
               inArray(
                 agents.id,
                 tx
@@ -436,7 +479,10 @@ export class ChatGroupModel {
                   .where(
                     and(
                       eq(chatGroupsAgents.chatGroupId, id),
-                      eq(chatGroupsAgents.role, 'supervisor'),
+                      inArray(chatGroupsAgents.role, [
+                        GROUP_SUPERVISOR_ROLE,
+                        GROUP_STANDBY_LEADER_ROLE,
+                      ]),
                     ),
                   ),
               ),
@@ -517,6 +563,7 @@ export class ChatGroupModel {
       where: and(
         eq(chatGroupsAgents.chatGroupId, groupId),
         this.agentsOwnership(),
+        isListedMembership(),
         this.memberAgentVisibleExists(),
       ),
     });
@@ -530,6 +577,7 @@ export class ChatGroupModel {
       where: and(
         inArray(chatGroupsAgents.chatGroupId, groupIds),
         this.agentsOwnership(),
+        isListedMembership(),
         this.memberAgentVisibleExists(),
       ),
     });
@@ -572,6 +620,7 @@ export class ChatGroupModel {
           eq(chatGroupsAgents.chatGroupId, groupId),
           eq(chatGroupsAgents.enabled, true),
           this.agentsOwnership(),
+          isListedMembership(),
           this.memberAgentVisibility(),
         ),
       )
@@ -595,8 +644,11 @@ export class ChatGroupModel {
           // private group always owns one private agent. Counting it makes the
           // publish guard unsatisfiable — every private group would look like
           // it still holds private members and could never be shared. Only
-          // real members can block a publish.
-          ne(chatGroupsAgents.role, 'supervisor'),
+          // real members, and a standalone agent in charge, can block a publish.
+          or(
+            notInArray(chatGroupsAgents.role, [GROUP_SUPERVISOR_ROLE, GROUP_STANDBY_LEADER_ROLE]),
+            eq(agents.virtual, false),
+          ),
           this.agentsOwnership(),
         ),
       );
@@ -611,6 +663,7 @@ export class ChatGroupModel {
         eq(chatGroupsAgents.chatGroupId, groupId),
         eq(chatGroupsAgents.enabled, true),
         this.agentsOwnership(),
+        isListedMembership(),
         this.memberAgentVisibleExists(),
       ),
     });

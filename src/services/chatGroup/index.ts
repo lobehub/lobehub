@@ -1,4 +1,4 @@
-import { type AgentGroupDetail } from '@lobechat/types';
+import { type AgentGroupDetail, type GroupFlowConfigSnapshot } from '@lobechat/types';
 
 import {
   type ChatGroupAgentItem,
@@ -83,6 +83,24 @@ class ChatGroupService {
         config: value.config as any,
       },
     });
+  };
+
+  /** Change the steps the group works through, or what one run may use up. */
+  updateGroupFlow = (id: string, config: GroupFlowConfigSnapshot) => {
+    return lambdaClient.group.updateGroupFlow.mutate({ id, ...config });
+  };
+
+  /** Hand the group to one of the user's own agents, or back to the system leader (`null`). */
+  setGroupLeader = (
+    groupId: string,
+    agentId: string | null,
+  ): Promise<{ leaderAgentId: string }> => {
+    return lambdaClient.group.setGroupLeader.mutate({ agentId, groupId });
+  };
+
+  /** How many groups each of the user's own agents leads. */
+  countLedGroups = (): Promise<Record<string, number>> => {
+    return lambdaClient.group.countLedGroups.query();
   };
 
   deleteGroup = (id: string) => {

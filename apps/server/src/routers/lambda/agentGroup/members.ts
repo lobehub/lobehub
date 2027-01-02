@@ -41,6 +41,23 @@ export const membersRouter = router({
       }
       return ctx.chatGroupModel.addAgentsToGroup(input.groupId, input.agentIds);
     }),
+  /** How many groups each standalone agent leads, for the leader picker. */
+  countLedGroups: agentGroupProcedure.query(({ ctx }) => ctx.agentGroupRepo.countLedGroups()),
+  /**
+   * Choose who leads the group. `null` puts the group's own built-in leader back.
+   */
+  setGroupLeader: agentGroupProcedureWrite
+    .input(z.object({ agentId: z.string().nullable(), groupId: z.string() }))
+    .mutation(async ({ input, ctx }) => {
+      await assertCanEditResource({
+        db: ctx.serverDB,
+        resourceId: input.groupId,
+        resourceType: 'agentGroup',
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+      return ctx.agentGroupRepo.setLeader(input.groupId, input.agentId);
+    }),
   /**
    * Batch create virtual agents and add them to an existing group.
    * This is more efficient than calling createAgentOnly multiple times.

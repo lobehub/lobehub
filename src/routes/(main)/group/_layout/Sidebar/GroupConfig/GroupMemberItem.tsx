@@ -1,6 +1,6 @@
 'use client';
 
-import { Flexbox, Tag } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import { type ReactNode } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,17 +14,21 @@ interface GroupMemberItemProps {
   avatar?: string;
   background?: string;
   isExternal?: boolean;
+  isLeader?: boolean;
   onClick?: () => void;
+  /** What the member is doing right now. */
+  status?: ReactNode;
   title: string;
 }
 
 const GroupMemberItem = memo<GroupMemberItemProps>(
-  ({ title, agentId, avatar, background, actions, isExternal }) => {
+  ({ title, agentId, avatar, background, actions, isExternal, isLeader, onClick, status }) => {
     const { t } = useTranslation('chat');
 
     return (
       <NavItem
         actions={actions}
+        slots={{ titleSuffix: status }}
         icon={
           <AgentAvatar
             agentId={agentId}
@@ -41,13 +45,19 @@ const GroupMemberItem = memo<GroupMemberItemProps>(
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {title}
             </span>
+            {isLeader && (
+              <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
+                {t('supervisor.label')}
+              </Text>
+            )}
             {isExternal && (
-              <Tag size="small" style={{ flexShrink: 0 }}>
+              <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
                 {t('group.profile.external')}
-              </Tag>
+              </Text>
             )}
           </Flexbox>
         }
+        onClick={onClick}
       />
     );
   },

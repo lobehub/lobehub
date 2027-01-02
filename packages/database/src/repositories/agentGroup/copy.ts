@@ -5,6 +5,7 @@ import { AGENT_TRANSFER_IN_PROGRESS, AgentTransferJobModel } from '../../models/
 import type { AgentItem, NewChatGroupAgent } from '../../schemas';
 import { agents, chatGroups, chatGroupsAgents } from '../../schemas';
 import { withoutHarness } from '../../utils/agentEngine';
+import { remapFlowAgents } from '../../utils/groupFlow';
 import { GROUP_SUPERVISOR_ROLE, resolveGroupMembershipType } from '../../utils/groupMembership';
 import { AGENT_GROUP_COPY_SOURCE_MOVED, GROUP_HAS_INACCESSIBLE_MEMBER } from './constants';
 import { copyGroupConversationHistory } from './copyHistory';
@@ -112,28 +113,42 @@ export const duplicateGroup = async (
       .returning();
 
     // 5. Create new supervisor agent
+    //    A standalone agent in charge is only linked, like any member the group
+    //    does not own: both groups are led by the same agent.
     const supervisorAgent = sourceSupervisor?.agent;
-    const [newSupervisor] = await trx
-      .insert(agents)
-      .values({
-        avatar: supervisorAgent?.avatar,
-        backgroundColor: supervisorAgent?.backgroundColor,
-        description: supervisorAgent?.description,
-        model: supervisorAgent?.model,
-        params: supervisorAgent?.params,
-        provider: supervisorAgent?.provider,
-        systemRole: supervisorAgent?.systemRole,
-        tags: supervisorAgent?.tags,
-        title: supervisorAgent?.title || 'Supervisor',
-        userId: scope.userId,
-        virtual: true,
-        // Synthetic agents stay in lockstep with their group, the same way
-        // creation and `setVisibility` keep them. Left to the column default
-        // they would be workspace-visible while the group stays private.
-        visibility: sourceGroup.visibility,
-        workspaceId: scope.workspaceId ?? null,
-      })
-      .returning();
+    const linkedLeader =
+      sourceSupervisor &&
+      supervisorAgent &&
+      resolveGroupMembershipType({
+        role: sourceSupervisor.role,
+        slug: supervisorAgent.slug,
+        virtual: supervisorAgent.virtual,
+      }) === 'referenced'
+        ? supervisorAgent
+        : undefined;
+    const [newSupervisor] = linkedLeader
+      ? [linkedLeader]
+      : await trx
+          .insert(agents)
+          .values({
+            avatar: supervisorAgent?.avatar,
+            backgroundColor: supervisorAgent?.backgroundColor,
+            description: supervisorAgent?.description,
+            model: supervisorAgent?.model,
+            params: supervisorAgent?.params,
+            provider: supervisorAgent?.provider,
+            systemRole: supervisorAgent?.systemRole,
+            tags: supervisorAgent?.tags,
+            title: supervisorAgent?.title || 'Supervisor',
+            userId: scope.userId,
+            virtual: true,
+            // Synthetic agents stay in lockstep with their group, the same way
+            // creation and `setVisibility` keep them. Left to the column default
+            // they would be workspace-visible while the group stays private.
+            visibility: sourceGroup.visibility,
+            workspaceId: scope.workspaceId ?? null,
+          })
+          .returning();
 
     // 6. Create copies of virtual member agents using include mode
     const newVirtualAgentMap = new Map<string, string>(); // oldId -> newId
@@ -207,6 +222,12 @@ export const duplicateGroup = async (
 
     await trx.insert(chatGroupsAgents).values(groupAgentValues);
 
+    if (sourceGroup.config?.flow && newVirtualAgentMap.size > 0)
+      await trx
+        .update(chatGroups)
+        .set({ config: remapFlowAgents(sourceGroup.config, newVirtualAgentMap) })
+        .where(eq(chatGroups.id, newGroup.id));
+
     return {
       groupId: newGroup.id,
       supervisorAgentId: newSupervisor.id,
@@ -264,7 +285,8 @@ export const copyGroupToWorkspace = async (
   //
   // `duplicate` needs no guard at all: it re-links referenced members rather
   // than copying them, so no config crosses a scope.
-  const referencedSourceMembers = sourceMembers.filter(
+  // A standalone agent in charge counts too: it is somebody's own agent.
+  const referencedSourceMembers = groupAgentsWithDetails.filter(
     (row) =>
       resolveGroupMembershipType({
         role: row.role,
@@ -365,7 +387,8 @@ export const copyGroupToWorkspace = async (
       .insert(agents)
       .values(
         buildCopiedAgent(
-          sourceSupervisor?.agent,
+          sourceSupervisor &&
+            (lockedReferencedSourceAgents.get(sourceSupervisor.agent.id) ?? sourceSupervisor.agent),
           targetWorkspaceId,
           targetUserId,
           'Supervisor',
@@ -432,6 +455,12 @@ export const copyGroupToWorkspace = async (
     for (const [sourceAgentId, newAgentId] of memberAgentIdMap) {
       agentIdMap.set(sourceAgentId, newAgentId);
     }
+
+    if (sourceGroup.config?.flow)
+      await trx
+        .update(chatGroups)
+        .set({ config: remapFlowAgents(sourceGroup.config, agentIdMap) })
+        .where(eq(chatGroups.id, newGroup.id));
 
     const { copyJobId } = options.includeConversationHistory
       ? await copyGroupConversationHistory(scope, {

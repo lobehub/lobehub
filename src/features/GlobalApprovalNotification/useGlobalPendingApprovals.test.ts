@@ -95,6 +95,25 @@ describe('collectGlobalApprovals', () => {
     expect(groups).toHaveLength(0);
   });
 
+  it('leaves out a group member whose question is on screen already', () => {
+    const asking = { agentId: 'agt_a', scope: 'thread' as const, threadId: 'thd_1', topicId: 't' };
+    const other = { ...asking, threadId: 'thd_2' };
+    const buckets = {
+      [messageMapKey(asking)]: [pendingToolMessage('msg_1', 'call_1')],
+      [messageMapKey(other)]: [pendingToolMessage('msg_2', 'call_2')],
+    };
+
+    const groups = collectGlobalApprovals(
+      buckets,
+      { op_1: op(asking), op_2: op(other) },
+      null,
+      undefined,
+      'thd_1',
+    );
+
+    expect(groups.map((group) => group.context.threadId)).toEqual(['thd_2']);
+  });
+
   it('skips buckets that resolve to neither an operation nor message fields', () => {
     const ctx = { agentId: 'agt_a', topicId: 'tpc_1' };
     const key = messageMapKey(ctx);

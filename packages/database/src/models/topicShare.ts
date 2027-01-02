@@ -4,6 +4,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 
 import { agents, chatGroups, chatGroupsAgents, topics, topicShares } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { isListedMembership } from '../utils/groupMembership';
 import {
   normalizeInboxAgentAvatar,
   normalizeInboxAgentMeta,
@@ -182,7 +183,7 @@ export class TopicShareModel {
         })
         .from(chatGroupsAgents)
         .innerJoin(agents, eq(chatGroupsAgents.agentId, agents.id))
-        .where(eq(chatGroupsAgents.chatGroupId, share.groupId))
+        .where(and(eq(chatGroupsAgents.chatGroupId, share.groupId), isListedMembership()))
         .orderBy(asc(chatGroupsAgents.order))
         .limit(4);
 

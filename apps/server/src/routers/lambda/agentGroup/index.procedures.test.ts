@@ -29,6 +29,7 @@ function expected(): Array<
     ['addAgentsToGroup', 'mutation', 13],
     ['batchCreateAgentsInGroup', 'mutation', 13],
     ['checkAgentsBeforeRemoval', 'query', 12],
+    ['countLedGroups', 'query', 11],
     ['createGroup', 'mutation', 13],
     ['createGroupWithMembers', 'mutation', 13],
     ['deleteGroup', 'mutation', 13],
@@ -44,9 +45,11 @@ function expected(): Array<
     ['publishGroupToWorkspace', 'mutation', 13],
     ['releaseGroupLock', 'mutation', 13],
     ['removeAgentsFromGroup', 'mutation', 13],
+    ['setGroupLeader', 'mutation', 13],
     ['setGroupVisibility', 'mutation', 13],
     ['transferGroup', 'mutation', 13],
     ['updateAgentInGroup', 'mutation', 13],
     ['updateGroup', 'mutation', 13],
+    ['updateGroupFlow', 'mutation', 13],
   ];
 }

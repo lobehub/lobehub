@@ -16,6 +16,7 @@ const formatSelectionAttributes = (selection: ContextSelection): string => {
   if (selection.title) attrs.push(`title="${escapeXmlAttr(selection.title)}"`);
   if (selection.source === 'mcpApp')
     attrs.push(`identifier="${escapeXmlAttr(selection.identifier)}"`);
+  if (selection.source === 'flowStep') attrs.push(`stepId="${escapeXmlAttr(selection.stepId)}"`);
   if (selection.source === 'page') attrs.push(`pageId="${escapeXmlAttr(selection.pageId)}"`);
   if (selection.source === 'message') {
     attrs.push(`messageId="${escapeXmlAttr(selection.messageId)}"`);

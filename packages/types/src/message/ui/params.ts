@@ -98,6 +98,8 @@ export interface ChatContextContent extends ContextSelectionBase {
   senderName?: string;
   side?: 'additions' | 'context' | 'deletions';
   source?: ContextSelection['source'];
+  stepId?: string;
+  stepNumber?: number;
   surrounding?: string;
   type: 'text';
   workingDirectory?: string;

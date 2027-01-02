@@ -100,6 +100,34 @@ export class InterventionController {
   }
 
   /**
+   * Members a group leader sent out work for the run the user just stopped, so
+   * they stop with it. Background sub-agents are left alone: they are meant to
+   * outlive their parent.
+   */
+  private async interruptGroupMembers(operationId: string): Promise<void> {
+    try {
+      const tree = await this.deps.agentOperationModel.listOperationTree(operationId);
+      await Promise.all(
+        tree
+          .filter((row) => row.id !== operationId && isAgentOperationInFlight(row.status))
+          .map(async (row) => {
+            if (await this.deps.agentRuntimeService.loadGroupMemberBridge(row.id))
+              await this.interruptTask({
+                operationId: row.id,
+                threadId: row.threadId ?? undefined,
+              });
+          }),
+      );
+    } catch (error) {
+      // The run itself is stopped; a member that could not be reached ends on its own.
+      console.error('[InterventionController] interruptGroupMembers failed', {
+        error,
+        operationId,
+      });
+    }
+  }
+
+  /**
    * Mirrors whether the composer still holds user messages queued behind a
    * run, so the run hands its turn back at the next step boundary.
    *
@@ -397,6 +425,8 @@ export class InterventionController {
         threadId: thread?.id,
       };
     }
+
+    await this.interruptGroupMembers(resolvedOperationId);
 
     // 4. Update Thread status to cancel
     if (thread) {

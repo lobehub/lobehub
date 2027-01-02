@@ -1,5 +1,6 @@
+import { buildFlowContext } from '@lobechat/builtin-tool-group-management';
 import type { AgentGroupConfig } from '@lobechat/context-engine';
-import { agentIdentityLabel } from '@lobechat/types';
+import { agentIdentityLabel, type LobeChatGroupConfig } from '@lobechat/types';
 
 /**
  * Format error for storage in thread metadata
@@ -35,7 +36,13 @@ export function formatErrorForMetadata(error: unknown): Record<string, any> | un
  */
 export const buildGroupAgentContext = (
   currentAgentId: string,
-  group: { content?: string | null; title?: string | null } | undefined,
+  group:
+    | {
+        config?: Pick<LobeChatGroupConfig, 'flow' | 'limits'> | null;
+        content?: string | null;
+        title?: string | null;
+      }
+    | undefined,
   roster: Array<{
     agentId: string;
     name?: string | null;
@@ -63,14 +70,21 @@ export const buildGroupAgentContext = (
     }
   }
 
+  // Only the leader runs and changes the flow; members get their part of it as an instruction.
+  const flowContext =
+    currentAgentRole === 'supervisor'
+      ? buildFlowContext(group?.config?.flow, group?.config?.limits, (id) => agentMap[id]?.name)
+      : undefined;
+
   return {
     agentMap,
+    compressionThreshold: group?.config?.limits?.compressionThreshold,
     currentAgentId,
     currentAgentName,
     currentAgentRole,
     groupTitle: group?.title || undefined,
     members,
-    systemPrompt: group?.content || undefined,
+    systemPrompt: [group?.content, flowContext].filter(Boolean).join('\n\n') || undefined,
   };
 };
 

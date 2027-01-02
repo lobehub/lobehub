@@ -89,6 +89,7 @@ const structuralProcessors = new Set([
   'CompressedGroupRoleTransformProcessor',
   'GroupOrchestrationFilterProcessor',
   'GroupRoleTransformProcessor',
+  'GroupFlowResultProcessor',
   'ActivationResultTrimProcessor',
   'StaleToolResultTrimProcessor',
   'PlaceholderVariablesProcessor',

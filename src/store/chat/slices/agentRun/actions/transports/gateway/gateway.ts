@@ -76,7 +76,11 @@ import { createGatewayEventBuffer } from './gatewayEventBuffer';
 import { createGatewayEventHandler } from './gatewayEventHandler';
 import { createGatewayEventRouter } from './gatewayEventRouter';
 import { retireSupersededOperations } from './gatewayHandoff';
-import { createGatewayMemberStreamHandler, mergeGroupSnapshot } from './gatewayMemberStreamHandler';
+import {
+  createGatewayMemberStreamHandler,
+  createGroupHydration,
+  mergeGroupSnapshot,
+} from './gatewayMemberStreamHandler';
 import {
   admittedMetadata,
   interruptGatewayTaskOrThrow,
@@ -1422,6 +1426,7 @@ export class GatewayActionImpl {
     const agentId = params.agentId ?? this.#get().activeAgentId;
     const context = {
       agentId,
+      groupId: params.groupId,
       workspaceSlug: params.workspaceSlug,
       scope: (scope ?? (independentThread ? 'thread' : 'main')) as ConversationContext['scope'],
       threadId: threadId ?? null,
@@ -1445,9 +1450,8 @@ export class GatewayActionImpl {
     // operation is what every "a run is in flight" surface reads — the status
     // tray, the topic-list elapsed time, the stop button. Creating it after the
     // refresh made all of them wait on a round trip that shares the batched tRPC
-    // lane, where one slow sibling (a `device.*` git/quota hop to the user's own
-    // machine, up to its 15s server timeout) left an obviously-live run looking
-    // idle for seconds after every topic switch. Each bail-out below retires it.
+    // lane, where one slow sibling (a `device.*` hop, up to its 15s timeout) left
+    // a live run looking idle after every topic switch. Bail-outs below retire it.
     // The server op id is stashed so intervention flows can find it after
     // reconnect as well.
     const reconnectRunMetadata = prepareGatewayRunMetadata({
@@ -1658,12 +1662,9 @@ export class GatewayActionImpl {
 
   /**
    * Build the `createMemberHandler` factory for a run's event router, with a
-   * single memoized group-tree hydration shared across all of that run's member
-   * handlers. The first member to stream triggers one `getMessages` +
-   * `replaceMessages` so the canonical council structure (the `agentCouncil` tool
-   * message + every member row) lands — which is what makes the members render as
-   * parallel columns rather than a stack — and concurrent members reuse the same
-   * promise instead of each re-replacing the bucket and clobbering live content.
+   * group-tree hydration shared across that run's member handlers: one read
+   * brings in the tool message + member rows, which is what makes the members render
+   * as parallel columns, and they do not clobber each other's live content.
    */
   private buildMemberHandlerFactory = (
     context: ConversationContext,
@@ -1677,8 +1678,7 @@ export class GatewayActionImpl {
       threadId: context.threadId,
       topicId: context.topicId,
     });
-    // Rejects on failure so the approval refresh can retry. Keeps rows other
-    // member handlers are still streaming (see `mergeGroupSnapshot`).
+    // Rejects on failure so callers can retry. Keeps rows being streamed (`mergeGroupSnapshot`).
     const refreshGroup = () =>
       messageService.getMessages(context).then((messages) => {
         const current = this.#get().dbMessagesMap[bucketKey] ?? [];
@@ -1686,11 +1686,11 @@ export class GatewayActionImpl {
           context,
         });
       });
-    let hydration: Promise<void> | undefined;
-    const ensureGroupHydrated = () => {
-      if (!hydration) hydration = refreshGroup().catch(() => {});
-      return hydration;
-    };
+    const ensureGroupHydrated = createGroupHydration({
+      hasMessage: (id) =>
+        (this.#get().dbMessagesMap[bucketKey] ?? []).some((message) => message.id === id),
+      refreshGroup,
+    });
 
     return (memberOperationId: string) =>
       createGatewayMemberStreamHandler(this.#get, {

@@ -109,6 +109,22 @@ describe('shouldShowCustomToolRender', () => {
     ).toBe(true);
   });
 
+  it("keeps a run's card when a step of the flow failed", () => {
+    const call = { apiName: 'runFlowStep', identifier: 'builtin-group-management' };
+    const error = { message: 'Request was aborted.' };
+    expect(
+      shouldShowCustomToolRender({
+        ...call,
+        result: { error, state: { flow: { runId: 'run_1', stepId: 'draft' } } },
+        showCustomToolRender: true,
+      }),
+    ).toBe(true);
+    // Refused before anything ran: there is no run to show.
+    expect(
+      shouldShowCustomToolRender({ ...call, result: { error }, showCustomToolRender: true }),
+    ).toBe(false);
+  });
+
   it('respects the caller setting and ordinary success results', () => {
     expect(shouldShowCustomToolRender({ ...subAgent, result: {} })).toBe(true);
     expect(

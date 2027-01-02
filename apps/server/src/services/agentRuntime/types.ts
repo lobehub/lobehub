@@ -481,6 +481,8 @@ export interface ExecGroupMemberParams {
   supervisorMessageId?: string;
   /** Per-member timeout (ms), isolated mode. */
   timeout?: number;
+  /** Name of the member's thread, isolated mode. Defaults to the start of the instruction. */
+  title?: string;
   /** Group topic id. */
   topicId: string;
   /**

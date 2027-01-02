@@ -422,8 +422,11 @@ export async function completeGroupActionMember(
       success: !failed,
       error: failed ? formatErrorForMetadata(finalState?.error) : undefined,
       state: {
+        endedAt: Date.now(),
         model: finalState?.modelRuntimeConfig?.model,
         status: failed ? 'error' : 'completed',
+        // Stopped by the user, not broken: shown and picked up again differently.
+        stopped: reason === 'interrupted' || undefined,
         threadId,
         // The child's spend rides on this anchor row so the parent's usage tray can
         // account for it. The tray sums per-MESSAGE usage, and the child's own
@@ -481,7 +484,7 @@ export async function fillGroupTool(
     toolMessageId: groupToolMessageId,
     result: {
       content,
-      state: { expectedMembers, status: 'completed' },
+      state: { endedAt: Date.now(), expectedMembers, status: 'completed' },
       success: true,
     },
   });

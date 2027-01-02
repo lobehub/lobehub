@@ -8,6 +8,132 @@ export const GroupManagementIdentifier = 'builtin-group-management';
 
 export const GroupManagementManifest: BuiltinToolManifest = {
   api: [
+    // ==================== Flow ====================
+    {
+      description:
+        "Run one step of the group's flow and wait for its result. Without arguments it runs the next step: the first one for new work, the step to redo after a check did not pass, otherwise the following one. The server composes the instructions for the members, passes earlier results on and keeps to the order. Call it once per turn and read the result before the next call.",
+      name: GroupManagementApiName.runFlowStep,
+      parameters: {
+        properties: {
+          agentIds: {
+            description:
+              'Only when the user wants someone else for this step: the members to run instead of the ones the flow names.',
+            items: { type: 'string' },
+            type: 'array',
+          },
+          newRun: {
+            description: 'Start over with a new run. Only when the user asks for it.',
+            type: 'boolean',
+          },
+          note: {
+            description:
+              'Extra words for the members of this step, e.g. what the user wants changed. Leave out what the flow and the user request already say.',
+            type: 'string',
+          },
+          only: {
+            description: 'Try the named step on its own, without the rest of the flow.',
+            type: 'boolean',
+          },
+          stepId: {
+            description:
+              'Id or number of the step to run. Only when the user asks to redo, skip or try a certain step.',
+            type: 'string',
+          },
+        },
+        required: [],
+        type: 'object',
+      },
+    },
+    {
+      description:
+        "Change the group's flow or its run limits when the user describes how the group should work. Pass the complete new list of steps, unchanged ones included, and keep the ids of steps that stay. Leave out what does not change (steps, stepByStep or limits).",
+      name: GroupManagementApiName.updateFlow,
+      parameters: {
+        properties: {
+          limits: {
+            description: 'What one run may use up. null removes a limit.',
+            properties: {
+              compressionThreshold: {
+                description:
+                  'Share of the context window, 0.3 to 0.95, at which the conversation is compressed.',
+                type: ['number', 'null'],
+              },
+              maxCost: { description: 'US dollars.', type: ['number', 'null'] },
+              maxDuration: {
+                description: 'Minutes of work. Waiting for the user is not counted.',
+                type: ['number', 'null'],
+              },
+            },
+            type: 'object',
+          },
+          stepByStep: {
+            description: 'Stop after every step and ask the user.',
+            type: 'boolean',
+          },
+          steps: {
+            description: 'All steps in order.',
+            items: {
+              properties: {
+                agentIds: {
+                  description:
+                    'Members doing the step, all at once when there are several. Only for type "agents".',
+                  items: { type: 'string' },
+                  type: 'array',
+                },
+                id: {
+                  description: 'Id of an existing step that stays. Leave out for a new one.',
+                  type: 'string',
+                },
+                inputs: {
+                  description:
+                    'Ids or numbers of the earlier steps whose results the members read. Leave out for all of them.',
+                  items: { type: 'string' },
+                  type: 'array',
+                },
+                instruction: {
+                  description: 'What to do in this step, in the language of the user.',
+                  type: 'string',
+                },
+                onFail: {
+                  description: 'Where the work goes when passCriteria is not met.',
+                  properties: {
+                    backTo: {
+                      description: 'Id or number of the earlier step that redoes the work.',
+                      type: 'string',
+                    },
+                    maxRetries: {
+                      default: 2,
+                      description: 'How often it may go back before the user is asked.',
+                      type: 'number',
+                    },
+                  },
+                  required: ['backTo'],
+                  type: 'object',
+                },
+                passCriteria: {
+                  description:
+                    'For a step that checks earlier work: what has to be true for it to pass.',
+                  type: 'string',
+                },
+                title: { description: 'Two to six words.', type: 'string' },
+                type: {
+                  description:
+                    '"agents": members do it. "confirm": the user looks and decides. "leader": you do it yourself in the conversation, e.g. writing the final summary.',
+                  enum: ['agents', 'confirm', 'leader'],
+                  type: 'string',
+                },
+              },
+              required: ['title', 'type'],
+              type: 'object',
+            },
+            type: 'array',
+          },
+        },
+        required: [],
+        type: 'object',
+      },
+    },
+
     // ==================== Communication Coordination ====================
     {
       description:

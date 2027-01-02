@@ -28,6 +28,10 @@ const DRAWS_FOR_IT =
 const EXEMPT = new Set([
   // The model draws this one: the card is the reply itself, not a view of a result.
   'builtin-tool-a2ui/src/client/Render/index.tsx',
+  // A group's run and the change to its flow stay in the conversation with their own
+  // buttons: the user steers the group from them, they are not a result to unfold.
+  'builtin-tool-group-management/src/client/Render/RunFlowStep/index.tsx',
+  'builtin-tool-group-management/src/client/Render/UpdateFlow/index.tsx',
   // Pictures go without a panel, and so do the canvases they develop on.
   'builtin-tool-image-generation/src/client/Streaming/GenerateImage.tsx',
   // Adapts a Render, draws nothing.

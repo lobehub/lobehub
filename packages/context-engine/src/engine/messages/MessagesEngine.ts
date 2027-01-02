@@ -13,6 +13,7 @@ import {
   CompressedGroupRoleTransformProcessor,
   ConversationLiteralGuardProcessor,
   DisabledToolCallFilter,
+  GroupFlowResultProcessor,
   GroupMessageFlattenProcessor,
   GroupOrchestrationFilterProcessor,
   GroupRoleTransformProcessor,
@@ -670,6 +671,8 @@ export class MessagesEngine {
             }),
           ]
         : []),
+      // Place of a flow step's result in the group's flow — AFTER the flatten steps.
+      ...(isAgentGroupEnabled ? [new GroupFlowResultProcessor()] : []),
       // Dynamic-activation result trimming — replaces activateTools /
       // activateSkill tool-result documents that are ALSO injected into the
       // system prompt (by ToolSystemRoleProvider / SkillContextProvider above)

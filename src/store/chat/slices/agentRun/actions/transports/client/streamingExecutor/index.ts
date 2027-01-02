@@ -46,6 +46,8 @@ import { refreshRunConnectors } from '@/services/runConnectors';
 import { workService } from '@/services/work';
 import { getAgentStoreState } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
+import { getChatGroupStoreState } from '@/store/agentGroup';
+import { agentGroupByIdSelectors } from '@/store/agentGroup/selectors';
 import { aiModelSelectors } from '@/store/aiInfra/selectors';
 import { getAiInfraStoreState } from '@/store/aiInfra/store';
 import { createClientRuntimeExecutors } from '@/store/chat/agents/transports/createClientRuntimeExecutors';
@@ -689,6 +691,11 @@ export class StreamingExecutorActionImpl {
       compressionConfig: {
         enabled: agentConfigData.chatConfig?.enableContextCompression ?? true, // Default to enabled
         maxWindowToken: contextWindowTokens ?? undefined,
+        // A group sets its own point of compression for everyone who speaks in it.
+        thresholdRatio: groupId
+          ? agentGroupByIdSelectors.groupById(groupId)(getChatGroupStoreState())?.config?.limits
+              ?.compressionThreshold
+          : undefined,
       },
       dynamicInterventionAudits: clientInterventionAudits,
       operationId: `${messageKey}/${params.parentMessageId}`,

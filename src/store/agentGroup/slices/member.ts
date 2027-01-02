@@ -53,6 +53,12 @@ export class ChatGroupMemberAction {
     await this.#get().refreshGroupDetail(groupId);
   };
 
+  /** `null` hands the group back to the system leader. */
+  setGroupLeader = async (groupId: string, agentId: string | null) => {
+    await chatGroupService.setGroupLeader(groupId, agentId);
+    await this.#get().refreshGroupDetail(groupId);
+  };
+
   /**
    * Update member agent config in group
    * Persists to database via agentStore and refreshes group detail to sync UI

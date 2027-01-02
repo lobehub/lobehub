@@ -20,15 +20,16 @@ export interface GatewayMemberStreamHandlerParams {
    */
   context: ConversationContext;
   /**
-   * Pull the full canonical group tree into the store ONCE per run (memoized by
-   * the caller, shared across all member handlers). This is what makes the
+   * Pull the full canonical group tree into the store unless it already holds the
+   * given row (one read at a time, shared across all member handlers); without an
+   * id, wait for a read on its way. This is what makes the
    * members render as a parallel AgentCouncil rather than a stack: the council
    * only forms when the `agentCouncil` tool message AND the member rows are all
    * present so `collectCouncilMembers` can group them. Inserting bare member
-   * rows is not enough. Shared + once so concurrent members don't repeatedly
+   * rows is not enough. Shared so concurrent members don't repeatedly
    * `replaceMessages` and clobber each other's in-flight streamed content.
    */
-  ensureGroupHydrated: () => Promise<void>;
+  ensureGroupHydrated: (messageId?: string) => Promise<void>;
   /**
    * Assistant rows currently being streamed by this run's member handlers,
    * shared across them. A group re-read keeps these rows' in-memory copies:
@@ -91,6 +92,32 @@ export const mergeGroupSnapshot = (
   return fetched.map((message) =>
     liveMessageIds.has(message.id) ? (currentById.get(message.id) ?? message) : message,
   );
+};
+
+/**
+ * Reads the group tree when a member streams into a row the store does not hold
+ * yet, one read at a time. The leader can send members out more than once in a
+ * run, so rows of a later batch need a read of their own.
+ */
+export const createGroupHydration = ({
+  hasMessage,
+  refreshGroup,
+}: {
+  hasMessage: (id: string) => boolean;
+  refreshGroup: () => Promise<void>;
+}): GatewayMemberStreamHandlerParams['ensureGroupHydrated'] => {
+  let hydration: Promise<void> | undefined;
+
+  return async (messageId) => {
+    if (hydration) await hydration;
+    if (!messageId || hasMessage(messageId)) return;
+    hydration ??= refreshGroup()
+      .catch(() => {})
+      .finally(() => {
+        hydration = undefined;
+      });
+    await hydration;
+  };
 };
 
 const APPROVAL_REFRESH_ATTEMPTS = 3;
@@ -193,7 +220,7 @@ export const createGatewayMemberStreamHandler = (
         // Bring in the council structure (tool message + all member rows) so the
         // members render as parallel columns, then repaint anything already
         // accumulated.
-        void ensureGroupHydrated().then(() => {
+        void ensureGroupHydrated(id).then(() => {
           if (ended) return;
           if (accumulatedContent) dispatch({ content: accumulatedContent });
           if (accumulatedReasoning) dispatch({ reasoning: { content: accumulatedReasoning } });

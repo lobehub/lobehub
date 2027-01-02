@@ -21,7 +21,7 @@ import { useIsTimedOutUnanswered } from '../../../hooks/useDeadlineClock';
 import { dataSelectors, useConversationStore } from '../../../store';
 import LiveViewButton from '../components/LiveViewButton';
 import { resolveLiveView } from '../liveView';
-import { isImageReadTool, isViewTool } from '../toolRenderRules';
+import { isFlowCardTool, isImageReadTool, isLiveViewTool, isViewTool } from '../toolRenderRules';
 import Actions from './Actions';
 import Detail from './Detail';
 import Inspectors from './Inspector';
@@ -87,6 +87,7 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   const isReject = intervention?.status === 'rejected';
   const isAbort = intervention?.status === 'aborted';
   const isView = !!tool && isViewTool(tool);
+  const isLiveView = !!tool && isLiveViewTool(tool);
   const needExpand =
     (renderDisplayControl !== 'collapsed' && !foldImageRead) || isPending || isMcpApp || isView;
   const isAlwaysExpand = renderDisplayControl === 'alwaysExpand' && !foldImageRead;
@@ -171,7 +172,7 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
         identifier={identifier}
         intervention={intervention}
         isArgumentsStreaming={isArgumentsStreaming}
-        isToolCalling={isToolCalling}
+        isToolCalling={isToolCalling && !isLiveView}
         messageId={assistantMessageId}
         result={result}
         showCustomToolRender={showCustomToolRender}
@@ -182,11 +183,12 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
     </SafeBoundary>
   );
 
-  if (isView && hasFinishedResult && !hasError && !isPending) {
+  if (isLiveView || (isView && hasFinishedResult && !hasError && !isPending)) {
     return (
       <ViewToolBody
         actions={
-          !disableEditing && (
+          !disableEditing &&
+          !isFlowCardTool(tool) && (
             <Actions
               canToggleCustomToolRender={canToggleCustomToolRender}
               setShowCustomToolRender={setShowCustomToolRender}

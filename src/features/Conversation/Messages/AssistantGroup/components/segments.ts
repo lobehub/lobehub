@@ -202,10 +202,17 @@ export const resolveWorkflowExpandLevel = (
  */
 export const splitProcessForFold = (segments: GroupRenderSegment[]) => {
   const split = splitAssistantGroupFinalAnswer(segments);
-  const { folded, lifted } = liftViewSegments(
-    split.processSegments,
-    (tool) => isViewTool(tool) || isMcpAppTool(tool),
-  );
+  const isView: ToolPredicate = (tool) => isViewTool(tool) || isMcpAppTool(tool);
+  const { folded, lifted } = liftViewSegments(split.processSegments, isView);
 
-  return { ...split, liftedSegments: lifted, processSegments: folded };
+  // What was said before the view leads into it. With nothing said after it the
+  // turn has no conclusion yet, and folding would move the lead-in below the view.
+  const lastViewIndex = segments.findLastIndex(
+    (segment) =>
+      segment.kind === 'workflow' && segment.blocks.some((block) => isViewBlock(block, isView)),
+  );
+  const endsOnView =
+    split.finalSegments.length > 0 && lastViewIndex > segments.indexOf(split.finalSegments[0]!);
+
+  return { ...split, endsOnView, liftedSegments: lifted, processSegments: folded };
 };

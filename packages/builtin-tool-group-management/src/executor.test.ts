@@ -17,19 +17,11 @@ vi.mock('@/store/agentGroup', () => ({
   },
 }));
 
-// Mock lambdaClient for Task APIs
-const mockExecGroupSubAgentTask = vi.fn();
-const mockGetTaskStatus = vi.fn();
+// Mock the service the task APIs call
 const mockInterruptTask = vi.fn();
 
-vi.mock('@/libs/trpc/client', () => ({
-  lambdaClient: {
-    aiAgent: {
-      execGroupSubAgentTask: { mutate: (...args: any[]) => mockExecGroupSubAgentTask(...args) },
-      getGroupSubAgentTaskStatus: { query: (...args: any[]) => mockGetTaskStatus(...args) },
-      interruptTask: { mutate: (...args: any[]) => mockInterruptTask(...args) },
-    },
-  },
+vi.mock('@/services/aiAgent', () => ({
+  aiAgentService: { interruptTask: (...args: any[]) => mockInterruptTask(...args) },
 }));
 
 describe('GroupManagementExecutor', () => {

@@ -3,7 +3,7 @@
 import { withoutCoveredFiles } from '@lobechat/builtin-tools/operationArtifacts';
 import { findLatestWorkRootOperationId } from '@lobechat/conversation-flow';
 import type { AssistantContentBlock, EmojiReaction, UISignalCallbacksBlock } from '@lobechat/types';
-import { Flexbox, Tag } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import type { MouseEventHandler, ReactNode } from 'react';
@@ -11,17 +11,15 @@ import { memo, Suspense, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { MESSAGE_ACTION_BAR_PORTAL_ATTRIBUTES } from '@/const/messageActionPortal';
-import AgentGroupAvatar from '@/features/AgentGroupAvatar';
 import { ChatItem } from '@/features/Conversation/ChatItem';
 import { selectionStyles } from '@/features/Conversation/MessageForward/selectionStyles';
+import FlowRunActions from '@/features/GroupFlow/RunActions';
 import { useMessageCommentCount } from '@/features/TopicComment/hooks';
 import MessageCommentBadge from '@/features/TopicComment/MessageCommentBadge';
 import { useOpenChatSettings } from '@/hooks/useInterceptingRoutes';
 import dynamic from '@/libs/next/dynamic';
 import { useAgentStore } from '@/store/agent';
 import { builtinAgentSelectors } from '@/store/agent/selectors';
-import { useAgentGroupStore } from '@/store/agentGroup';
-import { agentGroupSelectors } from '@/store/agentGroup/selectors';
 import { useGlobalStore } from '@/store/global';
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors, userProfileSelectors } from '@/store/user/selectors';
@@ -30,12 +28,7 @@ import { sx } from '@/styles/sx';
 
 import { ReactionDisplay } from '../../components/Reaction';
 import { useAgentMeta } from '../../hooks';
-import {
-  contextSelectors,
-  dataSelectors,
-  messageStateSelectors,
-  useConversationStore,
-} from '../../store';
+import { dataSelectors, messageStateSelectors, useConversationStore } from '../../store';
 import type { SteerContinuation } from '../../store/slices/data/steerChains';
 import InterruptedHint from '../Assistant/components/InterruptedHint';
 import ActionRowSpacer from '../components/ActionRowSpacer';
@@ -43,6 +36,7 @@ import Usage from '../components/Extras/Usage';
 import { usageModelVars } from '../components/Extras/Usage/vars.stylex';
 import MessageBranch from '../components/MessageBranch';
 import RefreshingIndicator from '../components/RefreshingIndicator';
+import { useGroupLeader } from '../components/useGroupLeader';
 import {
   useSetMessageItemActionElementPortialContext,
   useSetMessageItemActionTypeContext,
@@ -192,17 +186,7 @@ const GroupMessage = memo<GroupMessageProps>(
       () => [id, ...allChildren.map((child: AssistantContentBlock) => child.id)],
       [allChildren, id],
     );
-    // Supervisor messages render the GROUP's identity (avatar + name + 主管 badge)
-    // rather than the supervisor agent's own bare meta (whose title is literally
-    // "Supervisor" with no avatar). The flag is a persisted snapshot on the
-    // message metadata; see metadata.orchestrationRole.
-    const isSupervisor = metadata?.orchestrationRole === 'supervisor' || !!metadata?.isSupervisor;
-    const groupId = useConversationStore(contextSelectors.groupId);
-    const groupMeta = useAgentGroupStore((s) => agentGroupSelectors.getGroupMeta(groupId ?? '')(s));
-    const memberAvatars = useAgentGroupStore(
-      (s) => agentGroupSelectors.getGroupMemberAvatars(groupId ?? '')(s),
-      isEqual,
-    );
+    const leader = useGroupLeader(agentId, avatar, metadata);
     const { t } = useTranslation('chat');
     const { count: commentCount, topicId: commentTopicId } = useMessageCommentCount(id);
 
@@ -351,11 +335,9 @@ const GroupMessage = memo<GroupMessageProps>(
     return (
       <ChatItem
         showTitle
-        // The supervisor row is labelled by the group, not by the agent behind it —
-        // drop `name` too, or the renderer's name-first resolution would surface the
-        // agent's personal name over the group title.
         agentId={agentId ?? null}
-        avatar={isSupervisor ? { ...avatar, name: undefined, title: groupMeta.title } : avatar}
+        avatar={leader.avatar}
+        customAvatarRender={leader.customAvatarRender}
         id={id}
         placement={'left'}
         time={createdAt}
@@ -426,20 +408,13 @@ const GroupMessage = memo<GroupMessageProps>(
             <CredentialRequests agentId={agentId} messageIds={credentialMessageIds} />
           </>
         }
-        customAvatarRender={
-          isSupervisor
-            ? () => (
-                <AgentGroupAvatar
-                  avatar={groupMeta.avatar}
-                  backgroundColor={groupMeta.backgroundColor}
-                  memberAvatars={memberAvatars}
-                />
-              )
-            : undefined
-        }
         titleAddon={
           <>
-            {isSupervisor && <Tag>{t('supervisor.label')}</Tag>}
+            {leader.isLeader && (
+              <Text fontSize={12} type={'secondary'}>
+                {t('supervisor.label')}
+              </Text>
+            )}
             <RefreshingIndicator messageId={id} />
           </>
         }
@@ -482,6 +457,7 @@ const GroupMessage = memo<GroupMessageProps>(
         )}
         {interrupted && <InterruptedHint />}
         {footerRender}
+        {leader.isLeader && isLatestItem && !disableEditing && <FlowRunActions />}
         <Suspense fallback={null}>
           {editing && contentId && <EditState content={lastAssistantMsg?.content} id={contentId} />}
         </Suspense>

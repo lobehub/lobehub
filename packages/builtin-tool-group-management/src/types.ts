@@ -1,4 +1,4 @@
-
+import type { FlowStepDraft } from './flow/config';
 /**
  * API names for Group Management tool
  *
@@ -29,6 +29,10 @@ export const GroupManagementApiName = {
   // ==================== Flow Control ====================
   /** Define a multi-agent collaboration workflow */
   createWorkflow: 'createWorkflow',
+  /** Run the next (or a named) step of the group's flow */
+  runFlowStep: 'runFlowStep',
+  /** Change the group's flow and run limits */
+  updateFlow: 'updateFlow',
   /** Let multiple agents vote on a decision */
   vote: 'vote',
 } as const;
@@ -135,6 +139,30 @@ export interface CreateWorkflowParams {
   steps: WorkflowStep[];
 }
 
+export interface RunFlowStepParams {
+  /** Members to run instead of the ones the step names, e.g. to replace one who failed */
+  agentIds?: string[];
+  /** Start a new run from the first step (or from `stepId`) */
+  newRun?: boolean;
+  /** Extra words for this step, e.g. what the user wants changed */
+  note?: string;
+  /** Run only the named step, as a trial */
+  only?: boolean;
+  /** Step id or number. Absent = the next step of the run */
+  stepId?: string;
+}
+
+export interface UpdateFlowParams {
+  limits?: {
+    compressionThreshold?: number | null;
+    maxCost?: number | null;
+    maxDuration?: number | null;
+  };
+  stepByStep?: boolean;
+  /** The complete new list of steps */
+  steps?: FlowStepDraft[];
+}
+
 export interface VoteOption {
   description?: string;
   id: string;
@@ -159,12 +187,7 @@ export interface VoteResult {
 // ==================== State Types for UI Rendering ====================
 
 export type ExecuteTaskStatus =
-  | 'processing'
-  | 'completed'
-  | 'failed'
-  | 'cancelled'
-  | 'timeout'
-  | 'interrupted';
+  'processing' | 'completed' | 'failed' | 'cancelled' | 'timeout' | 'interrupted';
 
 export interface ExecuteTaskState {
   cost?: { total: number };

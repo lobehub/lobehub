@@ -146,6 +146,8 @@ export const createGatewayEventHandler = (
   const latestToolStateByCallId = new Map<string, ToolStateChunkData & { operationId: string }>();
   const toolStateBootstrapPromiseByCallId = new Map<string, Promise<void>>();
   const lastAppliedToolStateSeqByCallId = new Map<string, number>();
+  /** Tools that started and have not reported an end. */
+  const unsettledToolCallIds = new Set<string>();
   const completedToolStateCallIds = new Set<string>();
   const pendingInterventionToolCallIds = new Set<string>();
 
@@ -203,6 +205,12 @@ export const createGatewayEventHandler = (
 
   const refreshMessagesFromDb = (options?: { isSuperseded?: () => boolean; skipWorks?: boolean }) =>
     fetchAndReplaceMessages(get, context, { ...options, snapshotGeneration });
+
+  /** A tool the run is parked on (group members, sub-agents) says nothing more on the stream. */
+  const readParkedTools = () => {
+    if (unsettledToolCallIds.size === 0 || runtimeType !== 'gateway') return;
+    enqueue(() => refreshMessagesFromDb({ skipWorks: true }).then(() => {}, console.error));
+  };
 
   const snapshots = createSnapshotApplier(() => ({
     messageId: currentAssistantMessageId,
@@ -694,7 +702,10 @@ export const createGatewayEventHandler = (
         // A producer may reuse a call id within one operation. A new lifecycle
         // re-opens state delivery while the seq watermark remains monotonic, so
         // delayed snapshots from the previous lifecycle are still rejected.
-        if (startedToolCallId) completedToolStateCallIds.delete(startedToolCallId);
+        if (startedToolCallId) {
+          completedToolStateCallIds.delete(startedToolCallId);
+          unsettledToolCallIds.add(startedToolCallId);
+        }
         enqueue(async () => {
           await dispatchOnBeforeCall(data, context.topicId ?? undefined).catch(console.error);
         });
@@ -802,6 +813,11 @@ export const createGatewayEventHandler = (
           });
         }
 
+        // Its result comes without a `tool_end`: the run just goes on.
+        if (typeof data?.messageRevision !== 'number' && !Array.isArray(data?.uiMessages))
+          readParkedTools();
+        unsettledToolCallIds.clear();
+
         // `stepIndex` is the execution counter; `llmCalls` is the user-facing metric.
         const update = get().updateOperationMetadata;
         applyStepMetrics(update, operationId, event.stepIndex, (event.data as any)?.llmCalls);
@@ -905,6 +921,7 @@ export const createGatewayEventHandler = (
           (isRecord(data) ? pickNonEmptyString(data.toolCallId) : undefined);
         if (completedToolCallId) {
           completedToolStateCallIds.add(completedToolCallId);
+          unsettledToolCallIds.delete(completedToolCallId);
           latestToolStateByCallId.delete(completedToolCallId);
         }
         const toolEndNeedsRefresh = refreshGate.toolEnd(event);
@@ -948,6 +965,8 @@ export const createGatewayEventHandler = (
         }
 
         applyStepMetrics(get().updateOperationMetadata, operationId, undefined, data?.llmCalls);
+        // Now it is known who works on it.
+        readParkedTools();
 
         // Refresh on execution_complete unless message revisions settle the run
         if (data?.phase === 'execution_complete') {

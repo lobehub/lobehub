@@ -228,7 +228,7 @@ const Group = memo<GroupChildrenProps>(
     const splits = views.map((view) => splitProcessForFold(view.segments));
     const finalSegments = splits.at(-1)!.finalSegments;
     const foldProcess = shouldFoldProcess({
-      enabled: enableProcessFold,
+      enabled: enableProcessFold && !splits.at(-1)!.endsOnView,
       hasFinalAnswer: hasRenderableFinalAnswer(finalSegments),
       isGenerating,
       isLatestItem,

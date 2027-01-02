@@ -1,5 +1,5 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
-import { and, eq, isNull, notInArray, or, type SQL } from 'drizzle-orm';
+import { and, eq, isNull, ne, notInArray, or, type SQL } from 'drizzle-orm';
 
 import { agents, chatGroupsAgents } from '../schemas';
 
@@ -34,16 +34,28 @@ export const GROUP_MEMBERSHIP_TYPES = ['owned', 'referenced'] as const;
 export type GroupMembershipType = (typeof GROUP_MEMBERSHIP_TYPES)[number];
 
 /**
- * Roles a `chat_groups_agents` row may carry. `supervisor` is the group's own
- * synthetic orchestrator and is `owned` by construction — every code path that
- * writes `role: 'supervisor'` creates a fresh virtual agent for it, there is no
- * path that promotes an existing agent.
+ * Roles a `chat_groups_agents` row may carry. `supervisor` leads the group: its
+ * own synthetic orchestrator, which is `owned`, or a standalone agent the user
+ * picked as the leader (`AgentGroupRepository.setLeader`), which stays
+ * `referenced` like any other agent linked into the group.
  */
 export const GROUP_MEMBER_ROLES = ['supervisor', 'participant', 'assistant'] as const;
 
 export type GroupMemberRole = (typeof GROUP_MEMBER_ROLES)[number];
 
 export const GROUP_SUPERVISOR_ROLE = 'supervisor';
+
+/**
+ * The group's own synthetic leader while a standalone agent leads. It stays on
+ * the roster, disabled, so that switching back finds it again and so that it
+ * keeps following the group on a delete, a transfer or a copy. It is no member:
+ * roster reads leave it out ({@link isListedMembership}).
+ */
+export const GROUP_STANDBY_LEADER_ROLE = 'standby';
+
+/** Leaves the resting synthetic leader out of a roster read. */
+export const isListedMembership = (): SQL =>
+  or(isNull(chatGroupsAgents.role), ne(chatGroupsAgents.role, GROUP_STANDBY_LEADER_ROLE))!;
 
 interface GroupMembershipSource {
   /** `chat_groups_agents.role` of the membership row. */
@@ -71,7 +83,9 @@ interface GroupMembershipSource {
  *
  * It matches what the UI already shows: the `External` badge is
  * `isExternal={!agent.virtual}`, so `virtual → owned` keeps the two aligned row
- * for row, and a supervisor is owned regardless of what its agent row says.
+ * for row. A leader follows the same rule: the synthetic one is owned, a
+ * standalone agent the user put in charge is not. Rows from before the
+ * `virtual` flag was written count as synthetic.
  *
  * The rule leans on a product-level invariant: a `virtual` agent belongs to
  * exactly one group, because the member picker excludes virtual agents
@@ -89,7 +103,7 @@ export const resolveGroupMembershipType = (
     return 'referenced';
   }
 
-  if (membership.role === GROUP_SUPERVISOR_ROLE) return 'owned';
+  if (membership.role === GROUP_SUPERVISOR_ROLE && membership.virtual !== false) return 'owned';
 
   return membership.virtual ? 'owned' : 'referenced';
 };
@@ -105,7 +119,10 @@ export const resolveGroupMembershipType = (
  */
 export const isOwnedMembership = (): SQL =>
   and(
-    or(eq(chatGroupsAgents.role, GROUP_SUPERVISOR_ROLE), eq(agents.virtual, true)),
+    or(
+      and(eq(chatGroupsAgents.role, GROUP_SUPERVISOR_ROLE), isNull(agents.virtual)),
+      eq(agents.virtual, true),
+    ),
     // Mirrors the builtin carve-out above. A NULL slug predates slug
     // generation and is not a builtin; `NOT IN` alone would evaluate to NULL
     // and drop those rows from the owned set.

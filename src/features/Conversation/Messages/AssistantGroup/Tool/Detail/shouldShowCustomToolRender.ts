@@ -1,4 +1,8 @@
 import {
+  GroupManagementApiName,
+  GroupManagementIdentifier,
+} from '@lobechat/builtin-tool-group-management';
+import {
   ImageGenerationApiName,
   ImageGenerationIdentifier,
 } from '@lobechat/builtin-tool-image-generation';
@@ -50,6 +54,19 @@ const isFailedImageGenerationCall = ({
     apiName === ImageGenerationApiName.getImageGenerationStatus);
 
 /**
+ * A step of a group's flow whose member failed or was stopped: the run's card
+ * says who, keeps what the others delivered and stays the place to go on from.
+ */
+const isFailedFlowStep = ({
+  apiName,
+  identifier,
+  result,
+}: Omit<CustomToolRenderInput, 'showCustomToolRender'>): boolean =>
+  identifier === GroupManagementIdentifier &&
+  apiName === GroupManagementApiName.runFlowStep &&
+  !!result.state?.flow?.stepId;
+
+/**
  * Errored results fall back to the generic error view, except tools whose
  * custom render owns structured failure state.
  */
@@ -65,6 +82,7 @@ export const shouldShowCustomToolRender = ({
   return (
     isFailedSubAgentWithThread({ apiName, identifier, result }) ||
     isFailedCrawlWithResults({ apiName, identifier, result }) ||
-    isFailedImageGenerationCall({ apiName, identifier })
+    isFailedImageGenerationCall({ apiName, identifier }) ||
+    isFailedFlowStep({ apiName, identifier, result })
   );
 };
