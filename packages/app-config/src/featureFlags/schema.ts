@@ -144,6 +144,13 @@ export const FeatureFlagsSchema = z.object({
    */
   large_document: FeatureFlagValue.optional(),
 
+  /**
+   * LobePet desktop companion: shows the LobePet download and binding guide at the bottom of
+   * a personal Agent's Character Card. Off by default; array values are user ids (with
+   * optional `rollout:<n>` token).
+   */
+  lobe_pet: FeatureFlagValue.optional(),
+
   // internal flag
   dev_dock: FeatureFlagValue.optional(),
   dev_dock_workspaces: z.array(z.string()).optional(),
@@ -263,6 +270,7 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
 
   // Off until an admin publishes a user allowlist, a rollout or flips it to true.
   large_document: false,
+  lobe_pet: false,
 
   dev_dock: isDev,
   auth_captcha: true,
@@ -338,6 +346,7 @@ export const mapFeatureFlagsEnvToState = (
     ),
     enableTopicPreview: evaluateFeatureFlag(config.topic_preview, userId, 'topic_preview'),
     enableLargeDocument: evaluateFeatureFlag(config.large_document, userId, 'large_document'),
+    enableLobePet: evaluateFeatureFlag(config.lobe_pet, userId, 'lobe_pet'),
     showProvider: evaluateFeatureFlag(config.provider_settings, userId, 'provider_settings'),
 
     showOpenAIApiKey: evaluateFeatureFlag(config.openai_api_key, userId, 'openai_api_key'),
