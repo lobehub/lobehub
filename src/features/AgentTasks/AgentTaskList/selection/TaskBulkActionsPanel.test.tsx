@@ -59,7 +59,7 @@ vi.mock('../../features/useAssigneeAgentScopes', () => ({
             title: 'Pinned',
           },
           {
-            agents: [agent('agt_shared', 'Cook')],
+            agents: [agent('agt_shared', 'Cook'), agent('agt_unnamed', '')],
             collapsible: true,
             id: 'grp_1',
             title: 'Kitchen',
@@ -119,6 +119,13 @@ describe('TaskBulkActionsPanel · assign agent', () => {
     expect(headings).toEqual(['Private', 'Workspace · Pinned', 'Workspace · Kitchen']);
     const kitchen = screen.getByText('Workspace · Kitchen').closest('[cmdk-group]') as HTMLElement;
     expect(within(kitchen).getByText('Cook')).toBeTruthy();
+  });
+
+  it('lists an agent without a name as untitled, never by its raw id', () => {
+    openAgentPage();
+
+    expect(screen.getByText('untitledAgent')).toBeTruthy();
+    expect(screen.queryByText('agt_unnamed')).toBeNull();
   });
 
   it('assigns a workspace agent straight away', () => {

@@ -17,7 +17,7 @@ export const topPerformersOf = (runs: AgentEvalRunListItem[], limit = 3): TopPer
   for (const run of runs) {
     const agentId = run.targetAgentId || run.targetAgent?.id;
     const key = agentId ? `agent:${agentId}` : `contender:${contenderKeyOf(run)}`;
-    const name = run.targetAgent?.title || run.targetAgent?.id || contenderName(run);
+    const name = run.targetAgent?.title || contenderName(run);
     const group = groups.get(key) ?? { name, passRates: [] };
     group.passRates.push(run.passRate ?? run.metrics?.passRate ?? 0);
     groups.set(key, group);

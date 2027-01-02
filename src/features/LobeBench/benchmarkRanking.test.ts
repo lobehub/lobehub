@@ -53,6 +53,9 @@ describe('contenderName', () => {
       contenderName(run({ name: null, targetAgent: { id: 'agt', title: 'My Agent' } as any })),
     ).toBe('My Agent');
     expect(contenderName(run({ name: null }))).toBe('Unknown');
+    expect(contenderName(run({ name: null, targetAgent: { id: 'agt', title: null } as any }))).toBe(
+      'Unknown',
+    );
   });
 
   it('puts the model back on a run named by its settings alone', () => {

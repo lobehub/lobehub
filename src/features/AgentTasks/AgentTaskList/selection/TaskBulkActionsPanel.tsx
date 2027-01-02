@@ -199,7 +199,7 @@ const TaskBulkActionsPanel = memo<TaskBulkActionsPanelProps>(({ onClose, tasks }
   };
 
   const renderAgent = (agent: SidebarAgentItem, sectionId: string) => {
-    const name = agentDisplayName(agent) ?? agent.id;
+    const name = agentDisplayName(agent, t('untitledAgent'));
     return (
       <Item
         disabled={disabled}
