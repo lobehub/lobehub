@@ -1,6 +1,6 @@
 'use client';
 
-import { Avatar, ContextMenuTrigger, type DropdownItem, Flexbox, Tooltip } from '@lobehub/ui';
+import { ContextMenuTrigger, type DropdownItem, Flexbox, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { CSSProperties, MouseEvent } from 'react';
@@ -8,6 +8,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { TopicCoverAvatar } from '@/features/Generation/TopicCoverAvatar';
 import { type ImageGenerationTopic } from '@/types/generation';
 
 import { useGenerationTopicContext } from '../StoreContext';
@@ -47,7 +48,7 @@ interface TopicItemProps {
 
 const GridItem = memo<TopicItemProps>(
   ({ isUpdating, topic, style, isLoading, onClick, isActive, contextMenuItems }) => {
-    const { namespace } = useGenerationTopicContext();
+    const { namespace, useStore } = useGenerationTopicContext();
     const { t } = useTranslation(namespace);
     const activeWorkspaceId = useActiveWorkspaceId();
 
@@ -69,13 +70,16 @@ const GridItem = memo<TopicItemProps>(
     return (
       <Tooltip title={tooltipTitle}>
         <ContextMenuTrigger items={contextMenuItems}>
-          <Avatar
+          <TopicCoverAvatar
             alt={title}
             avatar={topic.coverUrl ?? title}
             className={stylex.props(styles.gridItem, isActive && styles.gridItemActive).className}
             classNames={{ img: stylex.props(styles.gridItemImg).className }}
+            getTopicState={useStore.getState}
             loading={isLoading || isUpdating}
+            namespace={namespace}
             style={style}
+            topicId={topic.coverUrl ? topic.id : undefined}
             onClick={onClick}
           />
         </ContextMenuTrigger>
