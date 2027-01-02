@@ -84,6 +84,18 @@ describe('lambdaClient large-input query transport', () => {
       'topicIds',
       100,
     ],
+    [
+      'userMemory.entity.resolveNames',
+      () =>
+        lambdaClient.userMemory.entity.resolveNames.query({
+          names: Array.from(
+            { length: 200 },
+            (_, i) => `Glossary Term ${String(i).padStart(4, '0')}`,
+          ),
+        }),
+      'names',
+      200,
+    ],
   ] as const)(
     'sends %s with a large path/id array as a POST request',
     async (path, call, arrayField, expectedLength) => {

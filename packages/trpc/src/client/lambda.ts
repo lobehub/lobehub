@@ -324,6 +324,9 @@ const LARGE_INPUT_QUERY_PROCEDURES = new Set([
   // "Archive merged PR topics" asks for the linked PRs of every listed topic,
   // 100 ids per read — about 3,000 characters as a GET.
   'work.listTopicsPullRequests',
+  // Glossary preview batches up to 200 distinct `[[term]]` names per request;
+  // long or non-ASCII term batches easily exceed the 2,083-char GET URL budget.
+  'userMemory.entity.resolveNames',
 ]);
 
 /**
