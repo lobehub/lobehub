@@ -503,6 +503,15 @@ export default {
   'glossary.op.drop': 'Deleted term',
   'glossary.op.merge': 'Merged duplicate',
   'glossary.op.status': 'Updated status',
+  'glossary.preview.addTerm': 'Add to Glossary',
+  'glossary.preview.aliases': 'Also known as {{names}}',
+  'glossary.preview.ambiguous': 'Matches {{count}} terms',
+  'glossary.preview.loading': 'Loading definition…',
+  'glossary.preview.notFoundDesc':
+    'Not in the Glossary yet. Add it now to enable hover definitions and agent context.',
+  'glossary.preview.notFoundTitle': 'Not in Glossary',
+  'glossary.preview.openInLibrary': 'Open in Library',
+  'glossary.preview.wrongNameHint': 'Preferred name: {{canonical}}',
   'glossary.reject.content':
     'Removing hides this AI-generated term from completion and previews and prevents it from reappearing automatically.',
   'glossary.reject.title': 'Remove "{{name}}"?',

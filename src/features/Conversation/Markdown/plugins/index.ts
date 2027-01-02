@@ -1,6 +1,7 @@
 import Credential from './Credential';
 import CustomEmoji from './CustomEmoji';
 import FileLink from './FileLink';
+import Glossary from './Glossary';
 import GoalTurn from './GoalTurn';
 import ImageSearchRef from './ImageSearchRef';
 import Link from './Link';
@@ -48,5 +49,6 @@ export const markdownElements: MarkdownElement[] = [
   LocalFileLink,
   FileLink,
   CustomEmoji,
+  Glossary,
   Link,
 ];

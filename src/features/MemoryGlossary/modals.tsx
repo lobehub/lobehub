@@ -75,15 +75,21 @@ const styles = stylex.create({
 });
 
 interface CreateModalBodyProps {
+  defaultName?: string;
   hasWorkspace: boolean;
   onCreate: (params: CreateUserMemoryEntityParams) => Promise<UserMemoryEntitySummary>;
   onCreated?: (entity: UserMemoryEntitySummary) => void;
 }
 
-const CreateModalBody = ({ hasWorkspace, onCreate, onCreated }: CreateModalBodyProps) => {
+const CreateModalBody = ({
+  defaultName,
+  hasWorkspace,
+  onCreate,
+  onCreated,
+}: CreateModalBodyProps) => {
   const { t } = useTranslation('memory');
   const { close } = useModalContext();
-  const [name, setName] = useState('');
+  const [name, setName] = useState(defaultName ?? '');
   const [type, setType] = useState<UserMemoryEntityType>('term');
   const [shortDefinition, setShortDefinition] = useState('');
   const [aliasesText, setAliasesText] = useState('');
@@ -215,6 +221,7 @@ export const openCreateGlossaryModal = (props: CreateModalBodyProps & { title: s
   createModal({
     content: (
       <CreateModalBody
+        defaultName={props.defaultName}
         hasWorkspace={props.hasWorkspace}
         onCreate={props.onCreate}
         onCreated={props.onCreated}
