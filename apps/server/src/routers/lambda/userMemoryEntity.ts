@@ -86,7 +86,7 @@ export const userMemoryEntityRouter = router({
           reason: input.reason,
         });
       } catch (error) {
-        mapEntityError(error);
+        return mapEntityError(error);
       }
     }),
 
@@ -122,7 +122,7 @@ export const userMemoryEntityRouter = router({
       try {
         return await ctx.entityModel.create(input);
       } catch (error) {
-        mapEntityError(error);
+        return mapEntityError(error);
       }
     }),
 
@@ -137,7 +137,7 @@ export const userMemoryEntityRouter = router({
       try {
         return await ctx.entityModel.delete(input.id, { reason: input.reason });
       } catch (error) {
-        mapEntityError(error);
+        return mapEntityError(error);
       }
     }),
 
@@ -165,7 +165,7 @@ export const userMemoryEntityRouter = router({
           { reason: input.reason },
         );
       } catch (error) {
-        mapEntityError(error);
+        return mapEntityError(error);
       }
     }),
 
@@ -173,6 +173,7 @@ export const userMemoryEntityRouter = router({
     .input(
       z
         .object({
+          aiGeneratedOnly: z.boolean().optional(),
           autoMatchOnly: z.boolean().optional(),
           glossaryOnly: z.boolean().optional(),
           includeSuperseded: z.boolean().optional(),
@@ -204,7 +205,7 @@ export const userMemoryEntityRouter = router({
           reason: input.reason,
         });
       } catch (error) {
-        mapEntityError(error);
+        return mapEntityError(error);
       }
     }),
 
@@ -221,7 +222,7 @@ export const userMemoryEntityRouter = router({
       try {
         return await ctx.entityModel.merge(input);
       } catch (error) {
-        mapEntityError(error);
+        return mapEntityError(error);
       }
     }),
 
@@ -239,7 +240,7 @@ export const userMemoryEntityRouter = router({
           reason: input.reason,
         });
       } catch (error) {
-        mapEntityError(error);
+        return mapEntityError(error);
       }
     }),
 
@@ -271,7 +272,7 @@ export const userMemoryEntityRouter = router({
           reason: input.reason,
         });
       } catch (error) {
-        mapEntityError(error);
+        return mapEntityError(error);
       }
     }),
 
@@ -295,7 +296,7 @@ export const userMemoryEntityRouter = router({
       try {
         return await ctx.entityModel.unlinkEntities(input.edgeId);
       } catch (error) {
-        mapEntityError(error);
+        return mapEntityError(error);
       }
     }),
 
@@ -322,7 +323,7 @@ export const userMemoryEntityRouter = router({
       try {
         return await ctx.entityModel.update(input.id, input.data);
       } catch (error) {
-        mapEntityError(error);
+        return mapEntityError(error);
       }
     }),
 
@@ -341,7 +342,26 @@ export const userMemoryEntityRouter = router({
           reason: input.reason,
         });
       } catch (error) {
-        mapEntityError(error);
+        return mapEntityError(error);
+      }
+    }),
+
+  verify: entityWriteProcedure
+    .input(
+      z.object({
+        enableGlossary: z.boolean().optional(),
+        id: z.string().min(1),
+        reason: z.string().trim().max(500).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await ctx.entityModel.verify(input.id, {
+          enableGlossary: input.enableGlossary,
+          reason: input.reason,
+        });
+      } catch (error) {
+        return mapEntityError(error);
       }
     }),
 });

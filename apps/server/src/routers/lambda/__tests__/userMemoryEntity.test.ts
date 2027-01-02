@@ -19,6 +19,7 @@ const mockSuggest = vi.fn();
 const mockUnlinkEntities = vi.fn();
 const mockUpdate = vi.fn();
 const mockUpdateNameKind = vi.fn();
+const mockVerify = vi.fn();
 const mockModelCtor = vi.fn();
 
 vi.mock('@/database/models/userMemory', () => ({
@@ -48,6 +49,7 @@ vi.mock('@/database/models/userMemory', () => ({
       unlinkEntities: mockUnlinkEntities,
       update: mockUpdate,
       updateNameKind: mockUpdateNameKind,
+      verify: mockVerify,
     };
   }),
 }));

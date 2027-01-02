@@ -277,6 +277,7 @@ export const hydrateEntitySummaries = async (
 
   return rows.map((row) => ({
     agentId: row.agentId,
+    aiGenerated: !row.userLocked,
     createdAt: row.createdAt,
     description: row.description,
     edgeCount: row.userMemoryId ? (edgeCountByMemory.get(row.userMemoryId) ?? 0) : 0,

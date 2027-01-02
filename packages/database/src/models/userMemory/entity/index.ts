@@ -493,6 +493,30 @@ export class UserMemoryEntityModel {
     return updated;
   };
 
+  /** Mark an AI-generated entity as human-verified (`userLocked = true`, `state = 'active'`). */
+  verify = async (
+    id: string,
+    options?: { enableGlossary?: boolean; reason?: string },
+  ): Promise<UserMemoryEntitySummary> => {
+    const existing = await this.findById(id, true);
+    if (!existing) {
+      throw new UserMemoryEntityError('NOT_FOUND', `Entity "${id}" was not found`);
+    }
+
+    const nextGlossary =
+      options?.enableGlossary !== undefined
+        ? { ...(existing.glossary ?? { enabled: false }), enabled: options.enableGlossary }
+        : undefined;
+
+    return this.update(id, {
+      actor: 'user',
+      ...(nextGlossary ? { glossary: nextGlossary } : {}),
+      reason: options?.reason ?? 'Verified by user',
+      state: 'active',
+      userLocked: true,
+    });
+  };
+
   /** Transition lifecycle state (e.g. confirm `hypothesis` -> `active`, or reject). */
   setState = async (
     id: string,

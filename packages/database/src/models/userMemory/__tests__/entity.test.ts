@@ -240,6 +240,31 @@ describe('UserMemoryEntityModel', () => {
     expect(removed.success).toBe(true);
   });
 
+  it('supports auto-live AI-generated entities with aiGeneratedOnly filter and human verify', async () => {
+    const model = new UserMemoryEntityModel(serverDB, aliceId, wsId);
+
+    const aiLive = await model.create({
+      actor: 'pipeline',
+      glossary: { enabled: true, shortDefinition: 'AI extracted definition' },
+      name: 'Calibration',
+      type: 'concept',
+      visibility: 'public',
+    });
+
+    // Auto-live: active immediately, marked aiGenerated until a human edits or verifies it.
+    expect(aiLive.state).toBe('active');
+    expect(aiLive.aiGenerated).toBe(true);
+    expect((await model.resolveNames({ names: ['Calibration'] }))[0].status).toBe('resolved');
+
+    const aiList = await model.list({ aiGeneratedOnly: true });
+    expect(aiList.items.map((i) => i.id)).toEqual([aiLive.id]);
+
+    const verified = await model.verify(aiLive.id);
+    expect(verified.aiGenerated).toBe(false);
+    expect(verified.userLocked).toBe(true);
+    expect((await model.list({ aiGeneratedOnly: true })).total).toBe(0);
+  });
+
   it('merges entities atomically: migrates aliases, children, edges, marks superseded, and logs op', async () => {
     const model = new UserMemoryEntityModel(serverDB, aliceId, wsId);
 

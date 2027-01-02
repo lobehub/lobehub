@@ -101,6 +101,8 @@ describe('resolveDocsSection', () => {
     ['/team/resource/drive/images', 'drive'],
     ['/resource/library', 'library'],
     ['/resource/library/kb-1/folder', 'library'],
+    ['/resource/glossary', 'glossary'],
+    ['/team/resource/glossary', 'glossary'],
     ['/resource/works', 'works'],
     ['/team/resource/attachments', 'attachments'],
   ])('maps %s to %s', (pathname, section) => {

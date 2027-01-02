@@ -63,6 +63,8 @@ export interface UserMemoryEntityOperationItem {
 /** Compact entity/term shape for lists, `[[` completion pickers, and hover preview cards. */
 export interface UserMemoryEntitySummary {
   agentId: string | null;
+  /** True when created by pipeline/agent and not yet verified or edited by a human. */
+  aiGenerated: boolean;
   createdAt: Date;
   description: string | null;
   edgeCount: number;
@@ -96,6 +98,7 @@ export interface UserMemoryEntityDetail extends UserMemoryEntitySummary {
 export type UserMemoryEntityScope = 'all' | 'personal' | 'workspace';
 
 export interface ListUserMemoryEntitiesParams {
+  aiGeneratedOnly?: boolean;
   autoMatchOnly?: boolean;
   glossaryOnly?: boolean;
   includeSuperseded?: boolean;

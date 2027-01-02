@@ -50,6 +50,10 @@ export const listEntities = async (
   const glossaryCond = buildGlossaryWhere(params.glossaryOnly, params.autoMatchOnly);
   if (glossaryCond) conditions.push(glossaryCond);
 
+  if (params.aiGeneratedOnly) {
+    conditions.push(sql`COALESCE(${userMemories.userLocked}, FALSE) IS FALSE`);
+  }
+
   const trimmedQuery = params.query?.trim();
   if (trimmedQuery) {
     const pattern = `%${escapeLike(trimmedQuery)}%`;

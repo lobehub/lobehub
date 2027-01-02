@@ -46,6 +46,14 @@ class MemoryEntityService {
     });
   };
 
+  verify = async (id: string, options?: { enableGlossary?: boolean; reason?: string }) => {
+    return lambdaClient.userMemory.entity.verify.mutate({
+      enableGlossary: options?.enableGlossary,
+      id,
+      reason: options?.reason,
+    });
+  };
+
   addName = async (
     entityId: string,
     name: string,

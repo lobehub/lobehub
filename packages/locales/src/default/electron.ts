@@ -75,6 +75,7 @@ export default {
   'navigation.resourceAudios': 'Audio',
   'navigation.resourceDocuments': 'Documents',
   'navigation.resourceFiles': 'Files',
+  'navigation.resourceGlossary': 'Glossary',
   'navigation.resourceImages': 'Images',
   'navigation.resourcePages': 'Pages',
   'navigation.resourceSandboxStorage': 'Sandbox storage',
