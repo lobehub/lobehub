@@ -56,7 +56,10 @@ export const CreatePermissionRequestSchema = z.object({
  */
 export type UpdatePermissionRequest = Partial<CreatePermissionRequest>;
 
-export const UpdatePermissionRequestSchema = CreatePermissionRequestSchema.partial();
+// `.partial()` keeps the default, so an update without this field would enable the permission.
+export const UpdatePermissionRequestSchema = CreatePermissionRequestSchema.extend({
+  isActive: CreatePermissionRequestSchema.shape.isActive.unwrap(),
+}).partial();
 
 // ==================== Common Schemas ====================
 

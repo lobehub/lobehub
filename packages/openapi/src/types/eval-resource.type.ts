@@ -111,7 +111,10 @@ export const CreateBenchmarkSchema = z
       .default([]),
   })
   .strict();
-export const UpdateBenchmarkSchema = CreateBenchmarkSchema.omit({ id: true }).partial();
+// `.partial()` keeps the default, so an update without rubrics would delete them.
+export const UpdateBenchmarkSchema = CreateBenchmarkSchema.omit({ id: true })
+  .extend({ rubrics: CreateBenchmarkSchema.shape.rubrics.unwrap() })
+  .partial();
 export const CreateDatasetSchema = z
   .object({
     id: EvalIdSchema.optional(),
