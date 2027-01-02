@@ -15,7 +15,9 @@ const world = vi.hoisted(() => ({
   broken: new Set<string>(),
   failure: undefined as string | undefined,
   kept: new Map<string, string>(),
-  passkeys: [] as { id: string; name: string }[],
+  /** What the server says. */
+  passkeyDomain: undefined as string | undefined,
+  passkeys: [] as { id: string; name: string; rpId: string }[],
   /** What asking for a passkey in the app gives. */
   prompt: 'answered',
   prompted: [] as string[][],
@@ -54,11 +56,15 @@ vi.mock('@/services/electron/deviceSecurity', () => ({
     requestPasskey: async () => ({ confirmCode: '1', encryptionKey: 'k', id: 'r', name: 'desk' }),
   },
 }));
-vi.mock('@/services/user', () => ({
-  userService: {
-    getPasskeys: async () => {
-      if (world.broken.has('options')) throw new Error('unavailable');
-      return { passkeys: world.passkeys, rpId: 'lobehub.com' };
+vi.mock('@/store/serverConfig', () => ({
+  useServerConfigStore: (select: any) =>
+    select({ serverConfig: { passkeyDomain: world.passkeyDomain } }),
+}));
+vi.mock('@/services/passkey', () => ({
+  passkeyService: {
+    list: async () => {
+      if (world.broken.has('passkeys')) throw new Error('unavailable');
+      return world.passkeys;
     },
   },
 }));
@@ -113,7 +119,12 @@ describe('useMasterKeyRecovery', () => {
       broken: new Set(),
       failure: undefined,
       kept: new Map(),
-      passkeys: [{ id: 'key_1', name: 'Phone' }],
+      passkeyDomain: 'example.com',
+      passkeys: [
+        { id: 'key_1', name: 'Phone', rpId: 'example.com' },
+        { id: 'former', name: 'Of the domain before', rpId: 'app.example.com' },
+        { id: 'old', name: 'Of no known domain', rpId: '' },
+      ],
       prompt: 'answered',
       prompted: [],
       sentAuth: [],
@@ -189,11 +200,20 @@ describe('useMasterKeyRecovery', () => {
     const result = await render();
     world.prompt = 'ended';
     expect(await settle(() => result.current.usePasskeyHere('add'))).toEqual({ state: 'ended' });
-    world.broken.add('options');
+    world.broken.add('passkeys');
     expect(await settle(() => result.current.usePasskeyHere('add'))).toEqual({
       state: 'unavailable',
     });
     expect(world.kept.size).toBe(0);
+  });
+
+  it('should leave it to the browser when the server does not name its domain', async () => {
+    world.passkeyDomain = undefined;
+    const result = await render();
+    expect(await settle(() => result.current.usePasskeyHere('add'))).toEqual({
+      state: 'unavailable',
+    });
+    expect(world.prompted).toEqual([]);
   });
 
   it('should report what did not work, on this computer or with the account', async () => {

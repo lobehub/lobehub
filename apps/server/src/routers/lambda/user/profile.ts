@@ -1,6 +1,6 @@
 import { isDesktop } from '@lobechat/const';
 import { isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
-import type { UserInitializationState, UserPasskeys, UserPreference } from '@lobechat/types';
+import type { UserInitializationState, UserPreference } from '@lobechat/types';
 import { Plans, UserGuideSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { v4 as uuidv4 } from 'uuid';
@@ -11,9 +11,7 @@ import {
   getSubscriptionPlan,
   onUserActivityForBusiness,
 } from '@/business/server/user';
-import { PasskeyModel } from '@/database/models/passkey';
 import { UserModel } from '@/database/models/user';
-import { getPasskeyDomains } from '@/libs/better-auth/utils/passkeyDomain';
 import { router } from '@/libs/trpc/lambda';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { FileS3 } from '@/server/modules/S3';
@@ -53,22 +51,6 @@ const assertSafeAvatarInput = (input: string, userId: string) => {
 };
 
 export const profileRouter = router({
-  /**
-   * The passkeys of the current domain, for an app to ask the system for. Better Auth lists them
-   * only to a browser session, which an app does not have.
-   */
-  getPasskeys: userProcedure.query(async ({ ctx }): Promise<UserPasskeys> => {
-    const { legacyRpID, rpID } = getPasskeyDomains();
-    if (!rpID) return { passkeys: [] };
-    const passkeys = await new PasskeyModel(ctx.serverDB, ctx.userId).list();
-    return {
-      passkeys: passkeys
-        // Rows saved before the domain was recorded belong to the legacy one, if there is one.
-        .filter(({ rpId }) => (rpId ? rpId === rpID : !legacyRpID))
-        .map(({ credentialId, name }) => ({ id: credentialId, name: name ?? '' })),
-      rpId: rpID,
-    };
-  }),
   getUserActivitySummary: userProcedure.query(async ({ ctx }) => {
     return ctx.userModel.getUserActivitySummary();
   }),

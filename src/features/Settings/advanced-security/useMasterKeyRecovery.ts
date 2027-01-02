@@ -7,7 +7,8 @@ import type {
 
 import { deviceKeyService, type PasskeyPurpose, type RecoveryMethod } from '@/services/deviceKey';
 import { deviceSecurityService } from '@/services/electron/deviceSecurity';
-import { userService } from '@/services/user';
+import { passkeyService } from '@/services/passkey';
+import { useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
@@ -40,6 +41,7 @@ export interface NewRecoveryCode {
 export const useMasterKeyRecovery = (own?: MasterKeyShare) => {
   const userId = useUserStore(userProfileSelectors.userId)!;
   const account = useMasterKeyShares();
+  const passkeyDomain = useServerConfigStore((s) => s.serverConfig.passkeyDomain);
 
   /** `make` works on this computer, `save` with the account. */
   const attempt = async (run: () => Promise<RecoveryFailure | undefined>) => {
@@ -100,11 +102,13 @@ export const useMasterKeyRecovery = (own?: MasterKeyShare) => {
 
   /** The passkeys of the account that can be used for this, as the page in the browser picks them. */
   const usablePasskeys = async (purpose: PasskeyPurpose) => {
-    const { passkeys, rpId } = await userService.getPasskeys();
+    const passkeys = await passkeyService.list();
     const added = new Set(
       account.data?.recoveryMethods.filter(({ kind }) => kind === 'passkey').map(({ id }) => id),
     );
-    return { passkeys: passkeys.filter(({ id }) => added.has(id) === (purpose !== 'add')), rpId };
+    return passkeys
+      .filter(({ id, rpId }) => rpId === passkeyDomain && added.has(id) === (purpose !== 'add'))
+      .map(({ id, name }) => ({ id, name }));
   };
 
   return {
@@ -144,10 +148,12 @@ export const useMasterKeyRecovery = (own?: MasterKeyShare) => {
     /** Ask for a passkey in this app, and use it. */
     usePasskeyHere: async (purpose: PasskeyPurpose): Promise<PasskeyHereResult> => {
       try {
-        const { passkeys, rpId } = await usablePasskeys(purpose);
+        // An older server does not say which domain its passkeys have.
+        if (!passkeyDomain) return { state: 'unavailable' };
+        const passkeys = await usablePasskeys(purpose);
         // The page says what is missing, and where passkeys are added.
-        if (!rpId || passkeys.length === 0) return { state: 'unavailable' };
-        const result = await deviceSecurityService.usePasskey({ passkeys, rpId });
+        if (passkeys.length === 0) return { state: 'unavailable' };
+        const result = await deviceSecurityService.usePasskey({ passkeys, rpId: passkeyDomain });
         if (result.state !== 'answered') return { state: result.state };
         const use = purpose === 'add' ? addPasskey : recoverWithPasskey;
         return { failure: await use(result.requestId, result.answer), state: 'answered' };
