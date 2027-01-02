@@ -10,9 +10,37 @@
           "OS=='mac'",
           {
             "sources": ["native/DeviceKeyMac.mm"],
+            "variables": {
+              "conditions": [
+                ["target_arch=='x64'", { "swift_arch": "x86_64" }, { "swift_arch": "arm64" }]
+              ]
+            },
+            # Swift's runtime is part of macOS; `-L` is where the SDK lists it.
+            "actions": [
+              {
+                "action_name": "swift",
+                "inputs": ["native/MLDSA.swift"],
+                "outputs": ["<(INTERMEDIATE_DIR)/MLDSA.o"],
+                "process_outputs_as_sources": 1,
+                "action": [
+                  "xcrun", "--sdk", "macosx", "swiftc",
+                  "-emit-object", "-parse-as-library", "-wmo", "-O",
+                  "-swift-version", "5",
+                  "-module-name", "LobeHubMLDSA",
+                  "-target", "<(swift_arch)-apple-macosx12.0",
+                  "-runtime-compatibility-version", "none",
+                  "-o", "<@(_outputs)",
+                  "<@(_inputs)"
+                ]
+              }
+            ],
             "xcode_settings": {
               "OTHER_CPLUSPLUSFLAGS": ["-fobjc-arc", "-std=c++17"],
-              "OTHER_LDFLAGS": ["-framework Foundation", "-framework Security"],
+              "OTHER_LDFLAGS": [
+                "-framework Foundation",
+                "-framework Security",
+                "-L/usr/lib/swift"
+              ],
               "MACOSX_DEPLOYMENT_TARGET": "12.0"
             }
           }

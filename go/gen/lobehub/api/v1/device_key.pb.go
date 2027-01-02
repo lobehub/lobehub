@@ -105,11 +105,13 @@ func (x *CreateDeviceKeyChallengeResponse) GetChallenge() string {
 type RegisterDeviceKeyRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Challenge string                 `protobuf:"bytes,1,opt,name=challenge,proto3" json:"challenge,omitempty"`
-	// An uncompressed point on P-256.
+	// An uncompressed point on P-256 (65 bytes), or an ML-DSA-65 key (1952
+	// bytes). The length tells which.
 	PublicKey string `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
-	// r and s of ECDSA, 32 bytes each, over the digest that
-	// packages/device-key/src/protocol.ts describes: the purpose is
-	// "register", the payload the bytes of the challenge.
+	// r and s of ECDSA, 32 bytes each, or an ML-DSA-65 signature without a
+	// context, over the digest that packages/device-key/src/protocol.ts
+	// describes: the purpose is "register", the payload the bytes of the
+	// challenge.
 	Signature string `protobuf:"bytes,3,opt,name=signature,proto3" json:"signature,omitempty"`
 	// What follows is what the device says. Nobody can check it.
 	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
@@ -119,8 +121,12 @@ type RegisterDeviceKeyRequest struct {
 	Level string `protobuf:"bytes,6,opt,name=level,proto3" json:"level,omitempty"`
 	// Why the level is not hardware. Empty when it is.
 	DegradedReason string `protobuf:"bytes,7,opt,name=degraded_reason,json=degradedReason,proto3" json:"degraded_reason,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The id the device has in the person's own list of devices (`device_id` in the
+	// table `devices`), not the one it has in a workspace. Empty when the app is
+	// too old to send it.
+	DeviceId      string `protobuf:"bytes,8,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RegisterDeviceKeyRequest) Reset() {
@@ -198,6 +204,13 @@ func (x *RegisterDeviceKeyRequest) GetLevel() string {
 func (x *RegisterDeviceKeyRequest) GetDegradedReason() string {
 	if x != nil {
 		return x.DegradedReason
+	}
+	return ""
+}
+
+func (x *RegisterDeviceKeyRequest) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
 	}
 	return ""
 }
@@ -406,6 +419,169 @@ func (*RemoveDeviceKeyResponse) Descriptor() ([]byte, []int) {
 	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{7}
 }
 
+type GetQuantumTagStyleRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetQuantumTagStyleRequest) Reset() {
+	*x = GetQuantumTagStyleRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetQuantumTagStyleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetQuantumTagStyleRequest) ProtoMessage() {}
+
+func (x *GetQuantumTagStyleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetQuantumTagStyleRequest.ProtoReflect.Descriptor instead.
+func (*GetQuantumTagStyleRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{8}
+}
+
+type GetQuantumTagStyleResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty when the user has not chosen one. An app that does not know it shows
+	// its default.
+	Style         string `protobuf:"bytes,1,opt,name=style,proto3" json:"style,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetQuantumTagStyleResponse) Reset() {
+	*x = GetQuantumTagStyleResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetQuantumTagStyleResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetQuantumTagStyleResponse) ProtoMessage() {}
+
+func (x *GetQuantumTagStyleResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetQuantumTagStyleResponse.ProtoReflect.Descriptor instead.
+func (*GetQuantumTagStyleResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GetQuantumTagStyleResponse) GetStyle() string {
+	if x != nil {
+		return x.Style
+	}
+	return ""
+}
+
+type SetQuantumTagStyleRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A name such as black-gold. The apps decide which there are.
+	Style         string `protobuf:"bytes,1,opt,name=style,proto3" json:"style,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetQuantumTagStyleRequest) Reset() {
+	*x = SetQuantumTagStyleRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetQuantumTagStyleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetQuantumTagStyleRequest) ProtoMessage() {}
+
+func (x *SetQuantumTagStyleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetQuantumTagStyleRequest.ProtoReflect.Descriptor instead.
+func (*SetQuantumTagStyleRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *SetQuantumTagStyleRequest) GetStyle() string {
+	if x != nil {
+		return x.Style
+	}
+	return ""
+}
+
+type SetQuantumTagStyleResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetQuantumTagStyleResponse) Reset() {
+	*x = SetQuantumTagStyleResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetQuantumTagStyleResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetQuantumTagStyleResponse) ProtoMessage() {}
+
+func (x *SetQuantumTagStyleResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetQuantumTagStyleResponse.ProtoReflect.Descriptor instead.
+func (*SetQuantumTagStyleResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{11}
+}
+
 type DeviceKey struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	PublicKey      string                 `protobuf:"bytes,1,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
@@ -414,13 +590,15 @@ type DeviceKey struct {
 	Level          string                 `protobuf:"bytes,4,opt,name=level,proto3" json:"level,omitempty"`
 	DegradedReason string                 `protobuf:"bytes,5,opt,name=degraded_reason,json=degradedReason,proto3" json:"degraded_reason,omitempty"`
 	RegisteredAt   *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=registered_at,json=registeredAt,proto3" json:"registered_at,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Empty when it was registered without one.
+	DeviceId      string `protobuf:"bytes,7,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DeviceKey) Reset() {
 	*x = DeviceKey{}
-	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[8]
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -432,7 +610,7 @@ func (x *DeviceKey) String() string {
 func (*DeviceKey) ProtoMessage() {}
 
 func (x *DeviceKey) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[8]
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -445,7 +623,7 @@ func (x *DeviceKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceKey.ProtoReflect.Descriptor instead.
 func (*DeviceKey) Descriptor() ([]byte, []int) {
-	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{8}
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DeviceKey) GetPublicKey() string {
@@ -490,6 +668,13 @@ func (x *DeviceKey) GetRegisteredAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *DeviceKey) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
+
 var File_lobehub_api_v1_device_key_proto protoreflect.FileDescriptor
 
 const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
@@ -497,7 +682,7 @@ const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
 	"\x1flobehub/api/v1/device_key.proto\x12\x0elobehub.api.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"!\n" +
 	"\x1fCreateDeviceKeyChallengeRequest\"@\n" +
 	" CreateDeviceKeyChallengeResponse\x12\x1c\n" +
-	"\tchallenge\x18\x01 \x01(\tR\tchallenge\"\xe4\x01\n" +
+	"\tchallenge\x18\x01 \x01(\tR\tchallenge\"\x81\x02\n" +
 	"\x18RegisterDeviceKeyRequest\x12\x1c\n" +
 	"\tchallenge\x18\x01 \x01(\tR\tchallenge\x12\x1d\n" +
 	"\n" +
@@ -506,7 +691,8 @@ const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x12\x1a\n" +
 	"\bplatform\x18\x05 \x01(\tR\bplatform\x12\x14\n" +
 	"\x05level\x18\x06 \x01(\tR\x05level\x12'\n" +
-	"\x0fdegraded_reason\x18\a \x01(\tR\x0edegradedReason\"H\n" +
+	"\x0fdegraded_reason\x18\a \x01(\tR\x0edegradedReason\x12\x1b\n" +
+	"\tdevice_id\x18\b \x01(\tR\bdeviceId\"H\n" +
 	"\x19RegisterDeviceKeyResponse\x12+\n" +
 	"\x03key\x18\x01 \x01(\v2\x19.lobehub.api.v1.DeviceKeyR\x03key\"\x17\n" +
 	"\x15ListDeviceKeysRequest\"G\n" +
@@ -515,7 +701,13 @@ const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
 	"\x16RemoveDeviceKeyRequest\x12\x1d\n" +
 	"\n" +
 	"public_key\x18\x01 \x01(\tR\tpublicKey\"\x19\n" +
-	"\x17RemoveDeviceKeyResponse\"\xda\x01\n" +
+	"\x17RemoveDeviceKeyResponse\"\x1b\n" +
+	"\x19GetQuantumTagStyleRequest\"2\n" +
+	"\x1aGetQuantumTagStyleResponse\x12\x14\n" +
+	"\x05style\x18\x01 \x01(\tR\x05style\"1\n" +
+	"\x19SetQuantumTagStyleRequest\x12\x14\n" +
+	"\x05style\x18\x01 \x01(\tR\x05style\"\x1c\n" +
+	"\x1aSetQuantumTagStyleResponse\"\xf7\x01\n" +
 	"\tDeviceKey\x12\x1d\n" +
 	"\n" +
 	"public_key\x18\x01 \x01(\tR\tpublicKey\x12\x12\n" +
@@ -523,12 +715,15 @@ const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
 	"\bplatform\x18\x03 \x01(\tR\bplatform\x12\x14\n" +
 	"\x05level\x18\x04 \x01(\tR\x05level\x12'\n" +
 	"\x0fdegraded_reason\x18\x05 \x01(\tR\x0edegradedReason\x12?\n" +
-	"\rregistered_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\fregisteredAt2\xc0\x03\n" +
+	"\rregistered_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\fregisteredAt\x12\x1b\n" +
+	"\tdevice_id\x18\a \x01(\tR\bdeviceId2\x9a\x05\n" +
 	"\x10DeviceKeyService\x12}\n" +
 	"\x18CreateDeviceKeyChallenge\x12/.lobehub.api.v1.CreateDeviceKeyChallengeRequest\x1a0.lobehub.api.v1.CreateDeviceKeyChallengeResponse\x12h\n" +
 	"\x11RegisterDeviceKey\x12(.lobehub.api.v1.RegisterDeviceKeyRequest\x1a).lobehub.api.v1.RegisterDeviceKeyResponse\x12_\n" +
 	"\x0eListDeviceKeys\x12%.lobehub.api.v1.ListDeviceKeysRequest\x1a&.lobehub.api.v1.ListDeviceKeysResponse\x12b\n" +
-	"\x0fRemoveDeviceKey\x12&.lobehub.api.v1.RemoveDeviceKeyRequest\x1a'.lobehub.api.v1.RemoveDeviceKeyResponseB\xb6\x01\n" +
+	"\x0fRemoveDeviceKey\x12&.lobehub.api.v1.RemoveDeviceKeyRequest\x1a'.lobehub.api.v1.RemoveDeviceKeyResponse\x12k\n" +
+	"\x12GetQuantumTagStyle\x12).lobehub.api.v1.GetQuantumTagStyleRequest\x1a*.lobehub.api.v1.GetQuantumTagStyleResponse\x12k\n" +
+	"\x12SetQuantumTagStyle\x12).lobehub.api.v1.SetQuantumTagStyleRequest\x1a*.lobehub.api.v1.SetQuantumTagStyleResponseB\xb6\x01\n" +
 	"\x12com.lobehub.api.v1B\x0eDeviceKeyProtoP\x01Z6github.com/lobehub/lobehub/go/gen/lobehub/api/v1;apiv1\xa2\x02\x03LAX\xaa\x02\x0eLobehub.Api.V1\xca\x02\x0eLobehub\\Api\\V1\xe2\x02\x1aLobehub\\Api\\V1\\GPBMetadata\xea\x02\x10Lobehub::Api::V1b\x06proto3"
 
 var (
@@ -543,7 +738,7 @@ func file_lobehub_api_v1_device_key_proto_rawDescGZIP() []byte {
 	return file_lobehub_api_v1_device_key_proto_rawDescData
 }
 
-var file_lobehub_api_v1_device_key_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_lobehub_api_v1_device_key_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_lobehub_api_v1_device_key_proto_goTypes = []any{
 	(*CreateDeviceKeyChallengeRequest)(nil),  // 0: lobehub.api.v1.CreateDeviceKeyChallengeRequest
 	(*CreateDeviceKeyChallengeResponse)(nil), // 1: lobehub.api.v1.CreateDeviceKeyChallengeResponse
@@ -553,26 +748,34 @@ var file_lobehub_api_v1_device_key_proto_goTypes = []any{
 	(*ListDeviceKeysResponse)(nil),           // 5: lobehub.api.v1.ListDeviceKeysResponse
 	(*RemoveDeviceKeyRequest)(nil),           // 6: lobehub.api.v1.RemoveDeviceKeyRequest
 	(*RemoveDeviceKeyResponse)(nil),          // 7: lobehub.api.v1.RemoveDeviceKeyResponse
-	(*DeviceKey)(nil),                        // 8: lobehub.api.v1.DeviceKey
-	(*timestamppb.Timestamp)(nil),            // 9: google.protobuf.Timestamp
+	(*GetQuantumTagStyleRequest)(nil),        // 8: lobehub.api.v1.GetQuantumTagStyleRequest
+	(*GetQuantumTagStyleResponse)(nil),       // 9: lobehub.api.v1.GetQuantumTagStyleResponse
+	(*SetQuantumTagStyleRequest)(nil),        // 10: lobehub.api.v1.SetQuantumTagStyleRequest
+	(*SetQuantumTagStyleResponse)(nil),       // 11: lobehub.api.v1.SetQuantumTagStyleResponse
+	(*DeviceKey)(nil),                        // 12: lobehub.api.v1.DeviceKey
+	(*timestamppb.Timestamp)(nil),            // 13: google.protobuf.Timestamp
 }
 var file_lobehub_api_v1_device_key_proto_depIdxs = []int32{
-	8, // 0: lobehub.api.v1.RegisterDeviceKeyResponse.key:type_name -> lobehub.api.v1.DeviceKey
-	8, // 1: lobehub.api.v1.ListDeviceKeysResponse.keys:type_name -> lobehub.api.v1.DeviceKey
-	9, // 2: lobehub.api.v1.DeviceKey.registered_at:type_name -> google.protobuf.Timestamp
-	0, // 3: lobehub.api.v1.DeviceKeyService.CreateDeviceKeyChallenge:input_type -> lobehub.api.v1.CreateDeviceKeyChallengeRequest
-	2, // 4: lobehub.api.v1.DeviceKeyService.RegisterDeviceKey:input_type -> lobehub.api.v1.RegisterDeviceKeyRequest
-	4, // 5: lobehub.api.v1.DeviceKeyService.ListDeviceKeys:input_type -> lobehub.api.v1.ListDeviceKeysRequest
-	6, // 6: lobehub.api.v1.DeviceKeyService.RemoveDeviceKey:input_type -> lobehub.api.v1.RemoveDeviceKeyRequest
-	1, // 7: lobehub.api.v1.DeviceKeyService.CreateDeviceKeyChallenge:output_type -> lobehub.api.v1.CreateDeviceKeyChallengeResponse
-	3, // 8: lobehub.api.v1.DeviceKeyService.RegisterDeviceKey:output_type -> lobehub.api.v1.RegisterDeviceKeyResponse
-	5, // 9: lobehub.api.v1.DeviceKeyService.ListDeviceKeys:output_type -> lobehub.api.v1.ListDeviceKeysResponse
-	7, // 10: lobehub.api.v1.DeviceKeyService.RemoveDeviceKey:output_type -> lobehub.api.v1.RemoveDeviceKeyResponse
-	7, // [7:11] is the sub-list for method output_type
-	3, // [3:7] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	12, // 0: lobehub.api.v1.RegisterDeviceKeyResponse.key:type_name -> lobehub.api.v1.DeviceKey
+	12, // 1: lobehub.api.v1.ListDeviceKeysResponse.keys:type_name -> lobehub.api.v1.DeviceKey
+	13, // 2: lobehub.api.v1.DeviceKey.registered_at:type_name -> google.protobuf.Timestamp
+	0,  // 3: lobehub.api.v1.DeviceKeyService.CreateDeviceKeyChallenge:input_type -> lobehub.api.v1.CreateDeviceKeyChallengeRequest
+	2,  // 4: lobehub.api.v1.DeviceKeyService.RegisterDeviceKey:input_type -> lobehub.api.v1.RegisterDeviceKeyRequest
+	4,  // 5: lobehub.api.v1.DeviceKeyService.ListDeviceKeys:input_type -> lobehub.api.v1.ListDeviceKeysRequest
+	6,  // 6: lobehub.api.v1.DeviceKeyService.RemoveDeviceKey:input_type -> lobehub.api.v1.RemoveDeviceKeyRequest
+	8,  // 7: lobehub.api.v1.DeviceKeyService.GetQuantumTagStyle:input_type -> lobehub.api.v1.GetQuantumTagStyleRequest
+	10, // 8: lobehub.api.v1.DeviceKeyService.SetQuantumTagStyle:input_type -> lobehub.api.v1.SetQuantumTagStyleRequest
+	1,  // 9: lobehub.api.v1.DeviceKeyService.CreateDeviceKeyChallenge:output_type -> lobehub.api.v1.CreateDeviceKeyChallengeResponse
+	3,  // 10: lobehub.api.v1.DeviceKeyService.RegisterDeviceKey:output_type -> lobehub.api.v1.RegisterDeviceKeyResponse
+	5,  // 11: lobehub.api.v1.DeviceKeyService.ListDeviceKeys:output_type -> lobehub.api.v1.ListDeviceKeysResponse
+	7,  // 12: lobehub.api.v1.DeviceKeyService.RemoveDeviceKey:output_type -> lobehub.api.v1.RemoveDeviceKeyResponse
+	9,  // 13: lobehub.api.v1.DeviceKeyService.GetQuantumTagStyle:output_type -> lobehub.api.v1.GetQuantumTagStyleResponse
+	11, // 14: lobehub.api.v1.DeviceKeyService.SetQuantumTagStyle:output_type -> lobehub.api.v1.SetQuantumTagStyleResponse
+	9,  // [9:15] is the sub-list for method output_type
+	3,  // [3:9] is the sub-list for method input_type
+	3,  // [3:3] is the sub-list for extension type_name
+	3,  // [3:3] is the sub-list for extension extendee
+	0,  // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_lobehub_api_v1_device_key_proto_init() }
@@ -586,7 +789,7 @@ func file_lobehub_api_v1_device_key_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_api_v1_device_key_proto_rawDesc), len(file_lobehub_api_v1_device_key_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

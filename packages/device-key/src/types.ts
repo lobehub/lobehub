@@ -1,10 +1,12 @@
 /**
  * Where a device key lives.
  * - `secure-enclave`, `tpm`: made inside the chip and never leaves it.
+ * - `secure-enclave-ml-dsa`: the same, with the post-quantum ML-DSA-65. macOS 26 and later.
  * - `keychain` (macOS), `cng` (Windows), `keyring` (Linux): a software key the OS keeps.
  * - `file`: a software key as plain text in a file only this OS user can read.
  */
-export type DeviceKeyBackend = 'cng' | 'file' | 'keychain' | 'keyring' | 'secure-enclave' | 'tpm';
+export type DeviceKeyBackend =
+  'cng' | 'file' | 'keychain' | 'keyring' | 'secure-enclave' | 'secure-enclave-ml-dsa' | 'tpm';
 
 /**
  * The security level, which the apps show as:

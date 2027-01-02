@@ -2,11 +2,16 @@
  * Exercise the real key store of this machine with a throwaway key:
  *   pnpm build:native && pnpm smoke
  * Linux needs a session bus with a keyring; macOS stores need an app signed for the shared group,
- * so there this only checks that an unsigned process is told so.
+ * so there this only checks that an unsigned process is told so. The ML-DSA keys of macOS are also
+ * made and used without the keychain, if the Mac has them.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, webcrypto } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 const { native } = createRequire(import.meta.url)('../index.js');
 assert(native, 'The addon is not built');
@@ -56,7 +61,44 @@ const mac = async (backend) => {
   console.info(`${backend}: refuses an unsigned process`);
 };
 
+const mlDsa = async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'device-key-'));
+  const message = randomBytes(32);
+  let lines;
+  try {
+    const sources = ['../native/MLDSA.swift', 'smoke-ml-dsa.swift'].map((file) =>
+      path.join(import.meta.dirname, file),
+    );
+    const program = path.join(directory, 'smoke');
+    const swiftc = ['--sdk', 'macosx', 'swiftc', '-parse-as-library', '-swift-version', '5'];
+    execFileSync('xcrun', [...swiftc, '-o', program, ...sources], { stdio: 'inherit' });
+    lines = execFileSync(program, [message.toString('base64')], { encoding: 'utf8' })
+      .trim()
+      .split('\n');
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+  for (const line of lines) {
+    const [name, ...rest] = line.split(' ');
+    assert.notEqual(name, 'old-sdk', 'Xcode 26 or later is needed for ML-DSA');
+    if (name === 'old-system' || name === 'enclave-failed') {
+      console.info(`ML-DSA: ${line}`);
+      continue;
+    }
+    const [point, signature] = rest.map((part) => Buffer.from(part, 'base64'));
+    assert.equal(point.length, 1952);
+    assert.equal(signature.length, 3309);
+    const key = await webcrypto.subtle.importKey('raw-public', point, 'ML-DSA-65', false, [
+      'verify',
+    ]);
+    assert(await webcrypto.subtle.verify('ML-DSA-65', key, signature, message));
+    console.info(`ML-DSA ${name}: ok`);
+  }
+};
+
 if (process.platform === 'linux') await linux();
 if (process.platform === 'win32') for (const backend of ['cng', 'tpm']) await windows(backend);
-if (process.platform === 'darwin')
-  for (const backend of ['secure-enclave', 'keychain']) await mac(backend);
+if (process.platform === 'darwin') {
+  for (const backend of ['secure-enclave-ml-dsa', 'secure-enclave', 'keychain']) await mac(backend);
+  await mlDsa();
+}

@@ -1,5 +1,5 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { securityCode } from '@lobechat/device-key';
+import { isQuantumResistant, securityCode } from '@lobechat/device-key';
 import { DeviceKeyService as DeviceKeyRpc } from '@lobechat/proto/api/device_key';
 
 import { createGoApiClient } from '@/libs/trpc/goApi/client';
@@ -7,6 +7,8 @@ import { createGoApiClient } from '@/libs/trpc/goApi/client';
 export interface DeviceKeyRegistration {
   challenge: string;
   degradedReason?: string;
+  /** The one the device has in the person's own list of devices. */
+  deviceId?: string;
   level: string;
   name: string;
   platform: string;
@@ -21,6 +23,8 @@ export interface RegisteredDevice {
   name: string;
   platform: string;
   publicKey: string;
+  /** Read from the public key, unlike the level. */
+  quantumResistant: boolean;
   /** In milliseconds. */
   registeredAt: number;
   /** Made here from the public key, so it is the one the device itself shows. */
@@ -42,6 +46,12 @@ class DeviceKeyService {
     return challenge;
   };
 
+  /** How the user wants the tag of a quantum-resistant key to look. Empty before a choice. */
+  getTagStyle = async (): Promise<string> => {
+    const { style } = await call((client, options) => client.getQuantumTagStyle({}, options));
+    return style;
+  };
+
   /** Every registered device of the account, the oldest first. */
   list = async (): Promise<RegisteredDevice[]> => {
     const { keys } = await call((client, options) => client.listDeviceKeys({}, options));
@@ -50,6 +60,7 @@ class DeviceKeyService {
       name,
       platform,
       publicKey,
+      quantumResistant: isQuantumResistant(publicKey),
       registeredAt: registeredAt ? timestampMs(registeredAt) : 0,
       securityCode: securityCode(publicKey),
     }));
@@ -62,6 +73,10 @@ class DeviceKeyService {
   /** Also succeeds when the key is not registered. */
   remove = async (publicKey: string): Promise<void> => {
     await call((client, options) => client.removeDeviceKey({ publicKey }, options));
+  };
+
+  setTagStyle = async (style: string): Promise<void> => {
+    await call((client, options) => client.setQuantumTagStyle({ style }, options));
   };
 }
 

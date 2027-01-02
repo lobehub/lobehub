@@ -28,6 +28,8 @@ export interface DeviceSecurityResult {
 /** What this computer says to register its key with the account, signed with the key. */
 export interface DeviceSecurityProof {
   degradedReason?: DeviceKeyDegradedReason;
+  /** The one this computer has in the person's own list of devices. */
+  deviceId?: string;
   level: DeviceKeyLevel;
   /** The computer's name, for the person's list of devices. */
   name: string;

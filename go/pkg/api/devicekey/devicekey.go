@@ -44,6 +44,10 @@ var (
 	// A new platform or reason needs no new version of this service.
 	platform = regexp.MustCompile(`^[a-z0-9-]{1,20}$`)
 	reason   = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
+	// The apps know the styles; a new one needs no new version of this service.
+	tagStyle = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+	// A hash or a UUID, in a column of 64 characters.
+	deviceID = regexp.MustCompile(`^[a-zA-Z0-9-]{1,64}$`)
 )
 
 // Service implements DeviceKeyService.
@@ -74,7 +78,7 @@ func (s *Service) CreateDeviceKeyChallenge(ctx context.Context, _ *apiv1.CreateD
 func (s *Service) RegisterDeviceKey(ctx context.Context, r *apiv1.RegisterDeviceKeyRequest) (*apiv1.RegisterDeviceKeyResponse, error) {
 	key, err := parsePublicKey(r.PublicKey)
 	if err != nil {
-		return nil, invalid("public_key is not a point on P-256")
+		return nil, invalid("public_key is neither a point on P-256 nor an ML-DSA-65 key")
 	}
 	challenge, err := encoding.DecodeString(r.Challenge)
 	if err != nil || len(challenge) != challengeBytes {
@@ -100,10 +104,12 @@ func (s *Service) RegisterDeviceKey(ctx context.Context, r *apiv1.RegisterDevice
 	}
 	it := registration{
 		Name: strings.TrimSpace(r.Name), Platform: r.Platform, Level: r.Level, DegradedReason: r.DegradedReason,
-		RegisteredAt: s.now().UTC(),
+		DeviceID: r.DeviceId, RegisteredAt: s.now().UTC(),
 	}
 	if before, again := keys[r.PublicKey]; again {
 		it.RegisteredAt = before.RegisteredAt
+		// An older app on the same computer does not send it.
+		it.DeviceID = cmp.Or(it.DeviceID, before.DeviceID)
 	}
 	kept, err := s.store.put(ctx, user, r.PublicKey, it)
 	if err != nil {
@@ -140,6 +146,24 @@ func (s *Service) RemoveDeviceKey(ctx context.Context, r *apiv1.RemoveDeviceKeyR
 	return &apiv1.RemoveDeviceKeyResponse{}, nil
 }
 
+func (s *Service) GetQuantumTagStyle(ctx context.Context, _ *apiv1.GetQuantumTagStyleRequest) (*apiv1.GetQuantumTagStyleResponse, error) {
+	style, err := s.store.tagStyle(ctx, identity.Of(ctx).UserID)
+	if err != nil {
+		return nil, err
+	}
+	return &apiv1.GetQuantumTagStyleResponse{Style: style}, nil
+}
+
+func (s *Service) SetQuantumTagStyle(ctx context.Context, r *apiv1.SetQuantumTagStyleRequest) (*apiv1.SetQuantumTagStyleResponse, error) {
+	if !tagStyle.MatchString(r.Style) {
+		return nil, invalid("style is not a name such as black-gold")
+	}
+	if err := s.store.setTagStyle(ctx, identity.Of(ctx).UserID, r.Style); err != nil {
+		return nil, err
+	}
+	return &apiv1.SetQuantumTagStyleResponse{}, nil
+}
+
 // describe checks what the device says about itself, as far as that is possible.
 func describe(r *apiv1.RegisterDeviceKeyRequest) error {
 	name := strings.TrimSpace(r.Name)
@@ -150,6 +174,8 @@ func describe(r *apiv1.RegisterDeviceKeyRequest) error {
 		return invalid("platform is not a name such as darwin")
 	case !levels[r.Level]:
 		return invalid("level is none of hardware, system and file")
+	case r.DeviceId != "" && !deviceID.MatchString(r.DeviceId):
+		return invalid("device_id is not the id of a device")
 	case r.DegradedReason == "":
 		return nil
 	case r.Level == levelHardware || !reason.MatchString(r.DegradedReason):
@@ -165,6 +191,6 @@ func invalid(what string) error {
 func (it registration) key(publicKey string) *apiv1.DeviceKey {
 	return &apiv1.DeviceKey{
 		PublicKey: publicKey, Name: it.Name, Platform: it.Platform, Level: it.Level,
-		DegradedReason: it.DegradedReason, RegisteredAt: timestamppb.New(it.RegisteredAt),
+		DegradedReason: it.DegradedReason, DeviceId: it.DeviceID, RegisteredAt: timestamppb.New(it.RegisteredAt),
 	}
 }

@@ -27,13 +27,13 @@ export class DeviceKeyError extends Error {
 
 /** The native addon (`@lobechat/electron-device-key`); every call runs off the main thread. */
 export interface NativeDeviceKey {
-  /** Make a key under `keyId`; returns its uncompressed public point. */
+  /** Make a key under `keyId`; returns its public key: an uncompressed point, or that of ML-DSA. */
   createKey: (backend: DeviceKeyBackend, keyId: string) => Promise<Uint8Array>;
   deleteKey: (backend: DeviceKeyBackend, keyId: string) => Promise<void>;
   deleteSecret: (keyId: string) => Promise<void>;
   /** Linux keyring. */
   readSecret: (keyId: string) => Promise<string>;
-  /** Sign 32 bytes; DER on macOS, r‖s on Windows. */
+  /** Sign 32 bytes; DER on macOS, r‖s on Windows, and ML-DSA signatures as they are. */
   signDigest: (backend: DeviceKeyBackend, keyId: string, digest: Uint8Array) => Promise<Uint8Array>;
   writeSecret: (keyId: string, secret: string) => Promise<void>;
 }
@@ -41,7 +41,7 @@ export interface NativeDeviceKey {
 export interface KeyDriver {
   create: (keyId: string) => Promise<Uint8Array>;
   remove: (keyId: string) => Promise<void>;
-  /** 64 bytes r‖s over a 32-byte digest. */
+  /** Over a 32-byte digest: 64 bytes r‖s, or 3309 bytes of ML-DSA-65. */
   sign: (keyId: string, digest: Uint8Array) => Promise<Uint8Array>;
 }
 
@@ -62,7 +62,9 @@ const nativeDriver = (native: NativeDeviceKey, backend: DeviceKeyBackend): KeyDr
   remove: (keyId) => native.deleteKey(backend, keyId),
   sign: async (keyId, digest) => {
     const signature = await native.signDigest(backend, keyId, digest);
-    return backend === 'cng' || backend === 'tpm' ? signature : derToCompact(signature);
+    return backend === 'secure-enclave' || backend === 'keychain'
+      ? derToCompact(signature)
+      : signature;
   },
 });
 

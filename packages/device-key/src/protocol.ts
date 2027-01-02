@@ -1,11 +1,18 @@
 import { p256 } from '@noble/curves/nist.js';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 
 const FINGERPRINT_LABEL = 'lobehub/device-key/fingerprint/v1';
 const SIGNATURE_LABEL = 'lobehub/device-key/signature/v1';
 
-/** The only algorithm of version 1: ECDSA over P-256 with SHA-256, which both chips support. */
-export const DEVICE_KEY_ALGORITHM = 'ES256';
+/**
+ * - `ES256`: ECDSA over P-256 with SHA-256, which every chip supports.
+ * - `ML-DSA-65`: FIPS 204, which a quantum computer cannot forge as far as anyone knows.
+ */
+export type DeviceKeyAlgorithm = 'ES256' | 'ML-DSA-65';
+
+const P256_POINT_LENGTH = 65;
+const ML_DSA_65_KEY_LENGTH = 1952;
 
 /**
  * What a signature is for when a device registers its key with the account. The payload is the
@@ -45,18 +52,34 @@ export const fromBase64Url = (value: string): Uint8Array => {
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 };
 
-/** Encode an uncompressed P-256 point (65 bytes), refusing anything that is not on the curve. */
-export const encodePublicKey = (point: Uint8Array): string => {
-  if (point.length !== 65 || point[0] !== 4) throw new Error('Not an uncompressed P-256 point');
-  p256.Point.fromBytes(point).assertValidity();
-  return toBase64Url(point);
+/** The length tells which algorithm a public key is for. Throws for anything that is not a key. */
+const algorithmOf = (key: Uint8Array): DeviceKeyAlgorithm => {
+  if (key.length === P256_POINT_LENGTH && key[0] === 4) {
+    p256.Point.fromBytes(key).assertValidity();
+    return 'ES256';
+  }
+  // Every string of this length is a key.
+  if (key.length === ML_DSA_65_KEY_LENGTH) return 'ML-DSA-65';
+  throw new Error('Neither an uncompressed P-256 point nor an ML-DSA-65 public key');
+};
+
+/** Encode an uncompressed P-256 point (65 bytes) or an ML-DSA-65 key (1952 bytes). */
+export const encodePublicKey = (key: Uint8Array): string => {
+  algorithmOf(key);
+  return toBase64Url(key);
 };
 
 const decodePublicKey = (publicKey: string) => {
-  const point = fromBase64Url(publicKey);
-  encodePublicKey(point);
-  return point;
+  const key = fromBase64Url(publicKey);
+  return { algorithm: algorithmOf(key), key };
 };
+
+export const keyAlgorithm = (publicKey: string): DeviceKeyAlgorithm =>
+  decodePublicKey(publicKey).algorithm;
+
+/** Whether a quantum computer, too, is expected to be unable to forge the signatures of the key. */
+export const isQuantumResistant = (publicKey: string): boolean =>
+  keyAlgorithm(publicKey) === 'ML-DSA-65';
 
 /**
  * The security code people compare: six groups of five digits (about 99 bits) from the hash of
@@ -64,13 +87,8 @@ const decodePublicKey = (publicKey: string) => {
  * one-time-secret identity, which is another key.
  */
 export const securityCode = (publicKey: string): string => {
-  const digest = sha256(
-    frame(
-      encoder.encode(FINGERPRINT_LABEL),
-      encoder.encode(DEVICE_KEY_ALGORITHM),
-      decodePublicKey(publicKey),
-    ),
-  );
+  const { algorithm, key } = decodePublicKey(publicKey);
+  const digest = sha256(frame(encoder.encode(FINGERPRINT_LABEL), encoder.encode(algorithm), key));
   return Array.from({ length: 6 }, (_, group) => {
     let value = 0;
     for (const byte of digest.slice(group * 5, group * 5 + 5)) value = value * 256 + byte;
@@ -79,21 +97,25 @@ export const securityCode = (publicKey: string): string => {
 };
 
 /**
- * The 32 bytes a device key signs. `context` names what the signature is for, so one made for a
+ * The 32 bytes a device key signs, as a message without a context for ML-DSA. `context` names what the signature is for, so one made for a
  * purpose can never be presented for another.
  */
-export const signatureDigest = (context: string, payload: Uint8Array): Uint8Array =>
+export const signatureDigest = (
+  algorithm: DeviceKeyAlgorithm,
+  context: string,
+  payload: Uint8Array,
+): Uint8Array =>
   sha256(
     frame(
       encoder.encode(SIGNATURE_LABEL),
-      encoder.encode(DEVICE_KEY_ALGORITHM),
+      encoder.encode(algorithm),
       encoder.encode(context),
       payload,
     ),
   );
 
 /**
- * Check a signature (64 bytes r‖s, base64url). False for anything malformed.
+ * Check a signature (r‖s of 64 bytes, or 3309 bytes of ML-DSA-65; base64url). False for anything malformed.
  * `go/pkg/api/devicekey/signature.go` does the same; both are tested with `bothLanguages`.
  */
 export const verifySignature = (params: {
@@ -103,13 +125,12 @@ export const verifySignature = (params: {
   signature: string;
 }): boolean => {
   try {
-    return p256.verify(
-      fromBase64Url(params.signature),
-      signatureDigest(params.context, params.payload),
-      decodePublicKey(params.publicKey),
-      // Chips return either of the two valid `s` values; only this library prefers the low one.
-      { format: 'compact', lowS: false, prehash: false },
-    );
+    const { algorithm, key } = decodePublicKey(params.publicKey);
+    const signature = fromBase64Url(params.signature);
+    const digest = signatureDigest(algorithm, params.context, params.payload);
+    if (algorithm === 'ML-DSA-65') return ml_dsa65.verify(signature, digest, key);
+    // Chips return either of the two valid `s` values; only this library prefers the low one.
+    return p256.verify(signature, digest, key, { format: 'compact', lowS: false, prehash: false });
   } catch {
     return false;
   }

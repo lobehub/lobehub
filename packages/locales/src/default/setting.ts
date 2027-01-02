@@ -22,7 +22,7 @@ export default {
   'connectorMarket.source': 'Source',
   'deviceSecurity.account.action': 'Register',
   'deviceSecurity.account.desc':
-    "Your account has this computer's public key, name and security level.",
+    "Your account has this computer's public key, device ID, name and security level.",
   'deviceSecurity.account.failed':
     "Couldn't check whether this computer is registered with your account.",
   'deviceSecurity.account.missing':
@@ -88,6 +88,23 @@ export default {
     'The record of this computer is damaged. Remove this computer and add it again; its security code will change.',
   'deviceSecurity.problem.retry': 'Check again',
   'deviceSecurity.problem.title': "This computer's key can't be used",
+  'deviceSecurity.quantumResistant.chooseStyle': 'Choose a tag style',
+  'deviceSecurity.quantumResistant.desc':
+    'The key signs with ML-DSA-65, which is designed to hold up against future quantum computers too.',
+  'deviceSecurity.quantumResistant.saveFailed': "The tag style wasn't saved. Try again.",
+  'deviceSecurity.quantumResistant.style.aurora': 'Aurora outline',
+  'deviceSecurity.quantumResistant.style.badge': 'Two-part badge',
+  'deviceSecurity.quantumResistant.style.black-gold': 'Black and gold',
+  'deviceSecurity.quantumResistant.style.contrast': 'High contrast',
+  'deviceSecurity.quantumResistant.style.glass': 'Frosted glass',
+  'deviceSecurity.quantumResistant.style.gradient-text': 'Gradient text',
+  'deviceSecurity.quantumResistant.style.holographic': 'Holographic sticker',
+  'deviceSecurity.quantumResistant.style.indigo': 'Solid blue and purple',
+  'deviceSecurity.quantumResistant.style.lattice': 'Lattice',
+  'deviceSecurity.quantumResistant.style.plain': 'Plain tag',
+  'deviceSecurity.quantumResistant.style.seal': 'Gradient seal',
+  'deviceSecurity.quantumResistant.style.titanium': 'Titanium',
+  'deviceSecurity.quantumResistant.title': 'Quantum-resistant algorithm',
   'deviceSecurity.remove.action': 'Remove',
   'deviceSecurity.remove.confirm':
     'This deletes the registration from your account, and the key for both LobeHub and Lobot on this computer. If you add it again, it gets a new security code.',
