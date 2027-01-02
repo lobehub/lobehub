@@ -59,6 +59,7 @@ export default {
   'navigation.noPages': 'No pages yet',
   'navigation.onboarding': 'Onboarding',
   'navigation.character': 'Character card',
+  'navigation.pet': 'LobePet',
   'navigation.page': 'Page',
   'navigation.pages': 'Pages',
   'navigation.permission': 'Permissions',

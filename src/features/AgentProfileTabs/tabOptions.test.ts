@@ -26,6 +26,7 @@ const labels = {
   'knowledge': 'tab.knowledge',
   'mail': 'tab.mail',
   'permission': 'permission.page.entry',
+  'pet': 'agentTab.lobePet',
   'profile': 'tab.profile',
   'self-evolving': 'title',
   'share': 'share',
@@ -38,6 +39,33 @@ const labels = {
 describe('buildAgentProfileTabPath', () => {
   it('builds the sub-route of the agent', () => {
     expect(buildAgentProfileTabPath('agt_1', 'statistics')).toBe('/agent/agt_1/statistics');
+    expect(buildAgentProfileTabPath('agt_1', 'pet')).toBe('/agent/agt_1/pet');
+  });
+
+  it('shows the pet tab under shape only when lobePetSupported is enabled', () => {
+    const base = {
+      active: 'profile' as const,
+      canConfigure: true,
+      heterogeneous: false,
+      labels,
+      mailSupported: false,
+      selfLearningSupported: false,
+      shareSupported: false,
+    };
+
+    const hidden = buildAgentProfileTabOptions({ ...base, lobePetSupported: false });
+    expect(hidden.some(({ value }) => value === 'pet')).toBe(false);
+
+    const shown = buildAgentProfileTabOptions({ ...base, lobePetSupported: true });
+    expect(shown.some(({ value }) => value === 'pet')).toBe(true);
+    const shapeGroup = groupAgentProfileTabOptions(shown).find(({ key }) => key === 'shape');
+    expect(shapeGroup?.options.map(({ value }) => value)).toEqual([
+      'character',
+      'pet',
+      'instruction',
+      'knowledge',
+    ]);
+    expect(getAgentProfileTab('/agent/agt_1/pet')).toBe('pet');
   });
 });
 

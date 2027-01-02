@@ -17,6 +17,7 @@ import {
   PackageCheckIcon,
   RadioTowerIcon,
   ScrollTextIcon,
+  SparklesIcon,
   UsersIcon,
   WebhookIcon,
   WrenchIcon,
@@ -48,6 +49,11 @@ const TopicsDynamicMeta = lazy(() =>
 const CharacterDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.CharacterDynamicMeta,
+  })),
+);
+const PetDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.PetDynamicMeta,
   })),
 );
 const GraphDynamicMeta = lazy(() =>
@@ -312,6 +318,13 @@ export const agentCharacterRouteMeta = routeMeta({
   icon: IdCardIcon,
   Skeleton: createSurfaceSkeleton('form'),
   titleKey: 'navigation.character',
+});
+
+export const agentPetRouteMeta = routeMeta({
+  DynamicMeta: PetDynamicMeta,
+  icon: SparklesIcon,
+  Skeleton: createSurfaceSkeleton('form'),
+  titleKey: 'navigation.pet',
 });
 
 export const agentGraphRouteMeta = routeMeta({

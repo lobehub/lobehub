@@ -12,7 +12,11 @@ import { useSelfLearningSurface } from '@/features/SelfLearning/SurfaceGate/useS
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
-import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
+import {
+  featureFlagsSelectors,
+  serverConfigSelectors,
+  useServerConfigStore,
+} from '@/store/serverConfig';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import {
@@ -31,6 +35,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
     agentId,
   );
   const { isAgentEditable } = useServerConfigStore(featureFlagsSelectors);
+  const lobePetSupported = useServerConfigStore(serverConfigSelectors.enableLobePet);
 
   const canConfigure = !!isAgentEditable && isAccessResolved && canEditContent && canEditResource;
   const canManageShare =
@@ -82,6 +87,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
           'knowledge': t('tab.knowledge'),
           'mail': t('tab.mail'),
           'permission': t('permission.page.agentEntry', { ns: 'setting' }),
+          'pet': t('agentTab.lobePet', { ns: 'setting' }),
           // Inside the profile group the whole surface *is* the agent profile,
           // so the first entry is the "basic" tab, not "Agent Profile" again —
           // that broader name stays on the sidebar entry that opens the group.
@@ -93,6 +99,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
           'tools': t('tab.tools'),
           'webhook': t('tab.webhook'),
         },
+        lobePetSupported,
         mailSupported,
         permissionSupported,
         selfLearningSupported,
@@ -108,6 +115,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
       instructionSupported,
       isHeterogeneous,
       isHosted,
+      lobePetSupported,
       mailSupported,
       permissionSupported,
       selfLearningSupported,

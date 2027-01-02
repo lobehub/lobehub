@@ -550,6 +550,7 @@ export default {
   'agentSkillModal.url.urlPlaceholder': 'https://example.com/path/to/SKILL.md',
   'agentSkillTag': 'Agent skill',
   'agentTab.character': 'Character card',
+  'agentTab.lobePet': 'LobePet',
   'agentTab.graph': 'Graph runtime',
   'agentTab.plugin': 'Tool settings',
   'agentTab.prompt': 'Agent profile',
@@ -1862,21 +1863,39 @@ export default {
   'settingAgent.slug.openWith': 'Open it directly with /agent/{{slug}}',
   'settingAgent.slug.tooltip': 'The agent’s url identifier — open it with /agent/<slug>',
   'settingAgent.lobePet.agentId': 'Agent ID',
+  'settingAgent.lobePet.agentIdDesc':
+    'Use this ID to match the right agent when binding inside LobePet.',
   'settingAgent.lobePet.desc':
-    'Display this agent as a desktop companion in LobePet while keeping its persona, model, and memory intact.',
+    'Show this agent on your desktop with LobePet while keeping its persona, model, and memory untouched.',
+  'settingAgent.lobePet.displayName.desc':
+    'Overrides how this agent is named on your desktop. Leave empty to use its profile name.',
   'settingAgent.lobePet.displayName.label': 'Desktop display name',
   'settingAgent.lobePet.displayName.placeholder': 'Defaults to agent name (up to 20 characters)',
   'settingAgent.lobePet.download.action': 'Download LobePet',
   'settingAgent.lobePet.download.desc':
-    'Sign in to LobePet with this LobeHub account, then choose "Bind LobeHub Agent" when importing or downloading a character look.',
+    'Install the desktop companion app to bring this agent onto your screen with Live2D, Studio, or VRM avatars.',
+  'settingAgent.lobePet.download.platforms': 'macOS · Windows',
+  'settingAgent.lobePet.download.step1': 'Sign in to LobePet with this same LobeHub account',
+  'settingAgent.lobePet.download.step2':
+    'Import a Studio pack or download a look, then choose "Bind LobeHub Agent"',
+  'settingAgent.lobePet.download.step3':
+    'Pick this agent to chat on your desktop without altering its persona or history',
   'settingAgent.lobePet.download.title': 'Use this agent in LobePet',
-  'settingAgent.lobePet.greeting.label': 'Desktop note / greeting',
-  'settingAgent.lobePet.greeting.placeholder': 'Optional short greeting shown in LobePet',
+  'settingAgent.lobePet.enable.desc':
+    'Allow this agent to carry LobePet desktop display preferences.',
+  'settingAgent.lobePet.enable.label': 'Enable desktop companion display',
+  'settingAgent.lobePet.greeting.desc':
+    'Short note shown in LobePet profile & greeting. Does not change this agent’s system prompt.',
+  'settingAgent.lobePet.greeting.label': 'Desktop greeting',
+  'settingAgent.lobePet.greeting.placeholder': 'Optional short line shown in LobePet',
   'settingAgent.lobePet.lookKind.auto': 'Auto',
+  'settingAgent.lobePet.lookKind.desc':
+    'Default avatar type suggested when picking or binding a look for this agent.',
   'settingAgent.lobePet.lookKind.label': 'Preferred appearance',
   'settingAgent.lobePet.lookKind.live2d': 'Live2D',
   'settingAgent.lobePet.lookKind.studio': 'Live2D Studio',
   'settingAgent.lobePet.lookKind.vrm': 'VRM 3D',
+  'settingAgent.lobePet.section.guide': 'LobePet Desktop App',
   'settingAgent.lobePet.status.disabled': 'Off',
   'settingAgent.lobePet.status.enabled': 'Enabled',
   'settingAgent.lobePet.title': 'LobePet Desktop Companion',

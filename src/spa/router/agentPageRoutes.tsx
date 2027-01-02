@@ -21,6 +21,7 @@ import {
   agentKnowledgeRouteMeta,
   agentMailRouteMeta,
   agentPermissionRouteMeta,
+  agentPetRouteMeta,
   agentProfileRouteMeta,
   agentSelfLearningRouteMeta,
   agentSkillDetailRouteMeta,
@@ -345,6 +346,11 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: agentCharacterRouteMeta },
     path: 'character',
+  },
+  {
+    element: dynamicElement(() => import('@/routes/(main)/agent/pet'), 'Desktop > Chat > LobePet'),
+    handle: { meta: agentPetRouteMeta },
+    path: 'pet',
   },
   // The speaking style and the opening used to be pages of their own; both now sit below the
   // character card.
