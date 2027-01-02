@@ -173,6 +173,7 @@ describe('unset execution target takes the platform default', () => {
   });
 
   it('defaults to the sandbox only where the deployment offers it to every user', () => {
+    expect(isSandboxDefaultAvailable('boxd', false)).toBe(true);
     expect(isSandboxDefaultAvailable('onlyboxes', false)).toBe(true);
     expect(isSandboxDefaultAvailable('market', true)).toBe(true);
     expect(isSandboxDefaultAvailable('market', false)).toBe(false);

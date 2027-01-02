@@ -171,9 +171,12 @@ export const resolveSoleOwnDeviceId = (
  * user can still pick the sandbox explicitly.
  */
 export const isSandboxDefaultAvailable = (
-  deployment: 'market' | 'onlyboxes' | 'unconfigured' | undefined,
+  deployment: 'boxd' | 'market' | 'onlyboxes' | 'unconfigured' | undefined,
   marketTrustedClient: boolean,
-): boolean => deployment === 'onlyboxes' || (deployment === 'market' && marketTrustedClient);
+): boolean =>
+  deployment === 'boxd' ||
+  deployment === 'onlyboxes' ||
+  (deployment === 'market' && marketTrustedClient);
 
 /**
  * The web default for an agent with no stored target: its user's only own
