@@ -57537,6 +57537,7 @@ paths:
                   - tts
                   - asr
                   - image
+                  - video
                   - text2video
                   - text2music
                   - realtime
@@ -57746,6 +57747,7 @@ paths:
                         - tts
                         - asr
                         - image
+                        - video
                         - text2video
                         - text2music
                         - realtime
@@ -58147,6 +58149,7 @@ paths:
                         - tts
                         - asr
                         - image
+                        - video
                         - text2video
                         - text2music
                         - realtime
