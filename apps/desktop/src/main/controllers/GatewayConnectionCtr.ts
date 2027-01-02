@@ -839,6 +839,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
         capturesOutput ? 'pipe' : 'ignore',
         capturesOutput ? 'pipe' : 'ignore',
       ],
+      windowsHide: true,
     });
 
     const pid = await waitForExternalAgentPid(child, agentType, (e) => logger.warn(e.message));
@@ -923,7 +924,10 @@ export default class GatewayConnectionCtr extends ControllerModule {
   private killPlatformProcessTree(pid: number, signal: NodeJS.Signals): void {
     if (process.platform === 'win32') {
       try {
-        spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
+        spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {
+          stdio: 'ignore',
+          windowsHide: true,
+        });
       } catch {
         // The wrapper already exited.
       }

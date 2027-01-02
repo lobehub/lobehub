@@ -38,6 +38,7 @@ export async function grepContent({
     const child = spawn('rg', args, {
       cwd: expandTilde(cwd) || process.cwd(),
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
     });
     let stdout = '';
 

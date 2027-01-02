@@ -2523,6 +2523,7 @@ describe('GatewayConnectionCtr', () => {
 
       expect(spawnMock).toHaveBeenCalledWith('taskkill', ['/pid', '6666', '/T', '/F'], {
         stdio: 'ignore',
+        windowsHide: true,
       });
       platformSpy.mockRestore();
     });
