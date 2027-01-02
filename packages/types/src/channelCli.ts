@@ -46,6 +46,18 @@ interface WithRequestKey {
   requestKey: string;
 }
 
+/**
+ * Text-only shape accepted by servers that predate card posting (`content` required, no card
+ * fields). Kept in `ChannelCliApi.postMessage` so older overlay servers stay type-compatible.
+ */
+export interface ChannelCliLegacyPostParams {
+  channelId?: string;
+  content: string;
+  progress?: 'action' | 'update';
+  threadId?: string;
+  userId?: string;
+}
+
 /** Text and/or A2UI cards an Agent posts as itself where it is not answering, or a progress update where it is. */
 export interface ChannelCliPostParams {
   /** Inline A2UI 1.0 cards (each an operations array) to validate and attach to this post. */
@@ -113,7 +125,13 @@ export interface ChannelCliApi {
   gatherThread?: Mutation<ChannelGatherThreadParams, ChannelGatheredThread>;
   listChannels: Query<ChannelListChannelsParams, ChannelDirectoryPage>;
   listThreads: Query<ChannelListThreadsParams, ChannelThreadPage>;
-  postMessage: Mutation<ChannelCliPostParams & WithRequestKey, ChannelCliPosted>;
+  /**
+   * Accepts both card-capable servers (`ChannelCliPostParams`) and older text-only servers
+   * (`ChannelCliLegacyPostParams`); the CLI omits card fields unless passed.
+   */
+  postMessage:
+    | Mutation<ChannelCliPostParams & WithRequestKey, ChannelCliPosted>
+    | Mutation<ChannelCliLegacyPostParams & WithRequestKey, ChannelCliPosted>;
   react: Mutation<ChannelReactParams & { remove?: boolean }, ChannelReacted>;
   readMessage: Query<ChannelReadMessageParams, ChannelHistoryMessageDetail>;
   readMessages: Query<ChannelReadMessagesParams, ChannelHistoryPage>;

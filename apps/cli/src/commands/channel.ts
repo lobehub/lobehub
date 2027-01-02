@@ -2,7 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { buffer } from 'node:stream/consumers';
 
 import { projectChannelHistory } from '@lobechat/prompts/channel';
-import type { ChannelRequestDecisionsParams } from '@lobechat/types';
+import type {
+  ChannelCliPosted,
+  ChannelCliPostParams,
+  ChannelRequestDecisionsParams,
+} from '@lobechat/types';
 import { TRPCClientError } from '@trpc/client';
 import type { Command } from 'commander';
 
@@ -561,7 +565,10 @@ export const registerChannelCommand = (program: Command) => {
           return;
         }
         const channel = await getChannelApi();
-        outputJson(await channel.postMessage.mutate({ ...input, requestKey }));
+        const postMessage = channel.postMessage.mutate as (
+          payload: ChannelCliPostParams & { requestKey: string },
+        ) => Promise<ChannelCliPosted>;
+        outputJson(await postMessage({ ...input, requestKey }));
       },
     );
   channel
