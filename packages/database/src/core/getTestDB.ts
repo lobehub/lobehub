@@ -104,5 +104,9 @@ export const getTestDB = async (): Promise<LobeChatDatabase> => {
   // pg_search migrations skip themselves when the extension is unavailable, as in PGlite.
   if (!snapshot) await pgliteMigrate(testClientDB, { migrationsFolder });
 
+  // PGlite starts in the background, and its first query waits for that: seconds on a busy
+  // machine, which would count as the time of the first case of the file.
+  await pglite.waitReady;
+
   return testClientDB as unknown as LobeChatDatabase;
 };

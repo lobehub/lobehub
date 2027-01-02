@@ -49,6 +49,14 @@ describe.skipIf(process.env.TEST_SERVER_DB === '1')('PGlite migration snapshot',
     }
   });
 
+  it('getTestDB returns a database that has started', async () => {
+    const db = await getTestDB();
+
+    expect((db as unknown as { $client: ReturnType<typeof createPGlite> }).$client.ready).toBe(
+      true,
+    );
+  });
+
   it('getTestDB restores the snapshot instead of rerunning migrations', async () => {
     const db = await getTestDB();
 
