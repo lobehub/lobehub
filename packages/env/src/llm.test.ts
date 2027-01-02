@@ -44,3 +44,17 @@ describe('LobeBase enablement', () => {
     expect(getLLMConfig().ENABLED_LOBEBASE).toBe(false);
   });
 });
+
+describe('Teapot Router deployment credentials', () => {
+  it('exposes the configured key to model runtime and enables the provider', () => {
+    vi.stubEnv('TEAPOTROUTER_API_KEY', 'test-teapotrouter-key');
+    const config = getLLMConfig();
+    expect(config.ENABLED_TEAPOTROUTER).toBe(true);
+    expect(config.TEAPOTROUTER_API_KEY).toBe('test-teapotrouter-key');
+  });
+
+  it.each([undefined, ''])('keeps Teapot Router disabled without a key (%s)', (key) => {
+    vi.stubEnv('TEAPOTROUTER_API_KEY', key);
+    expect(getLLMConfig().ENABLED_TEAPOTROUTER).toBe(false);
+  });
+});

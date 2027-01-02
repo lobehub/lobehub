@@ -74,6 +74,7 @@ import { default as straico } from './straico';
 import { default as streamlake } from './streamlake';
 import { default as supergrok } from './superGrok';
 import { default as taichu } from './taichu';
+import { default as teapotrouter } from './teapotrouter';
 import { default as tencentcloud } from './tencentcloud';
 import { default as togetherai } from './togetherai';
 import { typeSafeModels as typesafe } from './typesafe';
@@ -192,6 +193,7 @@ const staticModelMap: ModelsMap = {
   streamlake,
   supergrok,
   taichu,
+  teapotrouter,
   tencentcloud,
   togetherai,
   typesafe,
@@ -336,6 +338,7 @@ export { default as straico } from './straico';
 export { default as streamlake } from './streamlake';
 export { default as supergrok } from './superGrok';
 export { default as taichu } from './taichu';
+export { default as teapotrouter } from './teapotrouter';
 export { default as tencentcloud } from './tencentcloud';
 export { default as togetherai } from './togetherai';
 export { typeSafeModels as typesafe } from './typesafe';

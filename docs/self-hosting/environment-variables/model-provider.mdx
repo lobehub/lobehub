@@ -1069,4 +1069,22 @@ Connect to your own Unsloth Studio instance. See [Using Unsloth in LobeHub](/doc
 - Default: Unset; the browser sends the requests.
 - Example: `http://magpie.example.com:3425/v1`
 
+## Teapot Router
+
+Teapot Router is a pay-as-you-go API relay for Claude and GPT models. See [Using Teapot Router in LobeHub](/docs/usage/providers/teapotrouter).
+
+### `TEAPOTROUTER_API_KEY`
+
+- Type: Optional
+- Description: A Teapot Router API key shared by every user of the deployment. Create one on the [Teapot Router API keys page](https://teapotrouter.com/en/dashboard/keys); without it, each user enters their own key in Settings. A non-empty value turns the provider on in the server configuration
+- Default: -
+- Example: `your-teapot-router-api-key`
+
+### `TEAPOTROUTER_MODEL_LIST`
+
+- Type: Optional
+- Description: Used to control the Teapot Router model list. Use `+` to add a model, `-` to hide a model, and `model_name=display_name` to customize the display name of a model. Separate multiple entries with commas. The definition syntax follows the same rules as other providers' model lists.
+- Default: `-`
+- Example: `-all,+claude-sonnet-5-5,+gpt-6.3-astra`
+
 [model-list]: /docs/self-hosting/advanced/model-list

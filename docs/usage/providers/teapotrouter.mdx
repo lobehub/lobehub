@@ -1,0 +1,49 @@
+---
+title: Using Teapot Router in LobeHub
+description: >-
+  Use Claude and GPT models in LobeHub with a Teapot Router API key through its
+  OpenAI-compatible endpoint.
+tags:
+  - Teapot Router
+  - Provider Configuration
+  - Setup Guide
+---
+
+# Using Teapot Router in LobeHub
+
+[Teapot Router](https://teapotrouter.com) is a pay-as-you-go API relay that serves Claude and GPT models to coding agents. One key works on both an OpenAI-compatible endpoint and an Anthropic-compatible endpoint; LobeHub uses the OpenAI-compatible one. Credit is prepaid and billed per request: the minimum top-up is $3, the balance is refundable and never expires, and every request is itemized in the workspace. See the [pricing page](https://teapotrouter.com/pricing) for each model's input, cached input and output prices.
+
+<Steps>
+  ### Create a Teapot Router API key
+
+  - Sign up at [teapotrouter.com](https://teapotrouter.com) and verify your email.
+  - Add credit in the workspace's **Billing** page. The minimum top-up is $3.
+  - Create a key on the [API keys page](https://teapotrouter.com/en/dashboard/keys), then reveal and copy it.
+
+  ### Configure Teapot Router in LobeHub
+
+  - Open **Settings → Provider** and select **Teapot Router**.
+  - Set **API Proxy URL** to `https://api.teapotrouter.com/v1`.
+  - Paste the API key and click **Check** to verify the connection.
+
+  ### Choose a model
+
+  - The models Teapot Router publishes are listed already. Click **Fetch models** to load the models your key can call, including ones added later.
+  - Pick a Teapot Router model in the chat model selector and start chatting.
+</Steps>
+
+## How requests are routed
+
+LobeHub calls `POST /v1/chat/completions` for Claude models and `POST /v1/responses` for GPT models, because LobeHub sends GPT-6 models through the Responses API with every OpenAI-compatible provider. Teapot Router's [client setup guide](https://teapotrouter.com/en/docs/client-setup) documents that Responses wire API for Codex CLI.
+
+GPT models have a second price tier: once a request passes 272,000 input tokens, the higher long-context rate applies to all of that request's input, cached input and output.
+
+## Server-side configuration
+
+An administrator can supply one key for every user of the deployment with `TEAPOTROUTER_API_KEY`, or adjust the model list with `TEAPOTROUTER_MODEL_LIST`. See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#teapot-router).
+
+## Troubleshooting
+
+- **401 Unauthorized**: the key is wrong, disabled or expired. Create a new one on the API keys page, and check that **API Proxy URL** is the API address, not the website.
+- **Insufficient balance or key quota**: add credit under **Billing**. A key can also have its own spending limit.
+- **Model not found**: the model must be enabled and available to the key's group. Fetch the model list again to see the models the key can call.

@@ -363,6 +363,8 @@ ENV \
     STEPFUN_API_KEY="" STEPFUN_MODEL_LIST="" \
     # Taichu
     TAICHU_API_KEY="" TAICHU_MODEL_LIST="" \
+    # Teapot Router
+    TEAPOTROUTER_API_KEY="" TEAPOTROUTER_MODEL_LIST="" \
     # TogetherAI
     TOGETHERAI_API_KEY="" TOGETHERAI_MODEL_LIST="" \
     # Unsloth
