@@ -36,6 +36,8 @@ const headerStyles = stylex.create({
     position: { default: 'relative', [Q]: 'absolute' },
     containerName: 'agent-conv-header',
     containerType: 'inline-size',
+    flexShrink: 0,
+    height: sidebarRow.headerHeight,
     borderBlockEndWidth: { default: '1px', [Q]: 'medium' },
     borderBlockEndStyle: { default: 'solid', [Q]: 'none' },
     borderBlockEndColor: { default: cssVar.colorBorderSecondary, [Q]: 'currentcolor' },
@@ -136,6 +138,7 @@ const Header = memo<HeaderProps>(({ showAgentAvatar }) => {
   return (
     <div {...stylex.props(headerStyles.container)}>
       <NavHeader
+        height={'100%'}
         left={
           <Flexbox
             allowShrink
