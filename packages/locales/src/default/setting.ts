@@ -22,7 +22,7 @@ export default {
   'connectorMarket.source': 'Source',
   'deviceSecurity.account.action': 'Register',
   'deviceSecurity.account.desc':
-    "Your account has this computer's public key, name and protection level.",
+    "Your account has this computer's public key, name and security level.",
   'deviceSecurity.account.failed':
     "Couldn't check whether this computer is registered with your account.",
   'deviceSecurity.account.missing':
@@ -33,13 +33,13 @@ export default {
     "Made from this computer's key. Compare it with the code shown elsewhere to be sure it is this computer.",
   'deviceSecurity.code.title': "This computer's security code",
   'deviceSecurity.degraded.appNotSigned':
-    "This build isn't signed for the system keychain, so the key is in a file only your system account can read.",
+    "This build isn't signed for the system keychain, so the key is in a file as plain text, where any program running under your account can read it.",
   'deviceSecurity.degraded.hardwareUnavailable':
     "This computer's security chip couldn't be used, so the system keeps the key instead.",
   'deviceSecurity.degraded.linux':
     "Hardware keys aren't supported on Linux yet, so the system keyring keeps the key.",
   'deviceSecurity.degraded.noKeyring':
-    'No system keyring is available, so the key is in a file only your system account can read.',
+    'No system keyring is available, so the key is in a file as plain text, where any program running under your account can read it.',
   'deviceSecurity.desktopOnly.desc':
     'The key is kept by the computer itself. Open this page in LobeHub Desktop on the computer you want to add.',
   'deviceSecurity.desktopOnly.title': 'Add a computer from the desktop app',
@@ -56,12 +56,12 @@ export default {
   'deviceSecurity.join.desc':
     'Creates a key that stays on this computer and a security code to recognize it by, and registers the public key with your account. LobeHub and Lobot share both.',
   'deviceSecurity.join.title': "This computer isn't added yet",
-  'deviceSecurity.level.file': 'Degraded: local file',
-  'deviceSecurity.level.hardware': 'Hardware protected',
+  'deviceSecurity.level.file': 'Not secure',
+  'deviceSecurity.level.hardware': 'High',
   'deviceSecurity.level.hardwareDesc':
     "The key was made in this computer's security chip and can't be exported.",
-  'deviceSecurity.level.system': 'Degraded: kept by the system',
-  'deviceSecurity.level.title': 'Key protection',
+  'deviceSecurity.level.system': 'Standard',
+  'deviceSecurity.level.title': 'Security level',
   'advancedSecurity.notice.desc':
     'Each key is kept only on its own device, so there is little our servers can do when something goes wrong. For now this feature is for testing only. Records added here may be deleted several times during the test, and all of them will be deleted when the feature officially launches. You will then need to add your devices again.',
   'advancedSecurity.notice.title': 'This is a test, and records here will be deleted',

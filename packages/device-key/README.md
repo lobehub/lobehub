@@ -24,9 +24,11 @@ key, the same security code. It is not the identity of one-time secrets (`secret
 | Windows | TPM                       | Windows key store (CNG)                       |
 | Linux   | System keyring (software) | A file only this user can read                |
 
-Everything but the Secure Enclave and the TPM counts as degraded. Which one works is found out by
-making a key and signing with it, not from the system version. It is decided once, when the
-computer joins; a key that fails later is reported and never replaced by a weaker one.
+The apps show this as the security level: high for the Secure Enclave and the TPM, standard for the
+keychain, the Windows key store and the keyring, and not secure for a file, which holds the key as
+plain text. Everything below high has a reason with it. Which store works is found out by making a
+key and signing with it, not from the system version. It is decided once, when the computer joins; a
+key that fails later is reported and never replaced by a weaker one.
 
 `~/.lobehub/device-security/identity.json` records the choice and the public key. The first app to
 write it wins. Any program of the same user can change that file, as it could the app itself.

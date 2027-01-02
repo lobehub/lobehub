@@ -2,11 +2,16 @@
  * Where a device key lives.
  * - `secure-enclave`, `tpm`: made inside the chip and never leaves it.
  * - `keychain` (macOS), `cng` (Windows), `keyring` (Linux): a software key the OS keeps.
- * - `file`: a software key in a file only this OS user can read.
+ * - `file`: a software key as plain text in a file only this OS user can read.
  */
 export type DeviceKeyBackend = 'cng' | 'file' | 'keychain' | 'keyring' | 'secure-enclave' | 'tpm';
 
-/** `hardware` is the full protection; the other two are shown as degraded. */
+/**
+ * The security level, which the apps show as:
+ * - `hardware`, high: made in the Secure Enclave or the TPM.
+ * - `system`, standard: kept by the keychain, the Windows key store or the keyring.
+ * - `file`, not secure: plain text in a file.
+ */
 export type DeviceKeyLevel = 'file' | 'hardware' | 'system';
 
 /** Why a device did not get a hardware key. */

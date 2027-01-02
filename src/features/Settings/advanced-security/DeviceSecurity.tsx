@@ -16,7 +16,7 @@ import { FORM_STYLE } from '@/const/layoutTokens';
 import { type ActionFailure, useDeviceSecurity } from './useDeviceSecurity';
 
 const LEVELS = {
-  file: { color: 'warning', key: 'deviceSecurity.level.file' },
+  file: { color: 'error', key: 'deviceSecurity.level.file' },
   hardware: { color: 'success', key: 'deviceSecurity.level.hardware' },
   system: { color: 'warning', key: 'deviceSecurity.level.system' },
 } as const satisfies Record<DeviceKeyLevel, unknown>;
