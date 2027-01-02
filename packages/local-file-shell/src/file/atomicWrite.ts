@@ -15,19 +15,64 @@ import path from 'node:path';
 const pathQueues = new Map<string, Promise<unknown>>();
 
 /**
+ * The physical path behind `filePath` — symlink and `..` segments resolved —
+ * used as the lock key so two spellings of one file share a queue. Walks up to
+ * the nearest existing ancestor, realpaths it, and re-appends the tail that is
+ * not yet on disk, so a write creating a new file locks against a later edit
+ * addressing the same file by its final real path. When even the root cannot
+ * be stated, the lexical path is the best key available.
+ */
+const resolvePhysicalPath = async (filePath: string): Promise<string> => {
+  let currentPath = path.resolve(filePath);
+
+  for (;;) {
+    try {
+      // Tail is relative to `currentPath` itself: on the first iteration that
+      // is '' (the whole path already exists, `realpath` is the answer), and
+      // on later ones it is the not-yet-on-disk portion below the ancestor.
+      const tail = path.relative(currentPath, path.resolve(filePath));
+      const realAncestor = await realpath(currentPath);
+      return path.join(realAncestor, tail);
+    } catch {
+      const parentPath = path.dirname(currentPath);
+      if (parentPath === currentPath) return currentPath;
+      currentPath = parentPath;
+    }
+  }
+};
+
+/**
  * Case-insensitive file systems (the default on Windows and macOS) map
  * `Foo.ts` and `foo.ts` to one file. Folding case there only ever
  * over-serializes on a case-sensitive volume, which is harmless.
  */
-const lockKey = (filePath: string) => {
-  const resolved = path.resolve(filePath);
+const lockKey = async (filePath: string) => {
+  const resolved = await resolvePhysicalPath(filePath);
   return process.platform === 'win32' || process.platform === 'darwin'
     ? resolved.toLowerCase()
     : resolved;
 };
 
+/**
+ * Global FIFO for resolving the physical key behind a path, kept as a promise
+ * chain. `lockKey` must await the filesystem (`realpath`), so resolving keys
+ * concurrently would let a later call overtake an earlier one onto the same
+ * physical file under a different path spelling — and then the later task
+ * would run first, clobbering what the earlier one wrote. Serializing just
+ * the key computation keeps join order equal to call order while the tasks
+ * themselves still run concurrently across different files.
+ */
+let keyResolveChain = Promise.resolve();
+
 export const withFileLock = async <T>(filePath: string, task: () => Promise<T>): Promise<T> => {
-  const key = lockKey(filePath);
+  const turn = keyResolveChain.then(() => lockKey(filePath));
+  // The chain tail must never reject, or every later caller would inherit it.
+  keyResolveChain = turn.then(
+    () => {},
+    () => {},
+  );
+
+  const key = await turn;
   const previous = pathQueues.get(key) ?? Promise.resolve();
   const current = previous.then(task, task);
   // The queue tail must never reject, or the next caller would inherit it.
