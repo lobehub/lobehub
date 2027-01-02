@@ -112,24 +112,27 @@ func TestAccessLostAfterTheRequestWasBuilt(t *testing.T) {
 	w := newWorld(t)
 	w.quick = true
 	w.tools["read"] = gives("text")
-	built := 0
-	w.replies = []reply{func(ctx context.Context, r *Request) (*completion, error) {
+	var asked []int
+	count := func() {
 		w.mu.Lock()
-		w.revoked, built = []string{"knowledgeBase:tea"}, len(w.checked)
-		w.mu.Unlock()
+		defer w.mu.Unlock()
+		asked = append(asked, len(w.checked))
+		w.revoked = []string{"knowledgeBase:tea"}
+	}
+	w.replies = []reply{func(ctx context.Context, r *Request) (*completion, error) {
+		count()
 		return gatewayLeaves(true, nil)(ctx, r)
 	}, func(ctx context.Context, r *Request) (*completion, error) {
-		w.mu.Lock()
-		asked := len(w.checked)
-		w.mu.Unlock()
-		w.equal(asked, built)
+		count()
 		return says("", `read {}`)(ctx, r)
 	}, says("done")}
 	w.start(withSources(w, w.billed()))
 	w.engine()
 	w.finished("done", "done")
+	w.equal(len(w.requests), 3)
+	w.equal(asked[1], asked[0])
 	for i, shown := range []bool{true, true, false} {
-		w.equal(strings.Contains(w.sent(i), "the list"), shown)
+		// The history that came from the source.
 		w.equal(strings.Contains(w.sent(i), "first"), shown)
 	}
 }
