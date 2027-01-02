@@ -11,6 +11,11 @@ vi.mock('@/server/services/task/topicRun', () => ({
 }));
 vi.mock('@/server/services/task/runHooks', () => ({ createTaskRunHooks: vi.fn() }));
 
+const claimRunRetry = vi.hoisted(() => vi.fn());
+const claimRunContinuation = vi.hoisted(() => vi.fn());
+
+vi.mock('@/business/server/agent-run/runHandover', () => ({ claimRunContinuation, claimRunRetry }));
+
 const findTopicById = vi.hoisted(() => vi.fn());
 
 vi.mock('@/database/models/topic', () => ({
@@ -130,5 +135,108 @@ describe('startComposerRun', () => {
       supersedeLiveRun: false,
       threadId: undefined,
     });
+  });
+});
+
+describe('startComposerRun with something outside the topic waiting for the answer', () => {
+  const hook = { id: 'outside', type: 'onComplete' as const, webhook: { url: '/done' } };
+  const setup = (refused?: string) => {
+    claimRunRetry.mockReset();
+    claimRunContinuation.mockReset();
+    const handover = {
+      hooks: [hook],
+      onOperationCreated: vi.fn(),
+      onStartSettled: vi.fn().mockResolvedValue(refused && { refused }),
+    };
+    claimRunRetry.mockResolvedValue(handover);
+    claimRunContinuation.mockResolvedValue(handover);
+    const execAgent = vi.fn(async (params: any) => {
+      await params.onOperationCreated?.('op-2');
+      return { operationId: 'op-2', success: true };
+    });
+    const interruptTask = vi.fn().mockResolvedValue({ success: true });
+    const start = (input: object) =>
+      startComposerRun(
+        { aiAgentService: { execAgent, interruptTask } as any, db: {} as any, userId: 'user-1' },
+        { agentId: 'agt-1', appContext: { topicId: 'tpc-1' }, prompt: '', ...input },
+      );
+    return { execAgent, handover, interruptTask, start };
+  };
+
+  it('hands it the run a retried message starts', async () => {
+    const { execAgent, handover, start } = setup();
+    await start({ commandId: 'send', parentMessageId: 'msg-1' });
+
+    expect(claimRunRetry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        commandId: 'send',
+        parentMessageId: 'msg-1',
+        topicId: 'tpc-1',
+        userId: 'user-1',
+      }),
+    );
+    expect(execAgent.mock.calls[0][0].hooks).toEqual([hook]);
+    expect(handover.onOperationCreated).toHaveBeenCalledWith('op-2');
+    expect(handover.onStartSettled).toHaveBeenCalledExactlyOnceWith({ success: true });
+  });
+
+  it('asks nobody for a new message, or a turn of a subtopic', async () => {
+    const { execAgent, start } = setup();
+    await start({});
+    await start({
+      appContext: { threadId: 'thd-1', topicId: 'tpc-1' },
+      parentMessageId: 'msg-1',
+    });
+
+    expect(claimRunRetry).not.toHaveBeenCalled();
+    expect(execAgent.mock.calls[0][0]).not.toHaveProperty('hooks');
+  });
+
+  it('starts nothing when the retry is refused', async () => {
+    const { execAgent, start } = setup();
+    claimRunRetry.mockRejectedValue(new Error('already running'));
+    await expect(start({ parentMessageId: 'msg-1' })).rejects.toThrow('already running');
+    expect(execAgent).not.toHaveBeenCalled();
+  });
+
+  it('reports a start that failed', async () => {
+    const { execAgent, handover, start } = setup();
+    execAgent.mockRejectedValue(new Error('no device'));
+    await expect(start({ parentMessageId: 'msg-1' })).rejects.toThrow('no device');
+    expect(handover.onStartSettled).toHaveBeenCalledExactlyOnceWith({ success: false });
+  });
+
+  it('stops a run nothing waits for any more', async () => {
+    const { interruptTask, start } = setup('It was stopped.');
+    await expect(start({ parentMessageId: 'msg-1' })).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: 'It was stopped.',
+    });
+    expect(interruptTask).toHaveBeenCalledWith({ operationId: 'op-2' });
+  });
+
+  it.each([
+    ['did not stop', { success: false }],
+    ['may still work on its device', { deviceCancellationConfirmed: false, success: true }],
+  ])('does not call such a run stopped when it %s', async (_, stop) => {
+    const { interruptTask, start } = setup('It was stopped.');
+    interruptTask.mockResolvedValue(stop);
+    await expect(start({ parentMessageId: 'msg-1' })).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: expect.stringContaining('could not be confirmed'),
+    });
+  });
+
+  it('follows the run an approval continues', async () => {
+    const { start } = setup();
+    await start({
+      parentMessageId: 'msg-2',
+      replacesOperationId: 'op-1',
+      resumeApproval: { decision: 'approved', parentMessageId: 'msg-2', toolCallId: 'call' },
+    });
+    expect(claimRunRetry).not.toHaveBeenCalled();
+    expect(claimRunContinuation).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceOperationId: 'op-1', topicId: 'tpc-1' }),
+    );
   });
 });
