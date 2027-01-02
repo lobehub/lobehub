@@ -81,6 +81,26 @@ describe('GrokBuildAdapter', () => {
     });
   });
 
+  it('routes ask_user_question tool calls onto the Claude Code question surface', () => {
+    const adapter = new GrokBuildAdapter();
+    const events = adapter.adapt(
+      update({
+        kind: 'other',
+        rawInput: {
+          questions: [{ options: [{ label: '继续' }], question: '要继续吗？' }],
+        },
+        sessionUpdate: 'tool_call',
+        title: 'ask_user_question',
+        toolCallId: 'ask-1',
+      }),
+    );
+
+    expect(events.find(({ type }) => type === 'tool_start')?.data).toMatchObject({
+      toolCalling: { apiName: 'askUserQuestion', id: 'ask-1', identifier: 'claude-code' },
+      toolCallId: 'ask-1',
+    });
+  });
+
   it('uses the stable execute kind for shell tools while preserving the raw command', () => {
     const adapter = new GrokBuildAdapter();
     const events = adapter.adapt(

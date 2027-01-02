@@ -154,6 +154,7 @@ export const INTERVENTION_PROVIDERS = new Set<AgentInterventionProvider>([
   'cursor',
   'devin',
   'droid',
+  'grok-build',
   'opencode',
   'qoder',
 ]);

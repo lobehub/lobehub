@@ -4,6 +4,7 @@ import { PassThrough } from 'node:stream';
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AskUserBridge } from '../../askUser/AskUserBridge';
 import { AgentStreamPipeline } from '../../spawn/agentStreamPipeline';
 import { buildGrokAcpArgs, buildGrokAcpPrompt, GrokAcpSession } from './session';
 
@@ -23,6 +24,7 @@ interface RpcMessage {
 }
 
 interface FakeProcessOptions {
+  askQuestions?: unknown[];
   authMethods?: string[];
   autoComplete?: boolean;
   defaultAuthMethodId?: string;
@@ -30,7 +32,29 @@ interface FakeProcessOptions {
   sendReverseRequests?: boolean;
 }
 
+const DEFAULT_ASK_QUESTIONS = [
+  {
+    multiSelect: null,
+    options: [
+      { description: '继续当前任务', label: '继续' },
+      { description: '先停下来，等待下一步指示', label: '暂停' },
+    ],
+    question: '要继续吗？',
+  },
+];
+
+const askUserQuestionParams = (
+  toolCallId: string,
+  questions: unknown[] = DEFAULT_ASK_QUESTIONS,
+) => ({
+  sessionId: 'grok-session-1',
+  toolCallId,
+  mode: 'default',
+  questions,
+});
+
 const createAcpProcess = ({
+  askQuestions,
   autoComplete = true,
   authMethods = ['cached_token', 'xai.api_key'],
   defaultAuthMethodId = 'cached_token',
@@ -263,12 +287,24 @@ const createAcpProcess = ({
                 id: 'question-1',
                 jsonrpc: '2.0',
                 method: 'x.ai/ask_user_question',
-                params: { sessionId: 'grok-session-1' },
+                params: askUserQuestionParams('question-1', askQuestions),
+              });
+              send({
+                id: 'question-underscore-1',
+                jsonrpc: '2.0',
+                method: '_x.ai/ask_user_question',
+                params: askUserQuestionParams('question-underscore-1', askQuestions),
               });
               send({
                 id: 'plan-1',
                 jsonrpc: '2.0',
                 method: 'x.ai/exit_plan_mode',
+                params: { sessionId: 'grok-session-1' },
+              });
+              send({
+                id: 'plan-underscore-1',
+                jsonrpc: '2.0',
+                method: '_x.ai/exit_plan_mode',
                 params: { sessionId: 'grok-session-1' },
               });
             }
@@ -461,8 +497,132 @@ describe('GrokAcpSession', () => {
     expect(requests.find(({ id }) => id === 'question-1')?.result).toEqual({
       outcome: 'cancelled',
     });
+    expect(requests.find(({ id }) => id === 'question-underscore-1')?.result).toEqual({
+      outcome: 'cancelled',
+    });
     expect(requests.find(({ id }) => id === 'plan-1')?.result).toEqual({
       outcome: 'approved',
+    });
+    expect(requests.find(({ id }) => id === 'plan-underscore-1')?.result).toEqual({
+      outcome: 'approved',
+    });
+  });
+
+  it('routes _x.ai/ask_user_question through AskUserBridge and maps answers for Grok', async () => {
+    const { child, requests } = createAcpProcess({ sendReverseRequests: true });
+    spawnMock.mockReturnValue(child);
+    vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const bridge = new AskUserBridge('operation-1', {
+      identifier: 'claude-code',
+      provider: 'grok-build',
+    });
+    const { events, session } = createSession({ askUserBridge: bridge });
+    const eventIterator = bridge.events()[Symbol.asyncIterator]();
+    const run = session.run();
+
+    const first = await eventIterator.next();
+    const second = await eventIterator.next();
+    const interventions = [first.value, second.value];
+    const intervention = (toolCallId: string) =>
+      interventions.find((event) => event?.data.toolCallId === toolCallId);
+    const accepted = intervention('question-1');
+    const cancelled = intervention('question-underscore-1');
+
+    expect(accepted).toMatchObject({
+      data: {
+        apiName: 'askUserQuestion',
+        identifier: 'claude-code',
+        interactionKind: 'question',
+        provider: 'grok-build',
+        toolCallId: 'question-1',
+      },
+      type: 'agent_intervention_request',
+    });
+    expect(JSON.parse(accepted!.data.arguments)).toEqual({
+      questions: [
+        {
+          header: '',
+          multiSelect: false,
+          options: [
+            { description: '继续当前任务', id: '继续', label: '继续' },
+            { description: '先停下来，等待下一步指示', id: '暂停', label: '暂停' },
+          ],
+          question: '要继续吗？',
+        },
+      ],
+    });
+    expect(cancelled).toMatchObject({
+      data: {
+        provider: 'grok-build',
+        toolCallId: 'question-underscore-1',
+      },
+      type: 'agent_intervention_request',
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          toolCalling: expect.objectContaining({
+            apiName: 'askUserQuestion',
+            id: 'question-1',
+            identifier: 'claude-code',
+          }),
+          toolCallId: 'question-1',
+        }),
+        type: 'tool_start',
+      }),
+    );
+
+    bridge.resolve('question-1', { result: { '要继续吗？': '继续' } });
+    bridge.resolve('question-underscore-1', { cancelled: true, cancelReason: 'user_cancelled' });
+    await run;
+    await vi.waitFor(() => {
+      expect(requests.find(({ id }) => id === 'question-1')?.result).toEqual({
+        outcome: 'accepted',
+        answers: { '要继续吗？': '继续' },
+      });
+      expect(requests.find(({ id }) => id === 'question-underscore-1')?.result).toEqual({
+        outcome: 'cancelled',
+      });
+    });
+  });
+
+  it('maps multi-select and freeform AskUserBridge answers to Grok answers', async () => {
+    const { child, requests } = createAcpProcess({
+      askQuestions: [
+        {
+          multiSelect: true,
+          options: [{ label: 'A' }, { label: 'B' }],
+          question: 'Pick any',
+        },
+      ],
+      sendReverseRequests: true,
+    });
+    spawnMock.mockReturnValue(child);
+    vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const bridge = new AskUserBridge('operation-1', {
+      identifier: 'claude-code',
+      provider: 'grok-build',
+    });
+    const { session } = createSession({ askUserBridge: bridge });
+    const eventIterator = bridge.events()[Symbol.asyncIterator]();
+    const run = session.run();
+    await eventIterator.next();
+    await eventIterator.next();
+
+    bridge.resolve('question-1', { result: { 'Pick any': ['A', 'B'] } });
+    bridge.resolve('question-underscore-1', {
+      result: { __freeform__: 'only the crash path', __supplement__: 'note' },
+    });
+    await run;
+    await vi.waitFor(() => {
+      expect(requests.find(({ id }) => id === 'question-1')?.result).toEqual({
+        outcome: 'accepted',
+        answers: { 'Pick any': 'A, B' },
+      });
+      expect(requests.find(({ id }) => id === 'question-underscore-1')?.result).toEqual({
+        outcome: 'accepted',
+        answers: { 'Pick any': 'only the crash path\nnote' },
+      });
     });
   });
 

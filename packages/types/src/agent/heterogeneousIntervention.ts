@@ -10,6 +10,7 @@ export const HETEROGENEOUS_AGENT_INTERVENTION_PROVIDERS = [
   'cursor',
   'devin',
   'droid',
+  'grok-build',
   'opencode',
   'qoder',
 ] as const;
