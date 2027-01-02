@@ -5,7 +5,7 @@ import { grepContentProjector } from './projectors/grepContent';
 import { runCommandProjector } from './projectors/localSystem';
 import { readFileProjector } from './projectors/readFile';
 import { searchKnowledgeBaseProjector, webSearchProjector } from './projectors/searchResults';
-import { searchUserMemoryProjector } from './projectors/userMemory';
+import { listUserMemoriesProjector, searchUserMemoryProjector } from './projectors/userMemory';
 import { crawlProjector } from './projectors/webBrowsing';
 import type { ToolProjector } from './types';
 
@@ -51,13 +51,14 @@ const toolProjectors: Record<string, Record<string, ToolProjector>> = {
   'builtin-knowledge-base': {
     searchKnowledgeBase: searchKnowledgeBaseProjector,
   },
+  'builtin-user-memory': {
+    listUserMemories: listUserMemoriesProjector,
+    searchUserMemory: searchUserMemoryProjector,
+  },
   'lobe-local-system': {
     grepContent: grepContentProjector,
     readFile: readFileProjector,
     runCommand: runCommandProjector,
-  },
-  'lobe-user-memory': {
-    searchUserMemory: searchUserMemoryProjector,
   },
   'lobe-web-browsing': {
     crawlMultiPages: crawlProjector,
@@ -98,10 +99,11 @@ const eventBodyUnused: ReadonlySet<string> = new Set([
   'lobe-cloud-sandbox/grepContent',
   'lobe-local-system/grepContent',
   'lobe-local-system/readFile',
-  // `builtin-knowledge-base`, `lobe-user-memory` and `lobe-web-browsing` register
+  // `builtin-knowledge-base`, `builtin-user-memory` and `lobe-web-browsing` register
   // no hook at all.
   'builtin-knowledge-base/searchKnowledgeBase',
-  'lobe-user-memory/searchUserMemory',
+  'builtin-user-memory/listUserMemories',
+  'builtin-user-memory/searchUserMemory',
   'lobe-web-browsing/crawlMultiPages',
   'lobe-web-browsing/crawlSinglePage',
   'lobe-web-browsing/search',

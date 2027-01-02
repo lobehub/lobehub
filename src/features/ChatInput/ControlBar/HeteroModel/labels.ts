@@ -1,4 +1,8 @@
-import type { HeterogeneousAgentMode, HeterogeneousReasoningEffort } from '@lobechat/types';
+import type {
+  HeterogeneousAgentMode,
+  HeterogeneousAgentModel,
+  HeterogeneousReasoningEffort,
+} from '@lobechat/types';
 import { HETEROGENEOUS_AGENT_DEFAULT_SELECTION, parseModelTuple } from '@lobechat/types';
 
 import { MODEL_LABELS } from './modelOptions';
@@ -10,6 +14,7 @@ const EFFORT_LABEL_KEYS = {
   max: 'heteroAgent.modelSelector.reasoning.max',
   medium: 'heteroAgent.modelSelector.reasoning.medium',
   none: 'heteroAgent.modelSelector.reasoning.none',
+  persistent: 'heteroAgent.modelSelector.reasoning.persistent',
   ultra: 'heteroAgent.modelSelector.reasoning.ultra',
   xhigh: 'heteroAgent.modelSelector.reasoning.xhigh',
 } as const satisfies Record<HeterogeneousReasoningEffort, string>;
@@ -69,6 +74,18 @@ export const getModelLabel = (model: string, defaultLabel: string) => {
 };
 
 /**
+ * The model the CLI runs when none is picked, named from the device catalog;
+ * undefined when the catalog does not say.
+ */
+export const getDefaultModelName = (
+  models: readonly HeterogeneousAgentModel[] | undefined,
+  defaultLabel: string,
+): string | undefined => {
+  const entry = models?.find((model) => model.isDefault);
+  return entry && (entry.label ?? getModelLabel(entry.id, defaultLabel));
+};
+
+/**
  * The two halves of the composer chip: the model (ellipsised when long) and
  * the reasoning effort (never truncated). Collapses to a single "Default
  * model" label when nothing is overridden so users can tell where to pick a
@@ -86,6 +103,8 @@ export const getTriggerLabel = ({
   effortLabel,
   model,
   modelLabel,
+  routedEffort = false,
+  routedModel = false,
 }: {
   defaultModelLabel: string;
   defaultReasoningLabel: string;
@@ -93,14 +112,20 @@ export const getTriggerLabel = ({
   effortLabel?: string;
   model: string;
   modelLabel: string;
+  /** `defaultReasoningLabel` names the level Default routes to. */
+  routedEffort?: boolean;
+  /** `defaultModelLabel` names the model Default routes to. */
+  routedModel?: boolean;
 }): TriggerLabel => {
   const isDefaultModel = model === HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
   const resolvedModelLabel = isDefaultModel ? defaultModelLabel : modelLabel;
-
   if (!effort) return { text: resolvedModelLabel };
 
   const isDefaultEffort = effort === HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
-  if (isDefaultModel && isDefaultEffort) return { text: defaultModelLabel };
+  // Two bare "Default"s say nothing twice; named defaults are worth both halves.
+  if (isDefaultModel && isDefaultEffort && !routedModel && !routedEffort) {
+    return { text: defaultModelLabel };
+  }
 
   return {
     secondaryText: isDefaultEffort ? defaultReasoningLabel : effortLabel,

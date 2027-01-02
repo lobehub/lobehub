@@ -1,3 +1,4 @@
+import type { AgentStreamSessionCompletion } from '@lobechat/agent-gateway-client';
 import type { ChatMessageError, UIChatMessage } from '@lobechat/types';
 
 // `agent_runtime_end` reasons that are NOT a clean completion: a mid-stream
@@ -43,3 +44,14 @@ export const findTerminalAssistantError = (
 
   return (last?.children?.at(-1)?.error ?? last?.error) || undefined;
 };
+
+/** Whether a session ended well: by its own end, or by the state a resume found. */
+export const isSuccessfulGatewayCompletion = (params: {
+  authFailed: boolean;
+  completion?: AgentStreamSessionCompletion;
+  succeeded: boolean;
+}): boolean =>
+  params.succeeded ||
+  (!params.authFailed &&
+    params.completion?.source === 'resume_status' &&
+    params.completion.status === 'completed');

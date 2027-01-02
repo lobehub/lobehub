@@ -1,0 +1,863 @@
+{
+  "cases": [
+    {
+      "agent": {},
+      "by": "topic",
+      "harness": "legacy",
+      "note": "an agent that was never set leaves an old topic alone",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": null
+      }
+    },
+    {
+      "agent": null,
+      "by": "topic",
+      "harness": "legacy",
+      "note": "there may be no agent at all",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": null
+      }
+    },
+    {
+      "agent": {},
+      "by": "topic",
+      "harness": "go-v1",
+      "note": "an agent that was never set keeps a topic that was switched",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T02:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {},
+      "by": "topic",
+      "harness": "go-v1",
+      "note": "a switch from before there was a way back has no engine",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T02:00:00.000Z",
+            "by": "user_1",
+            "source": "user"
+          }
+        }
+      }
+    },
+    {
+      "agent": {},
+      "by": "topic",
+      "harness": "go-v1",
+      "note": "a switch that waits for its next round counts already",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harnessUpgrade": {
+            "at": "2026-12-29T02:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {},
+      "by": "topic",
+      "harness": "legacy",
+      "note": "a switch back counts while the last round was on the new engine",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T03:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "legacy"
+          }
+        }
+      }
+    },
+    {
+      "agent": {},
+      "by": "topic",
+      "harness": "go-v1",
+      "note": "an agent that was never set keeps a topic that started on the new engine",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1"
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "harnessForAllTopics": true,
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "go-v1"
+        }
+      },
+      "by": "agent",
+      "harness": "go-v1",
+      "note": "always new: an old topic moves",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": null
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "harnessForAllTopics": true,
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "go-v1"
+        }
+      },
+      "by": "agent",
+      "harness": "go-v1",
+      "note": "always new: a topic that was switched back before moves",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "legacy",
+          "harnessUpgrade": {
+            "at": "2026-12-29T04:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "legacy"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "harnessForAllTopics": true,
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "go-v1"
+        }
+      },
+      "by": "topic",
+      "harness": "legacy",
+      "note": "always new: a topic that was switched back since stays",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T06:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "legacy"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "harnessForAllTopics": true,
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "go-v1"
+        }
+      },
+      "by": "agent",
+      "harness": "go-v1",
+      "note": "always new: what the agent brought is no switch of the topic",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "legacy",
+          "harnessUpgrade": {
+            "at": "2026-12-29T06:00:00.000Z",
+            "by": "user_1",
+            "source": "agent",
+            "to": "legacy"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "harnessForAllTopics": true,
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "go-v1"
+        }
+      },
+      "by": "agent",
+      "harness": "go-v1",
+      "note": "always new: a topic created on the previous engine since still moves",
+      "topic": {
+        "createdAt": "2026-12-29T06:00:00.000Z",
+        "metadata": null
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "legacy",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "legacy"
+        }
+      },
+      "by": "agent",
+      "harness": "legacy",
+      "note": "always old: a topic that started on the new engine goes back",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1"
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "legacy",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "legacy"
+        }
+      },
+      "by": "agent",
+      "harness": "legacy",
+      "note": "always old: a topic that was switched before goes back",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T04:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "legacy",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "legacy"
+        }
+      },
+      "by": "topic",
+      "harness": "go-v1",
+      "note": "always old: a topic that was switched since stays",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T06:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "legacy",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "legacy"
+        }
+      },
+      "by": "topic",
+      "harness": "go-v1",
+      "note": "always old: a switch by the Develop Center counts like one by a user",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T06:00:00.000Z",
+            "by": "user_1",
+            "source": "dc",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "legacy",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "legacy"
+        }
+      },
+      "by": "agent",
+      "harness": "legacy",
+      "note": "always old: a switch at the very same time gives way to the agent",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T05:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "legacy",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        }
+      },
+      "by": "agent",
+      "harness": "legacy",
+      "note": "turned off before there were three options, a topic goes back",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T04:00:00.000Z",
+            "by": "user_1",
+            "source": "user"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "legacy",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        }
+      },
+      "by": "topic",
+      "harness": "go-v1",
+      "note": "turned off before there were three options, a later switch stays",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T06:00:00.000Z",
+            "by": "user_1",
+            "source": "user"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "legacy"
+      },
+      "by": "topic",
+      "harness": "go-v1",
+      "note": "turned off at an unknown time, any switch is later",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T02:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "legacy"
+      },
+      "by": "agent",
+      "harness": "legacy",
+      "note": "turned off at an unknown time, a topic without a switch goes back",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1"
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        }
+      },
+      "by": "topic",
+      "harness": "legacy",
+      "note": "new topics: an old topic stays",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": null
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        }
+      },
+      "by": "topic",
+      "harness": "go-v1",
+      "note": "new topics: a new topic is on the new engine",
+      "topic": {
+        "createdAt": "2026-12-29T06:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1"
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        }
+      },
+      "by": "topic",
+      "harness": "legacy",
+      "note": "new topics: a switch back stays",
+      "topic": {
+        "createdAt": "2026-12-29T06:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T07:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "legacy"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T07:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "legacy"
+        }
+      },
+      "by": "agent",
+      "harness": "legacy",
+      "note": "new topics after always old: old topics do not jump back to the new engine",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1"
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T07:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "legacy"
+        }
+      },
+      "by": "agent",
+      "harness": "legacy",
+      "note": "new topics after always old: a switch before that does not count either",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T04:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T07:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "legacy"
+        }
+      },
+      "by": "topic",
+      "harness": "go-v1",
+      "note": "new topics after always old: a switch since then stays",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "legacy",
+          "harnessUpgrade": {
+            "at": "2026-12-29T06:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T07:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "legacy"
+        }
+      },
+      "by": "topic",
+      "harness": "go-v1",
+      "note": "new topics after always old: a topic created since keeps its engine",
+      "topic": {
+        "createdAt": "2026-12-29T08:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1"
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T07:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "go-v1"
+        }
+      },
+      "by": "agent",
+      "harness": "go-v1",
+      "note": "new topics after always new: old topics stay on the new engine",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": null
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T07:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "go-v1"
+        }
+      },
+      "by": "agent",
+      "harness": "go-v1",
+      "note": "new topics after always new: also those that had a round since",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T05:00:00.000Z",
+            "by": "user_1",
+            "source": "agent",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T07:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "go-v1"
+        }
+      },
+      "by": "topic",
+      "harness": "legacy",
+      "note": "new topics after always new: a topic created on the previous engine since stays",
+      "topic": {
+        "createdAt": "2026-12-29T06:00:00.000Z",
+        "metadata": null
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "harnessForAllTopics": true,
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "go-v1"
+        }
+      },
+      "by": "topic",
+      "harness": "legacy",
+      "note": "a group stays on the previous engine",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {},
+        "groupId": "cg_1"
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T07:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        },
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T05:00:00.000Z",
+          "to": "legacy"
+        }
+      },
+      "by": "agent",
+      "harness": "legacy",
+      "note": "an engine without a time of creation gives way to the agent",
+      "topic": {
+        "createdAt": null,
+        "metadata": {
+          "harness": "go-v1"
+        }
+      }
+    },
+    {
+      "agent": {},
+      "by": "rollout",
+      "harness": "go-v1",
+      "note": "rollout: a topic a share brought stays on the new engine",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T02:00:00.000Z",
+            "by": "existing-topics",
+            "source": "rollout",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T01:00:00.000Z",
+          "to": "legacy"
+        },
+        "newTopicHarness": "legacy",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T01:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        }
+      },
+      "by": "agent",
+      "harness": "legacy",
+      "note": "rollout: always old takes back what a share brought, also when it was chosen before",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T02:00:00.000Z",
+            "by": "existing-topics",
+            "source": "rollout",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "allTopicsHarnessChange": {
+          "at": "2026-12-29T03:00:00.000Z",
+          "to": "go-v1"
+        },
+        "harnessForAllTopics": true,
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T03:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        }
+      },
+      "by": "agent",
+      "harness": "go-v1",
+      "note": "rollout: always new takes over what a share brought",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T02:00:00.000Z",
+            "by": "existing-topics",
+            "source": "rollout",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {
+        "newTopicHarness": "go-v1",
+        "newTopicHarnessChange": {
+          "at": "2026-12-29T03:00:00.000Z",
+          "by": "user_1",
+          "source": "user"
+        }
+      },
+      "by": "rollout",
+      "harness": "go-v1",
+      "note": "rollout: new topics leaves what a share brought alone",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T02:00:00.000Z",
+            "by": "existing-topics",
+            "source": "rollout",
+            "to": "go-v1"
+          }
+        }
+      }
+    },
+    {
+      "agent": {},
+      "by": "topic",
+      "harness": "legacy",
+      "note": "rollout: a switch back after a share brought it counts",
+      "topic": {
+        "createdAt": "2026-12-29T01:00:00.000Z",
+        "metadata": {
+          "harness": "go-v1",
+          "harnessUpgrade": {
+            "at": "2026-12-29T03:00:00.000Z",
+            "by": "user_1",
+            "source": "user",
+            "to": "legacy"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -2,7 +2,7 @@
   "compilerOptions": {
     "allowJs": true,
     "skipLibCheck": true,
-    "strict": false,
+    "strict": true,
     "forceConsistentCasingInFileNames": true,
     "noEmit": false,
     "target": "ESNext",
@@ -24,6 +24,7 @@
   "include": [
     "src/main/**/*",
     "src/main/global.d.ts",
+    "../../packages/file-loaders/src/types/word-extractor.d.ts",
     "src/preload/**/*",
     "src/common/**/*",
     "electron-builder.js",

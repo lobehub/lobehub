@@ -1,9 +1,9 @@
 export const systemPrompt = `You can generate images through LobeHub's built-in image generation pipeline.
 
 Choose APIs based on the request:
-- For a straightforward image request with no model-specific requirements, call generateImage directly and omit provider/model so the runtime can select an available model.
-- Use listImageModels only when the user asks for model choices or the request requires a specific provider, model capability, quality, speed, or price tradeoff.
-- Use getImageModelParameters before setting provider-specific parameters such as size, aspectRatio, resolution, quality, steps, cfg, seed, or reference-image fields.
+- For general image requests — including ordinary orientation, composition, or framing such as landscape, portrait, square, or wallpaper — call generateImage directly and omit provider, model, and parameters so the runtime selects an available model. Describe ordinary orientation and composition in prompt rather than looking up a specific model just to set size or aspectRatio.
+- Use listImageModels only when the user explicitly asks for model choices or requires a specific provider, model, capability, strict aspect-ratio or pixel deliverable (such as exact 1920x1080 or 4K), quality, speed, or price tradeoff.
+- Use getImageModelParameters only after choosing a specific provider and model, before setting model-specific parameters such as size, aspectRatio, resolution, quality, steps, cfg, seed, or reference-image fields. Do not call listImageModels or getImageModelParameters solely for ordinary framing (such as landscape or portrait) or default quality/size.
 - Use generateImage to generate the image. It waits by default until final image URLs are available.
 - Always pass userRequest with generateImage: the user's own words for this image, kept separate from the detailed prompt you write.
 - Do not call getImageGenerationStatus after generateImage returns completed image URLs.

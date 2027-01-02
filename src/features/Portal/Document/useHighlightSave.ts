@@ -1,6 +1,7 @@
 'use client';
 
 import { EDITOR_DEBOUNCE_TIME, EDITOR_MAX_WAIT } from '@lobechat/const';
+import type { DocumentSizeInfo } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 import { debounce } from 'es-toolkit/compat';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -10,26 +11,45 @@ import { documentService } from '@/services/document';
 import { invalidateDocumentMutation } from '@/services/document/invalidation';
 import { useDocumentStore } from '@/store/document';
 import {
-  type DocumentCharLimitRefusal,
-  getCharLimitRefusal,
-  notifyCharLimitRefused,
-} from '@/store/document/slices/editor/charLimit';
+  type DocumentSizeRefusal,
+  getSizeLimitRefusal,
+  notifySizeLimitRefused,
+} from '@/store/document/slices/editor/sizeLimit';
+import { type SaveStatus } from '@/types/saveState';
 
 const isConflictError = (error: unknown) =>
   (error as { data?: { code?: string } })?.data?.code === 'CONFLICT';
 
 /**
- * Records (or clears) a save refused by the plan's per-document character limit
- * on the document's store entry, which the portal's limit banner reads.
+ * Records (or clears) a save refused by the plan's per-document size limit on
+ * the document's store entry, which the portal's limit banner reads.
  */
-const setCharLimitError = (id: string, charLimitError: DocumentCharLimitRefusal | undefined) => {
+const setSizeLimitError = (id: string, sizeLimitError: DocumentSizeRefusal | undefined) => {
   const { documents, internal_dispatchDocument } = useDocumentStore.getState();
-  if (!documents[id] || documents[id].charLimitError === charLimitError) return;
-  internal_dispatchDocument({ id, type: 'updateDocument', value: { charLimitError } });
+  if (!documents[id] || documents[id].sizeLimitError === sizeLimitError) return;
+  internal_dispatchDocument({ id, type: 'updateDocument', value: { sizeLimitError } });
+};
+
+/** Records the size a save reported, which the portal's limit banner reads. */
+const setDocumentSize = (id: string, size: DocumentSizeInfo | undefined) => {
+  const { documents, internal_dispatchDocument } = useDocumentStore.getState();
+  if (!size || !documents[id]) return;
+  internal_dispatchDocument({ id, type: 'updateDocument', value: { size } });
+};
+
+/** Reports a save on the document's store entry, which the page header's hint reads. */
+const setSaveStatus = (id: string, saveStatus: SaveStatus, lastUpdatedTime?: Date) => {
+  const { documents, internal_dispatchDocument } = useDocumentStore.getState();
+  if (!documents[id]) return;
+  internal_dispatchDocument({
+    id,
+    type: 'updateDocument',
+    value: { saveStatus, ...(lastUpdatedTime ? { lastUpdatedTime } : {}) },
+  });
 };
 
 /**
- * Drafts the server refused for exceeding the plan's character limit, by
+ * Drafts the server refused for exceeding the plan's size limit, by
  * document. The editor unmounts when the user opens another document or closes
  * the portal, and would reopen on the persisted body, so the refused text lives
  * here until it is saved, replaced by a newer remote body, or the page unloads.
@@ -38,7 +58,7 @@ const setCharLimitError = (id: string, charLimitError: DocumentCharLimitRefusal 
  */
 const refusedDrafts = new Map<
   string,
-  { baseUpdatedAt?: number; content: string; refusal: DocumentCharLimitRefusal }
+  { baseUpdatedAt?: number; content: string; refusal: DocumentSizeRefusal }
 >();
 
 let exitGuardInstalled = false;
@@ -78,6 +98,8 @@ const takeRefusedDraft = (documentId: string, updatedAt?: Date) => {
 export interface UseHighlightSaveParams {
   content: string;
   documentId: string;
+  /** This edit session's lock id: the server refuses a save while another session holds the lock. */
+  lockOwnerId?: string;
   /**
    * Called when a write starts; returns the commit for its confirmed result.
    * The caller captures what the write belongs to (e.g. the active identity)
@@ -96,6 +118,7 @@ export interface UseHighlightSaveResult {
 export const useHighlightSave = ({
   content,
   documentId,
+  lockOwnerId,
   onSaveStart,
   updatedAt,
 }: UseHighlightSaveParams): UseHighlightSaveResult => {
@@ -106,6 +129,7 @@ export const useHighlightSave = ({
 
   const bufferRef = useRef(buffer);
   const documentIdRef = useRef(documentId);
+  const lockOwnerIdRef = useRef(lockOwnerId);
   const onSaveStartRef = useRef(onSaveStart);
   const expectedUpdatedAtRef = useRef(updatedAt);
   const baseContentRef = useRef(content);
@@ -113,6 +137,7 @@ export const useHighlightSave = ({
   const tRef = useRef(t);
   bufferRef.current = buffer;
   documentIdRef.current = documentId;
+  lockOwnerIdRef.current = lockOwnerId;
   onSaveStartRef.current = onSaveStart;
   tRef.current = t;
 
@@ -122,13 +147,14 @@ export const useHighlightSave = ({
   // `undefined` means there was no draft, so the banner is left alone.
   useEffect(() => {
     if (restored === undefined) return;
-    setCharLimitError(documentId, restored?.refusal);
+    setSizeLimitError(documentId, restored?.refusal);
   }, [documentId, restored]);
 
   const saveBuffer = useCallback(async (source: 'manual' | 'autosave') => {
     const toWrite = bufferRef.current;
     if (toWrite === undefined) return;
     const expectedUpdatedAt = expectedUpdatedAtRef.current;
+    setSaveStatus(documentIdRef.current, 'saving');
     try {
       const commitSaved = onSaveStartRef.current();
       const result = await documentService.updateDocument({
@@ -136,7 +162,9 @@ export const useHighlightSave = ({
         id: documentIdRef.current,
         saveSource: source,
         ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
+        ...(lockOwnerIdRef.current ? { lockOwnerId: lockOwnerIdRef.current } : {}),
       });
+      setSaveStatus(documentIdRef.current, 'saved', new Date(result?.updatedAt ?? Date.now()));
       if (result?.updatedAt) {
         const savedAt = new Date(result.updatedAt);
         if (expectedUpdatedAtRef.current && savedAt < expectedUpdatedAtRef.current) return;
@@ -144,20 +172,22 @@ export const useHighlightSave = ({
       }
       baseContentRef.current = toWrite;
       refusedDrafts.delete(documentIdRef.current);
-      setCharLimitError(documentIdRef.current, undefined);
+      setSizeLimitError(documentIdRef.current, undefined);
+      setDocumentSize(documentIdRef.current, result?.size);
       commitSaved(toWrite, result?.updatedAt);
       if (bufferRef.current === toWrite) {
         bufferRef.current = undefined;
         setBuffer(undefined);
       }
     } catch (error) {
+      setSaveStatus(documentIdRef.current, isConflictError(error) ? 'idle' : 'failed');
       if (isConflictError(error)) {
         // A newer remote row already reconciled this request's base.
         if (expectedUpdatedAtRef.current?.getTime() !== expectedUpdatedAt?.getTime()) return;
         bufferRef.current = undefined;
         setBuffer(undefined);
         refusedDrafts.delete(documentIdRef.current);
-        setCharLimitError(documentIdRef.current, undefined);
+        setSizeLimitError(documentIdRef.current, undefined);
         // Refreshes the document's replica entry, which the portal body reads.
         await Promise.allSettled([
           invalidateDocumentMutation({ documentId: documentIdRef.current }),
@@ -167,16 +197,16 @@ export const useHighlightSave = ({
       }
       // Keep the buffer: the banner explains why it is unsaved, and the next
       // edit schedules the next attempt.
-      const charLimitError = getCharLimitRefusal(error, toWrite.length);
-      if (charLimitError) {
+      const sizeLimitError = getSizeLimitRefusal(error);
+      if (sizeLimitError) {
         refusedDrafts.set(documentIdRef.current, {
           baseUpdatedAt: expectedUpdatedAt?.getTime(),
           content: toWrite,
-          refusal: charLimitError,
+          refusal: sizeLimitError,
         });
         guardRefusedDraftsOnExit();
-        setCharLimitError(documentIdRef.current, charLimitError);
-        if (source === 'manual') notifyCharLimitRefused(charLimitError);
+        setSizeLimitError(documentIdRef.current, sizeLimitError);
+        if (source === 'manual') notifySizeLimitRefused(sizeLimitError);
         return;
       }
       console.error('[HighlightEditor] save failed:', error);
@@ -211,7 +241,7 @@ export const useHighlightSave = ({
       setBuffer(undefined);
       // The refused buffer is gone, so its refusal no longer applies.
       refusedDrafts.delete(documentIdRef.current);
-      setCharLimitError(documentIdRef.current, undefined);
+      setSizeLimitError(documentIdRef.current, undefined);
     }
     baseContentRef.current = content;
     expectedUpdatedAtRef.current = updatedAt;
@@ -229,7 +259,7 @@ export const useHighlightSave = ({
       debouncedAutoSave.cancel();
       // Back to the saved body: nothing refused is left to keep or explain.
       refusedDrafts.delete(documentIdRef.current);
-      setCharLimitError(documentIdRef.current, undefined);
+      setSizeLimitError(documentIdRef.current, undefined);
     },
     [debouncedAutoSave],
   );

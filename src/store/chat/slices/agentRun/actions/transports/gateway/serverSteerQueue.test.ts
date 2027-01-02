@@ -1,6 +1,7 @@
 import { TRPCClientError } from '@trpc/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as gatewayMode from '@/helpers/gatewayMode';
 import { aiAgentService, type QueuedFollowUpRequest } from '@/services/aiAgent';
 import { topicService } from '@/services/topic';
 import type { QueuedMessage } from '@/store/chat/slices/operation/types';
@@ -73,7 +74,6 @@ describe('canQueueOnServer', () => {
   it.each([
     ['the run is not on the Gateway', () => {}, context, false],
     ['the conversation is a thread', () => {}, { ...context, threadId: 'thd-1' }, true],
-    ['the visitor is on a share', () => {}, { ...context, agentShareId: 'shr-1' }, true],
     // The server queue is per topic: these share one topic between several
     // message buckets it cannot tell apart.
     ['it is a group conversation', () => {}, { ...context, groupId: 'grp-1' }, true],
@@ -737,6 +737,20 @@ describe('restoreServerQueuedMessages', () => {
     expect(queue()).toHaveLength(0);
   });
 
+  it('does not bring back one withdrawn while the queue was being read', async () => {
+    const reading = Promise.withResolvers<any[]>();
+    vi.spyOn(aiAgentService, 'listQueuedFollowUps').mockReturnValueOnce(reading.promise as any);
+    startRun();
+    get().enqueueMessage(key, queued('q1', { serverDelivery: 'server', serverRequest: request }));
+
+    const restoring = restoreServerQueuedMessages(get, context);
+    get().removeQueuedMessage(key, 'q1');
+    reading.resolve([pending('q1'), pending('q2')]);
+    await restoring;
+
+    expect(queue().map((message) => message.id)).toEqual(['q2']);
+  });
+
   it('restores one a run is already delivering as on its way', async () => {
     vi.spyOn(aiAgentService, 'listQueuedFollowUps')
       .mockResolvedValueOnce([pending('q1', { delivering: true })])
@@ -949,5 +963,65 @@ describe('withdrawQueuedMessage / reclaimServerQueuedMessages', () => {
       expect.objectContaining({ id: 'waiting', serverDelivery: undefined }),
     ]);
     expect(get().drainQueuedMessages(key)).toHaveLength(1);
+  });
+});
+
+describe('the server queue of a Go topic', () => {
+  const thread = { ...context, scope: 'thread' as const, threadId: 'thd-1' };
+
+  beforeEach(() => {
+    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue({
+      goAgentGatewayUrl: 'https://go.example',
+    } as never);
+    get().internal_dispatchTopic({
+      type: 'addTopic',
+      value: { id: 'tpc-1', metadata: { harness: 'go-v1' }, title: 't' } as any,
+    });
+  });
+
+  it('is not used by a thread where Go is not deployed', async () => {
+    vi.mocked(gatewayMode.getGatewayServerConfig).mockReturnValue({} as never);
+    const list = vi.spyOn(aiAgentService, 'listQueuedFollowUps').mockResolvedValue([]);
+
+    expect(canQueueOnServer(get, key, { context: thread, isGatewayRun: true })).toBe(false);
+    await restoreServerQueuedMessages(get, thread);
+
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('is also used by a thread, which has its own', async () => {
+    const list = vi
+      .spyOn(aiAgentService, 'listQueuedFollowUps')
+      .mockResolvedValue([pending('q1', { prompt: 'later' })]);
+
+    expect(canQueueOnServer(get, key, { context: thread, isGatewayRun: true })).toBe(true);
+    await restoreServerQueuedMessages(get, thread);
+
+    expect(list).toHaveBeenCalledWith({ threadId: 'thd-1', topicId: 'tpc-1' });
+    expect(queue()).toHaveLength(0);
+    expect(
+      get().queuedMessages[messageMapKey(thread)]?.[0].serverRequest?.appContext?.threadId,
+    ).toBe('thd-1');
+  });
+
+  it.each([
+    ['ended without taking them', false],
+    ['was stopped elsewhere', true],
+  ])('keeps the follow-ups and stops polling after the run %s', async (_label, stopped) => {
+    const { operationId } = startRun();
+    const list = vi.spyOn(aiAgentService, 'listQueuedFollowUps').mockResolvedValue([pending('q1')]);
+    const remove = vi.spyOn(aiAgentService, 'removeQueuedFollowUp');
+    get().enqueueMessage(key, queued('q1', { serverDelivery: 'server', serverRequest: request }));
+    watchServerQueue(get, key, context);
+
+    get().completeOperation(operationId);
+    if (stopped) get().updateOperationMetadata(operationId, { endedWithoutCompletion: true });
+    await vi.advanceTimersByTimeAsync(SERVER_QUEUE_POLL_MS * (stopped ? 2 : 25));
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(queue()[0].serverDelivery).toBe('server');
+    const polls = list.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(SERVER_QUEUE_POLL_MS * 5);
+    expect(list).toHaveBeenCalledTimes(polls);
   });
 });

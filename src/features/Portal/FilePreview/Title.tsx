@@ -1,4 +1,5 @@
 import { Flexbox, Skeleton, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 
 import { oneLineEllipsis } from '@/styles';
 
@@ -11,9 +12,13 @@ const Title = () => {
     <Flexbox horizontal align={'center'} gap={4} style={{ minWidth: 0, overflow: 'hidden' }}>
       {/* Back and close live in the shared portal header — no second arrow here. */}
       {isLoading ? (
-        <Skeleton height={28} />
+        <Skeleton height={16} width={160} />
       ) : (
-        <Text className={oneLineEllipsis} style={{ fontSize: 16 }} type={'secondary'}>
+        <Text
+          className={stylex.props(oneLineEllipsis).className}
+          style={{ fontSize: 16 }}
+          type={'secondary'}
+        >
           {data?.name}
         </Text>
       )}

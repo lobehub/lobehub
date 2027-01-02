@@ -279,6 +279,25 @@ describe('ClaudeCodeAdapter', () => {
       expect(errorEvent.data.message).toBe(reason);
     });
 
+    it('reads a refused `--resume` id as a missing session', () => {
+      const adapter = new ClaudeCodeAdapter();
+      const reason =
+        'Error: --resume requires a valid session ID or session title when used with --print. Usage: claude -p --resume <session-id|title>. Provided value "thread_1" is not a UUID and does not match any session title.';
+
+      const events = adapter.adapt({
+        errors: [reason],
+        is_error: true,
+        num_turns: 0,
+        subtype: 'error_during_execution',
+        type: 'result',
+      });
+
+      expect(events.at(-1)).toMatchObject({
+        data: { details: { kind: 'resume_thread_not_found' }, message: reason },
+        type: 'error',
+      });
+    });
+
     it('does NOT let a stale streamed API error leak into the next run', () => {
       const adapter = new ClaudeCodeAdapter();
       adapter.adapt({ subtype: 'init', type: 'system' });
@@ -500,6 +519,31 @@ describe('ClaudeCodeAdapter', () => {
       expect(events[2].data).toMatchObject({
         code: 'rate_limit',
         rateLimitInfo: { rateLimitType: 'seven_day' },
+      });
+    });
+
+    it("classifies a 429 'exceed your account's rate limit' without rate_limit_event as rate_limit, not overloaded", () => {
+      const adapter = new ClaudeCodeAdapter();
+      const rawError =
+        "API Error: Request rejected (429) · This request would exceed your account's rate limit. Please try again later.";
+
+      adapter.adapt({ subtype: 'init', type: 'system' });
+
+      const events = adapter.adapt({
+        api_error_status: 429,
+        is_error: true,
+        result: rawError,
+        type: 'result',
+      });
+
+      expect(events.map((e) => e.type)).toEqual(['stream_end', 'visible_output_end', 'error']);
+      expect(events[2].data).toMatchObject({
+        agentType: 'claude-code',
+        clearEchoedContent: true,
+        code: 'rate_limit',
+        details: { kind: 'usage_limit' },
+        message: rawError,
+        stderr: rawError,
       });
     });
 

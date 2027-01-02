@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RecentListItem from './Item';
@@ -17,7 +17,8 @@ vi.mock('@/components/UserAvatar', () => ({
   default: ({ name }: { name: string }) => <span data-testid="recent-avatar">{name}</span>,
 }));
 vi.mock('./useDropdownMenu', () => ({
-  useRecentItemDropdownMenu: () => ({ dropdownMenu: () => [] }),
+  useRecentDocumentMenu: () => () => [{ key: 'document', label: 'Document menu' }],
+  useRecentTopicMenu: () => () => [{ key: 'topic', label: 'Topic menu' }],
 }));
 vi.mock('@/hooks/usePrefetchAgent', () => ({ usePrefetchAgent: () => vi.fn() }));
 vi.mock('@/hooks/usePrefetchPage', () => ({ usePrefetchPage: () => vi.fn() }));
@@ -57,5 +58,18 @@ describe('RecentListItem', () => {
 
     expect(screen.queryByTestId('recent-avatar')).not.toBeInTheDocument();
     expect(screen.getByText('Weekly report')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['topic', 'Topic menu'],
+    ['document', 'Document menu'],
+  ] as const)('opens the %s menu of the row', async (type, label) => {
+    render(<RecentListItem {...topic} type={type} />);
+
+    const button = screen.getByRole('button', { name: 'more' });
+    fireEvent.pointerEnter(button);
+    fireEvent.click(button);
+
+    expect(await screen.findByText(label)).toBeInTheDocument();
   });
 });

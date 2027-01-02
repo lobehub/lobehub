@@ -1,3 +1,9 @@
+import {
+  AGENT_ARTWORK_STYLES,
+  type AgentArtworkStyle,
+  isAgentAvatarStyle,
+} from '@lobechat/prompts';
+
 const IMAGE_SOURCE_PATTERN = /^(?:https?:\/\/|\/|data:image\/)/i;
 
 export const openFilePicker = (input: HTMLInputElement): void => {
@@ -18,6 +24,10 @@ export const resolveAgentBackground = (value?: string | null): string | undefine
 
   return source && IMAGE_SOURCE_PATTERN.test(source) ? source : undefined;
 };
+
+/** The stored id is free text, and a preset may be gone by now. */
+export const resolveArtworkStyle = (value?: string): AgentArtworkStyle | undefined =>
+  isAgentAvatarStyle(value) ? value : AGENT_ARTWORK_STYLES.find((style) => style === value);
 
 /**
  * Remount key for any avatar rendered through `@lobehub/ui`'s `Avatar`.

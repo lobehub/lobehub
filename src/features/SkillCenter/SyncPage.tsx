@@ -117,11 +117,18 @@ const SyncPage = () => {
           <Flexbox horizontal gap={8}>
             {decide.length > 0 && (
               <WorkspaceLink to={`${SKILLS_PATH}?${FILTER_PARAM}=decide`}>
-                <Button tabIndex={-1}>{t('skillCenter.sync.review')}</Button>
+                <Button tabIndex={-1} variant={'secondary'}>
+                  {t('skillCenter.sync.review')}
+                </Button>
               </WorkspaceLink>
             )}
             {followed && (
-              <Button icon={RefreshCwIcon} loading={run.running} onClick={() => run.syncNow()}>
+              <Button
+                icon={RefreshCwIcon}
+                loading={run.running}
+                variant={'secondary'}
+                onClick={() => run.syncNow()}
+              >
                 {t(status === 'failed' ? 'common:retry' : 'skillSync.action.syncNow')}
               </Button>
             )}

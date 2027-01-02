@@ -8,6 +8,12 @@ interface RunToolCalls {
   messageIdByCallId: ReadonlyMap<string, string>;
 }
 
+/** The calls still waiting for their result. */
+export const unfinishedCallIds = (
+  callIds: ReadonlySet<string>,
+  completedCallIds: ReadonlySet<string>,
+): string[] => [...callIds].filter((callId) => !completedCallIds.has(callId));
+
 /**
  * A stop drops every later CLI event, so a tool still running never receives
  * its result and its empty row would render as finished. Persist it as
@@ -18,8 +24,7 @@ export const markUnfinishedToolsCancelled = async (
   operationId: string,
   { completedCallIds, mainCallIds, messageIdByCallId }: RunToolCalls,
 ): Promise<void> => {
-  const messageIds = [...mainCallIds]
-    .filter((callId) => !completedCallIds.has(callId))
+  const messageIds = unfinishedCallIds(mainCallIds, completedCallIds)
     .map((callId) => messageIdByCallId.get(callId))
     .filter((id): id is string => !!id);
 

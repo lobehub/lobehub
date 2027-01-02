@@ -39,6 +39,7 @@ import { useHomeStore } from '@/store/home';
 import { agentLabelSelectors } from '@/store/home/selectors';
 import { useInterfaceDensity } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { LABEL_COLUMN_WIDTHS } from './constants';
 import { openDeleteLabelModal } from './DeleteLabelModal';
@@ -165,6 +166,38 @@ const LabelRow = memo<LabelRowProps>(
       </Tooltip>
     );
 
+    // The columns need about 600px; a phone stacks the same facts under the name.
+    if (isMobileSurface())
+      return (
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.row).className}
+          gap={12}
+        >
+          <span
+            className={stylex.props(styles.dot).className}
+            style={label.color ? { background: label.color } : undefined}
+          />
+          <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
+            <Text ellipsis weight={500}>
+              {label.name}
+            </Text>
+            {label.description ? (
+              <Text ellipsis fontSize={12} type={'secondary'}>
+                {label.description}
+              </Text>
+            ) : null}
+            <Text fontSize={12} type={'secondary'}>
+              {t('workspaceSetting.labels.usage', { count: label.usageCount })}
+              {' · '}
+              {dayjs(label.createdAt).format('YYYY-MM-DD')}
+            </Text>
+          </Flexbox>
+          {actions}
+        </Flexbox>
+      );
+
     return (
       <Flexbox
         horizontal
@@ -275,6 +308,7 @@ const WorkspaceLabelsContent = memo(() => {
   const canManage = activeWorkspaceId ? workspaceCanManage : true;
   const manageBlockedReason = activeWorkspaceId ? workspaceBlockedReason : undefined;
 
+  const mobile = isMobileSurface();
   const [keyword, setKeyword] = useState('');
   // Linear-style scope filter: the default "workspace" scope lists active
   // labels; "archived" surfaces archived ones so they can be restored.
@@ -329,12 +363,12 @@ const WorkspaceLabelsContent = memo(() => {
 
   return (
     <Flexbox gap={16}>
-      <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
-        <Flexbox horizontal align={'center'} gap={8}>
+      <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
+        <Flexbox horizontal align={'center'} flex={mobile ? '1 1 100%' : undefined} gap={8}>
           <SearchBar
             allowClear
             placeholder={t('workspaceSetting.labels.filterPlaceholder')}
-            style={{ maxWidth: 240 }}
+            style={mobile ? { flex: 1, minWidth: 0 } : { maxWidth: 240 }}
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
           />
@@ -373,7 +407,7 @@ const WorkspaceLabelsContent = memo(() => {
         />
       ) : (
         <Flexbox gap={2}>
-          <LabelTableHeader />
+          {!mobile && <LabelTableHeader />}
           {visibleLabels.map(renderRow)}
         </Flexbox>
       )}

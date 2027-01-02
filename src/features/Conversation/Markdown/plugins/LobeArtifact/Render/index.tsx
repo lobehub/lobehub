@@ -1,4 +1,4 @@
-import { Center, cx, Flexbox, Spin } from '@lobehub/ui';
+import { Center, Flexbox, Spin } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo, useEffect } from 'react';
@@ -100,7 +100,7 @@ const Render = memo<ArtifactProps>(({ identifier, title, type, language, childre
         </Center>
         <Flexbox gap={4} paddingBlock={8} paddingInline={12}>
           {!title && isGenerating ? (
-            <Flexbox horizontal className={cx(dotLoading)}>
+            <Flexbox horizontal className={stylex.props(dotLoading).className}>
               {t('artifact.generating')}
             </Flexbox>
           ) : (

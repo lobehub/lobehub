@@ -1,5 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { isManagedCloudDevice, workingDirConfigSchema } from '@lobechat/types';
+import { isHiddenBrainDevice, isManagedCloudDevice, workingDirConfigSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -23,6 +23,7 @@ import { assertWorkspaceDeviceEditable, canEditWorkspaceDevice } from '../device
 import {
   assertNotManagedDevice,
   clientIdentitySourceSchema,
+  HIDDEN_BRAIN_OPERABLE_REFUSAL,
   parseReportedIdentitySource,
   toRegistrationError,
 } from './guards';
@@ -270,6 +271,10 @@ export const workspaceRouter = router({
       if (existing) {
         const overwrite = (target: DeviceModel) =>
           target.overwriteSharedWorkspaceDevice(existing.deviceId, {
+            architecture: personal.architecture,
+            hostname: personal.hostname,
+            metadata: personal.metadata,
+            platform: personal.platform,
             sharedFromDeviceId: personal.deviceId,
             visibility: nextVisibility,
           });
@@ -301,9 +306,11 @@ export const workspaceRouter = router({
         const { identity } = result;
         const register = (target: DeviceModel) =>
           target.registerWorkspaceDevice({
+            architecture: personal.architecture,
             deviceId: identity.deviceId,
             hostname: personal.hostname,
             identitySource: parseReportedIdentitySource(identity.identitySource),
+            metadata: personal.metadata,
             platform: personal.platform,
             sharedFromDeviceId: personal.deviceId,
             visibility: input.visibility,
@@ -364,8 +371,17 @@ export const workspaceRouter = router({
       if (!row) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
       }
+      if (isHiddenBrainDevice(row)) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
+      }
       if (row.visibility === input.visibility) return { success: true };
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
+      if (row.visibility === 'private' && row.userId !== ctx.userId) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'Only the enrolling member can publish a private device.',
+        });
+      }
       if (!canEditWorkspaceDevice(role, ctx.userId, row.userId, row)) {
         throw new TRPCError({
           code: 'FORBIDDEN',
@@ -377,6 +393,12 @@ export const workspaceRouter = router({
         await assertDeviceNotBoundToFixedAgent(model, input.deviceId);
       }
       if (isManagedCloudDevice(row)) {
+        await managedDeviceProvider.beforeVisibilityChange?.({
+          deviceId: row.deviceId,
+          userId: row.userId,
+          visibility: input.visibility,
+          workspaceId: ctx.workspaceId,
+        });
         await ctx.serverDB.transaction(async (tx) => {
           const db = tx as LobeChatDatabase;
           const updated = await new DeviceModel(
@@ -427,6 +449,9 @@ export const workspaceRouter = router({
       if (!row) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
       }
+      if (isHiddenBrainDevice(row)) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
+      }
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
       assertWorkspaceDeviceEditable(role, ctx.userId, row.userId, row);
       const nextWorkingDirs = workingDirs
@@ -462,6 +487,9 @@ export const workspaceRouter = router({
       const row = await model.findWorkspaceDeviceById(input.deviceId);
       if (!row) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
+      }
+      if (isHiddenBrainDevice(row)) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
       }
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
       if (!canEditWorkspaceDevice(role, ctx.userId, row.userId, row)) {

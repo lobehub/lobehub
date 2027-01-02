@@ -1,8 +1,4 @@
-import {
-  MAX_UPLOAD_FILE_SIZE,
-  SHARE_VISITOR_MAX_FILE_SIZE,
-  UPLOAD_FILE_SIZE_LIMIT_ERROR_MESSAGE,
-} from '@lobechat/const';
+import { MAX_UPLOAD_FILE_SIZE, UPLOAD_FILE_SIZE_LIMIT_ERROR_MESSAGE } from '@lobechat/const';
 import { type ChatContextContent } from '@lobechat/types';
 import { createNanoId } from '@lobechat/utils';
 import { COMPRESSIBLE_IMAGE_TYPES, compressImageFile } from '@lobechat/utils/compressImage';
@@ -15,7 +11,6 @@ import { FILE_UPLOAD_BLACKLIST } from '@/const/file';
 import { findUnreadableServerResponseError } from '@/libs/trpc/client/unreadableServerResponse';
 import { fileService } from '@/services/file';
 import { ragService } from '@/services/rag';
-import { shareChatService } from '@/services/shareChat';
 import { UPLOAD_NETWORK_ERROR, UploadRequestError } from '@/services/upload';
 import { getAgentStoreState } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
@@ -30,11 +25,6 @@ import { sleep } from '@/utils/sleep';
 import { setNamespace } from '@/utils/storeDebug';
 
 import { type FileStore } from '../../store';
-import {
-  isShareFileTooLarge,
-  isShareStorageBlockError,
-  uploadShareVisitorFile,
-} from './shareVisitorUpload';
 import { filterSupportedChatUploadFiles } from './uploadGuard';
 
 const n = setNamespace('chat');
@@ -68,12 +58,6 @@ export interface ChatUploadOptions {
    * retried image keeps its place and the `[Image #N]` numbers stay with their images.
    */
   replaceId?: string;
-  /**
-   * Upload as an agent-share VISITOR: files go through the share-scoped
-   * endpoints onto the CREATOR's account and storage quota (see
-   * `uploadShareVisitorFile`) instead of the caller's own file API.
-   */
-  shareId?: string;
 }
 
 /**
@@ -132,8 +116,6 @@ const withoutDuplicateImages = (
   return { added, repastedIds: [...repastedIds] };
 };
 
-const formatShareUploadLimit = () => `${Math.round(SHARE_VISITOR_MAX_FILE_SIZE / 1024 / 1024)} MB`;
-
 const formatUploadLimit = () => `${Math.round(MAX_UPLOAD_FILE_SIZE / 1024 ** 3)} GB`;
 
 /**
@@ -158,12 +140,6 @@ const getUploadErrorDescription = (error: unknown): string => {
       detail: [`HTTP ${error.status}`, error.code].filter(Boolean).join(' · '),
       ns: 'error',
     });
-  }
-
-  // A share upload is admitted by the CREATOR's storage quota, so the block
-  // is theirs to lift — never route the visitor to their own plan/usage page.
-  if (isShareStorageBlockError(error)) {
-    return t('share.visitor.upload.creatorStorageBlocked', { ns: 'agent' });
   }
 
   if (getTrpcErrorCode(error) === 'FORBIDDEN') {
@@ -481,13 +457,6 @@ export class FileActionImpl {
     // client id, and an upload that lands after the abort deletes itself.
     if (item && UNSETTLED_UPLOAD_STATUSES.has(item.status)) return;
 
-    // Share uploads are creator-owned rows the visitor's own file API cannot
-    // see; the share endpoint deletes them only while still unsent.
-    if (item?.shareId) {
-      await shareChatService.removeFile(item.shareId, id);
-      return;
-    }
-
     await fileService.removeFile(id);
   };
 
@@ -497,7 +466,6 @@ export class FileActionImpl {
 
     await this.uploadChatFiles(contextKey, [item.file], item.agentId, {
       replaceId: id,
-      shareId: item.shareId,
     });
   };
 
@@ -545,11 +513,11 @@ export class FileActionImpl {
     agentId: string,
     options: ChatUploadOptions = {},
   ): Promise<void> => {
-    const { replaceId, shareId } = options;
+    const { replaceId } = options;
     const upload = { contextKey };
     this.#inFlightUploads.add(upload);
     try {
-      await this.#uploadChatFilesTo(upload, rawFiles, agentId, shareId, replaceId);
+      await this.#uploadChatFilesTo(upload, rawFiles, agentId, replaceId);
     } finally {
       this.#inFlightUploads.delete(upload);
     }
@@ -559,7 +527,6 @@ export class FileActionImpl {
     upload: { contextKey: string },
     rawFiles: File[],
     agentId: string,
-    shareId: string | undefined,
     replaceId?: string,
   ): Promise<void> => {
     // The chip may be handed to another key mid-upload; dispatch to wherever it is now.
@@ -580,16 +547,10 @@ export class FileActionImpl {
     // whitelist must not apply there. We key off the conversation's own agent id rather
     // than the global current agent, because the chat input can be scoped to a different
     // agent than activeAgentId (e.g. another desktop tab). See lobehub/lobehub#15770.
-    //
-    // A share VISITOR never has the creator's agent in their agent store, so
-    // the selectors below would always say "plain chat" by accident. Make it
-    // explicit: share uploads are parsed on the creator's account, so only the
-    // parseable whitelist is ever accepted there.
     const agentState = getAgentStoreState();
     const enforceFileTypeWhitelist =
-      !!shareId ||
-      (!agentByIdSelectors.getAgentEnableModeById(agentId)(agentState) &&
-        !agentByIdSelectors.isAgentHeterogeneousById(agentId)(agentState));
+      !agentByIdSelectors.getAgentEnableModeById(agentId)(agentState) &&
+      !agentByIdSelectors.isAgentHeterogeneousById(agentId)(agentState);
 
     const { supportedFiles, unsupportedFiles } = enforceFileTypeWhitelist
       ? filterSupportedChatUploadFiles(filteredFiles)
@@ -604,23 +565,7 @@ export class FileActionImpl {
       );
     }
 
-    // Share uploads land on the creator's storage: bounded per file, and
-    // rejected here rather than after the bytes were already pushed.
-    const tooLarge = shareId ? supportedFiles.filter((file) => isShareFileTooLarge(file)) : [];
-    if (tooLarge.length > 0) {
-      toast.error(
-        t('share.visitor.upload.fileTooLarge', {
-          max: formatShareUploadLimit(),
-          ns: 'agent',
-        }),
-      );
-    }
-    const admittedFiles =
-      tooLarge.length > 0
-        ? supportedFiles.filter((file) => !tooLarge.includes(file))
-        : supportedFiles;
-
-    if (admittedFiles.length === 0) {
+    if (supportedFiles.length === 0) {
       dropReplaced();
       return;
     }
@@ -628,7 +573,7 @@ export class FileActionImpl {
     // 1. compress images and add files with base64. Images are hashed first, since
     // compression re-encodes them and the same picture must hash the same every time.
     const prepared = await Promise.all(
-      admittedFiles.map(async (rawFile) => {
+      supportedFiles.map(async (rawFile) => {
         const contentHash = rawFile.type.startsWith('image')
           ? await hashImageContent(rawFile)
           : undefined;
@@ -664,7 +609,6 @@ export class FileActionImpl {
           file,
           id: createPendingUploadId(file),
           previewUrl,
-          shareId,
           status: 'pending',
         } as UploadFileItem;
       }),
@@ -694,16 +638,14 @@ export class FileActionImpl {
 
     // upload files and process it
     const pools = uploadFiles.map(async ({ file, id: uploadId }) => {
-      // Share uploads have no cancellable transfer of their own yet.
-      const abortController = shareId ? undefined : new AbortController();
-      if (abortController) this.#uploadAbortControllers.set(uploadId, abortController);
+      const abortController = new AbortController();
+      this.#uploadAbortControllers.set(uploadId, abortController);
       try {
         await this.#uploadChatFile({
           abortController,
           agentId,
           dispatchChatUploadFileList,
           file,
-          shareId,
           uploadId,
         });
       } finally {
@@ -720,36 +662,27 @@ export class FileActionImpl {
     agentId,
     dispatchChatUploadFileList,
     file,
-    shareId,
     uploadId,
   }: {
-    abortController?: AbortController;
+    abortController: AbortController;
     agentId: string;
     dispatchChatUploadFileList: (payload: UploadFileListDispatch) => void;
     file: File;
-    shareId: string | undefined;
     uploadId: string;
   }): Promise<void> => {
     let fileResult: { id: string; url: string } | undefined;
 
     try {
-      fileResult = shareId
-        ? await uploadShareVisitorFile({
-            file,
-            onStatusUpdate: dispatchChatUploadFileList,
-            shareId,
-            uploadId,
-          })
-        : await this.#get().uploadWithProgress({
-            abortController,
-            conversationAgentId: agentId,
-            file,
-            onStatusUpdate: dispatchChatUploadFileList,
-            ref: { type: 'message' },
-            uploadId,
-          });
+      fileResult = await this.#get().uploadWithProgress({
+        abortController,
+        conversationAgentId: agentId,
+        file,
+        onStatusUpdate: dispatchChatUploadFileList,
+        ref: { type: 'message' },
+        uploadId,
+      });
     } catch (error) {
-      if (abortController?.signal.aborted) return;
+      if (abortController.signal.aborted) return;
 
       if (getErrorMessage(error) === 'UNAUTHORIZED') {
         dispatchChatUploadFileList({ id: uploadId, type: 'removeFile' });
@@ -771,7 +704,7 @@ export class FileActionImpl {
 
     // The chip was removed while the file record was being created: drop the
     // record too, so a cancelled upload leaves nothing behind.
-    if (abortController?.signal.aborted) {
+    if (abortController.signal.aborted) {
       await fileService.removeFile(fileResult.id).catch((error: unknown) => {
         console.error('Failed to remove cancelled upload:', error);
       });
@@ -780,10 +713,6 @@ export class FileActionImpl {
 
     // image don't need to be chunked and embedding
     if (isChunkingUnsupported(file.type)) return;
-
-    // A share file is creator-owned, so the visitor cannot pre-parse it; the
-    // run parses it on the creator's account when the turn is set up.
-    if (shareId) return;
 
     await ragService.parseFileContent(fileResult.id);
   };

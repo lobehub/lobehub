@@ -7,6 +7,7 @@ import type {
 } from '@lobechat/types';
 
 import { getBusinessTrpcHeaders } from '@/business/client/trpc-headers';
+import { waitForNotice } from '@/libs/realtime';
 import type { ExecSubAgentTaskParams } from '@/services/aiAgent';
 import { aiAgentService } from '@/services/aiAgent';
 import { buildLlmExecutorDeclaration, oneShotRelay } from '@/services/llmRelay';
@@ -14,28 +15,16 @@ import type { ChatStore } from '@/store/chat/store';
 
 const DEFAULT_TIMEOUT_MS = 1_800_000;
 const POLL_INTERVAL_MS = 3000;
+/**
+ * Re-read cadence while run notices are live: the child's finish arrives as a notice, so this
+ * tick only carries its progress (`taskDetail`) to the parent's card.
+ */
+export const SUB_AGENT_LIVE_POLL_MS = 10_000;
 
 const getErrorMessage = (error: unknown): string => {
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;
   return 'Unknown error';
-};
-
-const waitForNextPoll = (delayMs: number, signal: AbortSignal): Promise<void> => {
-  if (signal.aborted) return Promise.resolve();
-
-  return new Promise((resolve) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, delayMs);
-
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
 };
 
 /** Client adapter that waits for a server-backed sub-agent task to finish. */
@@ -201,7 +190,13 @@ export class ClientSubAgentTransport implements SubAgentTransport {
           }
 
           const remainingMs = timeoutMs - (Date.now() - startedAt);
-          await waitForNextPoll(Math.min(POLL_INTERVAL_MS, remainingMs), signal);
+          // The child runs in the parent's topic: its finish is a run notice there.
+          await waitForNotice({
+            fallbackMs: Math.min(POLL_INTERVAL_MS, remainingMs),
+            liveMs: Math.min(SUB_AGENT_LIVE_POLL_MS, remainingMs),
+            signal,
+            topics: [{ kind: 'operation', topicId: params.topicId }],
+          });
         }
 
         await interrupt();

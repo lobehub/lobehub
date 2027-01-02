@@ -43,6 +43,22 @@ export const channelOriginOfRun = async (
 ): Promise<{ channelId: string; threadId: string | null } | undefined> => undefined;
 
 /**
+ * Posts a person's message where an Agent's run topic answers a conversation, naming that Agent so
+ * it answers there. Undefined when the topic is not such a run; throws when it is one and the post
+ * fails, so the caller does not send the message somewhere the person never reads. The default
+ * knows no such runs.
+ */
+export const postToChannelRun = async (
+  _db: LobeChatDatabase,
+  _params: {
+    content: string;
+    requestKey: string;
+    scope: ChannelDeliveryScope;
+    topicId: string;
+  },
+): Promise<{ channelId: string; threadId: string | null } | undefined> => undefined;
+
+/**
  * Posts what a finished run concluded to the conversation it delivers to. The default has nowhere
  * to post.
  */

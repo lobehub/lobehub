@@ -1,6 +1,8 @@
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { followAgentRun } from './followRun';
+import { followTurn } from './followTurn';
 import { registerAgentRunCommand } from './run';
 
 const { mockExecAgent, mockGetTrpcClient, mockGetUserState } = vi.hoisted(() => ({
@@ -11,6 +13,7 @@ const { mockExecAgent, mockGetTrpcClient, mockGetUserState } = vi.hoisted(() => 
 
 vi.mock('../../api/client', () => ({ getTrpcClient: mockGetTrpcClient }));
 vi.mock('../../utils/agentStream', () => ({ replayAgentEvents: vi.fn() }));
+vi.mock('./followTurn', () => ({ followTurn: vi.fn() }));
 vi.mock('./followRun', () => ({ followAgentRun: vi.fn() }));
 vi.mock('../../utils/device', () => ({ resolveLocalDeviceId: vi.fn() }));
 
@@ -43,6 +46,8 @@ describe('lh agent run', () => {
 
     // Without it the server mirrors a member's terminal as `agent_runtime_end`,
     // which the Gateway treats as this session's end and closes the socket.
+    expect(input.clientCapabilities).toEqual(['go-v1']);
+    expect(input.commandId).toEqual(expect.any(String));
     expect(input.streamFeatures).toEqual(['member_runtime_end']);
   });
 
@@ -59,6 +64,50 @@ describe('lh agent run', () => {
 
     expect(mockExecAgent).toHaveBeenCalledTimes(2);
     expect(mockExecAgent.mock.calls[1][0]).not.toHaveProperty('streamFeatures');
+  });
+
+  it('keeps only the extensions an old server understands when it rejects unknown fields', async () => {
+    mockExecAgent.mockRejectedValueOnce(
+      Object.assign(new Error('unrecognized_keys: ["clientCapabilities","commandId"]'), {
+        data: { code: 'BAD_REQUEST' },
+      }),
+    );
+    await runAgent('--agent-id', 'agt-1', '--prompt', 'Hello');
+    expect(mockExecAgent).toHaveBeenCalledTimes(2);
+    expect(mockExecAgent.mock.calls[1][0]).toMatchObject({
+      streamFeatures: ['member_runtime_end'],
+    });
+    expect(mockExecAgent.mock.calls[1][0]).not.toHaveProperty('commandId');
+    expect(mockExecAgent.mock.calls[1][0]).not.toHaveProperty('clientCapabilities');
+  });
+
+  it('does not repeat an accepted command when the connection drops', async () => {
+    mockExecAgent.mockRejectedValueOnce(new Error('response lost'));
+    await expect(runAgent('--agent-id', 'agt-1', '--prompt', 'Hello')).rejects.toThrow(
+      'response lost',
+    );
+    expect(mockExecAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows a run whose answer names no engine as one of the previous engine', async () => {
+    vi.mocked(followAgentRun).mockResolvedValue({ kind: 'completed' });
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const program = new Command();
+    registerAgentRunCommand(program.command('agent'));
+    await program.parseAsync([
+      'node',
+      'lh',
+      'agent',
+      'run',
+      '--agent-id',
+      'agt-1',
+      '--prompt',
+      'Hello',
+    ]);
+
+    expect(followAgentRun).toHaveBeenCalledExactlyOnceWith('op-1', expect.anything());
+    expect(followTurn).not.toHaveBeenCalled();
+    expect(exit).not.toHaveBeenCalledWith(1);
   });
 
   it('enables each --tool for the run, as an @-mention in chat does', async () => {
@@ -89,6 +138,16 @@ describe('lh agent run', () => {
     );
 
     expect(input.selectedSkillIds).toEqual(['ux-audit', 'agent-skills:review']);
+  });
+
+  it('--max-llm-calls and --max-steps limit the run, which has no limit without them', async () => {
+    const base = ['--agent-id', 'agt-1', '--prompt', 'Hello'];
+    const limited = await runAgent(...base, '--max-llm-calls', '60', '--max-steps', '90');
+    expect(limited).toMatchObject({ maxLlmCalls: 60, maxSteps: 90 });
+    mockExecAgent.mockClear();
+    const free = await runAgent(...base);
+    expect(free).not.toHaveProperty('maxLlmCalls');
+    expect(free).not.toHaveProperty('maxSteps');
   });
 
   it('sends neither field when no tool or skill is given', async () => {

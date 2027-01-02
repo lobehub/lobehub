@@ -21,7 +21,6 @@ const environment = vi.hoisted(() => ({
 
 vi.mock('@/store/serverConfig/store', () => ({
   getServerConfigStoreState: () => ({
-    featureFlags: { enableMcpApps: false },
     serverConfig: { deviceGatewayConfigured: environment.deviceGatewayConfigured },
   }),
 }));
@@ -291,8 +290,7 @@ describe('MCPService', () => {
         expect(superjson.deserialize(mockElectronIpc.mcp.callTool.mock.calls[0][0])).toEqual({
           args: { path: 'test.txt' },
           env: detail.mcpStdioConfig.env,
-          // MCP Apps off for this user: the desktop session doesn't announce them
-          mcpApps: false,
+          mcpApps: true,
           params: { command: 'node', args: ['mcp.js'], name: payload.identifier, type: 'stdio' },
           toolName: 'read_file',
         });
@@ -967,8 +965,7 @@ describe('MCPService', () => {
       await expect(mcpService.listLocalMcpTools(input)).resolves.toEqual(tools);
       expect(superjson.deserialize(mockElectronIpc.mcp.listTools.mock.calls[0][0])).toEqual({
         ...input,
-        // MCP Apps off for this user: listed on a session that doesn't announce them
-        mcpApps: false,
+        mcpApps: true,
       });
     });
   });
@@ -1010,7 +1007,7 @@ describe('MCPService', () => {
       const callArg = vi.mocked(mockElectronIpc.mcp.getStdioMcpServerManifest).mock.calls[0][0];
       expect(superjson.deserialize(callArg as any)).toEqual({
         ...stdioParams,
-        mcpApps: false,
+        mcpApps: true,
         metadata,
       });
     });
@@ -1045,7 +1042,7 @@ describe('MCPService', () => {
       const callArg = vi.mocked(mockElectronIpc.mcp.getStdioMcpServerManifest).mock.calls[0][0];
       expect(superjson.deserialize(callArg as any)).toEqual({
         ...stdioParams,
-        mcpApps: false,
+        mcpApps: true,
         metadata: undefined,
       });
     });
@@ -1078,7 +1075,7 @@ describe('MCPService', () => {
       const callArg = vi.mocked(mockElectronIpc.mcp.getStdioMcpServerManifest).mock.calls[0][0];
       expect(superjson.deserialize(callArg as any)).toEqual({
         ...stdioParams,
-        mcpApps: false,
+        mcpApps: true,
         metadata: undefined,
       });
     });

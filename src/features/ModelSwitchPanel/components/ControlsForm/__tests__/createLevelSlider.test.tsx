@@ -92,20 +92,5 @@ describe('createLevelSliderComponent', () => {
       expect(screen.getByText('Auto')).toBeInTheDocument();
       expect(screen.getByText('ON')).toBeInTheDocument();
     });
-
-    it('should apply custom style', () => {
-      const TestSlider = createLevelSliderComponent<TestLevel>({
-        configKey: 'reasoningEffort',
-        defaultValue: 'medium',
-        levels: TEST_LEVELS,
-        style: { minWidth: 300 },
-      });
-
-      const { container } = render(<TestSlider value="medium" />);
-
-      // The outer Flexbox should have the custom style merged
-      const flexbox = container.firstChild as HTMLElement;
-      expect(flexbox).toHaveStyle({ minWidth: '300px' });
-    });
   });
 });

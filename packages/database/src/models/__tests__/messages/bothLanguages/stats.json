@@ -1,0 +1,511 @@
+{
+  "cases": [
+    {
+      "name": "the data of a user",
+      "now": "2026-03-10T15:00:00.000Z",
+      "user": "ada",
+      "first": "2025-03-10",
+      "last": "2026-03-10",
+      "length": 366,
+      "models": [
+        {
+          "id": "old",
+          "count": 4
+        },
+        {
+          "id": "alpha",
+          "count": 2
+        },
+        {
+          "id": "beta",
+          "count": 2
+        },
+        {
+          "id": "zeta",
+          "count": 2
+        }
+      ],
+      "messages": {
+        "2026-03-10": {
+          "count": 1,
+          "level": 1
+        },
+        "2026-03-09": {
+          "count": 3,
+          "level": 1
+        },
+        "2026-03-08": {
+          "count": 1,
+          "level": 1
+        },
+        "2026-03-07": {
+          "count": 6,
+          "level": 2
+        },
+        "2026-03-06": {
+          "count": 16,
+          "level": 4
+        },
+        "2026-03-05": {
+          "count": 26,
+          "level": 4
+        },
+        "2026-03-04": {
+          "count": 2,
+          "level": 1
+        },
+        "2025-03-10": {
+          "count": 1,
+          "level": 1
+        }
+      },
+      "tokens": {
+        "2026-03-10": {
+          "count": 1000,
+          "level": 2
+        },
+        "2026-03-09": {
+          "count": 261,
+          "level": 1
+        },
+        "2025-03-10": {
+          "count": 5,
+          "level": 1
+        }
+      }
+    },
+    {
+      "name": "a workspace, without what its members keep to themselves",
+      "now": "2026-03-10T15:00:00.000Z",
+      "user": "ada",
+      "workspace": "team",
+      "first": "2025-03-10",
+      "last": "2026-03-10",
+      "length": 366,
+      "models": [
+        {
+          "id": "private-ada",
+          "count": 1
+        },
+        {
+          "id": "team",
+          "count": 1
+        }
+      ],
+      "messages": {
+        "2026-03-10": {
+          "count": 1,
+          "level": 1
+        },
+        "2026-03-08": {
+          "count": 1,
+          "level": 1
+        }
+      },
+      "tokens": {
+        "2026-03-10": {
+          "count": 10,
+          "level": 1
+        },
+        "2026-03-08": {
+          "count": 40,
+          "level": 4
+        }
+      }
+    },
+    {
+      "name": "the same workspace for another member",
+      "now": "2026-03-10T15:00:00.000Z",
+      "user": "bob",
+      "workspace": "team",
+      "first": "2025-03-10",
+      "last": "2026-03-10",
+      "length": 366,
+      "models": [
+        {
+          "id": "private-bob",
+          "count": 1
+        },
+        {
+          "id": "team",
+          "count": 1
+        }
+      ],
+      "messages": {
+        "2026-03-10": {
+          "count": 1,
+          "level": 1
+        },
+        "2026-03-09": {
+          "count": 1,
+          "level": 1
+        }
+      },
+      "tokens": {
+        "2026-03-10": {
+          "count": 10,
+          "level": 2
+        },
+        "2026-03-09": {
+          "count": 20,
+          "level": 4
+        }
+      }
+    },
+    {
+      "name": "a year that ends on February 29",
+      "now": "2024-02-29T08:00:00.000Z",
+      "user": "ada",
+      "first": "2023-02-28",
+      "last": "2024-02-29",
+      "length": 367,
+      "models": [
+        {
+          "id": "old",
+          "count": 4
+        },
+        {
+          "id": "alpha",
+          "count": 2
+        },
+        {
+          "id": "beta",
+          "count": 2
+        },
+        {
+          "id": "zeta",
+          "count": 2
+        }
+      ],
+      "messages": {
+        "2024-02-29": {
+          "count": 1,
+          "level": 1
+        },
+        "2023-02-28": {
+          "count": 1,
+          "level": 1
+        }
+      },
+      "tokens": {
+        "2024-02-29": {
+          "count": 40,
+          "level": 4
+        },
+        "2023-02-28": {
+          "count": 10,
+          "level": 1
+        }
+      }
+    },
+    {
+      "name": "nobody",
+      "now": "2026-03-10T15:00:00.000Z",
+      "user": "nobody",
+      "first": "2025-03-10",
+      "last": "2026-03-10",
+      "length": 366,
+      "models": [],
+      "messages": {},
+      "tokens": {}
+    }
+  ],
+  "rows": {
+    "users": [
+      {
+        "id": "ada"
+      },
+      {
+        "id": "bob"
+      }
+    ],
+    "workspaces": [
+      {
+        "id": "team",
+        "slug": "team",
+        "name": "Team",
+        "primary_owner_id": "ada"
+      }
+    ],
+    "topics": [
+      {
+        "id": "mine",
+        "user_id": "ada"
+      },
+      {
+        "id": "trashed",
+        "user_id": "ada",
+        "is_deleted": true,
+        "deleted_at": "2026-03-01T12:00:00Z"
+      },
+      {
+        "id": "visitor",
+        "user_id": "ada",
+        "sender_id": "bob"
+      },
+      {
+        "id": "team-open",
+        "user_id": "bob",
+        "workspace_id": "team",
+        "visibility": "public"
+      },
+      {
+        "id": "team-private-bob",
+        "user_id": "bob",
+        "workspace_id": "team",
+        "visibility": "private"
+      },
+      {
+        "id": "team-private-ada",
+        "user_id": "ada",
+        "workspace_id": "team",
+        "visibility": "private"
+      }
+    ],
+    "messages": [
+      {
+        "id": "a-topic",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2026-03-10T12:00:00Z",
+        "topic_id": "mine",
+        "model": "beta",
+        "usage": {
+          "totalTokens": 1000
+        }
+      },
+      {
+        "id": "a-loose",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2026-03-09T12:00:00Z",
+        "model": "alpha",
+        "metadata": {
+          "usage": {
+            "totalTokens": 260
+          }
+        }
+      },
+      {
+        "id": "a-both",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2026-03-09T12:00:00Z",
+        "model": "alpha",
+        "usage": {
+          "totalTokens": 1
+        },
+        "metadata": {
+          "usage": {
+            "totalTokens": 999999
+          }
+        }
+      },
+      {
+        "id": "a-question",
+        "user_id": "ada",
+        "role": "user",
+        "content": "x",
+        "created_at": "2026-03-09T12:00:00Z",
+        "usage": {
+          "totalTokens": 999999
+        }
+      },
+      {
+        "id": "a-copied",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2026-03-08T12:00:00Z",
+        "model": "copied",
+        "usage": {
+          "totalTokens": 999999
+        },
+        "metadata": {
+          "copied": true
+        }
+      },
+      {
+        "id": "a-trashed",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2026-03-08T12:00:00Z",
+        "model": "trashed",
+        "is_deleted": true,
+        "deleted_at": "2026-03-09T12:00:00Z",
+        "usage": {
+          "totalTokens": 999999
+        }
+      },
+      {
+        "id": "a-in-trashed-topic",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2026-03-08T12:00:00Z",
+        "topic_id": "trashed",
+        "model": "trashed",
+        "usage": {
+          "totalTokens": 999999
+        }
+      },
+      {
+        "id": "a-of-visitor",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2026-03-08T12:00:00Z",
+        "topic_id": "visitor",
+        "model": "visitor",
+        "usage": {
+          "totalTokens": 999999
+        }
+      },
+      {
+        "id": "a-six",
+        "user_id": "ada",
+        "role": "user",
+        "content": "x",
+        "created_at": "2026-03-07T12:00:00Z",
+        "repeat": 6
+      },
+      {
+        "id": "a-sixteen",
+        "user_id": "ada",
+        "role": "user",
+        "content": "x",
+        "created_at": "2026-03-06T12:00:00Z",
+        "repeat": 16
+      },
+      {
+        "id": "a-many",
+        "user_id": "ada",
+        "role": "user",
+        "content": "x",
+        "created_at": "2026-03-05T12:00:00Z",
+        "repeat": 26
+      },
+      {
+        "id": "a-tie",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2026-03-04T12:00:00Z",
+        "repeat": 2,
+        "model": "zeta",
+        "usage": {
+          "totalTokens": 0
+        }
+      },
+      {
+        "id": "a-tomorrow",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2026-03-11T12:00:00Z",
+        "model": "beta",
+        "usage": {
+          "totalTokens": 2000
+        }
+      },
+      {
+        "id": "a-first-day",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2025-03-10T00:00:00Z",
+        "model": "old",
+        "usage": {
+          "totalTokens": 5
+        }
+      },
+      {
+        "id": "a-before",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2025-03-09T23:59:59Z",
+        "model": "old",
+        "usage": {
+          "totalTokens": 7
+        }
+      },
+      {
+        "id": "a-leap",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2024-02-29T12:00:00Z",
+        "model": "old",
+        "usage": {
+          "totalTokens": 40
+        }
+      },
+      {
+        "id": "a-before-leap",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2023-02-28T12:00:00Z",
+        "model": "old",
+        "usage": {
+          "totalTokens": 10
+        }
+      },
+      {
+        "id": "b-loose",
+        "user_id": "bob",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2026-03-10T12:00:00Z",
+        "model": "bob",
+        "usage": {
+          "totalTokens": 3
+        }
+      },
+      {
+        "id": "t-open",
+        "user_id": "bob",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2026-03-10T12:00:00Z",
+        "workspace_id": "team",
+        "topic_id": "team-open",
+        "model": "team",
+        "usage": {
+          "totalTokens": 10
+        }
+      },
+      {
+        "id": "t-private-bob",
+        "user_id": "bob",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2026-03-09T12:00:00Z",
+        "workspace_id": "team",
+        "topic_id": "team-private-bob",
+        "model": "private-bob",
+        "usage": {
+          "totalTokens": 20
+        }
+      },
+      {
+        "id": "t-private-ada",
+        "user_id": "ada",
+        "role": "assistant",
+        "content": "x",
+        "created_at": "2026-03-08T12:00:00Z",
+        "workspace_id": "team",
+        "topic_id": "team-private-ada",
+        "model": "private-ada",
+        "usage": {
+          "totalTokens": 40
+        }
+      }
+    ]
+  }
+}

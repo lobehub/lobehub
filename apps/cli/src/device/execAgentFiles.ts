@@ -167,8 +167,18 @@ export const answerAgentFilesForExec = async (
  * Local side: whether to ask at all. Only when nobody watches stderr — an
  * agent's tool call captures it, a person at a terminal (even with stdout
  * redirected) would get pages of instructions they did not ask for.
+ * Explicitly suppressed via `--no-agent-files` or `LOBEHUB_DEVICE_AGENT_FILES=0`.
  */
-export const shouldRequestAgentFiles = (useTty: boolean) => !useTty && !process.stderr.isTTY;
+export const shouldRequestAgentFiles = (
+  useTty: boolean,
+  enabled?: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+) => {
+  if (enabled === false) return false;
+  const raw = env.LOBEHUB_DEVICE_AGENT_FILES?.trim().toLowerCase();
+  if (raw === '0' || raw === 'false' || raw === 'off') return false;
+  return !useTty && !process.stderr.isTTY;
+};
 
 /** How long a file shown once stays shown: later calls print a one-line reminder instead. */
 const SHOWN_TTL_MS = 30 * 60 * 1000;
@@ -284,17 +294,13 @@ export const renderAgentFiles = (
   if (skills.length > 0) {
     children.push(
       '\n',
-      x(
-        'skills',
-        { hint: 'to use one, read its SKILL.md on the device and follow it' },
-        [
-          ...skills.flatMap((skill) => [
-            '\n',
-            x('skill', { name: skill.name, path: skill.path }, skill.description),
-          ]),
+      x('skills', { hint: 'to use one, read its SKILL.md on the device and follow it' }, [
+        ...skills.flatMap((skill) => [
           '\n',
-        ],
-      ),
+          x('skill', { name: skill.name, path: skill.path }, skill.description),
+        ]),
+        '\n',
+      ]),
     );
   }
 

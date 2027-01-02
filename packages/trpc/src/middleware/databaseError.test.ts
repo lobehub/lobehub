@@ -6,12 +6,8 @@ import { createCallerFactory } from '@/libs/trpc/lambda';
 import { createContextInner } from '@/libs/trpc/lambda/context';
 
 import { trpc } from '../lambda/init';
-import {
-  createDatabaseErrorRef,
-  databaseError,
-  isDrizzleQueryError,
-  toDatabaseTRPCError,
-} from './databaseError';
+import { isDrizzleQueryError } from '../utils/databaseErrorLog';
+import { createDatabaseErrorRef, databaseError, toDatabaseTRPCError } from './databaseError';
 
 /**
  * The driver error both `postgres` and the Neon serverless driver throw.
@@ -230,6 +226,8 @@ describe('databaseError middleware', () => {
       // The statement itself is kept server-side under the same reference.
       expect(loggedLines).toContain(`[db-error] ${ref} original`);
       expect(loggedLines).toContain('Failed query:');
+      // The bound values are user content and never reach the log.
+      expect(loggedLines).not.toContain('a user message');
     } finally {
       logged.mockRestore();
     }

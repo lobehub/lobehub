@@ -62,6 +62,11 @@ export const SETTINGS_SECTION_SHAPES: Record<string, SettingsSectionsShape> = {
       },
     ],
   },
+  invoices: {
+    sections: [
+      { columns: 4, heading: ['subscription', 'billing.history'], rows: 3, variant: 'table' },
+    ],
+  },
   plans: {
     sections: [
       {
@@ -140,7 +145,7 @@ export const SETTINGS_SECTION_SHAPES: Record<string, SettingsSectionsShape> = {
  * the padded container, so these render as bare bodies under it.
  */
 export const WORKSPACE_SETTINGS_SECTION_SHAPES: Record<
-  'billing' | 'budget' | 'credits' | 'plans' | 'usage',
+  'billing' | 'budget' | 'credits' | 'invoices' | 'plans' | 'usage',
   SettingsSectionsShape
 > = {
   billing: {
@@ -167,6 +172,10 @@ export const WORKSPACE_SETTINGS_SECTION_SHAPES: Record<
       { desc: true, rows: 2, titleWidth: 96, variant: 'form' },
       { tabs: true, rows: 2, titleWidth: 96, variant: 'table' },
     ],
+  },
+  invoices: {
+    gap: 16,
+    sections: [{ rows: 3, tabs: true, titleWidth: 96, variant: 'table' }],
   },
   plans: {
     gap: 24,

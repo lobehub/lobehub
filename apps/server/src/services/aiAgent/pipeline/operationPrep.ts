@@ -1,6 +1,5 @@
 import type { AgentRuntimeContext } from '@lobechat/agent-runtime';
 import { extractActivatedToolIdsFromMessages } from '@lobechat/agent-runtime';
-import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
 import { CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
 import { isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { getShellSyntaxGuidance } from '@lobechat/builtin-tool-local-system';
@@ -44,6 +43,7 @@ import { FileService } from '@/server/services/file';
 import { resolveMessageFileUrls } from '@/server/services/message/resolveMessageFileUrls';
 import { redisService } from '@/server/services/redis';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
+import { timePart } from '@/server/utils/workTimings';
 
 import { applyEvalGateToToolSet } from '../evalGate';
 import { pruneRegeneratedBranch } from '../pruneRegeneratedBranch';
@@ -60,7 +60,7 @@ import {
   isWorkspaceCacheFresh,
   upsertWorkspaceScan,
 } from '../workspaceInitCache';
-import { buildArtboardCommentsPrompt } from './artboardContext';
+import { buildArtboardContextPrompt, canReachArtboardTool } from './artboardContext';
 import { deferUnusedSkillsTool, type DeferUnusedSkillsToolParams } from './deferUnusedSkillsTool';
 import { buildOperationSkillSet, collectSelectedSkillIds } from './operationSkillSet';
 import { persistSelectedContext } from './persistSelectedContext';
@@ -69,6 +69,7 @@ import type { RunAttachments } from './runAttachments';
 import type { ToolDiscoveryResult } from './toolDiscovery';
 import { buildViewedGoalOverview } from './viewedGoalContext';
 import { buildViewedTaskContextPrompt } from './viewedTaskContext';
+import { applyVisitorFenceContext, toVisitorDeviceSystemInfo } from './visitorFenceContext';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -112,15 +113,14 @@ export const createHistoryMessagesLoader = (
 
   let historyMessagesCache: any[] | undefined;
   // The run's own topic was resolved and authorized upstream (a share visitor
-  // run reaches here through `findVisitorTopicOrThrow`), and it executes under
-  // the CREATOR's identity — so an AUTHORIZED share run must opt out of
-  // `query()`'s creator-facing agent-share exclusion or the agent loses its
-  // history. A non-share run must NOT get this opt-out: `turnSetup`'s
-  // visitor-topic guard rejects a non-share run whose `appContext.topicId`
-  // resolves to a visitor topic, but this loader is cheap defense-in-depth in
-  // case that guard is ever bypassed or a future call site skips it — without
-  // it, a non-share run pointed at a leaked visitor topicId would still load
-  // the visitor's transcript into the owner's model context.
+  // run included), and it executes under the CREATOR's identity — so an
+  // AUTHORIZED share run must opt out of `query()`'s creator-facing agent-share
+  // exclusion or the agent loses its history. A non-share run must NOT get this
+  // opt-out: `turnSetup`'s visitor-topic guard rejects a non-share run whose
+  // `appContext.topicId` resolves to a visitor topic, but this loader is cheap
+  // defense-in-depth in case that guard is ever bypassed or a future call site
+  // skips it — without it, a non-share run pointed at a leaked visitor topicId
+  // would still load the visitor's transcript into the owner's model context.
   const allowShareVisitor = deps.isShareVisitorRun;
 
   return async () => {
@@ -633,7 +633,11 @@ export const prepareOperation = async (
     return task;
   };
 
-  const deviceSystemInfoPromise = started(fetchDeviceSystemInfoForTemplate(activeDeviceId));
+  const deviceSystemInfoPromise = started(
+    timePart('operation_prep device_system_info', () =>
+      fetchDeviceSystemInfoForTemplate(activeDeviceId),
+    ),
+  );
 
   // An eval attempt reads its persona from its own Memory entries (the case
   // fixture's), never the caller's. Checking the reference sits outside the
@@ -652,18 +656,18 @@ export const prepareOperation = async (
   const userPersonaPromise =
     globalMemoryEnabled && !input.evalMemory
       ? started(
-          (async () => {
+          timePart('operation_prep persona', async () => {
             try {
               return await new UserPersonaModel(deps.db, deps.userId).getLatestPersonaDocument();
             } catch (error) {
               log('execAgent: failed to fetch user persona: %O', error);
               return undefined;
             }
-          })(),
+          }),
         )
       : undefined;
 
-  const historyPromise = started(loadHistoryMessages());
+  const historyPromise = started(timePart('operation_prep history', loadHistoryMessages));
 
   const activeDocumentId = appContext?.scope !== 'page' ? appContext?.documentId : undefined;
   const activeDocumentRowPromise = activeDocumentId
@@ -685,22 +689,28 @@ export const prepareOperation = async (
   // Page-scoped context (the viewed task or goal) and the project the run is in.
   // Delegation rules name the task tool, so they follow its presence in the final set.
   const pageContextPromise = started(
-    Promise.all([
-      buildViewedTaskContextPrompt(deps, appContext, input.taskId),
-      buildViewedGoalOverview(deps, appContext),
-      appContext?.projectId
-        ? buildRunProjectContextPrompt(deps, appContext.projectId, resolvedAgentId, {
-            channelMessaging: !!toolsResult.enabledToolIds?.includes(ChannelIdentifier),
-            coordinationRules: !!toolsResult.enabledToolIds?.includes(TaskIdentifier),
-          })
-        : // A coordinator in a Channel outside its project still relays hand-offs there.
-          !isolatedVisitorUserId && toolsResult.enabledToolIds?.includes(ChannelIdentifier)
-          ? buildCoordinatorHandoffContext(deps, resolvedAgentId, shareGate)
+    timePart('operation_prep page_context', () =>
+      Promise.all([
+        buildViewedTaskContextPrompt(deps, appContext, input.taskId),
+        buildViewedGoalOverview(deps, appContext),
+        appContext?.projectId
+          ? buildRunProjectContextPrompt(deps, appContext.projectId, resolvedAgentId, {
+              channelMessaging: !!toolsResult.enabledToolIds?.includes(ChannelIdentifier),
+              coordinationRules: !!toolsResult.enabledToolIds?.includes(TaskIdentifier),
+            })
+          : // A coordinator in a Channel outside its project still relays hand-offs there.
+            !isolatedVisitorUserId && toolsResult.enabledToolIds?.includes(ChannelIdentifier)
+            ? buildCoordinatorHandoffContext(deps, resolvedAgentId, shareGate)
+            : undefined,
+        canReachArtboardTool({
+          enabledToolIds: toolsResult.enabledToolIds,
+          manifestMap: discovery.toolManifestMap,
+          visitor: !!isolatedVisitorUserId,
+        })
+          ? buildArtboardContextPrompt(deps, topicId)
           : undefined,
-      toolsResult.enabledToolIds?.includes(ArtboardIdentifier)
-        ? buildArtboardCommentsPrompt(deps, topicId)
-        : undefined,
-    ]),
+      ]),
+    ),
   );
 
   // On device runs, workspace init discovers home-directory skills. A bound directory
@@ -721,15 +731,22 @@ export const prepareOperation = async (
   const desktopConnectionForWorkspace = liveDeviceForWorkspace?.channels?.length
     ? liveDeviceForWorkspace.channels.find((c) => isDesktopChannel(c.channel))
     : liveDeviceForWorkspace && { connectedAt: liveDeviceForWorkspace.lastSeen };
-  const workspaceInitPromise = started(
-    resolveWorkspaceInit(deps, {
-      activeDeviceId: activeDeviceId ?? wakingDeviceId,
-      agencyConfig: agentConfig.agencyConfig ?? undefined,
-      desktopConnection: desktopConnectionForWorkspace,
-      deviceWaking: !activeDeviceId && !!wakingDeviceId,
-      selectedSkillIds: input.selectedSkillIds,
-      topicId,
-    }),
+  // A visitor behind a fence works in their own directory. The scan would read the owner's project
+  // and home skills, and its result would name them to the visitor's model.
+  const visitorFence = shareGate?.visitorFence;
+  const workspaceInitPromise = started<ResolvedWorkspaceInit>(
+    visitorFence
+      ? Promise.resolve({ workspace: { instructions: [], skills: [] } })
+      : timePart('operation_prep workspace', () =>
+          resolveWorkspaceInit(deps, {
+            activeDeviceId: activeDeviceId ?? wakingDeviceId,
+            agencyConfig: agentConfig.agencyConfig ?? undefined,
+            desktopConnection: desktopConnectionForWorkspace,
+            deviceWaking: !activeDeviceId && !!wakingDeviceId,
+            selectedSkillIds: input.selectedSkillIds,
+            topicId,
+          }),
+        ),
   );
 
   // Resolve learned expertise once so every step in this operation uses the exact same snapshot.
@@ -741,7 +758,7 @@ export const prepareOperation = async (
   const expertisePromise =
     !isolatedVisitorUserId && ctx.trigger !== RequestTrigger.Eval
       ? started(
-          (async () => {
+          timePart('operation_prep expertise', async () => {
             try {
               const expertiseModel = new ExpertiseModel(deps.db, deps.userId, deps.workspaceId);
               return await buildExpertiseContextSnapshot(expertiseModel, expertiseAgentId);
@@ -753,11 +770,15 @@ export const prepareOperation = async (
               );
               return undefined;
             }
-          })(),
+          }),
         )
       : undefined;
 
-  const deviceSystemInfo = await deviceSystemInfoPromise;
+  const reportedSystemInfo = await deviceSystemInfoPromise;
+  const deviceSystemInfo =
+    shareGate && visitorFence
+      ? toVisitorDeviceSystemInfo(reportedSystemInfo, shareGate)
+      : reportedSystemInfo;
 
   // 9.5. The agent-management context (available agents / providers / plugins)
   // is gathered per step by the shared context rules (`@lobechat/mecha`),
@@ -775,11 +796,13 @@ export const prepareOperation = async (
       const persona = input.evalMemory ? evalPersona : await userPersonaPromise;
 
       if (persona?.persona) {
+        const personaId = 'id' in persona ? persona.id : undefined;
         userMemory = {
           fetchedAt: Date.now(),
           memories: {
             contexts: [],
             persona: {
+              ...(personaId && { id: personaId }),
               narrative: persona.persona,
               tagline: persona.tagline,
             },
@@ -869,7 +892,10 @@ export const prepareOperation = async (
     sourceMap: discovery.toolSourceMap,
     tools,
   };
-  if (shareGate) applyShareGateToToolSet(toolSet, shareGate);
+  if (shareGate) {
+    applyShareGateToToolSet(toolSet, shareGate);
+    applyVisitorFenceContext(toolSet, shareGate);
+  }
   if (isolatedVisitorUserId) {
     // The dispatcher selected exactly one builtin. Strip every other API,
     // including APIs introduced after this policy was written, from both surfaces.
@@ -1011,22 +1037,24 @@ export const prepareOperation = async (
   // 18. Build OperationSkillSet via SkillEngine (see `buildOperationSkillSet`).
   const operationSkillSet = isolatedVisitorUserId
     ? undefined
-    : await buildOperationSkillSet(deps, {
-        activeDeviceId,
-        agentConfig,
-        agentPlugins,
-        autoSkillIds: ctx.autoSkillIds,
-        cloudSandboxAvailable: !!toolsResult.enabledToolIds?.includes(CloudSandboxIdentifier),
-        implicitBuiltinSkillIds: discovery.implicitBuiltinSkillIds,
-        disabledPluginIds,
-        executionPlan,
-        prompt,
-        resolvedAgentId,
-        selectedSkillIds: collectSelectedSkillIds(historyMessages, input.selectedSkillIds),
-        shareGate,
-        taskId: input.taskId,
-        workspaceInit,
-      });
+    : await timePart('operation_prep skill_set', () =>
+        buildOperationSkillSet(deps, {
+          activeDeviceId,
+          agentConfig,
+          agentPlugins,
+          autoSkillIds: ctx.autoSkillIds,
+          cloudSandboxAvailable: !!toolsResult.enabledToolIds?.includes(CloudSandboxIdentifier),
+          implicitBuiltinSkillIds: discovery.implicitBuiltinSkillIds,
+          disabledPluginIds,
+          executionPlan,
+          prompt,
+          resolvedAgentId,
+          selectedSkillIds: collectSelectedSkillIds(historyMessages, input.selectedSkillIds),
+          shareGate,
+          taskId: input.taskId,
+          workspaceInit,
+        }),
+      );
 
   await persistSelectedContext({
     message: !runFromHistory ? userMessage : undefined,

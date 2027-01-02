@@ -196,6 +196,44 @@ describe('execRelay end-to-end (client <-> relay <-> device)', () => {
     }
   });
 
+  it('terminates a long-running remote command on timeout and exits with code 124', async () => {
+    const relay = await startMockExecRelay();
+    const stderrChunks: string[] = [];
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(((
+      chunk: string | Uint8Array,
+    ) => {
+      stderrChunks.push(Buffer.from(chunk).toString('utf8'));
+      return true;
+    }) as never);
+    try {
+      let served: Promise<void> | undefined;
+      relay.setOnOpen((msg) => {
+        served = handleExecSessionOpen(relay.url, msg, { error: () => {}, info: () => {} });
+      });
+
+      const started = Date.now();
+      const code = await runRemoteDeviceExec({
+        agentFiles: false,
+        argv: [process.execPath, '-e', 'setInterval(() => {}, 1000)'],
+        deviceId: 'test-dev',
+        gatewayUrl: relay.url,
+        timeoutMs: 150,
+        token: 'fake-jwt',
+        tty: false,
+      });
+
+      expect(code).toBe(124);
+      expect(Date.now() - started).toBeLessThan(5000);
+      const stderr = stderrChunks.join('');
+      expect(stderr).toContain('timed out after');
+      expect(stderr).toContain('--timeout');
+      await expect(served).resolves.toBeUndefined();
+    } finally {
+      stderrSpy.mockRestore();
+      await relay.close();
+    }
+  });
+
   it('attaches a proxy agent to exec relay WebSocket options when HTTPS_PROXY is set and omits it when unset', () => {
     const withProxy = buildExecRelayWebSocketOptions(
       'wss://device-gateway.lobehub.com/ws/exec/sess-1?role=client',

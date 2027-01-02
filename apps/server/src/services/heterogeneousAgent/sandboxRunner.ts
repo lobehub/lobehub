@@ -4,11 +4,16 @@
 // repo source tree into every serverless function (250 MB limit blowout).
 import { isPersistentSandboxMode } from '@lobechat/builtin-tool-cloud-sandbox';
 import {
+  CODEX_HOSTED_LOGIN_ENV,
+  serializeCodexHostedLogin,
+} from '@lobechat/heterogeneous-agents/codexHostedLogin';
+import {
   buildClaudeCodeEntrypointEnv,
   buildHeteroExecStdinPayload,
   type HeteroExecImageRef,
+  sanitizeDeviceAgentEnv,
 } from '@lobechat/heterogeneous-agents/protocol';
-import type { HeteroPermissionMode } from '@lobechat/types';
+import type { AgentRunChatGPTTokensSecret, HeteroPermissionMode } from '@lobechat/types';
 import debug from 'debug';
 
 import { appEnv } from '@/envs/app';
@@ -16,11 +21,15 @@ import type { MarketService } from '@/server/services/market';
 import { createSandboxService } from '@/server/services/sandbox';
 import type { SandboxSessionConfig } from '@/server/services/sandbox/session';
 
+import { HeteroSandboxSpawnError } from './sandboxSpawnError';
+
 const log = debug('lobe-server:hetero-sandbox-runner');
 
 const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
 
 export interface SandboxRunParams {
+  /** Sanitized agent-configured env vars injected into the sandbox execution environment. */
+  agentEnv?: Record<string, string>;
   agentType: 'claude-code' | 'codex';
   /** Resolved `lh hetero exec` wrapper args. */
   args?: string[];
@@ -29,6 +38,8 @@ export interface SandboxRunParams {
    * to re-read topic.metadata.runningOperation on every cold Lambda start. */
   assistantMessageId: string;
   claudeCodeEntrypoint?: string;
+  /** The ChatGPT login Codex signs in with: the image has none of its own. */
+  codexLogin?: AgentRunChatGPTTokensSecret;
   cwd?: string;
   /** GitHub OAuth token for cloning private repos. */
   githubToken?: string;
@@ -162,6 +173,7 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
     agentType,
     args: extraArgs,
     assistantMessageId,
+    codexLogin,
     githubToken,
     jwt,
     marketService,
@@ -212,6 +224,8 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
     args.push('--resume', resumeSessionId);
   }
   if (cwd) args.push('--cwd', cwd);
+  // Only the app-server runtime takes a login that is handed to it.
+  if (codexLogin) args.push('--codex-app-server');
   args.push(...(extraArgs ?? []));
 
   // Encode the prompt as base64 to avoid all shell quoting issues.
@@ -235,7 +249,11 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
   // (e.g. a cloudflare tunnel). APP_URL is NOT used here because it's tied to
   // auth callbacks and must stay as localhost in dev.
   const serverUrl = process.env.LOBEHUB_HETERO_SERVER_URL ?? appEnv.APP_URL;
+  const sanitizedAgentEnv = sanitizeDeviceAgentEnv(params.agentEnv);
   const envVars = [
+    ...(sanitizedAgentEnv
+      ? Object.entries(sanitizedAgentEnv).map(([key, value]) => `${key}=${shellQuote(value)}`)
+      : []),
     `LOBEHUB_JWT=${shellQuote(jwt)}`,
     `LOBEHUB_SERVER=${shellQuote(serverUrl)}`,
     `LOBEHUB_ASSISTANT_MESSAGE_ID=${shellQuote(assistantMessageId)}`,
@@ -248,9 +266,23 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
           ([key, value]) => `${key}=${shellQuote(value)}`,
         )
       : []),
+    ...(codexLogin
+      ? [
+          `${CODEX_HOSTED_LOGIN_ENV}=${shellQuote(
+            serializeCodexHostedLogin({
+              accessToken: codexLogin.token,
+              chatgptAccountId: codexLogin.accountId,
+              ...(codexLogin.planType && { chatgptPlanType: codexLogin.planType }),
+            }),
+          )}`,
+        ]
+      : []),
   ].join(' ');
   const shellArgs = args.map(shellQuote).join(' ');
-  const mainCommand = `echo ${shellQuote(base64Payload)} | base64 -d | ${envVars} ${shellArgs}`;
+  // The sandbox server passes the whole command in SANDBOX_CMD. `lh` takes the login out of its
+  // own env, so without this Codex would still find it there, and print it with a plain `env`.
+  const launcher = codexLogin ? 'env -u SANDBOX_CMD ' : '';
+  const mainCommand = `echo ${shellQuote(base64Payload)} | base64 -d | ${launcher}${envVars} ${shellArgs}`;
   // Creds first (writes ~/.creds/env + authenticates gh CLI), then repo clone.
   const credsScript = buildCredsSetupScript(githubToken);
   const repoScript = buildRepoSetupScript(repos ?? [], githubToken);
@@ -283,7 +315,5 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
     timeout: 600_000,
   });
 
-  if (!result.success) {
-    throw new Error(result.error?.message || 'Failed to spawn heterogeneous sandbox');
-  }
+  if (!result.success) throw new HeteroSandboxSpawnError(result.error);
 }

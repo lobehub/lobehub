@@ -2,16 +2,30 @@
 
 import { type UIChatMessage } from '@lobechat/types';
 import { Divider, Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { Fragment, memo } from 'react';
 
-import { CONVERSATION_MIN_WIDTH } from '@/const/layoutTokens';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 
+import { SCROLL_COLUMN_ATTRIBUTE } from './columnScroll';
 import CouncilMember from './CouncilMember';
 import ScrollShadowWithButton from './ScrollShadowWithButton';
+
+/**
+ * Half of the visible width, so that two members fit side by side: 66px are the
+ * padding and the divider. Below 320px a column takes the width of a phone and
+ * lets the next one peek in.
+ */
+const styles = stylex.create({
+  column: {
+    position: 'relative',
+    flexShrink: 0,
+    width: 'clamp(min(320px, 100cqw - 72px), (100cqw - 66px) / 2, 480px)',
+  },
+});
 
 export type DisplayMode = 'horizontal' | 'tab';
 
@@ -50,29 +64,17 @@ const CouncilList = memo<CouncilListProps>(({ members, displayMode, activeTab })
           </WideScreenContainer>
         );
       }
-      const MIN_WIDTH = CONVERSATION_MIN_WIDTH / 2;
       return (
-        <ScrollShadowWithButton justify={wideScreen ? 'flex-start' : 'center'}>
-          <Flexbox
-            horizontal
-            justify={wideScreen ? 'flex-start' : 'center'}
-            paddingInline={16}
-            style={{
-              minWidth: MIN_WIDTH * members.length + 32 + 32 * (members.length - 1),
-            }}
-          >
+        <ScrollShadowWithButton>
+          <Flexbox horizontal justify={wideScreen ? 'flex-start' : 'center'} paddingInline={16}>
             {members?.map((member, idx) => {
               if (!member) return null;
               return (
                 <Fragment key={member.id}>
                   <Flexbox
+                    className={stylex.props(styles.column).className}
                     gap={12}
-                    key={member.id}
-                    width={`min(${MIN_WIDTH}px, 100%)`}
-                    style={{
-                      minWidth: MIN_WIDTH,
-                      position: 'relative',
-                    }}
+                    {...{ [SCROLL_COLUMN_ATTRIBUTE]: '' }}
                   >
                     <CouncilMember index={idx} item={member} />
                   </Flexbox>

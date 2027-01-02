@@ -163,6 +163,7 @@ describe('config redaction', () => {
       params: { temperature: 0.8 },
       plugins: ['private-tool'],
       provider: 'shared-provider',
+      steerCapability: 'runtime',
       systemRole: 'private prompt',
       title: 'Public title',
     });
@@ -185,6 +186,7 @@ describe('config redaction', () => {
       name: 'Alice',
       openingMessage: 'Hello',
       provider: 'shared-provider',
+      steerCapability: 'runtime',
       title: 'Public title',
     });
   });

@@ -1,9 +1,9 @@
-import { createLambdaClient } from '../api/client';
+import type { createLambdaClient } from '../api/client';
 import { log } from '../utils/logger';
-import { uploadLocalFile } from '../utils/uploadLocalFile';
 import { checkPlatformCapability } from './checkPlatformCapability';
 import { getAgentProfile } from './getAgentProfile';
 import { cancelHeteroTask, runHeteroTask } from './heteroTask';
+import { createImageUploader } from './imageUploader';
 import { executeToolCallInWorker, shouldRunInWorker } from './isolatedWorker';
 import { runLocalSystemTool } from './localSystemRuntime';
 import { scanHeterogeneousAgents } from './scanHeterogeneousAgents';
@@ -57,7 +57,7 @@ export async function executeToolCall(
     // the formatted prompt text and `state` carries the structured payload for
     // client renders — matching the desktop gateway path (PR #15114).
     const localResult = await runLocalSystemTool(apiName, finalArgs, {
-      uploadImage: auth && ((filePath) => uploadLocalFile(createLambdaClient(auth), filePath)),
+      uploadImage: createImageUploader(auth),
     });
     if (localResult) {
       const { error } = localResult;

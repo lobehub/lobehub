@@ -16,6 +16,7 @@ const resourcePermissionMock = vi.hoisted(() => ({
   workspaceId: undefined as string | undefined,
 }));
 const wsNavigateMock = vi.hoisted(() => vi.fn());
+const surfaceMock = vi.hoisted(() => ({ mobile: false }));
 const favoriteMenuItemMock = vi.hoisted(() => vi.fn(() => null));
 const pageEditorState = vi.hoisted(() => ({ title: undefined as string | undefined }));
 const documentStoreMock = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
@@ -79,6 +80,7 @@ vi.mock('@/features/Favorites', () => ({
   useCurrentFavoritePath: () => '/favorite-path',
   useFavoriteMenuItem: favoriteMenuItemMock,
 }));
+vi.mock('@/utils/mobileSurface', () => ({ isMobileSurface: () => surfaceMock.mobile }));
 vi.mock('@/features/VisibilityConfirmContent', () => ({
   default: () => null,
 }));
@@ -126,6 +128,9 @@ vi.mock('@/store/user', () => ({
 }));
 
 vi.mock('@/store/user/selectors', () => ({
+  settingsSelectors: {
+    getHotkeyById: () => () => 'mod+f',
+  },
   userProfileSelectors: {
     userId: () => undefined,
   },
@@ -268,6 +273,20 @@ describe('PageEditor header menu', () => {
     expect(getMenuItem(items, 'export')).not.toMatchObject({ disabled: true });
   });
 
+  // A phone mounts no side panel, so the default action would open nothing.
+  it('offers version history on a phone only when the surface can show it', () => {
+    surfaceMock.mobile = true;
+    try {
+      const { result: page } = renderHook(() => useMenu());
+      expect(getMenuItem(page.current.menuItems, 'version-history')).toBeUndefined();
+
+      const { result: modal } = renderHook(() => useMenu({ onOpenHistory: vi.fn() }));
+      expect(getMenuItem(modal.current.menuItems, 'version-history')).toBeDefined();
+    } finally {
+      surfaceMock.mobile = false;
+    }
+  });
+
   it('uses surface-specific actions when provided', async () => {
     const onCopyLink = vi.fn();
     const onDeleted = vi.fn();
@@ -286,5 +305,27 @@ describe('PageEditor header menu', () => {
     expect(onOpenHistory).toHaveBeenCalledOnce();
     expect(menuActionMocks.togglePageAgentPanel).not.toHaveBeenCalled();
     expect(menuActionMocks.handleDelete).toHaveBeenCalledWith(expect.any(Function), onDeleted);
+  });
+
+  it('shows the find entry when find is available and keeps it enabled for viewers', () => {
+    const onOpenFind = vi.fn();
+    permissionMock.create_content = false;
+    permissionMock.edit_own_content = false;
+
+    const { result: withFind } = renderHook(() => useMenu({ onOpenFind }));
+    const findItem = getMenuItem(withFind.current.menuItems, 'find');
+    expect(findItem).toMatchObject({ label: 'pageEditor.menu.find' });
+    expect(findItem).not.toMatchObject({ disabled: true });
+    (findItem as { onClick: () => void }).onClick();
+    expect(onOpenFind).toHaveBeenCalledOnce();
+
+    const { result: withoutFind } = renderHook(() => useMenu());
+    expect(getMenuItem(withoutFind.current.menuItems, 'find')).toBeUndefined();
+
+    documentStoreMock.state = {
+      documentDetailMap: { 'doc-1': { document: { fileType: 'custom/html', id: 'doc-1' } } },
+    };
+    const { result: htmlPage } = renderHook(() => useMenu({ onOpenFind }));
+    expect(getMenuItem(htmlPage.current.menuItems, 'find')).toBeUndefined();
   });
 });

@@ -31,13 +31,13 @@ export const SearchUserMemoryInspector = memo<
     <InspectorRow
       active={active}
       subject={query}
-      title={t('builtins.lobe-user-memory.apiName.searchUserMemory')}
+      title={t('builtins.builtin-user-memory.apiName.searchUserMemory')}
       meta={
         !active &&
         pluginState &&
         (resultCount > 0
           ? t('builtins.inspector.results', { count: resultCount })
-          : t('builtins.lobe-user-memory.inspector.noResults'))
+          : t('builtins.builtin-user-memory.inspector.noResults'))
       }
     />
   );

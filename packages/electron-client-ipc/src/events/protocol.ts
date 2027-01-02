@@ -13,8 +13,8 @@ export interface ProtocolBroadcastEvents {
     marketId?: string;
     /** Plugin ID */
     pluginId: string;
-    /** MCP Schema object */
-    schema: McpInstallSchema;
+    /** MCP Schema object; the official market sends none */
+    schema?: McpInstallSchema;
   }) => void;
 
   /**

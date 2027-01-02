@@ -3,7 +3,7 @@ import {
   ImageGenerationApiName,
   ImageGenerationIdentifier,
 } from '@lobechat/builtin-tool-image-generation';
-import type { ChatToolPayloadWithResult } from '@lobechat/types';
+import { type ChatToolPayloadWithResult, normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 import { getMcpAppFromState } from '@/libs/mcp/mcpApp';
 
@@ -60,7 +60,9 @@ const isA2uiCardTool = (tool: ChatToolPayloadWithResult): boolean =>
   !!(tool.result?.state as { surface?: unknown } | undefined)?.surface;
 
 const isRegisteredViewTool = (tool: ChatToolPayloadWithResult): boolean =>
-  !!viewApis.get(tool.identifier)?.has(tool.apiName) && !!tool.result && !tool.result.error;
+  !!viewApis.get(normalizeBuiltinToolIdentifier(tool.identifier))?.has(tool.apiName) &&
+  !!tool.result &&
+  !tool.result.error;
 
 export const isViewTool = (tool: ChatToolPayloadWithResult): boolean =>
   isA2uiCardTool(tool) || isRegisteredViewTool(tool);
@@ -95,8 +97,6 @@ export const isImageReadTool = (tool: ChatToolPayloadWithResult): boolean =>
   !isImageOutputTool(tool) && hasUploadedImages(tool.result?.state);
 
 export interface BreakoutToolOptions {
-  /** Runtime flag `mcp_apps`: MCP App views break out of collapsed runs too. */
-  enableMcpApps?: boolean;
   /**
    * User setting `showImageReadPreview`. Off folds image reads into the run;
    * produced images and MCP App views still break out.
@@ -105,14 +105,12 @@ export interface BreakoutToolOptions {
   showImageReads?: boolean;
 }
 
-/** Picks the breakout predicate for the current flags and user setting. */
+/** Picks the breakout predicate for the user setting. */
 export const getBreakoutPredicate = ({
-  enableMcpApps,
   showImageReads = true,
 }: BreakoutToolOptions): ((tool: ChatToolPayloadWithResult) => boolean) => {
   const isImageBreakout = showImageReads ? isImageBearingTool : isImageOutputTool;
-  const isOutputBreakout = (tool: ChatToolPayloadWithResult) =>
-    isImageBreakout(tool) || isProposedPlanTool(tool) || isViewTool(tool);
 
-  return enableMcpApps ? (tool) => isOutputBreakout(tool) || isMcpAppTool(tool) : isOutputBreakout;
+  return (tool) =>
+    isImageBreakout(tool) || isMcpAppTool(tool) || isProposedPlanTool(tool) || isViewTool(tool);
 };

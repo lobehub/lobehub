@@ -41,7 +41,7 @@ import { memo, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
-import Loading from '@/components/Loading/BrandTextLoading';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import { ICON_SIZE } from '@/const/iconSize';
 import type { VerifyEvidenceWithUrl } from '@/services/verify';
 import { sx } from '@/styles/sx';
@@ -1024,7 +1024,14 @@ const ReportViewer = memo<ReportViewerProps>(({ runId: explicitRunId }) => {
       />
     );
   }
-  if (isLoading) return <Loading debugId="verify-report-viewer" />;
+  if (isLoading)
+    return (
+      <div {...stylex.props(styles.scroll)}>
+        <div {...stylex.props(styles.page)}>
+          <ArticleSketch style={{ padding: 0 }} />
+        </div>
+      </div>
+    );
   if (error && data === undefined) {
     return (
       <ReportPageState

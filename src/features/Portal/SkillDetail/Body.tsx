@@ -1,25 +1,32 @@
 'use client';
 
-import { Button, Center, Empty } from '@lobehub/ui';
+import { Button, Center, Empty, Flexbox } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import { FileWarningIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import Loading from '@/components/Loading/CircleLoading';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import AgentOwnedSkillDetailContent from '@/features/AgentOwnedSkillModal/DetailContent';
+import { LibrarySkillBody } from '@/features/SkillCenter/SkillBody';
 
 import { usePortalSkill } from './context';
 
 const Body = () => {
   const { t } = useTranslation(['chat', 'common']);
-  const { agentId, failure, retry, skillId, viewStore } = usePortalSkill();
+  const { agentId, failure, inLibrary, retry, skillId } = usePortalSkill();
 
-  if (agentId)
+  if (agentId || inLibrary)
     return (
-      <AgentOwnedSkillDetailContent agentId={agentId} skillId={skillId} viewStore={viewStore} />
+      <Flexbox flex={1} style={{ minHeight: 0, overflowY: 'auto' }}>
+        {agentId ? (
+          <AgentOwnedSkillDetailContent agentId={agentId} skillId={skillId} />
+        ) : (
+          <LibrarySkillBody id={skillId} />
+        )}
+      </Flexbox>
     );
 
-  if (!failure) return <Loading />;
+  if (!failure) return <ArticleSketch />;
 
   if (failure === 'notFound')
     return (

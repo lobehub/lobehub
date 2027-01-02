@@ -2,6 +2,7 @@
 
 import type { TaskExecutionConfig } from '@lobechat/types';
 import { readTaskExecutionConfig } from '@lobechat/types';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useCallback, useMemo } from 'react';
 
 import { usePermission } from '@/hooks/usePermission';
@@ -57,7 +58,7 @@ const TaskExecutionConfig = memo(() => {
     <TaskExecutionControls
       assigneeAgentId={assigneeAgentId}
       canPinPrivateDevices={!!userId && createdByUserId === userId}
-      chipClassName={styles.propertyItem}
+      chipClassName={stylex.props(styles.propertyItem).className}
       disabled={!canEditTask}
       key={taskId}
       value={execution}

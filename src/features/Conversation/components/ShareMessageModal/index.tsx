@@ -4,7 +4,7 @@ import { t } from 'i18next';
 import { lazy, Suspense } from 'react';
 
 import SafeBoundary from '@/components/ErrorBoundary';
-import ContentLoading from '@/components/Loading/ContentLoading';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import { isChunkLoadError, notifyChunkError } from '@/utils/chunkError';
 
 import type { createStore } from '../../store';
@@ -26,7 +26,7 @@ export const openShareMessageModal = (
   createModal({
     content: (
       <SafeBoundary variant="alert" onError={handleContentError}>
-        <Suspense fallback={<ContentLoading />}>
+        <Suspense fallback={<ArticleSketch style={{ height: 'min(70vh, 720px)' }} />}>
           <ShareMessageModal createConversationStore={createConversationStore} message={message} />
         </Suspense>
       </SafeBoundary>

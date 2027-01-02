@@ -3,13 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { refreshMcpAppDiscovery } from './discovery';
 import { initialState, useMcpAppStore } from './store';
 
-const gate = vi.hoisted(() => ({ enabled: true }));
-vi.mock('@/store/serverConfig', () => ({
-  getServerConfigStoreState: () => ({}),
-  serverConfigSelectors: { enableMcpApps: () => gate.enabled },
-}));
 beforeEach(() => {
-  gate.enabled = true;
   useMcpAppStore.setState(initialState);
 });
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -44,12 +38,5 @@ describe('MCP compatibility discovery queue', () => {
     refreshMcpAppDiscovery('old-user', queued);
     await flush();
     expect(queued).toHaveBeenCalledOnce();
-  });
-  it('does not schedule or mark discovery while disabled', () => {
-    gate.enabled = false;
-    const run = vi.fn();
-    refreshMcpAppDiscovery('a', run);
-    expect(run).not.toHaveBeenCalled();
-    expect(useMcpAppStore.getState().discoveryAttempts).toEqual({});
   });
 });

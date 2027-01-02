@@ -57,6 +57,12 @@ export interface DeviceStatusResult {
 /** Result envelope returned by a tunneled device tool call. */
 export interface DeviceToolCallResult {
   content: string;
+  /**
+   * Wall time the tool took on the device, by the device's own clock (its
+   * `executionTimeMs`). Absent when the device is too old to report it or the
+   * call never reached one.
+   */
+  deviceExecutionTime?: number;
   error?: string;
   /** Structured availability context for callers that can choose whether to retry. */
   errorData?: DeviceUnavailableErrorData;
@@ -79,6 +85,12 @@ export interface DeviceMessageApiResult {
  * @param T Successful RPC payload type.
  */
 export interface DeviceRpcResult<T = unknown> {
+  /**
+   * The connection that answered. Pass its `connectionId` to a later call that
+   * only the same client can serve. Absent when the call never reached a client
+   * or the gateway predates the field.
+   */
+  client?: { channel?: string; connectionId: string };
   data?: T;
   error?: string;
   /** Structured availability context for callers that can choose whether to retry. */
@@ -101,6 +113,12 @@ export type GatewayDispatchTarget =
   | { kind: 'rpc'; method: string };
 
 export interface GatewayHttpClientOptions {
+  /**
+   * Sends the calls that have a deadline, `fetch` by default. The `fetch` of Node gives up on a
+   * connection after 300s of silence, which is shorter than a device may take for a call, so a
+   * server passes one that waits for the deadline.
+   */
+  fetch?: typeof fetch;
   gatewayUrl: string;
   /**
    * Extra headers for every request, e.g. one a proxy in front of the gateway looks for.
@@ -118,12 +136,14 @@ export interface GatewayHttpClientOptions {
 }
 
 export class GatewayHttpClient {
+  private fetchWithDeadline?: typeof fetch;
   private gatewayUrl: string;
   private headers: Record<string, string>;
   private resolveClientKinds?: GatewayHttpClientOptions['resolveClientKinds'];
   private serviceToken: string;
 
   constructor(options: GatewayHttpClientOptions) {
+    this.fetchWithDeadline = options.fetch;
     this.gatewayUrl = options.gatewayUrl;
     // Header names are case-insensitive: `fetch` would join a second spelling with ours.
     this.headers = Object.fromEntries(
@@ -306,6 +326,9 @@ export class GatewayHttpClient {
       // against a device with no browser handler and reading nothing back each
       // time. Every other failure path here puts the failure text in `content`.
       content: deviceContent || (typeof data.error === 'string' ? data.error : ''),
+      ...(typeof data.executionTimeMs === 'number' && {
+        deviceExecutionTime: data.executionTimeMs,
+      }),
       error: data.error,
       state: data.state,
       success: data.success ?? true,
@@ -448,11 +471,17 @@ export class GatewayHttpClient {
    * `clientKinds`, when given, replaces the per-method answer of
    * `resolveClientKinds` — e.g. to keep a terminal session's calls on the
    * client that created it.
+   *
+   * `connectionId`, taken from an earlier result's `client`, sends the call to
+   * that connection only, for state one client holds in memory. When it is not
+   * connected the gateway answers `CONNECTION_OFFLINE` instead of trying another
+   * client of the device; a gateway that predates the field ignores it.
    */
   async invokeRpc<T = unknown>(
     params: {
       channel?: string;
       clientKinds?: DeviceClient[];
+      connectionId?: string;
       deviceId?: string;
       timeout?: number;
       userId: string;
@@ -471,6 +500,7 @@ export class GatewayHttpClient {
         clientKinds: params.clientKinds?.length
           ? params.clientKinds
           : this.clientKindsFor({ kind: 'rpc', method: rpc.method }),
+        connectionId: params.connectionId,
         deviceId: params.deviceId,
         method: rpc.method,
         params: rpc.params,
@@ -492,7 +522,12 @@ export class GatewayHttpClient {
     }
 
     const data = await res.json();
-    return { data: data.data, error: data.error, success: data.success ?? false };
+    return {
+      ...(typeof data.client?.connectionId === 'string' && { client: data.client }),
+      data: data.data,
+      error: data.error,
+      success: data.success ?? false,
+    };
   }
 
   /**
@@ -543,6 +578,20 @@ export class GatewayHttpClient {
     if (!res.ok) throw new Error(`device metrics read failed: HTTP ${res.status}`);
     const data = (await res.json()) as { samples?: DeviceMetricSample[] };
     return data.samples ?? [];
+  }
+
+  /**
+   * End what a stream grant allows at once: the gateway closes its running
+   * session and refuses the tickets already signed for it. `userId` is the
+   * device's owner.
+   */
+  async revokeStreamGrant(userId: string, grantId: string): Promise<void> {
+    const res = await this.post(
+      '/api/device/stream/revoke',
+      { grantId, userId },
+      { timeout: DEVICE_QUERY_TIMEOUT_MS },
+    );
+    if (!res.ok) throw new Error(`Device gateway stream revoke responded ${res.status}`);
   }
 
   // ─── Tunnel registry (gateway admin API) ───
@@ -614,7 +663,8 @@ export class GatewayHttpClient {
   }
 
   private post(path: string, body: unknown, options?: { timeout?: number }): Promise<Response> {
-    return fetch(`${this.gatewayUrl}${path}`, {
+    const send = (options?.timeout && this.fetchWithDeadline) || fetch;
+    return send(`${this.gatewayUrl}${path}`, {
       body: JSON.stringify(body),
       headers: {
         ...this.headers,

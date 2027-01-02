@@ -15,6 +15,7 @@ import { createAnthropicGenerateObject } from '../../core/protocols/anthropicMes
 import type { CreateRouterRuntimeOptions } from '../../core/RouterRuntime';
 import { createRouterRuntime } from '../../core/RouterRuntime';
 import type { ChatStreamPayload, GenerateObjectOptions, GenerateObjectPayload } from '../../types';
+import { rewriteBaseURLPath, stripBaseURLPath } from '../../utils/baseURL';
 import { getModelPropertyWithFallback } from '../../utils/getFallbackModelProperty';
 import { imageUrlToBase64 } from '../../utils/imageToBase64';
 import { MODEL_LIST_CONFIGS, processModelList } from '../../utils/modelParse';
@@ -51,14 +52,16 @@ const isEmptyContent = (content: any) =>
 const hasValidReasoning = (reasoning: any) => reasoning?.content && !reasoning?.signature;
 
 const normalizeMoonshotAnthropicBaseURL = (baseURL?: string | null) =>
-  baseURL?.replace(MOONSHOT_ANTHROPIC_MESSAGES_PATH_PATTERN, '');
+  baseURL ? stripBaseURLPath(baseURL, MOONSHOT_ANTHROPIC_MESSAGES_PATH_PATTERN) : undefined;
 
 const normalizeMoonshotOpenAIModelBaseURL = (baseURL?: string | null) => {
   if (!baseURL) return DEFAULT_MOONSHOT_BASE_URL;
 
-  return baseURL
-    .replace(MOONSHOT_ANTHROPIC_MODEL_BASE_URL_PATTERN, '/v1')
-    .replace(MOONSHOT_ANTHROPIC_MESSAGES_PATH_PATTERN, '/v1');
+  return rewriteBaseURLPath(baseURL, (path) =>
+    path
+      .replace(MOONSHOT_ANTHROPIC_MODEL_BASE_URL_PATTERN, '/v1')
+      .replace(MOONSHOT_ANTHROPIC_MESSAGES_PATH_PATTERN, '/v1'),
+  );
 };
 
 /**

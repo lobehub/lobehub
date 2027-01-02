@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../../core/getTestDB';
 import {
   chatGroups,
+  files,
   messageGroups,
   messages,
+  messagesFiles,
   sessions,
   threads,
   topics,
@@ -34,6 +36,44 @@ beforeEach(async () => {
 afterEach(cleanup);
 
 describe('MessageModel.queryTopicTranscript', () => {
+  it('exports visible attachment references only when explicitly requested', async () => {
+    const topicId = 'topic-export-files';
+    const messageId = 'message-export-files';
+    await serverDB.insert(topics).values({ id: topicId, title: 'Export files', userId });
+    await serverDB
+      .insert(messages)
+      .values({ content: 'attached', id: messageId, role: 'user', topicId, userId });
+    const file = { fileType: 'text/plain', id: 'visible', name: 'notes.txt', size: 45 };
+    await serverDB.insert(files).values([
+      { ...file, url: 'storage/private-key', userId },
+      { ...file, id: 'hidden', name: 'hidden.txt', url: 'storage/other', userId: otherUserId },
+      { ...file, id: 'trashed', isDeleted: true, url: 'storage/trash', userId },
+      {
+        ...file,
+        id: 'visitor',
+        metadata: { agentShare: { shareId: 'share-a', visitorUserId: 'visitor-a' } },
+        url: 'storage/visitor',
+        userId,
+      },
+    ]);
+    await serverDB.insert(messagesFiles).values([
+      { fileId: file.id, messageId, userId },
+      { fileId: 'hidden', messageId, userId },
+      { fileId: 'trashed', messageId, userId },
+      { fileId: 'visitor', messageId, userId },
+    ]);
+    const read = (owner: string, includeFiles?: boolean) =>
+      new MessageModel(serverDB, owner).queryTopicTranscript({
+        includeFiles,
+        limit: 5,
+        offset: 0,
+        topicId,
+      });
+    expect((await read(userId)).items[0]).not.toHaveProperty('files');
+    expect((await read(userId, true)).items[0].files).toEqual([file]);
+    expect((await read(otherUserId, true)).items).toEqual([]);
+  });
+
   it('returns every persisted topic message with stable database pagination', async () => {
     const topicId = 'topic-transcript-target';
     const createdAt = new Date('2026-01-01T00:00:00.000Z');

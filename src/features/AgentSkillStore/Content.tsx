@@ -2,6 +2,7 @@
 
 import { COMPOSIO_APP_TYPES } from '@lobechat/const';
 import { Flexbox, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -33,7 +34,7 @@ const AgentSkillStoreContent = memo<{ agentId: string }>(({ agentId }) => {
     <Flexbox gap={8} style={{ maxHeight: '75vh' }} width={'100%'}>
       {isComposioEnabled ? (
         <Flexbox height={496} style={{ marginBlockEnd: -12, marginInline: -16, overflow: 'auto' }}>
-          <div className={gridStyles.grid}>
+          <div {...stylex.props(gridStyles.grid)}>
             {COMPOSIO_APP_TYPES.map((type) => (
               <Item
                 agentId={agentId}

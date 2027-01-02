@@ -1,8 +1,10 @@
-import { isDesktop, randomAgentName } from '@lobechat/const';
+import { isDesktop, randomAgentName, REALTIME_USER_TOPICS } from '@lobechat/const';
 import { type AgentContextDocument } from '@lobechat/context-engine';
 import { getHeterogeneousTypeLabel } from '@lobechat/heterogeneous-agents';
 import {
+  type AgentHarnessMode,
   applyHeteroEnvRemovals,
+  applySavedHeterogeneousProvidersPatch,
   applyWorkingDirByDevicePatch,
   getRemovedHeteroEnvKeys,
   isChatGroupSessionId,
@@ -27,6 +29,7 @@ import {
   type ReplicaSyncResult,
   revalidateReplica,
 } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { getCacheScope } from '@/libs/swr/useCacheScope';
 import type { AvailableAgentItem, CreateAgentParams, CreateAgentResult } from '@/services/agent';
 import { agentService, AVAILABLE_AGENTS_CONTEXT_QUERY_LIMIT } from '@/services/agent';
@@ -116,6 +119,7 @@ export const mergeAgentConfig = (
     if (Object.hasOwn(config, 'profile')) draft.value.profile = config.profile;
     const agencyConfig = draft.value.agencyConfig;
     applyHeteroEnvRemovals(agencyConfig, config.agencyConfig);
+    applySavedHeterogeneousProvidersPatch(agencyConfig, config.agencyConfig);
     if (agencyConfig && options?.workingDirByDeviceSnapshot) {
       // Complete server snapshots also remove device entries omitted by the server.
       agencyConfig.workingDirByDevice = config.agencyConfig?.workingDirByDevice;
@@ -215,6 +219,8 @@ export class AgentSliceActionImpl {
       // reading `agentMap` (title/avatar in the sidebar or header) must not
       // keep showing an agent the viewer lost access to next to the 404.
       isMissing: (incoming) => !incoming,
+      // Not every agent write announces itself, so mounts still re-read, past a short window.
+      live: { fallbackMs: 0, topics: [{ kind: 'user', topic: REALTIME_USER_TOPICS.agents }] },
       // The endpoint returns a complete, authoritative profile: replace the
       // entry instead of patching it, so fields cleared on the server (e.g.
       // `editorData: null`) don't survive from an older local copy. An
@@ -568,6 +574,7 @@ export class AgentSliceActionImpl {
 
   useFetchAgentConfig = (isLogin: boolean | undefined, agentId: string): AgentConfigSyncResult => {
     const sync = this.#config.useSync(agentId ? { agentId } : null, {
+      dedupingInterval: SYNC_DEDUPE_MS.activeWorkflow,
       enabled: isLogin === true && !isChatGroupSessionId(agentId),
       onError: (error: any) => {
         this.#set(
@@ -748,6 +755,7 @@ export class AgentSliceActionImpl {
   ): AgentConfigSyncResult => {
     // The not-found state is settled by the resource effects.
     const sync = this.#config.useSync(agentId ? { agentId } : null, {
+      dedupingInterval: SYNC_DEDUPE_MS.activeWorkflow,
       enabled: isLogin === true && !isChatGroupSessionId(agentId),
     });
 
@@ -911,6 +919,15 @@ export class AgentSliceActionImpl {
     const env = agencyConfig.heterogeneousProvider?.env;
     if (env) for (const key of getRemovedHeteroEnvKeys(agencyConfigPatch)) env[key] = undefined;
 
+    // Replace stashed driver snapshots atomically (and avoid re-sending untouched snapshots)
+    // so deleted environment variables or overrides in a re-stashed driver stay deleted.
+    delete agencyConfig.savedHeterogeneousProviders;
+    if (agencyConfigPatch.savedHeterogeneousProviders) {
+      agencyConfig.savedHeterogeneousProviders = {
+        ...agencyConfigPatch.savedHeterogeneousProviders,
+      };
+    }
+
     // Settings editors may spread a stale agencyConfig. Only directory edits
     // explicitly identify devices whose selections should be written.
     delete agencyConfig.workingDirByDevice;
@@ -936,7 +953,6 @@ export class AgentSliceActionImpl {
     const mergedData = this.#mergeLatestAgencyConfigPatch(id, data, replaceWorkingDirDeviceIds);
     const scope = getCacheScope();
 
-    // 1. Optimistic update (instant UI feedback)
     internal_dispatchAgentMap(id, mergedData, { replaceWorkingDirDeviceIds });
     updateSaveStatus('saving');
 
@@ -988,6 +1004,27 @@ export class AgentSliceActionImpl {
       }
       if (options?.rethrow) throw error;
     }
+  };
+
+  /** Rejects when the server refuses, and shows nothing before it agreed. */
+  setAgentHarness = async (agentId: string, mode: AgentHarnessMode): Promise<void> => {
+    const result = await agentService.setAgentHarness(agentId, mode);
+    this.#get().internal_dispatchAgentMap(agentId, {
+      chatConfig: {
+        harnessForAllTopics: result.mode === 'always-new',
+        newTopicHarness: result.enabled ? 'go-v1' : 'legacy',
+        ...(result.mode !== 'new-topics' && {
+          allTopicsHarnessChange: {
+            at: result.change?.at,
+            to: result.enabled ? 'go-v1' : 'legacy',
+          },
+        }),
+      },
+    });
+    // It is saved. A failed read leaves the value above in place.
+    await this.#get()
+      .internal_refreshAgentConfig(agentId)
+      .catch(() => undefined);
   };
 
   optimisticUpdateAgentMeta = async (

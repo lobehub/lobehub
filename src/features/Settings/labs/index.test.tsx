@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -40,15 +40,9 @@ vi.mock('@/features/Settings/features/SettingHeader', () => ({
   ),
 }));
 
-const createWrapper = (enableBusinessFeatures = false) => {
+const createWrapper = (serverConfig: Record<string, boolean> = {}) => {
   const Wrapper = ({ children }: { children: ReactNode }) => (
-    <Provider
-      createStore={() =>
-        initServerConfigStore(
-          enableBusinessFeatures ? { serverConfig: { enableBusinessFeatures: true } as any } : {},
-        )
-      }
-    >
+    <Provider createStore={() => initServerConfigStore({ serverConfig: serverConfig as any })}>
       {children}
     </Provider>
   );
@@ -58,13 +52,13 @@ const createWrapper = (enableBusinessFeatures = false) => {
 
 const initialUserStoreState = useUserStore.getState();
 
-const renderPage = (options: { enableBusinessFeatures?: boolean } = {}) => {
+const renderPage = (options: { enableBusinessFeatures?: boolean; enableGoApi?: boolean } = {}) => {
   useUserStore.setState({
     isUserStateInit: true,
     updateLab: vi.fn(),
   });
 
-  return render(<Page />, { wrapper: createWrapper(options.enableBusinessFeatures) });
+  return render(<Page />, { wrapper: createWrapper(options) });
 };
 
 afterEach(() => {
@@ -73,6 +67,18 @@ afterEach(() => {
 });
 
 describe('Labs settings page', () => {
+  it('keeps every switch usable while another one is saving', () => {
+    renderPage();
+    const updateLab = vi.fn(() => new Promise<void>(() => {}));
+    act(() => useUserStore.setState({ updateLab }));
+    const [first, second] = screen.getAllByRole('switch');
+
+    fireEvent.click(first);
+    fireEvent.click(second);
+
+    expect(updateLab).toHaveBeenCalledTimes(2);
+  });
+
   it('explains that Labs features are experimental in a banner, not the header subtitle', () => {
     renderPage();
 
@@ -108,6 +114,13 @@ describe('Labs settings page', () => {
 
     const splitView = screen.getByText('features.desktopSplitView.title');
     expect(within(splitView).getByText('stage.alpha.label')).toBeDefined();
+  });
+
+  it('offers the new agent engine as an alpha, also where it is not deployed yet', () => {
+    renderPage();
+
+    const title = screen.getByText('features.harnessSettings.title');
+    expect(within(title).getByText('stage.alpha.label')).toBeDefined();
   });
 
   it('puts the self-evolving usage note on its own line below the description', () => {
@@ -151,6 +164,15 @@ describe('Labs settings page', () => {
     expect(screen.queryByText('features.agentProviderBinding.title')).toBeNull();
   });
 
+  it('offers the API service in Go only where there is one', () => {
+    renderPage();
+    expect(screen.queryByText('features.goApi.title')).toBeNull();
+    cleanup();
+
+    renderPage({ enableGoApi: true });
+    expect(screen.getByText('features.goApi.title')).toBeDefined();
+  });
+
   it('labels every experiment with a maturity stage tag', () => {
     renderPage();
 
@@ -160,7 +182,7 @@ describe('Labs settings page', () => {
     // rather than a literal, so adding an experiment does not fail this test for
     // the wrong reason.
     expect(alphaTags.length + betaTags.length).toBe(
-      LAB_FEATURES.filter((feature) => !feature.workspaceOnly).length,
+      LAB_FEATURES.filter((feature) => !feature.workspaceOnly && !feature.goApiOnly).length,
     );
   });
 

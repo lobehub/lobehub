@@ -9,11 +9,10 @@ import IdentityCard from './IdentityCard';
 
 interface TimelineViewProps {
   identities: IdentityListItem[];
-  isLoading?: boolean;
   onClick?: (identity: IdentityListItem) => void;
 }
 
-const TimelineView = memo<TimelineViewProps>(({ identities, isLoading, onClick }) => {
+const TimelineView = memo<TimelineViewProps>(({ identities, onClick }) => {
   const loadMoreIdentities = useUserMemoryStore((s) => s.loadMoreIdentities);
   const identitiesHasMore = useUserMemoryStore(identitySelectors.identitiesHasMore);
   const isLoadingMore = useUserMemoryStore(identitySelectors.identitiesIsLoadingMore);
@@ -24,7 +23,7 @@ const TimelineView = memo<TimelineViewProps>(({ identities, isLoading, onClick }
       data={identities}
       groupBy="month"
       hasMore={identitiesHasMore}
-      isLoading={isLoading || isLoadingMore}
+      isLoading={isLoadingMore}
       loadMoreError={loadMoreError}
       renderHeader={(periodKey) => <PeriodHeader groupBy="month" periodKey={periodKey} />}
       getDateForGrouping={(identity) =>

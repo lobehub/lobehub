@@ -7,6 +7,9 @@ import type { LobeToolRenderType } from '../../tool';
 export interface ToolIntervention {
   /** Stable sealed batch id, bound to one parked operation + assistant turn. */
   batchId?: string;
+  /** Set when this engine keeps the request and takes the decision itself. The
+   * message only mirrors it, and the previous approval calls refuse it. */
+  engine?: 'go-v1';
   /** Declaration order inside the sealed batch. */
   itemIndex?: number;
   /** Parked runtime operation this decision must resume or stop. */
@@ -30,6 +33,7 @@ export interface ToolIntervention {
 
 export const ToolInterventionSchema = z.object({
   batchId: z.string().optional(),
+  engine: z.literal('go-v1').optional(),
   itemIndex: z.number().int().nonnegative().optional(),
   operationId: z.string().optional(),
   runtimeType: z.enum(['client', 'server']).optional(),

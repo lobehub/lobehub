@@ -9,6 +9,7 @@ import type { AssistantContentBlock } from '@/types/index';
 
 import WorkflowCollapse from './WorkflowCollapse';
 
+const setScrollState = vi.fn();
 let mockIsGenerating = true;
 let mockDbMessages: { createdAt?: Date; id: string; updatedAt?: Date }[] = [];
 
@@ -111,12 +112,6 @@ vi.mock('@/hooks/useAutoScroll', () => ({
   }),
 }));
 
-vi.mock('@/styles', () => ({
-  shinyTextStyles: {
-    shinyText: 'shiny-text',
-  },
-}));
-
 vi.mock('../../../store', () => ({
   messageStateSelectors: {
     isAssistantGroupItemGenerating: () => () => mockIsGenerating,
@@ -124,6 +119,14 @@ vi.mock('../../../store', () => ({
   },
   useConversationStore: (selector: (state: unknown) => unknown) =>
     selector({ dbMessages: mockDbMessages }),
+  useConversationStoreApi: () => ({
+    getState: () => ({
+      atBottom: true,
+      autoScrollDetached: false,
+      setScrollState,
+      virtuaScrollMethods: {},
+    }),
+  }),
 }));
 
 vi.mock('./WorkflowExpandedList', () => ({
@@ -153,6 +156,7 @@ const getExpandedKeys = () =>
 describe('WorkflowCollapse', () => {
   afterEach(() => {
     cleanup();
+    setScrollState.mockClear();
     mockIsGenerating = true;
     mockDbMessages = [];
     vi.useRealTimers();
@@ -568,6 +572,8 @@ describe('WorkflowCollapse', () => {
       screen.getByRole('button', { name: 'toggle-accordion-header' }).click();
     });
 
+    // The last row may still be following late content after generation.
+    expect(setScrollState).toHaveBeenCalledWith({ autoScrollDetached: true });
     expect(getExpandedKeys()).toBe('["workflow"]');
     // 'Collapse' is the full level's toggle label; 'Expand fully' would mean semi.
     expect(screen.getByRole('button', { name: 'Collapse' })).toBeInTheDocument();
@@ -636,6 +642,7 @@ describe('WorkflowCollapse', () => {
       screen.getByRole('button', { name: 'toggle-accordion-header' }).click();
     });
 
+    expect(setScrollState).toHaveBeenCalledWith({ autoScrollDetached: true });
     expect(screen.getByRole('button', { name: 'Collapse' })).toBeInTheDocument();
   });
 
@@ -649,6 +656,11 @@ describe('WorkflowCollapse', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Expand fully' })).toBeInTheDocument();
+    expect(setScrollState).not.toHaveBeenCalled();
+    act(() => {
+      screen.getByRole('button', { name: 'Expand fully' }).click();
+    });
+    expect(setScrollState).toHaveBeenCalledWith({ autoScrollDetached: true });
   });
 
   it('manual expand jumps to full while streaming when that phase defaults to full', () => {

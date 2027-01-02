@@ -4,23 +4,20 @@ import type { WorkSummaryItem } from '@lobechat/types';
 import { Flexbox } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
-import type { ComponentProps } from 'react';
 import { memo } from 'react';
 
 import WorkSummaryCard from '@/features/Work/WorkSummaryCard';
 
 import { contextSelectors, dataSelectors, useConversationStore } from '../../store';
-import { useVisitorWorkOpen } from './useVisitorWorkOpen';
 
 const styles = stylex.create({ container: { width: '100%' } });
 
 interface MessageWorkListProps {
   items: WorkSummaryItem[];
-  onOpen?: ComponentProps<typeof WorkSummaryCard>['onOpen'];
   showActions?: boolean;
 }
 
-export const MessageWorkList = memo<MessageWorkListProps>(({ items, onOpen, showActions }) => {
+export const MessageWorkList = memo<MessageWorkListProps>(({ items, showActions }) => {
   const isSharePage = useConversationStore(contextSelectors.isSharePage);
   if (items.length === 0) return null;
 
@@ -32,7 +29,6 @@ export const MessageWorkList = memo<MessageWorkListProps>(({ items, onOpen, show
           key={item.id}
           previewArtboard={!isSharePage}
           showActions={showActions}
-          onOpen={onOpen}
         />
       ))}
     </Flexbox>
@@ -55,17 +51,7 @@ const MessageWorks = memo<MessageWorksProps>(({ rootOperationId }) => {
     isEqual,
   );
 
-  const agentShareId = useConversationStore((s) => s.context.agentShareId);
-  const handleVisitorOpen = useVisitorWorkOpen();
-
-  // A share visitor reads the creator's Works; card actions belong to the creator.
-  return (
-    <MessageWorkList
-      items={data}
-      showActions={!agentShareId}
-      onOpen={agentShareId ? handleVisitorOpen : undefined}
-    />
-  );
+  return <MessageWorkList showActions items={data} />;
 }, isEqual);
 
 MessageWorks.displayName = 'MessageWorks';

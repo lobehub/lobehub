@@ -1,5 +1,5 @@
 /** @see https://github.com/lobehub/lobe-chat/discussions/6563 */
-import type { ModelPricingContext } from '@lobechat/types';
+import { AgentRuntimeErrorType, type ModelPricingContext } from '@lobechat/types';
 import debug from 'debug';
 
 import type {
@@ -7,6 +7,8 @@ import type {
   ASRPayload,
   ChatMethodOptions,
   ChatStreamPayload,
+  CloneVoiceOptions,
+  CloneVoicePayload,
   CreateImageMethodOptions,
   CreateImagePayload,
   CreateMusicOptions,
@@ -28,11 +30,11 @@ import type {
   TextToSpeechPayload,
   VideoPollingRoute,
 } from '../../types';
+import { AgentRuntimeError } from '../../utils/createError';
 import { postProcessModelList } from '../../utils/postProcessModelList';
 import { getDurationMs } from '../../utils/timing';
 import { createVideoWithCompletionMode } from '../../utils/videoCompletionMode';
 import type { LobeRuntimeAI } from '../BaseAI';
-import type { ApiType } from './apiTypes';
 import { withAttemptUsage } from './attemptIdentity';
 import { getChatAttemptObservation, observeChatAttempt } from './chatAttempt';
 import { createChatAttemptFallbackCheck, resolveHoldReasoning } from './chatFallbackHooks';
@@ -50,6 +52,8 @@ import type {
 } from './routerOptions';
 import { createRouteRun } from './routeRun';
 import {
+  CLONE_VOICE_API_TYPES,
+  createChatRouteContext,
   normalizeRouterOptions,
   resolveMatchedRouter,
   resolvePinnedRoute,
@@ -69,14 +73,6 @@ export type {
 } from './routerOptions';
 
 const log = debug('lobe-model-runtime:router-runtime');
-
-const RAW_AUDIO_API_TYPES = new Set<ApiType>(['google', 'openai', 'vertexai', 'xiaomimimo']);
-
-const hasRawAudioInput = (payload: ChatStreamPayload) =>
-  payload.messages.some(
-    (message) =>
-      Array.isArray(message.content) && message.content.some((part) => part.type === 'audio_url'),
-  );
 
 export const createRouterRuntime = ({
   id,
@@ -441,17 +437,10 @@ export const createRouterRuntime = ({
      */
     async chat(payload: ChatStreamPayload, options?: ChatMethodOptions) {
       try {
-        const containsRawAudio = hasRawAudioInput(payload);
+        const routeContext = createChatRouteContext(payload, options);
 
         if (params.onRouteAttemptFinished && params.shouldFallbackChatAttempt) {
-          return await this.runChatWithStreamFallback(payload, options, {
-            allowedApiTypes: containsRawAudio ? RAW_AUDIO_API_TYPES : undefined,
-            metadata: options?.metadata,
-            method: 'chat',
-            pricingContext: options?.pricingContext,
-            toolsCount: payload.tools?.length ?? 0,
-            user: options?.user,
-          });
+          return await this.runChatWithStreamFallback(payload, options, routeContext);
         }
 
         return await this.runWithFallback(
@@ -466,14 +455,7 @@ export const createRouterRuntime = ({
                   params.onRouteAttemptFinished,
                 )
               : runtime.chat!(payload, options),
-          {
-            allowedApiTypes: containsRawAudio ? RAW_AUDIO_API_TYPES : undefined,
-            metadata: options?.metadata,
-            method: 'chat',
-            pricingContext: options?.pricingContext,
-            toolsCount: payload.tools?.length ?? 0,
-            user: options?.user,
-          },
+          routeContext,
           options?.signal,
         );
       } catch (e) {
@@ -729,6 +711,32 @@ export const createRouterRuntime = ({
         {
           metadata: options?.metadata,
           method: 'embeddings',
+          pricingContext: options?.pricingContext,
+          user: options?.user,
+        },
+        options?.signal,
+      );
+    }
+
+    async cloneVoice(payload: CloneVoicePayload, options?: CloneVoiceOptions) {
+      return this.runWithFallback(
+        payload.model ?? '',
+        (runtime, attempt) => {
+          if (!runtime.cloneVoice) {
+            throw AgentRuntimeError.chat({
+              error: new Error(
+                `Provider route does not support voice cloning for model ${payload.model ?? ''}`,
+              ),
+              errorType: AgentRuntimeErrorType.CapabilityNotSupported,
+              provider: this._id,
+            });
+          }
+          return runtime.cloneVoice(payload, withAttemptUsage(options, attempt));
+        },
+        {
+          allowedApiTypes: CLONE_VOICE_API_TYPES,
+          metadata: options?.metadata,
+          method: 'cloneVoice',
           pricingContext: options?.pricingContext,
           user: options?.user,
         },

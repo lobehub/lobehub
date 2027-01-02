@@ -1,6 +1,6 @@
+import { resolveToolInterventionPresentation } from '@lobechat/builtin-tools/interventionPresentation';
 import {
   type ChatToolPayloadWithResult,
-  classifyToolInterventionPresentation,
   isAbandonedRunError,
   isHeterogeneousInterventionExpired,
   readHeterogeneousInterventionDeadline,
@@ -57,6 +57,7 @@ export const isSamePendingInterventionList = (
       item.deadline === b[i].deadline,
   );
 
+/** Requests this conversation can answer through the message itself. */
 export const getPendingInterventions = (
   displayMessages: UIChatMessage[],
 ): PendingIntervention[] => {
@@ -174,7 +175,7 @@ export const canApproveInterventionBatch = (
 
   return batch.every(
     ({ apiName, identifier }) =>
-      classifyToolInterventionPresentation(identifier, apiName).surface === 'binary',
+      resolveToolInterventionPresentation(identifier, apiName).surface === 'binary',
   );
 };
 

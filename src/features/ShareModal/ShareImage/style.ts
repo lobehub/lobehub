@@ -1,48 +1,70 @@
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the role label's inner nodes come from another component and take no className
 import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { type CSSProperties } from 'react';
 
 import { imageUrl } from '@/const/url';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-export const styles = createStaticStyles(({ css, cssVar }) => ({
-  background: css`
-    padding: 24px;
+export const styles = stylex.create({
+  background: {
+    padding: '24px',
 
-    background-color: ${cssVar.colorBgLayout};
-    background-image: url(${imageUrl('screenshot_background.webp')});
-    background-position: center;
-    background-size: 120% 120%;
-  `,
-  container: css`
-    background: ${cssVar.colorBgContainer};
-  `,
-  container_withBackground_true: css`
-    overflow: hidden;
-    border: 2px solid ${cssVar.colorBorder};
-    border-radius: ${cssVar.borderRadiusLG};
-  `,
-  footer: css`
-    padding: ${densityVars.cardPadding};
-    border-block-start: 1px solid ${cssVar.colorBorder};
-  `,
-  header: css`
-    margin-block-end: -24px;
-    padding-block: ${densityVars.cardPadding};
-    padding-inline: 24px;
-    border-block-end: 1px solid ${cssVar.colorBorder};
+    backgroundColor: cssVar.colorBgLayout,
+    backgroundPosition: 'center',
+    backgroundSize: '120% 120%',
+  },
+  container: {
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  container_withBackground_true: {
+    overflow: 'hidden',
+    borderWidth: '2px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorder,
+    borderRadius: cssVar.borderRadiusLG,
+  },
+  footer: {
+    padding: densityTokens['--lobe-density-card-padding'],
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorder,
+  },
+  header: {
+    marginBlockEnd: '-24px',
+    paddingBlock: densityTokens['--lobe-density-card-padding'],
+    paddingInline: '24px',
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorder,
 
-    background: ${cssVar.colorBgContainer};
-  `,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  role: {
+    marginBlockStart: '12px',
+    paddingBlockStart: densityTokens['--lobe-density-content-gap'],
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'dashed',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+    opacity: 0.75,
+  },
+  url: {
+    color: cssVar.colorTextDescription,
+  },
+});
+
+/** The image path comes from a runtime helper StyleX cannot evaluate, so it rides inline. */
+export const backgroundImageStyle: CSSProperties = {
+  backgroundImage: `url(${imageUrl('screenshot_background.webp')})`,
+};
+
+export const fallback = createStaticStyles(({ css }) => ({
   role: css`
-    margin-block-start: 12px;
-    padding-block-start: ${densityVars.contentGap};
-    border-block-start: 1px dashed ${cssVar.colorBorderSecondary};
-    opacity: 0.75;
-
     * {
       font-size: 12px !important;
     }
-  `,
-  url: css`
-    color: ${cssVar.colorTextDescription};
   `,
 }));

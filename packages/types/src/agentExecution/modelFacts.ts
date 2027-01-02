@@ -24,6 +24,8 @@ export interface ModelCardFacts {
 export interface UserModelRowFacts {
   /** Stored as untyped JSON; a non-empty object replaces the card's abilities. */
   abilities?: unknown;
+  /** The window the user set on the model; it wins over the card's when compression picks its threshold. */
+  contextWindowTokens?: number | null;
   /**
    * User-configured deployment alias (`ai_models.config.deploymentName`).
    * Deployment-catalog providers (Azure, Volcengine Ark, Spark) address the

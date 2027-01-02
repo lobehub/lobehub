@@ -39,9 +39,10 @@ import { useTranslation } from 'react-i18next';
 import { ICON_SIZE } from '@/const/iconSize';
 import { gitService } from '@/services/git';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import { openCreateWorktreeModal } from './CreateWorktreeModal';
-import { gitMenuTriggerStyles } from './gitMenuTrigger';
+import { gitMenuTriggerFallback, gitMenuTriggerStyles } from './gitMenuTrigger';
 import { useSwitchWorktree } from './useSwitchWorktree';
 import { useWorktreeHomeDir } from './useWorktreeHomeDir';
 import { getPathName, isDisabled, normalizeDisplayPath } from './worktreeHelpers';
@@ -601,8 +602,8 @@ const WorktreeSwitcher = memo<WorktreeSwitcherProps>(
         <DropdownMenuTrigger>
           <div
             aria-disabled={disabled}
-            className={gitMenuTriggerStyles.trigger}
             data-disabled={disabled || undefined}
+            {...sx(gitMenuTriggerStyles.trigger, gitMenuTriggerFallback.trigger)}
           >
             {open ? trigger : <Tooltip title={triggerTitle}>{trigger}</Tooltip>}
           </div>

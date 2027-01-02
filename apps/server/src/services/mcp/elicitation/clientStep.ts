@@ -9,6 +9,7 @@ import { getMcpToolTimeoutMs } from '@/libs/mcp/timeout';
 import { resolveToolTimeoutMs } from '@/server/modules/AgentRuntime/resolveToolTimeout';
 import { QueueService } from '@/server/services/queue';
 import { LocalQueueServiceImpl } from '@/server/services/queue/impls';
+import { announceRunChange } from '@/server/services/realtime/runNotices';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 import type { ToolExecutionResultResponse } from '@/server/services/toolExecution/types';
 
@@ -153,6 +154,12 @@ export async function registerClientMcpStep(
     model: assistant.model ?? undefined,
     provider: assistant.provider ?? undefined,
     metadata: { clientMcpStep: step, mcpInvocationSources: sources },
+  });
+  announceRunChange({
+    db: service.db,
+    operationId,
+    userId: service.userId,
+    workspaceId: service.workspaceId,
   });
   const operation = await service.operations.findById(operationId);
   if (operation?.userId !== service.userId) throw new Error('Invalid client MCP operation');

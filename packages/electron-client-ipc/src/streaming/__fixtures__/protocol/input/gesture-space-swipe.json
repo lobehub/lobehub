@@ -1,0 +1,10 @@
+{
+  "kind": "spaceSwipe",
+  "phase": "ended",
+  "s": 12,
+  "t": "gesture",
+  "value": 0.42,
+  "velocity": 3.1,
+  "x": 0.5,
+  "y": 0.5
+}

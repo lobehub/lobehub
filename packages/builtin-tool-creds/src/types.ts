@@ -83,17 +83,33 @@ export interface InjectCredsToSandboxState {
    */
   envVarsByKey?: Record<string, string[]>;
   /**
+   * Classified error type when injection failed
+   */
+  errorType?: string;
+  /**
+   * Requested credential keys that were not injected
+   */
+  failedKeys?: string[];
+  /**
    * Injected credential keys
    */
   injected: string[];
   /**
    * Keys that failed to inject (not found or not available)
    */
-  missing: string[];
+  missing?: string[];
+  /**
+   * Keys not found in the credential vault
+   */
+  notFound?: string[];
   /**
    * Whether injection was successful
    */
   success: boolean;
+  /**
+   * Keys whose credential type is not supported in the sandbox
+   */
+  unsupportedInSandbox?: string[];
 }
 
 export interface RequestCredsInputParams {

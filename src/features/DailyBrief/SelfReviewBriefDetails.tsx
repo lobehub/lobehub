@@ -4,7 +4,9 @@ import {
   type SelfReviewBriefDetails as SelfReviewBriefDetailsModel,
   type SelfReviewProposalContentItem,
 } from '@lobechat/agent-signal/brief';
-import { Button, createStaticStyles, Flexbox, Text } from '@lobehub/ui';
+import { Button, Flexbox, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -16,34 +18,22 @@ import { useSelfReviewTranslator } from './useSelfReviewBriefView';
 /** Rows shown before the rest fold behind "N more". */
 export const SELF_REVIEW_VISIBLE_ROWS = 3;
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  kind: css`
-    flex: none;
-
-    padding-block: 0;
-    padding-inline: 6px;
-    border-radius: ${cssVar.borderRadiusXS};
-
-    font-size: 12px;
-    line-height: 20px;
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  more: css`
-    align-self: flex-start;
-    height: auto;
-    padding: 0;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  rowDescription: css`
-    color: ${cssVar.colorTextTertiary};
-  `,
-  rowTarget: css`
-    font-weight: 500;
-    color: ${cssVar.colorTextSecondary};
-  `,
-}));
+const styles = stylex.create({
+  kind: {
+    flex: 'none',
+    paddingBlock: '0',
+    paddingInline: '6px',
+    borderRadius: cssVar.borderRadiusXS,
+    fontSize: '12px',
+    lineHeight: '20px',
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  more: { alignSelf: 'flex-start', height: 'auto' },
+  rowDescription: { color: cssVar.colorTextTertiary },
+  rowTarget: { fontWeight: 500, color: cssVar.colorTextSecondary },
+});
 
 interface SelfReviewBriefDetailsProps {
   /** Display name of the agent the proposal is for. */
@@ -75,12 +65,12 @@ const SelfReviewBriefDetails = ({ agentName, content, details }: SelfReviewBrief
   return (
     <Flexbox gap={6}>
       {agentName && (
-        <span className={homeType.meta}>
+        <span {...stylex.props(homeType.meta)}>
           {t('brief.agentSignal.selfReview.details.forAgent', { agent: agentName })}
         </span>
       )}
       {lead && (
-        <Text className={homeType.supporting} ellipsis={{ rows: 2 }}>
+        <Text className={stylex.props(homeType.supporting).className} ellipsis={{ rows: 2 }}>
           {lead}
         </Text>
       )}
@@ -100,13 +90,19 @@ const SelfReviewBriefDetails = ({ agentName, content, details }: SelfReviewBrief
                 key={index}
                 style={{ minWidth: 0 }}
               >
-                <span className={styles.kind}>
+                <span {...stylex.props(styles.kind)}>
                   {formatSelfReviewKindLabel(item.kind, translate)}
                 </span>
-                <Text ellipsis className={homeType.supporting} style={{ flex: 1, minWidth: 0 }}>
-                  {target && <span className={styles.rowTarget}>{target}</span>}
+                <Text
+                  ellipsis
+                  className={stylex.props(homeType.supporting).className}
+                  style={{ flex: 1, minWidth: 0 }}
+                >
+                  {target && <span {...stylex.props(styles.rowTarget)}>{target}</span>}
                   {target && description && ' — '}
-                  {description && <span className={styles.rowDescription}>{description}</span>}
+                  {description && (
+                    <span {...stylex.props(styles.rowDescription)}>{description}</span>
+                  )}
                 </Text>
               </Flexbox>
             );
@@ -117,9 +113,9 @@ const SelfReviewBriefDetails = ({ agentName, content, details }: SelfReviewBrief
         <Flexbox horizontal align={'center'} gap={12}>
           {hidden > 0 && (
             <Button
-              className={styles.more}
+              className={stylex.props(styles.more).className}
               size={'small'}
-              variant={'ghost'}
+              variant={'text'}
               onClick={() => setExpanded(true)}
             >
               {t('brief.agentSignal.selfReview.list.more', { count: String(hidden) })}
@@ -127,9 +123,9 @@ const SelfReviewBriefDetails = ({ agentName, content, details }: SelfReviewBrief
           )}
           {content && (
             <Button
-              className={styles.more}
+              className={stylex.props(styles.more).className}
               size={'small'}
-              variant={'ghost'}
+              variant={'text'}
               onClick={() => createSelfReviewProposalModal(content)}
             >
               {t('brief.agentSignal.selfReview.detail.open')}

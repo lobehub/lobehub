@@ -16,6 +16,7 @@ import {
 import {
   assertPreciseScheduleAllowed,
   assertResultingScheduleValid,
+  heartbeatIntervalSchema,
   schedulePatternSchema,
   scheduleTimezoneSchema,
 } from '@/server/services/task/scheduleValidation';
@@ -44,6 +45,9 @@ const createSchema = z.object({
   createdByAgentId: z.string().optional(),
   description: z.string().optional(),
   editorData: z.unknown().optional(),
+  // Seconds between heartbeat ticks, for `automationMode: 'heartbeat'`. Same
+  // floor as `update`: 0 means none, anything else at least 10 minutes.
+  heartbeatInterval: heartbeatIntervalSchema.optional(),
   instruction: z.string().min(1),
   // Labels to attach on creation; validated before the task row is written.
   labelIds: z.array(z.string().min(1).max(64)).max(50).optional(),

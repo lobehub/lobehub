@@ -767,8 +767,6 @@
   "share.entry": "Diesen Agenten teilen",
   "share.settings.modelRestriction.description": "Um ein Modell von einem anderen Anbieter auszuwählen, deaktivieren Sie zuerst die Freigabe.",
   "share.settings.modelRestriction.title": "Freigabe ist aktiviert: Modelle sind auf den LobeHub-Anbieter beschränkt",
-  "share.visitor.upload.creatorStorageBlocked": "Der Upload-Speicherplatz dieses Ajans ist voll. Bitten Sie den Ersteller, Platz freizugeben oder das Limit zu erhöhen.",
-  "share.visitor.upload.fileTooLarge": "Dateien müssen unter {{max}} sein.",
   "transfer.button": "Übertragen",
   "transfer.confirm.botChannels": "Bot-Kanalverbindungen müssen möglicherweise nach der Übertragung aktualisiert werden",
   "transfer.confirm.chatGroups": "Multi-Agent-Gruppenassoziationen werden entfernt",

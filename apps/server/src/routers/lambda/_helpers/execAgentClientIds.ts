@@ -7,9 +7,6 @@ import { z } from 'zod';
  * `newUserMessage.id` / `newAssistantMessage.id`. Validated per namespace: an
  * unvalidated client primary key would let a caller submit look-alike ids,
  * wrong namespaces, or strings that leak into logs and URLs.
- *
- * Shared by the owner (`aiAgent.execAgent`) and agent-share visitor
- * (`shareChat.execAgent`) entry points so both accept the same fields.
  */
 export const execAgentClientIdsSchema = z
   .object({

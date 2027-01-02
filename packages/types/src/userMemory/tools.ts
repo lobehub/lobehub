@@ -145,6 +145,37 @@ export const queryTaxonomyOptionsSchema = z.object({
   timeRange: searchMemoryTimeRangeSchema.optional(),
 });
 
+export const listMemoriesLayerSchema = z.enum([
+  LayersEnum.Activity,
+  LayersEnum.Context,
+  LayersEnum.Identity,
+  LayersEnum.Preference,
+]);
+
+export type ListMemoryLayer = z.infer<typeof listMemoriesLayerSchema>;
+
+export const listMemoriesSortSchema = z.enum([
+  'capturedAt',
+  'scoreImpact',
+  'scorePriority',
+  'scoreUrgency',
+  'startsAt',
+]);
+
+export const listMemoriesSchema = z.object({
+  categories: stringArrayFieldSchema.optional(),
+  layer: listMemoriesLayerSchema,
+  order: z.enum(['asc', 'desc']).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(50).optional(),
+  q: z.string().trim().optional(),
+  sort: listMemoriesSortSchema.optional(),
+  status: stringArrayFieldSchema.optional(),
+  tags: stringArrayFieldSchema.optional(),
+  types: stringArrayFieldSchema.optional(),
+});
+
+export type ListMemoriesParams = z.infer<typeof listMemoriesSchema>;
 export type SearchMemoryParams = z.infer<typeof searchMemorySchema>;
 export type QueryTaxonomyOptionsParams = z.infer<typeof queryTaxonomyOptionsSchema>;
 
@@ -204,6 +235,37 @@ export interface SearchMemoryResult {
   identities?: IdentitySearchMemoryItem[];
   meta?: SearchMemoryResultMeta;
   preferences: PreferenceSearchMemoryItem[];
+}
+
+export interface ListMemoryItem {
+  capturedAt?: Date | string | null;
+  content?: string | null;
+  endsAt?: Date | string | null;
+  feedback?: string | null;
+  id: string;
+  memoryCategory?: string | null;
+  memoryType?: string | null;
+  notes?: string | null;
+  relationship?: string | null;
+  role?: string | null;
+  scoreImpact?: number | null;
+  scorePriority?: number | null;
+  scoreUrgency?: number | null;
+  startsAt?: Date | string | null;
+  status?: string | null;
+  tags?: string[] | null;
+  timezone?: string | null;
+  title?: string | null;
+  type?: string | null;
+}
+
+export interface ListMemoriesResult {
+  hasMore: boolean;
+  items: ListMemoryItem[];
+  layer: ListMemoryLayer;
+  page: number;
+  pageSize: number;
+  total: number;
 }
 
 export interface TaxonomyOptionItem {

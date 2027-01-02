@@ -1,11 +1,14 @@
-import { Text } from '@lobehub/ui';
+import { ActionIcon, Text } from '@lobehub/ui';
+import { FolderSearchIcon } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
 import { deviceService } from '@/services/device';
 import { useFetchDeviceDirectory } from '@/store/device/directoryHooks';
 
 import type { DirectoryListing, DirectorySource } from '../directorySource';
+import { useOpenInFileManager } from '../useOpenInFileManager';
 import { useManagedDeviceWake } from './useManagedDeviceWake';
 
 /**
@@ -14,9 +17,16 @@ import { useManagedDeviceWake } from './useManagedDeviceWake';
  *
  * A sleeping managed cloud device is woken first, and the listing waits for it:
  * without that it answers "unavailable" until the user wakes it elsewhere.
+ *
+ * In the desktop app, a folder of this very machine can also be opened in its
+ * file manager; another device's folders do not exist there.
  */
 export const useDeviceDirectorySource = (deviceId: string): DirectorySource => {
   const { retry: retryWake, status: wakeStatus } = useManagedDeviceWake(deviceId);
+  // Every id this machine holds: in a workspace it is listed under another one
+  // than its personal id. Empty off-desktop.
+  const isThisMachine = useLocalMachineDeviceIds().includes(deviceId);
+  const { label: openLabel, open: openInFileManager } = useOpenInFileManager();
 
   return useMemo(
     () => ({
@@ -50,6 +60,17 @@ export const useDeviceDirectorySource = (deviceId: string): DirectorySource => {
         return {
           ...listing,
           entries: listing.entries.map((entry) => ({
+            actions: isThisMachine && entry.readable && (
+              <ActionIcon
+                aria-label={openLabel}
+                icon={FolderSearchIcon}
+                size={'small'}
+                title={openLabel}
+                onClick={() => void openInFileManager(entry.path)}
+                // The row browses into the folder on Enter and Space.
+                onKeyDown={(event) => event.stopPropagation()}
+              />
+            ),
             description: entry.readable ? undefined : (
               <Text type={'secondary'}>{t('workingDirectory.folderUnreadable')}</Text>
             ),
@@ -60,6 +81,6 @@ export const useDeviceDirectorySource = (deviceId: string): DirectorySource => {
         };
       },
     }),
-    [deviceId, retryWake, wakeStatus],
+    [deviceId, isThisMachine, openInFileManager, openLabel, retryWake, wakeStatus],
   );
 };

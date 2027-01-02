@@ -4,9 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { aiProviders, users } from '@/database/schemas';
+import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
 import { DeletedResourceSchema } from '../types/common.type';
 import { ProviderListSchema, ProviderSchema } from '../types/provider.type';
+
+process.env.KEY_VAULTS_SECRET ??= Buffer.alloc(32, 7).toString('base64');
 
 const db = await getTestDB();
 
@@ -42,6 +45,11 @@ const request = (path: string, init: { body?: unknown; method?: string } = {}) =
 
 const json = async (res: Response) => ((await res.json()) as { data: any }).data;
 
+const storedKeyVaults = async () => {
+  const [row] = await db.select().from(aiProviders);
+  return KeyVaultsGateKeeper.getUserKeyVaults(row.keyVaults, USER);
+};
+
 beforeEach(async () => {
   await db.delete(aiProviders);
   await db.delete(users);
@@ -76,5 +84,45 @@ describe('provider routes answer their documented payloads', () => {
       id: 'my-provider',
     });
     expect((await request('/my-provider', { method: 'DELETE' })).status).toBe(404);
+  });
+
+  it('stores addresses without the white space around them', async () => {
+    const created = await request('/', {
+      body: {
+        id: 'my-provider',
+        keyVaults: { apiKey: ' sk ', baseURL: ' https://one.example.com/v1\n' },
+        name: 'Mine',
+      },
+      method: 'POST',
+    });
+    expect(created.status).toBe(200);
+    expect(await storedKeyVaults()).toEqual({
+      apiKey: ' sk ',
+      baseURL: 'https://one.example.com/v1',
+    });
+
+    const updated = await request('/my-provider', {
+      body: { keyVaults: { baseURL: '\thttps://two.example.com/v1  ' } },
+      method: 'PATCH',
+    });
+    expect(updated.status).toBe(200);
+    expect(await storedKeyVaults()).toEqual({
+      apiKey: ' sk ',
+      baseURL: 'https://two.example.com/v1',
+    });
+  });
+
+  it('does not turn white space into an empty address, which means the default one', async () => {
+    await request('/', {
+      body: { id: 'my-provider', keyVaults: { baseURL: ' ' }, name: 'Mine' },
+      method: 'POST',
+    });
+    expect(await storedKeyVaults()).toEqual({ baseURL: ' ' });
+
+    await request('/my-provider', { body: { keyVaults: { baseURL: '\t' } }, method: 'PATCH' });
+    expect(await storedKeyVaults()).toEqual({ baseURL: '\t' });
+
+    await request('/my-provider', { body: { keyVaults: { baseURL: '' } }, method: 'PATCH' });
+    expect(await storedKeyVaults()).toEqual({ baseURL: '' });
   });
 });

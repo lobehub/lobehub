@@ -24,9 +24,4 @@ describe('workbench client lambda shim', () => {
       expect(source).not.toContain(needle);
     },
   );
-
-  it('sends cookies and skips the image-page header stack', () => {
-    expect(source).toContain("credentials: 'include'");
-    expect(source).toContain("url: '/trpc/lambda'");
-  });
 });

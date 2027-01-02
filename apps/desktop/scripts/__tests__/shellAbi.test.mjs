@@ -118,6 +118,35 @@ describe('computeShellAbi', () => {
     expect(abi()).not.toBe(base);
   });
 
+  it('hashes the native streaming apps once the app bundles them, not their tests', () => {
+    write('apps/desktop/stream-mac.config.json', '{"bundled":false}');
+    write('apps/stream-mac/Sources/StreamHelper/HelperProtocol.swift', 'v1');
+    write('apps/stream-mac/Tests/StreamHelperTests/a.swift', 'test');
+    write('packages/mac-media/Sources/MacMedia/a.mm', 'v1');
+    write('apps/stream-mac/Resources/AppIcon/Assets.car', 'icon-v1');
+    git('add', '-A');
+    // Not in the app yet: changing them needs no new shell.
+    const unbundled = abi();
+    write('apps/stream-mac/Sources/StreamHelper/HelperProtocol.swift', 'v2');
+    expect(abi()).toBe(unbundled);
+
+    write('apps/desktop/stream-mac.config.json', '{"bundled":true}');
+    const bundled = abi();
+    expect(bundled).not.toBe(unbundled);
+    write('apps/stream-mac/Sources/StreamHelper/HelperProtocol.swift', 'v3');
+    const afterHelper = abi();
+    expect(afterHelper).not.toBe(bundled);
+    write('packages/mac-media/Sources/MacMedia/a.mm', 'v2');
+    expect(abi()).not.toBe(afterHelper);
+    const afterMedia = abi();
+    // Their icon is in the shell too.
+    write('apps/stream-mac/Resources/AppIcon/Assets.car', 'icon-v2');
+    expect(abi()).not.toBe(afterMedia);
+    const afterIcon = abi();
+    write('apps/stream-mac/Tests/StreamHelperTests/a.swift', 'changed');
+    expect(abi()).toBe(afterIcon);
+  });
+
   it('normalizes CRLF and whitespace in the public key', () => {
     expect(abi('KEY\r\n')).toBe(abi('KEY'));
   });

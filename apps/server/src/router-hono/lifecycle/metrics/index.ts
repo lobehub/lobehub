@@ -10,6 +10,8 @@
  * - `lobehub_after_tasks_*`: after-response work waiting for its response, running, and failed.
  * - `lobehub_agent_*`: agent loop steps (phase durations, I/O per phase, TTFT), queue deliveries and
  *   step-lock heartbeats, fed by the agent loop observation, see `agentLoop.ts`.
+ * - `lobehub_internal_*`: calls of LobeHub's other services, and the certificate shown to them, see
+ *   `internalServices.ts`.
  * - whatever `extend` registers, such as the hosted build's database pool metrics.
  *
  * Nothing here does I/O on the request path; labels carry no user, workspace or model.
@@ -22,11 +24,14 @@ import { observePools } from '@/database/core/poolMetrics';
 
 import { afterTaskStats } from '../../../utils/requestScope';
 import { describeActiveAgentPhases, installAgentLoopMetrics } from './agentLoop';
+import { installAgentRuntimeHostMetrics } from './agentRuntimeHost';
 import { createEventLoopStalls, DEFAULT_STALL_THRESHOLD_MS } from './eventLoopStalls';
 import { createHttpRequestMetrics } from './httpRequests';
+import { installInternalServiceMetrics } from './internalServices';
 import { createRouteClassifier, createTrpcProcedureReader } from './routeLabel';
 import { createSlowRequestLog, DEFAULT_SLOW_REQUEST_MS } from './slowRequests';
 import { type StallStackWatchdog, startStallStackWatchdog } from './stallStackWatchdog';
+import { installTurnBrowserMetrics } from './turnBrowser';
 
 /** Up to 30 minutes: chat replies and agent runs stream for a long time. */
 export const HTTP_DURATION_BUCKETS = [
@@ -100,6 +105,9 @@ export const createServerMetrics = ({
         query: (_pool, _outcome, seconds) => slowRequests.record('db', seconds * 1000),
       })
     : undefined;
+  const uninstallTurnBrowserMetrics = installTurnBrowserMetrics(registers);
+  const uninstallAgentRuntimeHostMetrics = installAgentRuntimeHostMetrics(registers);
+  const uninstallInternalServiceMetrics = installInternalServiceMetrics(registers);
   let stackWatchdog: StallStackWatchdog | undefined;
   if (stallStackCaptureMs > 0) {
     try {
@@ -210,6 +218,9 @@ export const createServerMetrics = ({
     stop() {
       stalls.stop();
       uninstallAgentLoopMetrics();
+      uninstallTurnBrowserMetrics();
+      uninstallAgentRuntimeHostMetrics();
+      uninstallInternalServiceMetrics();
       stopObservingPools?.();
       void stackWatchdog?.stop();
       registry.clear();

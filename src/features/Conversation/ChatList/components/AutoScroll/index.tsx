@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useLayoutEffect } from 'react';
+import { memo, useLayoutEffect } from 'react';
 
 import {
   dataSelectors,
@@ -57,7 +57,9 @@ const AutoScroll = memo(() => {
   // the newest lines never sit below the fold. Unlike virtua's own imperative
   // scroll, this stops as soon as the user scrolls away (`shouldFollowGrowth`
   // turns false).
-  useEffect(() => {
+  // Disconnect before the first ResizeObserver delivery for a newly
+  // mounted spacer. Its estimated size isn't new assistant content.
+  useLayoutEffect(() => {
     if (!shouldFollowGrowth) return;
 
     const content = virtuaScrollMethods?.getScrollElement()?.firstElementChild;

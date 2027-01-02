@@ -44,6 +44,7 @@ import { useTaskFavoriteTarget } from './useTaskFavoriteTarget';
 const TaskDetailHeaderActions = memo(() => {
   const { t } = useTranslation(['chat', 'common']);
   const headerActionSmallSize = useHeaderActionSize(true);
+  const mobile = isMobileSurface();
 
   const navigate = useWorkspaceAwareNavigate();
   const allTasksTarget = useTaskListCrumbTarget('/tasks');
@@ -171,10 +172,13 @@ const TaskDetailHeaderActions = memo(() => {
     });
   }, [canEditTask, taskId, t, takesOver, updateTaskVisibility]);
 
+  const archiveLabel = t(
+    isArchived ? 'taskList.contextMenu.unarchive' : 'taskList.contextMenu.archive',
+  );
+
   const menuItems = useMemo<DropdownItem[]>(() => {
     if (!taskId) return [];
 
-    const mobile = isMobileSurface();
     const copyItems: DropdownItem[] = [
       {
         icon: <Icon icon={HashIcon} />,
@@ -214,6 +218,16 @@ const TaskDetailHeaderActions = memo(() => {
           ]),
       { type: 'divider' },
       ...(favoriteMenuItem ? [favoriteMenuItem, { type: 'divider' as const }] : []),
+      ...(mobile
+        ? [
+            {
+              icon: <Icon icon={isArchived ? ArchiveRestoreIcon : ArchiveIcon} />,
+              key: 'archive',
+              label: archiveLabel,
+              onClick: () => void toggleArchive(),
+            },
+          ]
+        : []),
       {
         danger: true,
         disabled: !canEditTask,
@@ -289,13 +303,14 @@ const TaskDetailHeaderActions = memo(() => {
     triggerMakePrivate,
     canEditTask,
     transferItems,
+    mobile,
+    isArchived,
+    archiveLabel,
+    toggleArchive,
   ]);
 
   if (!taskId) return null;
 
-  const archiveLabel = t(
-    isArchived ? 'taskList.contextMenu.unarchive' : 'taskList.contextMenu.archive',
-  );
   const archiveDeniedReason = archiveDeniedKey ? t(archiveDeniedKey) : undefined;
 
   return (
@@ -305,17 +320,19 @@ const TaskDetailHeaderActions = memo(() => {
           a click only repeats the reason. Never mark it `aria-disabled`: ActionIcon styles that
           with `pointer-events: none`, which hides the reason and, when the attribute
           outlives the block, leaves the button dead until a refresh. */}
-      <ActionIcon
-        aria-description={archiveDeniedReason}
-        aria-label={archiveLabel}
-        color={canArchive ? undefined : cssVar.colorTextDisabled}
-        icon={isArchived ? ArchiveRestoreIcon : ArchiveIcon}
-        size={headerActionSmallSize}
-        style={canArchive ? undefined : { cursor: 'not-allowed' }}
-        title={archiveDeniedReason ?? archiveLabel}
-        tooltipProps={{ placement: 'bottom' }}
-        onClick={() => void toggleArchive()}
-      />
+      {!mobile && (
+        <ActionIcon
+          aria-description={archiveDeniedReason}
+          aria-label={archiveLabel}
+          color={canArchive ? undefined : cssVar.colorTextDisabled}
+          icon={isArchived ? ArchiveRestoreIcon : ArchiveIcon}
+          size={headerActionSmallSize}
+          style={canArchive ? undefined : { cursor: 'not-allowed' }}
+          title={archiveDeniedReason ?? archiveLabel}
+          tooltipProps={{ placement: 'bottom' }}
+          onClick={() => void toggleArchive()}
+        />
+      )}
       <DropdownMenu items={menuItems}>
         <ActionIcon
           aria-label={t('more', { defaultValue: 'More', ns: 'common' })}

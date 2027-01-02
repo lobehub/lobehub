@@ -2,7 +2,16 @@
 
 import type { WorkSummaryItem } from '@lobechat/types';
 import { Github } from '@lobehub/icons';
-import { Center, createStaticStyles, cssVar, cx, Flexbox, Tag, Text } from '@lobehub/ui';
+import {
+  Center,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- lightningcss folds the constant color-mix stops and 0% offsets of the cover spotlight in StyleX output
+  createStaticStyles,
+  Flexbox,
+  Tag,
+  Text,
+} from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { CheckCircle2Icon, GitPullRequestIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,17 +19,13 @@ import { useTranslation } from 'react-i18next';
 import { ICON_SIZE } from '@/const/iconSize';
 import { getCollectionCoverUrl, getWorkTypeDescriptor } from '@/features/Work/descriptors';
 import LinearIcon from '@/features/Work/icons/LinearIcon';
+import { sx } from '@/styles/sx';
 
-const styles = createStaticStyles(({ css }) => ({
+// The original cover spotlight, kept verbatim: in StyleX, lightningcss would rewrite its
+// color-mix stops to rgba() and 0% to 0, which changes the computed background-image
+// and the dark box-shadow.
+const fallback = createStaticStyles(({ css, cssVar }) => ({
   cover: css`
-    position: relative;
-
-    overflow: hidden;
-
-    height: clamp(160px, 15vw, 220px);
-    margin: 7px;
-    border-radius: 11px;
-
     /* A white top spotlight keeps the flat fill from reading dull. Light and
        dark need different intensities: on the light grey fill the highlight
        must be near-opaque white to register at all, while in dark mode a few
@@ -46,135 +51,136 @@ const styles = createStaticStyles(({ css }) => ({
       box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent);
     }
   `,
-  coverBadge: css`
-    position: absolute;
-    z-index: 2;
-    inset-block-start: 9px;
-    inset-inline-start: 9px;
-
-    overflow: hidden;
-    display: grid;
-    place-items: center;
-
-    width: 34px;
-    height: 34px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 10px;
-
-    color: ${cssVar.colorText};
-
-    background: color-mix(in srgb, ${cssVar.colorBgElevated} 88%, transparent);
-    backdrop-filter: blur(12px);
-  `,
-  coverBadgeTile: css`
-    border: 0;
-    border-radius: ${cssVar.borderRadius};
-    background: transparent;
-    backdrop-filter: none;
-  `,
-  coverBadgeTileFill: css`
-    display: block;
-    width: 100%;
-    height: 100%;
-  `,
-  collectionImage: css`
-    position: absolute;
-    inset: 0;
-
-    display: block;
-
-    width: 100%;
-    height: 100%;
-
-    object-fit: cover;
-  `,
-  grid: css`
-    position: absolute;
-    inset: 0;
-
-    opacity: 0.22;
-    background-image:
-      linear-gradient(${cssVar.colorBorderSecondary} 1px, transparent 1px),
-      linear-gradient(90deg, ${cssVar.colorBorderSecondary} 1px, transparent 1px);
-    background-size: 20px 20px;
-  `,
-  linearBody: css`
-    padding: 20px;
-  `,
-  linearId: css`
-    font-size: 10px;
-    font-weight: 650;
-    color: ${cssVar.colorTextTertiary};
-    letter-spacing: 0.04em;
-  `,
-  linearTitle: css`
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-
-    margin-block-start: 7px;
-
-    font-size: 13px;
-    font-weight: 700;
-    line-height: 1.4;
-  `,
-  mockWindow: css`
-    position: absolute;
-    inset: 26px;
-
-    overflow: hidden;
-
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 9px;
-
-    background: ${cssVar.colorBgContainer};
-  `,
-  previewDescription: css`
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-
-    margin-block-start: 8px;
-
-    font-size: 9px;
-    line-height: 1.55;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  previewBody: css`
-    box-sizing: border-box;
-    height: 100%;
-    padding-block: 20px 28px;
-    padding-inline: 20px;
-  `,
-  previewIdentifier: css`
-    font-size: 9px;
-    font-weight: 650;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  previewTitle: css`
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-
-    margin-block-start: 7px;
-
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 1.45;
-  `,
-  status: css`
-    position: absolute;
-    z-index: 2;
-    inset-block-start: 12px;
-    inset-inline-end: 12px;
-  `,
-  taskBody: css`
-    padding: 20px;
-  `,
 }));
+
+const styles = stylex.create({
+  cover: {
+    position: 'relative',
+    overflow: 'hidden',
+    height: 'clamp(160px, 15vw, 220px)',
+    margin: 7,
+    borderRadius: 11,
+  },
+  coverBadge: {
+    position: 'absolute',
+    zIndex: 2,
+    insetBlockStart: 9,
+    insetInlineStart: 9,
+    overflow: 'hidden',
+    display: 'grid',
+    placeItems: 'center',
+    width: 34,
+    height: 34,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: 10,
+    color: cssVar.colorText,
+    backgroundColor: `color-mix(in srgb, ${cssVar.colorBgElevated} 88%, transparent)`,
+    backgroundImage: 'none',
+    backdropFilter: 'blur(12px)',
+  },
+  coverBadgeTile: {
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    borderRadius: cssVar.borderRadius,
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    backdropFilter: 'none',
+  },
+  coverBadgeTileFill: {
+    display: 'block',
+    width: '100%',
+    height: '100%',
+  },
+  collectionImage: {
+    position: 'absolute',
+    inset: 0,
+    display: 'block',
+    width: '100%',
+    height: '100%',
+    objectFit: 'cover',
+  },
+  grid: {
+    position: 'absolute',
+    inset: 0,
+    opacity: 0.22,
+    backgroundImage: `linear-gradient(${cssVar.colorBorderSecondary} 1px, transparent 1px), linear-gradient(90deg, ${cssVar.colorBorderSecondary} 1px, transparent 1px)`,
+    backgroundSize: '20px 20px',
+  },
+  linearBody: {
+    padding: 20,
+  },
+  linearId: {
+    fontSize: 10,
+    fontWeight: 650,
+    color: cssVar.colorTextTertiary,
+    letterSpacing: '0.04em',
+  },
+  linearTitle: {
+    overflow: 'hidden',
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: 2,
+    marginBlockStart: 7,
+    fontSize: 13,
+    fontWeight: 700,
+    lineHeight: 1.4,
+  },
+  mockWindow: {
+    position: 'absolute',
+    inset: 26,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: 9,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  previewDescription: {
+    overflow: 'hidden',
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: 2,
+    marginBlockStart: 8,
+    fontSize: 9,
+    lineHeight: 1.55,
+    color: cssVar.colorTextSecondary,
+  },
+  previewBody: {
+    boxSizing: 'border-box',
+    height: '100%',
+    paddingBlockStart: 20,
+    paddingBlockEnd: 28,
+    paddingInline: 20,
+  },
+  previewIdentifier: {
+    fontSize: 9,
+    fontWeight: 650,
+    color: cssVar.colorTextTertiary,
+  },
+  previewTitle: {
+    overflow: 'hidden',
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: 2,
+    marginBlockStart: 7,
+    fontSize: 12,
+    fontWeight: 700,
+    lineHeight: 1.45,
+  },
+  status: {
+    position: 'absolute',
+    zIndex: 2,
+    insetBlockStart: 12,
+    insetInlineEnd: 12,
+  },
+  taskBody: {
+    padding: 20,
+  },
+});
 
 const getStatusColor = (status?: string | null) => {
   const normalized = status?.toLowerCase();
@@ -215,36 +221,36 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
 
   if (collectionCover)
     return (
-      <div className={styles.cover}>
-        <img alt={title} className={styles.collectionImage} src={collectionCover} />
-        <div className={styles.coverBadge}>
+      <div {...sx(styles.cover, fallback.cover)}>
+        <img alt={title} src={collectionCover} {...stylex.props(styles.collectionImage)} />
+        <div {...stylex.props(styles.coverBadge)}>
           <DescriptorIcon size={ICON_SIZE.lg} />
         </div>
       </div>
     );
 
   return (
-    <div className={styles.cover}>
-      <div className={styles.grid} />
-      <div className={styles.mockWindow}>
+    <div {...sx(styles.cover, fallback.cover)}>
+      <div {...stylex.props(styles.grid)} />
+      <div {...stylex.props(styles.mockWindow)}>
         {isLinear ? (
-          <div className={styles.linearBody}>
+          <div {...stylex.props(styles.linearBody)}>
             <Flexbox horizontal align={'center'} justify={'space-between'}>
-              <span className={styles.linearId}>{identifier}</span>
+              <span {...stylex.props(styles.linearId)}>{identifier}</span>
             </Flexbox>
-            <div className={styles.linearTitle}>{title}</div>
-            <div className={styles.previewDescription}>{description}</div>
+            <div {...stylex.props(styles.linearTitle)}>{title}</div>
+            <div {...stylex.props(styles.previewDescription)}>{description}</div>
           </div>
         ) : item.resourceType === 'task' ? (
-          <Flexbox className={styles.taskBody} gap={10}>
+          <Flexbox className={stylex.props(styles.taskBody).className} gap={10}>
             <Flexbox horizontal align={'center'} gap={8}>
               <CheckCircle2Icon color={cssVar.colorSuccess} size="1em" />
               <Text strong>{title}</Text>
             </Flexbox>
-            <div className={styles.previewDescription}>{description}</div>
+            <div {...stylex.props(styles.previewDescription)}>{description}</div>
           </Flexbox>
         ) : (
-          <div className={styles.previewBody}>
+          <div {...stylex.props(styles.previewBody)}>
             <Flexbox horizontal align={'center'} gap={6}>
               {item.resourceType === 'github_pull_request' &&
                 (stateLabelKey ? (
@@ -254,28 +260,32 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
                 ) : (
                   <GitPullRequestIcon color={cssVar.colorTextTertiary} size={ICON_SIZE.xxs} />
                 ))}
-              <span className={styles.previewIdentifier}>
+              <span {...stylex.props(styles.previewIdentifier)}>
                 {previewIdentifier || item.resourceType}
               </span>
             </Flexbox>
-            <div className={styles.previewTitle}>{title}</div>
-            <div className={styles.previewDescription}>{description}</div>
+            <div {...stylex.props(styles.previewTitle)}>{title}</div>
+            <div {...stylex.props(styles.previewDescription)}>{description}</div>
           </div>
         )}
       </div>
-      <div className={cx(styles.coverBadge, isTileIcon && styles.coverBadgeTile)}>
+      <div {...stylex.props(styles.coverBadge, isTileIcon && styles.coverBadgeTile)}>
         {isGithub ? (
           <Github size={ICON_SIZE.lg} />
         ) : isLinear ? (
           <LinearIcon size={ICON_SIZE.lg} />
         ) : isTileIcon ? (
-          <DescriptorIcon className={styles.coverBadgeTileFill} />
+          <DescriptorIcon className={stylex.props(styles.coverBadgeTileFill).className} />
         ) : (
           <DescriptorIcon size={ICON_SIZE.lg} />
         )}
       </div>
       {!isLinear && !isGithub && status && (
-        <Tag className={styles.status} color={getStatusColor(status)} size={'small'}>
+        <Tag
+          className={stylex.props(styles.status).className}
+          color={getStatusColor(status)}
+          size={'small'}
+        >
           {status}
         </Tag>
       )}

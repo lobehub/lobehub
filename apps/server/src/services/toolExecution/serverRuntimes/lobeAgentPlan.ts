@@ -4,7 +4,7 @@ import { type LobeChatDatabase } from '@lobechat/database';
 
 import { DocumentModel } from '@/database/models/document';
 import { TopicDocumentModel } from '@/database/models/topicDocument';
-import { assertDocumentWriteWithinLimit } from '@/server/services/document/writeLimit';
+import { assertDocumentWriteWithinSizeLimit } from '@/server/services/document/writeLimit';
 
 /**
  * Build a server-side `PlanRuntimeService` backed by the application database.
@@ -48,8 +48,9 @@ export const createServerPlanRuntimeService = (
 
   return {
     createPlan: async ({ topicId, goal, description, content }) => {
-      await assertDocumentWriteWithinLimit({
-        charCount: content.length,
+      // A plan stores Markdown only: its body is its content.
+      await assertDocumentWriteWithinSizeLimit({
+        bodyBytes: Buffer.byteLength(content),
         source: 'agent',
         userId,
         workspaceId,
@@ -101,9 +102,9 @@ export const createServerPlanRuntimeService = (
       if (description !== undefined) updateData.description = description;
       if (content !== undefined) {
         const existing = await documentModel.findById(id);
-        await assertDocumentWriteWithinLimit({
-          charCount: content.length,
-          previousCharCount: existing?.content?.length ?? 0,
+        await assertDocumentWriteWithinSizeLimit({
+          bodyBytes: Buffer.byteLength(content),
+          previousBytes: Buffer.byteLength(existing?.content ?? ''),
           source: 'agent',
           userId,
           workspaceId,

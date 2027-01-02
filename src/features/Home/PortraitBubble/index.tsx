@@ -1,51 +1,52 @@
-import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import type { ReactNode } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useHomeDailyBrief } from '@/hooks/useHomeDailyBrief';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import GreetingLine from '../GreetingLine';
 import { parseGreetingLine } from '../welcomeText';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
+const COMPACT = ':is(html[data-density="compact"] *)';
+
+const styles = stylex.create({
   // Prose, not a row of chips: a flex container would make the brief's entity
   // links their own flex items and break the sentence into side-by-side columns.
-  bubble: css`
-    overflow: hidden;
-    display: block;
+  bubble: {
+    overflow: 'hidden',
+    display: 'block',
 
-    max-width: 100%;
-    padding-block: 6px;
-    padding-inline: ${densityVars.contentGap};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 14px;
+    maxWidth: '100%',
+    paddingBlock: { default: '6px', [COMPACT]: '4px' },
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: { default: '14px', [COMPACT]: '12px' },
 
-    font-size: ${densityVars.fontSize};
-    line-height: 1.5;
-    color: ${cssVar.colorTextSecondary};
+    fontSize: densityTokens['--lobe-density-font-size'],
+    lineHeight: 1.5,
+    color: cssVar.colorTextSecondary,
 
-    background: ${cssVar.colorBgContainer};
-
-    html[data-density='compact'] & {
-      padding-block: 4px;
-      border-radius: 12px;
-    }
-  `,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
   /**
    * Match the 24px action row when a brief replaces an announcement. Limit
    * prose to two lines so optional content cannot push the composer far down.
    */
-  line: css`
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+  line: {
+    overflow: 'hidden',
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: '2',
 
-    min-height: 24px;
-  `,
-}));
+    minHeight: '24px',
+  },
+});
 
 interface PortraitBubbleProps {
   promo?: ReactNode;
@@ -58,9 +59,9 @@ const PortraitBubble = memo<PortraitBubbleProps>(({ promo }) => {
   const parsed = currentPair?.welcome ? parseGreetingLine(currentPair.welcome) : undefined;
 
   return (
-    <div className={styles.bubble}>
+    <div {...stylex.props(styles.bubble)}>
       {promo ?? (
-        <div className={styles.line}>
+        <div {...stylex.props(styles.line)}>
           {parsed?.plain ? <GreetingLine parsed={parsed} /> : t('dashboard.greeting.subtitle')}
         </div>
       )}

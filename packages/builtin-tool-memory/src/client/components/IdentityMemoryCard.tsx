@@ -41,20 +41,20 @@ export const IdentityMemoryCard = memo<IdentityMemoryCardProps>(({ data, loading
       loading={loading}
       tags={[...new Set([...labels, ...tags])]}
       fields={[
-        { label: t('builtins.lobe-user-memory.field.title'), value: showTitle && title },
-        { label: t('builtins.lobe-user-memory.field.role'), value: role },
-        { label: t('builtins.lobe-user-memory.field.relationship'), value: relationship },
-        { label: t('builtins.lobe-user-memory.field.time'), value: episodicDate },
+        { label: t('builtins.builtin-user-memory.field.title'), value: showTitle && title },
+        { label: t('builtins.builtin-user-memory.field.role'), value: role },
+        { label: t('builtins.builtin-user-memory.field.relationship'), value: relationship },
+        { label: t('builtins.builtin-user-memory.field.time'), value: episodicDate },
         {
-          label: t('builtins.lobe-user-memory.field.confidence'),
+          label: t('builtins.builtin-user-memory.field.confidence'),
           value: confidence !== undefined && `${confidence}%`,
         },
       ]}
       texts={[
-        { label: t('builtins.lobe-user-memory.field.description'), value: description },
-        { label: t('builtins.lobe-user-memory.field.summary'), value: summary },
-        { label: t('builtins.lobe-user-memory.field.details'), value: details },
-        { label: t('builtins.lobe-user-memory.field.evidence'), value: sourceEvidence },
+        { label: t('builtins.builtin-user-memory.field.description'), value: description },
+        { label: t('builtins.builtin-user-memory.field.summary'), value: summary },
+        { label: t('builtins.builtin-user-memory.field.details'), value: details },
+        { label: t('builtins.builtin-user-memory.field.evidence'), value: sourceEvidence },
       ]}
     />
   );

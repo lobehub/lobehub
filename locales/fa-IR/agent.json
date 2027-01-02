@@ -767,8 +767,6 @@
   "share.entry": "اشتراک‌گذاری این عامل",
   "share.settings.modelRestriction.description": "برای انتخاب مدلی از ارائه‌دهنده دیگر، ابتدا اشتراک‌گذاری را غیرفعال کنید.",
   "share.settings.modelRestriction.title": "اشتراک‌گذاری فعال است: مدل‌ها به ارائه‌دهنده LobeHub محدود شده‌اند",
-  "share.visitor.upload.creatorStorageBlocked": "فضای آپلود این Ajan پر است. از سازنده آن بخواهید فضا را آزاد کند یا محدودیت را افزایش دهد.",
-  "share.visitor.upload.fileTooLarge": "فایل‌ها باید کمتر از {{max}} باشند.",
   "transfer.button": "انتقال",
   "transfer.confirm.botChannels": "اتصالات کانال‌های ربات ممکن است پس از انتقال نیاز به تازه‌سازی داشته باشند",
   "transfer.confirm.chatGroups": "ارتباطات گروه‌های چندعاملی حذف خواهد شد",

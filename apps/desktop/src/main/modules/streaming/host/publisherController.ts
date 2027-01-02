@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
+import type { StreamRelayQuota } from '@lobechat/device-gateway-client';
 import type {
   ControlMessage,
   InputMessage,
@@ -10,34 +11,13 @@ import type {
   StreamQuality,
   StreamSource,
 } from '@lobechat/electron-client-ipc/streaming';
-import {
-  currentCursor,
-  declareUserActivity,
-  displayAsleep,
-  type DisplayPermissions,
-  displayPermissions,
-  dropFiles,
-  type EncodedAudioPacket,
-  type EncodedVideoFrame,
-  focusWindow,
-  listWindows,
-  lockScreen,
-  mainDisplay,
-  openDisplayInput,
-  openDisplayStream,
-  openProcessAudio,
-  openSimulatorInput,
-  openSimulatorStream,
-  openWindowStream,
-  type ProcessAudio,
-  requestDisplayPermissions,
-  screenLocked,
-  tapKey,
-  typeText,
-  type VideoStream,
-  type VideoStreamEvent,
-  windowAtPoint,
-  windowFrame,
+import type {
+  DisplayPermissions,
+  EncodedAudioPacket,
+  EncodedVideoFrame,
+  ProcessAudio,
+  VideoStream,
+  VideoStreamEvent,
 } from '@lobechat/electron-mac-stream';
 
 import {
@@ -73,14 +53,41 @@ import type { IceServerInput } from '../transport/iceServers';
 import { PublisherSession } from '../transport/publisherSession';
 import type { SignalingChannel } from '../transport/signaling';
 import { applyAndroidInput } from './androidInputBridge';
-import { bitrateProfile, limitBitrate, pacingFor } from './bitrate';
+import { bitrateProfile, limitBitrate, pacingFor, relayedCeiling } from './bitrate';
 import { CursorWatch } from './cursorWatch';
 import { applyDisplayInput } from './displayInputBridge';
 import type { PublishingSource } from './hostCommands';
+import { streamPlatform } from './platformStream';
 import { qualityChange } from './quality';
 import { ScreenLockGuard } from './screenLock';
 import { applySimulatorInput, type SimulatorPanel } from './simulatorInputBridge';
 import { windowInput } from './windowInput';
+
+const {
+  currentCursor,
+  declareUserActivity,
+  displayAsleep,
+  displayPermissions,
+  dropFiles,
+  focusWindow,
+  keyCodeForCode,
+  listWindows,
+  lockScreen,
+  mainDisplay,
+  openDisplayInput,
+  openDisplayStream,
+  openProcessAudio,
+  openSimulatorInput,
+  openSimulatorStream,
+  openWindowStream,
+  requestDisplayPermissions,
+  screenLocked,
+  supports,
+  tapKey,
+  typeText,
+  windowAtPoint,
+  windowFrame,
+} = streamPlatform;
 
 const ENCODER_REPORT_MS = 1000;
 
@@ -104,6 +111,16 @@ interface OpenedSource {
 
 /** Encode latencies kept between two stats drains: well over one second of frames. */
 const MAX_ENCODE_SAMPLES = 600;
+
+/** How a consent request goes on, past the viewer's name and credential. */
+export interface ConsentRequest {
+  /** The viewer asked to compare digits: it is trusting this Mac's changed key again. */
+  confirmCode?: boolean;
+  /** The person here is comparing digits: the viewer shows its own. */
+  onCode: () => void;
+  /** What the viewer wants: the desktop (absent), this Mac's Simulators, or only to pair. */
+  scope?: 'pair' | 'simulator';
+}
 
 export interface ConsentAnswer {
   /** A credential to hand the viewer: its user allowed it from now on. */
@@ -148,6 +165,8 @@ export class PublisherController {
   private hinge?: (angle: number) => void;
   /** The person at the Mac allowed the desktop in this session; switching back does not ask again. */
   private desktopAllowed = false;
+  /** The person here let this viewer see the Simulators, in this session. */
+  private simulatorsAllowed = false;
   /** The source being streamed. */
   private current?: StreamSource;
   /** The viewer's sound switch, once it has used it. */
@@ -175,7 +194,9 @@ export class PublisherController {
   private readonly clipboard = new ClipboardServer({
     backend: () =>
       this.current?.kind === 'display' || this.current?.kind === 'window'
-        ? macClipboard
+        ? supports.clipboard
+          ? macClipboard
+          : undefined
         : this.current?.kind === 'simulator'
           ? simulatorClipboard(this.current.udid)
           : this.current?.kind === 'android' && this.android
@@ -184,6 +205,7 @@ export class PublisherController {
     send: (wire) => this.session.sendClipboard(wire),
     sync: new PublisherClipboardSync({
       allowed: () =>
+        supports.clipboard &&
         this.desktopAllowed &&
         (this.current?.kind === 'display' || this.current?.kind === 'window'),
       pasteboard: macSyncPasteboard,
@@ -194,9 +216,12 @@ export class PublisherController {
   /** Files go to the Mac, so only a viewer being shown its desktop may send them. */
   private readonly files = new FileReceiver({
     allowed: () =>
-      this.desktopAllowed && (this.current?.kind === 'display' || this.current?.kind === 'window'),
+      supports.files &&
+      this.desktopAllowed &&
+      (this.current?.kind === 'display' || this.current?.kind === 'window'),
     directory: path.join(homedir(), 'Downloads'),
     place: (files, point) => this.placeFiles(files, point),
+    maxBytes: () => (this.link === 'relay' ? this.options.relayQuota?.fileBytes : undefined),
     reveal: (file) => execFile('open', ['-R', file], () => {}),
     send: (wire) => this.session.sendFiles(wire),
   });
@@ -210,6 +235,8 @@ export class PublisherController {
       /** Xcode's location; only a Simulator source needs it. */
       developerDir: () => string;
       iceServers: IceServerInput[];
+      /** The plan's relay limits; kept while the session goes through the relay. */
+      relayQuota?: StreamRelayQuota;
       onPeerState?: (state: string) => void;
       /** Guides whoever sits at this Mac to a permission streaming lacks; else its pane opens. */
       onPermissionNeeded?: (permission: 'accessibility' | 'screen') => void;
@@ -219,6 +246,7 @@ export class PublisherController {
       requestConsent: (
         viewerName: string,
         credential: string | undefined,
+        request: ConsentRequest,
       ) => Promise<ConsentAnswer>;
       signaling: SignalingChannel;
     },
@@ -246,9 +274,10 @@ export class PublisherController {
       display: () => ({ available: true }),
       // A viewer that cannot show phones never makes this Mac run adb.
       listAndroid: async () =>
-        this.hello?.android ? listAndroidDevices(await this.requireAdb()) : [],
-      listSimulators,
+        supports.android && this.hello?.android ? listAndroidDevices(await this.requireAdb()) : [],
+      listSimulators: supports.simulators ? listSimulators : async () => [],
       open: (source, simulator, signal) => this.open(source, simulator, signal),
+      platform: streamPlatform.name,
       sendControl: (message) => this.session.sendControl(message),
     });
   }
@@ -279,12 +308,19 @@ export class PublisherController {
   }
 
   private onControl(message: ControlMessage) {
+    // A viewer that only pairs gets its answer and nothing else: no sources, no capture, no input.
+    if (this.hello?.purpose === 'pair') return;
+    if (message.type === 'hello' && message.purpose === 'pair') {
+      this.hello = message;
+      void this.pair();
+      return;
+    }
     if (message.type === 'hello') {
       this.hello = message;
       this.options.onPublishing?.(message.viewerName, undefined);
       void this.sources.sendSources();
       // Phones come and go (and get USB debugging allowed) while the viewer is open.
-      if (message.android) this.sources.watchPhones();
+      if (message.android && supports.android) this.sources.watchPhones();
     } else if (message.type === 'select') {
       void this.sources.select(message.source);
     } else if (message.type === 'list-windows') {
@@ -330,7 +366,7 @@ export class PublisherController {
         kind === 'simulator' || kind === 'android' ? 'simulator' : 'display',
         this.link,
       ),
-      this.quality.maxBitrate,
+      relayedCeiling(this.link, this.quality.maxBitrate, this.options.relayQuota?.bitrateMbps),
     );
     this.session.setPacing(pacingFor(this.link, limits.max));
     return limits;
@@ -339,7 +375,12 @@ export class PublisherController {
   // The password is the desktop's key: it is typed only for a viewer already shown the desktop.
   private unlockScreen(password: string) {
     const desktop = this.current?.kind === 'display' || this.current?.kind === 'window';
-    if (!this.desktopAllowed || !desktop || !displayPermissions().accessibility) {
+    if (
+      !supports.unlock ||
+      !this.desktopAllowed ||
+      !desktop ||
+      !displayPermissions().accessibility
+    ) {
       this.session.sendControl({ outcome: 'not_allowed', type: 'unlock-result' });
       return;
     }
@@ -347,6 +388,7 @@ export class PublisherController {
   }
 
   private audioEnabled() {
+    if (!supports.audio) return false;
     const kind = this.current?.kind;
     if (kind === undefined || kind === 'android') return false; // a phone streams no sound yet
     return this.audioChoice ?? kind !== 'simulator';
@@ -423,21 +465,57 @@ export class PublisherController {
   }
 
   /**
-   * Simulators are the developer's own test devices and need no consent. The desktop, its windows
-   * and a phone plugged into the Mac do, once per session; the viewer sees it pending and the
-   * answer, and keeps any credential issued.
+   * The desktop, its windows and a phone plugged into the Mac need consent once per session; the
+   * viewer sees it pending and the answer, and keeps any credential issued. Simulators are asked
+   * about apart, once per session too unless the person here allowed this viewer from now on; a
+   * viewer allowed the desktop sees them there anyway.
    */
   private async authorize(source: StreamSource) {
-    if (source.kind === 'simulator' || this.desktopAllowed) return true;
+    if (this.desktopAllowed) return true;
+    if (source.kind === 'simulator') return this.authorizeSimulators();
     this.session.sendControl({ state: 'pending', type: 'consent' });
     const answer = await this.options
-      .requestConsent(this.hello?.viewerName ?? '', this.hello?.unattendedCredential)
+      .requestConsent(this.hello?.viewerName ?? '', this.hello?.unattendedCredential, {
+        confirmCode: this.hello?.confirmCode,
+        onCode: () => this.session.sendControl({ state: 'confirm-code', type: 'consent' }),
+      })
       .catch(() => ({ granted: false }) as ConsentAnswer);
     this.session.sendControl({ state: answer.granted ? 'granted' : 'denied', type: 'consent' });
     if (answer.credential) {
       this.session.sendControl({ credential: answer.credential, type: 'unattended-credential' });
     }
     this.desktopAllowed = answer.granted;
+    return answer.granted;
+  }
+
+  /**
+   * The viewer only pairs: the person here compares the digits and allows it from now on. It gets
+   * its credential and the answer; nothing is listed or streamed, and the viewer closes the session.
+   */
+  private async pair() {
+    this.session.sendControl({ state: 'pending', type: 'consent' });
+    const answer = await this.options
+      .requestConsent(this.hello?.viewerName ?? '', undefined, {
+        onCode: () => this.session.sendControl({ state: 'confirm-code', type: 'consent' }),
+        scope: 'pair',
+      })
+      .catch(() => ({ granted: false }) as ConsentAnswer);
+    this.session.sendControl({ state: answer.granted ? 'granted' : 'denied', type: 'consent' });
+    if (answer.credential)
+      this.session.sendControl({ credential: answer.credential, type: 'unattended-credential' });
+  }
+
+  private async authorizeSimulators() {
+    if (this.simulatorsAllowed) return true;
+    this.session.sendControl({ state: 'pending', type: 'consent' });
+    const answer = await this.options
+      .requestConsent(this.hello?.viewerName ?? '', undefined, {
+        onCode: () => this.session.sendControl({ state: 'confirm-code', type: 'consent' }),
+        scope: 'simulator',
+      })
+      .catch(() => ({ granted: false }) as ConsentAnswer);
+    this.session.sendControl({ state: answer.granted ? 'granted' : 'denied', type: 'consent' });
+    this.simulatorsAllowed = answer.granted;
     return answer.granted;
   }
 
@@ -452,7 +530,8 @@ export class PublisherController {
     signal: AbortSignal,
   ): Promise<ActiveSource> {
     // Phone encoders are uneven at HEVC; H.264 is the one every Android device has.
-    const codec = source.kind !== 'android' && this.hello?.decoders.hevc ? 'hevc' : 'h264';
+    const codec =
+      source.kind !== 'android' && supports.hevc && this.hello?.decoders.hevc ? 'hevc' : 'h264';
     this.session.useCodec(codec === 'hevc' ? 'h265' : 'h264');
     this.link = this.session.link;
     this.aimd = new AimdController(this.bitrateLimits(source.kind));
@@ -525,7 +604,9 @@ export class PublisherController {
     this.hinge = opened.hinge;
     this.current = source;
     if (source.kind === 'simulator') void this.sendDeviceBody(source.udid);
-    else if (source.kind === 'display' || source.kind === 'window') this.screenLock.watch();
+    // Windows locks onto a secure desktop that injected keys cannot reach: no unlock form there.
+    else if ((source.kind === 'display' || source.kind === 'window') && supports.unlock)
+      this.screenLock.watch();
     if (opened.sourceWidth) this.cursor.watch(opened.sourceWidth);
     else this.cursor.stop();
     this.applyAudio();
@@ -541,8 +622,10 @@ export class PublisherController {
     return {
       close: () => {
         opened.stopWatching?.();
-        opened.stream.close();
+        // Input first: keys and buttons held on the computer are let go even if closing the
+        // capture is slow.
         opened.closeInput();
+        opened.stream.close();
         if (this.stream === opened.stream) {
           this.cursor.stop();
           this.stopSimulatorAudio();
@@ -739,7 +822,7 @@ export class PublisherController {
       frame: () => windowFrame(windowId),
     });
     return {
-      applyInput: (message: InputMessage) => applyDisplayInput(input, message),
+      applyInput: (message: InputMessage) => applyDisplayInput(input, message, keyCodeForCode),
       closeInput: () => input.close(),
       name,
       sourceWidth: frame.width,
@@ -801,7 +884,7 @@ export class PublisherController {
     }
     const input = openDisplayInput();
     return {
-      applyInput: (message: InputMessage) => applyDisplayInput(input, message),
+      applyInput: (message: InputMessage) => applyDisplayInput(input, message, keyCodeForCode),
       closeInput: () => input.close(),
       sourceWidth: display.width,
       stream,

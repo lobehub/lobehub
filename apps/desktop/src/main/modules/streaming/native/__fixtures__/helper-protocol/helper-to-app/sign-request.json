@@ -1,0 +1,10 @@
+{
+  "fields": {
+    "fingerprint": "sha-256 6B:8B:2E:5A:0C:11:F4:77:AE:0D:91:3C:45:2B:9E:E1:00:7F:AA:10:5C:3D:82:64:19:B0:CE:2F:71:DA:08:93",
+    "peerDeviceId": "viewer-device-2",
+    "role": "publisher",
+    "sessionId": "c0ffee00-1234-4abc-8def-0123456789ab"
+  },
+  "requestId": 7,
+  "type": "sign-request"
+}

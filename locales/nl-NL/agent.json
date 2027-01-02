@@ -767,8 +767,6 @@
   "share.entry": "Deel deze Agent",
   "share.settings.modelRestriction.description": "Om een model van een andere provider te kiezen, schakel eerst delen uit.",
   "share.settings.modelRestriction.title": "Delen is ingeschakeld: modellen zijn beperkt tot de LobeHub-provider",
-  "share.visitor.upload.creatorStorageBlocked": "De uploadruimte van deze Ajan is vol. Vraag de maker om ruimte vrij te maken of de limiet te verhogen.",
-  "share.visitor.upload.fileTooLarge": "Bestanden moeten kleiner zijn dan {{max}}.",
   "transfer.button": "Overdragen",
   "transfer.confirm.botChannels": "Botkanaalverbindingen moeten mogelijk worden vernieuwd na overdracht",
   "transfer.confirm.chatGroups": "Associaties met multi-agentgroepen worden verwijderd",

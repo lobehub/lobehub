@@ -19,6 +19,21 @@ const TRACKED_INPUTS = [
   'apps/desktop/native-deps.config.mjs',
   'apps/desktop/module-deps.config.mjs',
   'apps/desktop/external-runtime-deps.config.mjs',
+  'apps/desktop/stream-mac.config.json',
+  'apps/desktop/scripts/streamMacApps.mjs',
+];
+// The native streaming apps the shell carries in Contents/Helpers once stream-mac.config.json says
+// it bundles them: a core cannot update them, and it talks to the helper they contain.
+const STREAM_MAC_CONFIG = 'apps/desktop/stream-mac.config.json';
+const STREAM_MAC_INPUTS = [
+  'apps/stream-mac/Package.swift',
+  'apps/stream-mac/Package.resolved',
+  'apps/stream-mac/Resources',
+  'apps/stream-mac/Sources',
+  'apps/stream-mac/scripts',
+  'apps/stream-mac/vendor',
+  'packages/mac-media/Package.swift',
+  'packages/mac-media/Sources',
 ];
 // set-desktop-version copies icon-<channel>.* over these before packaging; the variants stay hashed.
 const EXCLUDED =
@@ -58,7 +73,14 @@ export const shellAbiInputs = ({ root = REPO_ROOT, publicKey = '' } = {}) => {
   const nativePackageDirs = gitLsFiles(root, ['packages/*/binding.gyp']).map((file) =>
     path.posix.dirname(file),
   );
-  const files = gitLsFiles(root, [...TRACKED_INPUTS, ...nativePackageDirs])
+  const configFile = path.join(root, STREAM_MAC_CONFIG);
+  const streamMacBundled =
+    fs.existsSync(configFile) && JSON.parse(fs.readFileSync(configFile, 'utf8')).bundled === true;
+  const files = gitLsFiles(root, [
+    ...TRACKED_INPUTS,
+    ...nativePackageDirs,
+    ...(streamMacBundled ? STREAM_MAC_INPUTS : []),
+  ])
     .filter((file) => !EXCLUDED.test(file))
     .sort();
 

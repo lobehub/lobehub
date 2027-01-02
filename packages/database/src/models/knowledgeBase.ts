@@ -8,6 +8,7 @@ import { and, count, desc, eq, inArray, ne, notInArray, or, sql, sum } from 'dri
 import type { NewDocument, NewFile, NewKnowledgeBase } from '../schemas';
 import { documents, files, knowledgeBaseFiles, knowledgeBases } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { copiedDocumentBody, type DocumentBodyCopyOptions } from '../utils/documentBody';
 import { isUserKnowledgeBase } from '../utils/knowledgeBaseType';
 import { notTrashed } from '../utils/softDelete';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
@@ -555,6 +556,7 @@ export class KnowledgeBaseModel {
     targetWorkspaceId: string | null,
     targetUserId: string,
     targetVisibility?: 'private' | 'public',
+    options?: DocumentBodyCopyOptions,
   ): Promise<{ id: string }> => {
     return this.db.transaction(async (trx) => {
       const [knowledgeBase] = await trx
@@ -620,10 +622,10 @@ export class KnowledgeBaseModel {
           const [copiedDocument] = await trx
             .insert(documents)
             .values({
+              ...(await copiedDocumentBody(document, options)),
               clientId: null,
               content: document.content,
               description: document.description,
-              editorData: document.editorData,
               fileId: null,
               fileType: document.fileType,
               filename: document.filename,
@@ -843,6 +845,16 @@ export class KnowledgeBaseModel {
     await this.db.delete(knowledgeBases).where(kbWhere);
 
     return { deletedFiles };
+  };
+
+  /** Which of these libraries have a row at all, whoever owns it and even when it is in the trash. */
+  static findExistingIds = async (db: LobeChatDatabase, ids: string[]): Promise<string[]> => {
+    if (ids.length === 0) return [];
+    const rows = await db
+      .select({ id: knowledgeBases.id })
+      .from(knowledgeBases)
+      .where(inArray(knowledgeBases.id, ids));
+    return rows.map(({ id }) => id);
   };
 
   static findById = async (db: LobeChatDatabase, id: string) =>

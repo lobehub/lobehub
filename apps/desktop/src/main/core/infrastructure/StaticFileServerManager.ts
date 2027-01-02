@@ -254,7 +254,7 @@ export class StaticFileServerManager {
       logger.debug(`HTTP file served successfully: desktop://${filePath}`);
     } catch (error) {
       logger.error(`Error serving HTTP file: ${error}`);
-      logger.error(`Error stack: ${error.stack}`);
+      logger.error(`Error stack: ${(error as Error).stack}`);
 
       // Check if the response is still writable
       if (!res.destroyed && !res.headersSent) {
@@ -264,7 +264,8 @@ export class StaticFileServerManager {
           const allowedOrigin = getAllowedOrigin(origin);
 
           // Paths outside the file storage are answered like missing files
-          if (error.name === 'FileNotFoundError' || error.name === 'InvalidFilePathError') {
+          const { name } = error as Error;
+          if (name === 'FileNotFoundError' || name === 'InvalidFilePathError') {
             res.writeHead(404, {
               ...corsHeaders(allowedOrigin),
               'Content-Type': 'text/plain',

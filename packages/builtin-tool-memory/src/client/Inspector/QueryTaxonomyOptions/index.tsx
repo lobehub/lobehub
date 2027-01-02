@@ -35,13 +35,13 @@ export const QueryTaxonomyOptionsInspector = memo<
     <InspectorRow
       active={active}
       subject={query}
-      title={t('builtins.lobe-user-memory.apiName.queryTaxonomyOptions')}
+      title={t('builtins.builtin-user-memory.apiName.queryTaxonomyOptions')}
       meta={
         !active &&
         pluginState &&
         (resultCount > 0
           ? t('builtins.inspector.results', { count: resultCount })
-          : t('builtins.lobe-user-memory.inspector.noResults'))
+          : t('builtins.builtin-user-memory.inspector.noResults'))
       }
     />
   );

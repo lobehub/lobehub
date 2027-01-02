@@ -5,7 +5,11 @@ import { isAiModelVisible } from 'model-bank/aiModel';
 import { getHiddenBuiltinModelsForUser } from '@/business/server/aiProvider';
 import { filterHiddenBuiltinModels } from '@/utils/aiProvider';
 
-export const loadVisitorGenerationModels = async (userId: string, type: 'image' | 'video') => {
+export const loadVisitorGenerationModels = async (
+  userId: string,
+  type: 'image' | 'video',
+  options?: { includeInvisible?: boolean },
+) => {
   const [catalog, hidden] = await Promise.all([
     loadModels(),
     getHiddenBuiltinModelsForUser(userId),
@@ -16,6 +20,6 @@ export const loadVisitorGenerationModels = async (userId: string, type: 'image' 
       model.providerId === BRANDING_PROVIDER &&
       model.type === type &&
       model.enabled &&
-      isAiModelVisible(model),
+      (options?.includeInvisible || isAiModelVisible(model)),
   );
 };

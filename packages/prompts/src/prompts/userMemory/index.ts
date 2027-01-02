@@ -1,3 +1,4 @@
+export * from './formatListResults';
 export * from './formatSearchResults';
 
 /**
@@ -25,6 +26,7 @@ export interface UserMemoryIdentityItem {
 }
 
 export interface UserMemoryPersonaItem {
+  id?: string;
   narrative?: string | null;
   tagline?: string | null;
 }

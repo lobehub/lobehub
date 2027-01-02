@@ -8,12 +8,12 @@ import {
   applyChannelsHiddenByDefault,
   applyGenerationInMoreByDefault,
   applyMemoryInMoreByDefault,
-  applySkillsInSidebarByDefault,
+  applySkillsInMoreByDefault,
   CHANNELS_HIDDEN_BY_DEFAULT,
   GENERATION_IN_MORE_BY_DEFAULT,
   MEMORY_IN_MORE_BY_DEFAULT,
   setSidebarSectionHidden,
-  SKILLS_IN_SIDEBAR_BY_DEFAULT,
+  SKILLS_IN_MORE_BY_DEFAULT,
   systemStatusSelectors,
 } from './systemStatus';
 
@@ -80,30 +80,29 @@ describe('sidebar hidden-by-default migrations', () => {
     });
   });
 
-  // Skills left "More" for a first-level link; lists saved while it started there show it once.
-  describe('applySkillsInSidebarByDefault', () => {
-    it('shows Skills in a list saved while it started in "More"', () => {
-      expect(
-        applySkillsInSidebarByDefault(['recents', 'skills', 'skills:in-more-by-default']),
-      ).toEqual(['recents', SKILLS_IN_SIDEBAR_BY_DEFAULT]);
+  // Skills starts in "More"; lists saved while it was a first-level link move it there once.
+  describe('applySkillsInMoreByDefault', () => {
+    it('moves Skills into "More" in a list saved while it started in the sidebar', () => {
+      expect(applySkillsInMoreByDefault(['recents', 'skills:in-sidebar-by-default'])).toEqual([
+        'recents',
+        'skills',
+        SKILLS_IN_MORE_BY_DEFAULT,
+      ]);
     });
 
-    it('shows Skills for a new user and for a stored personal list', () => {
+    it('hides Skills for a new user and for a stored personal list', () => {
       const hiddenFor = (hiddenSidebarSections?: string[]) =>
         systemStatusSelectors.hiddenSidebarSections(null)(
           merge(initialState, { status: { hiddenSidebarSections } }),
         );
-      expect(hiddenFor()).not.toContain('skills');
-      expect(hiddenFor(['skills', 'skills:in-more-by-default'])).not.toContain('skills');
+      expect(hiddenFor()).toContain('skills');
+      expect(hiddenFor(['skills:in-sidebar-by-default'])).toContain('skills');
     });
 
-    it('keeps Skills hidden once the user hides it again', () => {
-      const shown = applySkillsInSidebarByDefault([]);
-      const hidden = setSidebarSectionHidden(shown, 'skills', true);
-      expect(applySkillsInSidebarByDefault(hidden)).toEqual([
-        SKILLS_IN_SIDEBAR_BY_DEFAULT,
-        'skills',
-      ]);
+    it('keeps Skills in the sidebar once the user pinned it back', () => {
+      const hidden = applySkillsInMoreByDefault([]);
+      const pinned = setSidebarSectionHidden(hidden, 'skills', false);
+      expect(applySkillsInMoreByDefault(pinned)).toEqual([SKILLS_IN_MORE_BY_DEFAULT]);
     });
   });
 });

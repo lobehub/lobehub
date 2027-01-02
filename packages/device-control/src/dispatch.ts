@@ -48,13 +48,12 @@ import {
   AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE,
   type DeviceCliRestartParams,
   type DeviceFileExportParams,
+  type VisitorDirectoriesParams,
+  type VisitorFencedRpcParams,
 } from '@lobechat/types';
 import { isPlainRecord } from '@lobechat/utils/object';
 
-import {
-  assertOutsideAgentCredentialRoot,
-  fileRpcGuardedPaths,
-} from './agentCredentials/pathGuard';
+import { assertOutsideProtectedRoots, fileRpcGuardedPaths } from './agentCredentials/pathGuard';
 import { toRedactedAgentCredentialError } from './agentCredentials/redact';
 import { defaultAgentCredentialRootDir } from './agentCredentials/store';
 import { getAntigravityQuota } from './antigravityQuota';
@@ -96,6 +95,7 @@ import type {
   UnenrollWorkspaceParams,
   WriteTerminalParams,
 } from './types';
+import { defaultVaultFilesRootDir } from './vaultFiles/store';
 import { browseDirectory, initWorkspace, listProjectSkills, statPath } from './workspace';
 import { assertEntriesWithinWorkspace, WORKSPACE_ESCAPE_MESSAGE } from './workspaceGuard';
 
@@ -185,6 +185,12 @@ export const DEVICE_RPC_METHODS = [
   'removeAgentCredential',
   'checkAgentCredential',
   'runManagedCredentialCommand',
+  // Share visitors on a cloud machine: a visitor's own RPCs behind the fence, and the owner's
+  // view of what each visitor stores.
+  'runVisitorFencedRpc',
+  'listVisitorDirectories',
+  'removeVisitorDirectory',
+  'endVisitorSessions',
   // Human-presence keep-alive for managed cloud machines: the daemon's
   // `rpc_request` activity hook renews the idle window for every RPC, so this
   // one only needs to arrive.
@@ -203,6 +209,9 @@ export { deviceRpcClients } from './rpcClients';
 
 /** Why a client without the app-update handlers rejects those RPCs. */
 export const APP_UPDATE_UNSUPPORTED_MESSAGE = 'This device client does not support remote updates';
+
+const VISITOR_FENCE_UNSUPPORTED_MESSAGE =
+  'This device client cannot isolate share visitors. Update the LobeHub CLI and retry.';
 
 export const CLI_UPDATE_UNSUPPORTED_MESSAGE =
   'This device client does not support remote CLI updates';
@@ -291,14 +300,14 @@ export const executeDeviceRpc = async (
   params: unknown,
   deps: DeviceControlDeps,
 ): Promise<unknown> => {
-  // No file RPC may read, list or write inside the agent-credential store,
-  // whatever `..` or symlink the path takes to get there.
+  // No file RPC may read, list or write inside the agent-credential or staged
+  // vault-files stores, whatever `..` or symlink the path takes to get there.
   const guardedPaths = fileRpcGuardedPaths(method, params);
   if (guardedPaths.length > 0) {
-    await assertOutsideAgentCredentialRoot(
-      guardedPaths,
+    await assertOutsideProtectedRoots(guardedPaths, [
       deps.agentCredentialRootDir ?? defaultAgentCredentialRootDir(),
-    );
+      deps.vaultFilesRootDir ?? defaultVaultFilesRootDir(),
+    ]);
   }
 
   switch (method) {
@@ -764,6 +773,28 @@ export const executeDeviceRpc = async (
 
     case 'checkAgentCredential': {
       return runAgentCredentialRpc(deps.checkAgentCredential, params);
+    }
+
+    case 'runVisitorFencedRpc': {
+      if (!deps.runVisitorFencedRpc) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
+      return deps.runVisitorFencedRpc(params as VisitorFencedRpcParams);
+    }
+
+    case 'listVisitorDirectories': {
+      if (!deps.listVisitorDirectories) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
+      return deps.listVisitorDirectories(params as VisitorDirectoriesParams);
+    }
+
+    case 'endVisitorSessions': {
+      if (!deps.endVisitorSessions) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
+      await deps.endVisitorSessions(params as { agentId: string });
+      return { success: true };
+    }
+
+    case 'removeVisitorDirectory': {
+      if (!deps.removeVisitorDirectory) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
+      await deps.removeVisitorDirectory(params as { agentId: string; visitorUserId: string });
+      return { success: true };
     }
 
     case 'runManagedCredentialCommand': {

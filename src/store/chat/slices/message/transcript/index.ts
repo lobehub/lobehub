@@ -345,7 +345,6 @@ const createMessageTranscript = (set: StoreSetter<ChatStore>, get: () => ChatSto
     const page = await readEarlierConversationMessages(
       {
         agentId: context.agentId,
-        agentShareId: context.agentShareId,
         groupId: context.groupId,
         threadId: context.threadId,
         topicId: context.topicId,
