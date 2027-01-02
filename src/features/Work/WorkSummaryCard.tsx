@@ -446,7 +446,12 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
           return;
         }
         case 'filePreview': {
-          openFilePreview({ fileId: openTarget.fileId, name: openTarget.name });
+          openFilePreview({
+            fileId: openTarget.fileId,
+            filePath: openTarget.filePath,
+            name: openTarget.name,
+            sandboxTopicId: item.originTopicId ?? undefined,
+          });
           return;
         }
         case 'collection': {

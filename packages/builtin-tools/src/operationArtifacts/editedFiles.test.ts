@@ -285,4 +285,46 @@ describe('withoutCoveredFiles', () => {
     expect(withoutCoveredFiles(entries, [{ event: { metadata: null } }])).toBe(entries);
     expect(left(['/p/app.ts'], covering('', '/'))).toEqual(['/p/app.ts']);
   });
+
+  it('dedups exact filePath matches after path normalization without prefix matching', () => {
+    const byFilePath = (...filePaths: string[]) =>
+      filePaths.map((filePath) => ({ event: { metadata: { filePath } } }));
+
+    expect(
+      left(
+        [
+          './sample.html',
+          '/workspace/./sample.html',
+          '/workspace/sample.html/child.js',
+          '/p/keep.html',
+        ],
+        byFilePath('sample.html', '/workspace/sample.html'),
+      ),
+    ).toEqual(['/workspace/sample.html/child.js', '/p/keep.html']);
+  });
+
+  it('does not reverse-match coveredPaths when a candidate is a parent of a cover', () => {
+    expect(left(['/workspace/site'], covering('/workspace/site/index.html'))).toEqual([
+      '/workspace/site',
+    ]);
+  });
+
+  it('keeps un-registered .html files visible', () => {
+    expect(left(['/workspace/draft.html'], covering('/workspace/other.html'))).toEqual([
+      '/workspace/draft.html',
+    ]);
+  });
+
+  it('normalizes Windows dot and duplicate backslash paths and preserves identity on empty covers', () => {
+    const byFilePath = (...filePaths: string[]) =>
+      filePaths.map((filePath) => ({ event: { metadata: { filePath } } }));
+
+    expect(left(['.\\sample.html'], byFilePath('sample.html'))).toEqual([]);
+    expect(
+      left(['C:\\p\\.\\plan\\doc.xml', 'C:\\p\\\\plan\\doc.xml'], covering('C:/p/plan/')),
+    ).toEqual([]);
+
+    const entries = edited('/p/app.ts', '.');
+    expect(withoutCoveredFiles(entries, covering('', '   ', '/'))).toBe(entries);
+  });
 });

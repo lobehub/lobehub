@@ -3,6 +3,7 @@ import type { AssistantContentBlock } from '@lobechat/types';
 import {
   classifyEditedFile,
   CLOUD_SANDBOX_IDENTIFIER,
+  normalizeScanPath,
   scanOperationFileEdits,
 } from '../fileEditScan';
 import type { EditedFileEntry, FileEditToolCallRecord } from '../fileEditScan/types';
@@ -109,12 +110,20 @@ export const deriveOperationEditedFiles = (
 };
 
 interface CoveringWork {
-  event: { metadata?: { coveredPaths?: string[] } | null };
+  event: { metadata?: { coveredPaths?: string[]; filePath?: string } | null };
 }
 
-const slashed = (path: string) => path.replaceAll('\\', '/').replace(/\/+$/, '');
+const slashed = (path: string): string => {
+  const unix = path.trim().replaceAll('\\', '/');
+  if (!unix) return '';
+  return normalizeScanPath(unix).replace(/\/+$/, '');
+};
 
-/** Leave out the files a Work of the round already stands for (`coveredPaths`). */
+/**
+ * Leave out the files a Work of the round already stands for:
+ * - `coveredPaths`: exact match or directory prefix (`path === cover || path.startsWith(cover + '/')`).
+ * - `filePath`: exact normalized equality only (never prefix-matched).
+ */
 export const withoutCoveredFiles = <T extends { path: string }>(
   entries: T[],
   works: readonly CoveringWork[],
@@ -123,10 +132,18 @@ export const withoutCoveredFiles = <T extends { path: string }>(
     .flatMap((work) => work.event.metadata?.coveredPaths ?? [])
     .map(slashed)
     .filter(Boolean);
-  if (covered.length === 0) return entries;
+  const filePaths = new Set(
+    works
+      .map((work) => work.event.metadata?.filePath)
+      .filter((p): p is string => typeof p === 'string' && p.length > 0)
+      .map(slashed)
+      .filter(Boolean),
+  );
+  if (covered.length === 0 && filePaths.size === 0) return entries;
 
   return entries.filter((entry) => {
     const path = slashed(entry.path);
+    if (filePaths.has(path)) return false;
     return !covered.some((cover) => path === cover || path.startsWith(`${cover}/`));
   });
 };

@@ -1,3 +1,4 @@
+import { FileTextIcon } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
 
 import SlidesFileIcon from '@/components/FileIcon/SlidesFileIcon';
@@ -134,8 +135,59 @@ describe('getWorkTypeDescriptor', () => {
 
       expect(getWorkTypeDescriptor(item).getOpenTarget(item)).toMatchObject({
         fileId: 'file-1',
+        filePath: '/tmp/deck/slides.pptx',
         name: 'slides.pptx',
       });
+    });
+
+    it('returns a stable extension-aware icon for non-entity files like .html and keeps FileTextIcon without extension', () => {
+      const htmlItem = {
+        ...baseFileItem,
+        description: '/tmp/site/report.html',
+        event: { metadata: { filePath: '/tmp/site/report.html' } },
+      } as any;
+      const noExtItem = {
+        ...baseFileItem,
+        description: '/tmp/site/Makefile',
+        event: { metadata: { filePath: '/tmp/site/Makefile' } },
+      } as any;
+      const xlsxItem = {
+        ...baseFileItem,
+        description: '/tmp/sheet/data.xlsx',
+        event: { metadata: { filePath: '/tmp/sheet/data.xlsx' } },
+      } as any;
+
+      const htmlDescriptor = getWorkTypeDescriptor(htmlItem);
+      const htmlIcon1 = htmlDescriptor.getIcon(htmlItem);
+      const htmlIcon2 = htmlDescriptor.getIcon(htmlItem);
+
+      expect(htmlIcon1).not.toBe(FileTextIcon);
+      expect(htmlIcon1).toBe(htmlIcon2);
+      expect(getWorkTypeDescriptor(noExtItem).getIcon(noExtItem)).toBe(FileTextIcon);
+      expect(getWorkTypeDescriptor(xlsxItem).getIcon(xlsxItem)).not.toBe(FileTextIcon);
+      expect(getWorkTypeDescriptor(xlsxItem).getIcon(xlsxItem)).not.toBe(htmlIcon1);
+    });
+
+    it('caps the non-entity extension icon cache with FIFO eviction', () => {
+      const makeItem = (ext: string) =>
+        ({
+          ...baseFileItem,
+          description: `/tmp/cache/file.${ext}`,
+          event: { metadata: { filePath: `/tmp/cache/file.${ext}` } },
+        }) as any;
+
+      const firstItem = makeItem('cacheext0');
+      const firstIcon = getWorkTypeDescriptor(firstItem).getIcon(firstItem);
+      expect(getWorkTypeDescriptor(firstItem).getIcon(firstItem)).toBe(firstIcon);
+
+      for (let i = 1; i <= 128; i += 1) {
+        const item = makeItem(`cacheext${i}`);
+        getWorkTypeDescriptor(item).getIcon(item);
+      }
+
+      // After exceeding the 128-entry cap, the oldest entry is evicted and recreated.
+      const recreatedIcon = getWorkTypeDescriptor(firstItem).getIcon(firstItem);
+      expect(recreatedIcon).not.toBe(firstIcon);
     });
 
     it('yields no target when neither fileId nor a safe url exists', () => {

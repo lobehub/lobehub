@@ -214,11 +214,21 @@ describe('stateHasEntityFileEdits', () => {
     expect(
       stateHasEntityFileEdits({ messages: [{ content: 'export it', role: 'user' }, grouped] }),
     ).toBe(true);
-    // Non-entity export keeps the early publish.
+    // Any non-empty exportFile path suppresses early publish (all successful
+    // exportFile calls register as file Works).
     expect(
       stateHasEntityFileEdits(
         stateWith([sandboxCall('t1', 'exportFile', { path: '/workspace/notes.txt' })]),
       ),
+    ).toBe(true);
+    expect(
+      stateHasEntityFileEdits(
+        stateWith([sandboxCall('t1', 'exportFile', { path: '/workspace/report.html' })]),
+      ),
+    ).toBe(true);
+    // Empty or missing path keeps the early publish.
+    expect(
+      stateHasEntityFileEdits(stateWith([sandboxCall('t1', 'exportFile', { path: '   ' })])),
     ).toBe(false);
   });
 
@@ -256,12 +266,15 @@ describe('stateHasEntityFileEdits', () => {
     expect(
       stateHasEntityFileEdits({ messages: [{ content: 'export it', role: 'user' }, grouped] }),
     ).toBe(true);
-    // Non-entity skills export keeps the early publish.
+    // Any non-empty skills exportFile path suppresses early publish.
     expect(
       stateHasEntityFileEdits(
         stateWith([skillsCall('t1', { filename: 'notes.txt', path: '/workspace/notes.txt' })]),
       ),
-    ).toBe(false);
+    ).toBe(true);
+    expect(stateHasEntityFileEdits(stateWith([skillsCall('t1', { filename: '', path: '' })]))).toBe(
+      false,
+    );
   });
 
   it('detects an entity edit mixed among non-entity edits', () => {

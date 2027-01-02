@@ -30,7 +30,11 @@ import { useTranslation } from 'react-i18next';
 import { useInRouterContext } from 'react-router';
 
 import CodeEditorPane from '@/components/CodeEditorPane';
-import { applyHtmlPreviewBaseUrl, InlineHtmlPreview, isHtmlFile } from '@/components/HtmlPreview';
+import {
+  InlineHtmlPreview,
+  isHtmlFile,
+  openSandboxedHtmlInBrowser,
+} from '@/components/HtmlPreview';
 import PictureSketch from '@/components/Skeleton/Sketch/Picture';
 import type { ManagedDeviceWakeRefusal } from '@/features/ChatInput/ControlBar/reconnectDevice';
 import { showManagedDeviceWakeRefusal } from '@/features/ChatInput/ControlBar/showManagedDeviceWakeError';
@@ -334,15 +338,7 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
         return;
       }
 
-      // A top-level blob: document inherits this app's origin, so untrusted HTML
-      // must stay inside a sandboxed (no allow-same-origin) iframe wrapper.
-      const html = applyHtmlPreviewBaseUrl(editingValue, resourceBaseUrl);
-      const srcdoc = html.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
-      const shell = `<!doctype html><title>${filePath.split(/[/\\]/).at(-1) ?? ''}</title><style>html,body{margin:0;height:100%}iframe{display:block;width:100%;height:100%;border:0}</style><iframe sandbox="allow-scripts allow-modals allow-popups" srcdoc="${srcdoc}"></iframe>`;
-      const url = URL.createObjectURL(new Blob([shell], { type: 'text/html' }));
-      window.open(url, '_blank', 'noopener,noreferrer');
-      // Revoking immediately can abort the new window's document load — defer it.
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      openSandboxedHtmlInBrowser({ baseUrl: resourceBaseUrl, html: editingValue, title: filePath });
     }, [editingValue, filePath, resourceBaseUrl]);
 
     return (

@@ -116,7 +116,13 @@ const WorkVersionHistoryCard = memo<{ work: WorkListItem }>(({ work }) => {
         return () => openCanvas(openTarget.canvasId, openTarget.version);
       }
       case 'filePreview': {
-        return () => openFilePreview({ fileId: openTarget.fileId });
+        return () =>
+          openFilePreview({
+            fileId: openTarget.fileId,
+            filePath: openTarget.filePath,
+            name: openTarget.name,
+            sandboxTopicId: work.originTopicId ?? undefined,
+          });
       }
       case 'collection': {
         return () => void openCollectionModal(openTarget);

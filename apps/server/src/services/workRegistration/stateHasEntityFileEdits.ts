@@ -10,11 +10,11 @@ import {
   scanOperationFileEdits,
 } from '@lobechat/builtin-tools/fileEditScan';
 
-/** Whether a sandbox `exportFile` call's arguments target an entity file. */
-const exportArgsTargetEntityFile = (rawArguments: string): boolean => {
+/** Whether an `exportFile` call's arguments carry a non-empty string path. */
+const exportArgsHavePath = (rawArguments: string): boolean => {
   try {
     const path: unknown = JSON.parse(rawArguments)?.path;
-    return typeof path === 'string' && classifyEditedFile(path).category === 'entity';
+    return typeof path === 'string' && path.trim().length > 0;
   } catch {
     return false;
   }
@@ -37,8 +37,8 @@ const moveArgsTargetEntityFile = (rawArguments: string): boolean => {
 
 /**
  * Predict from the in-memory runtime state whether this operation edited any
- * entity-format file (pptx / xlsx / docx / pdf, …) — i.e. whether completion
- * will register `file` Works and export them from the sandbox.
+ * entity-format file (pptx / xlsx / docx / pdf, …) or called `exportFile` —
+ * i.e. whether completion will register `file` Works and export them.
  *
  * Used per step when computing `allowEarlyFinalAnswerVisibleOutputEnd`: when
  * an entity edit is present, the early `visible_output_end` is suppressed so
@@ -73,12 +73,11 @@ const moveArgsTargetEntityFile = (rawArguments: string): boolean => {
  * - `moveFiles` renames are only classifiable from the tool RESULT
  *   (`state.results`); when it is absent, over-approximate from the requested
  *   `operations[].destination` arguments instead — same accepted cost.
- * - `exportFile` calls targeting an entity path count too — code-generated
- *   artifacts (python-pptx / reportlab / …) never appear as edits, and their
- *   export is exactly what completion will register as a file Work. This
- *   includes the skills tool's export surface (`builtin-skills` exportFile),
- *   which skill-driven flows (e.g. the pptx skill) use instead of the sandbox
- *   tool's.
+ * - `exportFile` calls with any non-empty path count too — explicitly exported
+ *   deliverables (code-generated artifacts, `.html`, images, etc.) register as
+ *   file Works on completion. This includes the skills tool's export surface
+ *   (`builtin-skills` exportFile), which skill-driven flows use instead of the
+ *   sandbox tool's.
  * - Any malformed shape returns false → today's early-publish behavior.
  */
 export const stateHasEntityFileEdits = (state: any): boolean => {
@@ -101,17 +100,17 @@ export const stateHasEntityFileEdits = (state: any): boolean => {
         const rawArguments =
           typeof call?.function?.arguments === 'string' ? call.function.arguments : '';
         // Skills export surface: only exportFile is relevant (its runCommand /
-        // execScript never carry an output path), and args-only entity checks
-        // over-approximate success just like the sandbox exportFile below.
+        // execScript never carry an output path), and any non-empty path
+        // over-approximates success just like the sandbox exportFile below.
         if (
           skillsExportPrefixes.some((prefix) => name.startsWith(prefix)) &&
-          exportArgsTargetEntityFile(rawArguments)
+          exportArgsHavePath(rawArguments)
         )
           return true;
         if (!name.startsWith(sandboxPrefix)) continue;
         const apiName = name.split('____')[1] ?? '';
         if (apiName === 'moveFiles' && moveArgsTargetEntityFile(rawArguments)) return true;
-        if (apiName === 'exportFile' && exportArgsTargetEntityFile(rawArguments)) return true;
+        if (apiName === 'exportFile' && exportArgsHavePath(rawArguments)) return true;
         records.push({
           apiName,
           arguments: rawArguments,
@@ -130,7 +129,7 @@ export const stateHasEntityFileEdits = (state: any): boolean => {
         if (
           isSkillsIdentifier(tool?.identifier) &&
           tool.apiName === 'exportFile' &&
-          exportArgsTargetEntityFile(typeof tool.arguments === 'string' ? tool.arguments : '')
+          exportArgsHavePath(typeof tool.arguments === 'string' ? tool.arguments : '')
         )
           return true;
         if (tool?.identifier !== CLOUD_SANDBOX_IDENTIFIER) continue;
@@ -139,7 +138,7 @@ export const stateHasEntityFileEdits = (state: any): boolean => {
         const resultState = tool.result?.state;
         if (apiName === 'moveFiles' && !resultState && moveArgsTargetEntityFile(rawArguments))
           return true;
-        if (apiName === 'exportFile' && exportArgsTargetEntityFile(rawArguments)) return true;
+        if (apiName === 'exportFile' && exportArgsHavePath(rawArguments)) return true;
         records.push({
           apiName,
           arguments: rawArguments,

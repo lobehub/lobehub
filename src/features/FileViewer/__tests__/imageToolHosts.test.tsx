@@ -51,6 +51,8 @@ vi.mock('@/store/chat/selectors', () => ({
     chunkText: (s: { chunkText?: string }) => s.chunkText,
     previewFileId: (s: { previewFileId?: string }) => s.previewFileId,
     previewFileName: () => undefined,
+    previewFilePath: () => undefined,
+    previewFileSandboxTopicId: () => undefined,
     previewFileSource: () => undefined,
   },
 }));
