@@ -109,6 +109,233 @@ describe('ResponsesService.createStreamingResponse', () => {
     createStreamEventManagerMock.mockReturnValue({ drainPushes: drainPushesMock });
   });
 
+  const params = { input: 'continue', model: 'agt_1', previous_response_id: 'tpc_1' };
+  const history = [
+    { content: 'old answer', role: 'assistant' },
+    { content: 'continue', id: 'user_turn', role: 'user' },
+  ];
+  const streamEvents = async () => {
+    const events = [];
+    for await (const event of buildService().createStreamingResponse(params)) events.push(event);
+    return events;
+  };
+
+  it.each([
+    { body: { tier: 'pro' }, message: /plan/i, stream: false },
+    { body: { reason: 'not_onboarded' }, message: /onboarding/i, stream: true },
+  ])(
+    'reports the classified reason for a 403 (stream=$stream)',
+    async ({ body, message, stream }) => {
+      const error = { body, message: 'private provider details', type: 403 };
+      if (stream) executeSyncMock.mockRejectedValue(error);
+      else executeSyncMock.mockResolvedValue({ error, messages: history, status: 'error' });
+
+      const response = stream
+        ? (await streamEvents()).at(-1)?.response
+        : await buildService().createResponse(params);
+      expect(response.error).toEqual({
+        code: 'model_error',
+        message: expect.stringMatching(message),
+      });
+      expect(JSON.stringify(response)).not.toContain('private provider details');
+    },
+  );
+
+  it.each([{ code: 'RateLimitExceeded' }, { code: ['PlanModelNotIncluded'] }])(
+    'ignores a mismatched or invalid 403 code ($code)',
+    async ({ code }) => {
+      executeSyncMock.mockRejectedValue({ code, message: 'private provider details', type: 403 });
+      const response = await buildService().createResponse(params);
+      expect(response.error).toEqual({
+        code: 'server_error',
+        message: 'The request could not be completed.',
+      });
+    },
+  );
+
+  it.each([false, true])(
+    'reports a failed run without provider details (stream=%s)',
+    async (stream) => {
+      executeSyncMock.mockResolvedValue({
+        error: { body: { message: 'private provider details' }, type: 'InvalidProviderAPIKey' },
+        messages: history,
+        status: 'error',
+      });
+      const response = stream
+        ? (await streamEvents()).at(-1)?.response
+        : await buildService().createResponse(params);
+
+      expect(ResponseObjectSchema.parse(response)).toMatchObject({
+        completed_at: null,
+        error: { code: 'model_error', message: expect.stringMatching(/API key/i) },
+        output: [],
+        output_text: '',
+        status: 'failed',
+      });
+      expect(JSON.stringify(response)).not.toContain('private provider details');
+    },
+  );
+
+  it.each([false, true])(
+    'returns just the streamed partial when execution fails (reject=%s)',
+    async (reject) => {
+      executeSyncMock.mockImplementation(async () => {
+        await publishChunk('op_1', 'par');
+        await publishChunk('op_1', 'tial');
+        const error = { errorType: 'RateLimitExceeded', message: 'private provider details' };
+        if (reject) throw error;
+        return { error, messages: history, status: 'error' };
+      });
+
+      const events = await streamEvents();
+      expect(events.filter((event) => event.type === 'response.failed')).toHaveLength(1);
+      expect(events.some((event) => event.type === 'response.completed')).toBe(false);
+      expect(events.at(-1)?.type).toBe('response.failed');
+      const response = ResponseObjectSchema.parse(events.at(-1)?.response);
+      expect(response).toMatchObject({
+        completed_at: null,
+        error: { code: 'rate_limit_error', message: expect.stringMatching(/rate limit/i) },
+        output: [{ content: [{ text: 'partial' }], type: 'message' }],
+        output_text: 'partial',
+        status: 'failed',
+      });
+      expect(response.output[0]).toEqual(
+        events.find((e) => e.type === 'response.output_item.done')?.item,
+      );
+      expect(JSON.stringify(events)).not.toContain('private provider details');
+      expect(drainPushesMock).toHaveBeenCalledWith('op_1');
+      expect(remainingSubscribers(subscribedManager(), 'op_1')).toBe(0);
+    },
+  );
+
+  it.each([
+    { answer: 'partial', expected: 'partial', reject: true },
+    { answer: '  ', expected: '  ', reject: false },
+    { answer: '', expected: 'Checking.', reject: false },
+    { answer: '', expected: 'Checking.', reject: true },
+  ])(
+    'keeps the tool step and the last nonempty text on failure (%j)',
+    async ({ answer, expected, reject }) => {
+      executeSyncMock.mockImplementation(async () => {
+        await publishChunk('op_1', 'Checking.');
+        const tool = {
+          apiName: 'query',
+          arguments: '{}',
+          id: 'call_1',
+          identifier: 'search',
+          type: 'builtin' as const,
+        };
+        await subscribedManager().publishStreamChunk('op_1', 0, {
+          chunkType: 'tools_calling',
+          toolsCalling: [tool],
+        });
+        await subscribedManager().publishStreamEvent('op_1', {
+          data: { payload: { toolCalling: tool }, result: { content: 'result' } },
+          stepIndex: 1,
+          type: 'tool_end',
+        });
+        await subscribedManager().publishStreamChunk('op_1', 2, {
+          chunkType: 'reasoning',
+          reasoning: 'private reasoning',
+        });
+        if (answer)
+          await subscribedManager().publishStreamChunk('op_1', 2, {
+            chunkType: 'text',
+            content: answer,
+          });
+        const error = { errorType: 429, message: 'private provider details' };
+        if (reject) throw error;
+        return { error, messages: history, status: 'error' };
+      });
+
+      const events = await streamEvents();
+      expect(events.at(-1)?.type).toBe('response.failed');
+      const response = ResponseObjectSchema.parse(events.at(-1)?.response);
+      expect(response).toMatchObject({
+        error: { code: 'rate_limit_error', message: 'Rate limit exceeded.' },
+        output: [
+          { content: [{ text: 'Checking.' }] },
+          { call_id: 'call_1', name: 'search/query', type: 'function_call' },
+          { call_id: 'call_1', output: 'result', type: 'function_call_output' },
+          { content: [{ text: answer }] },
+        ],
+        output_text: expected,
+        status: 'failed',
+      });
+      expect(response.output).toEqual(
+        events.filter((e) => e.type === 'response.output_item.done').map((e) => e.item),
+      );
+    },
+  );
+
+  it('keeps only the current answer when a failed run returns text without deltas', async () => {
+    executeSyncMock.mockResolvedValue({
+      messages: [
+        { content: 'previous', id: 'parent', role: 'assistant' },
+        { content: 'current', role: 'assistant' },
+      ],
+      origin: { sourceMessageId: 'parent' },
+      status: 'error',
+    });
+    expect((await streamEvents()).at(-1)?.response).toMatchObject({
+      error: { code: 'server_error', message: 'The request could not be completed.' },
+      output: [{ content: [{ text: 'current' }] }],
+      output_text: 'current',
+    });
+  });
+
+  it.each([false, true])('redacts errors before a run starts (stream=%s)', async (stream) => {
+    execAgentMock.mockResolvedValue({ error: 'private setup details', success: false });
+    const response = stream
+      ? (await streamEvents()).at(-1)?.response
+      : await buildService().createResponse(params);
+    expect(response).toMatchObject({
+      completed_at: null,
+      error: { code: 'server_error', message: 'The request could not be completed.' },
+      status: 'failed',
+    });
+    expect(executeSyncMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['RateLimitExceeded', 'rate_limit_error'],
+    ['ContextEnginePipelineError', 'server_error'],
+  ])('classifies rejected non-streaming execution (%s)', async (errorType, code) => {
+    executeSyncMock.mockRejectedValue({ errorType, message: 'private' });
+    const response = await buildService().createResponse(params);
+    expect(response).toMatchObject({
+      completed_at: null,
+      error: { code, message: expect.any(String) },
+      status: 'failed',
+    });
+    expect(JSON.stringify(response)).not.toContain('private');
+  });
+
+  it('keeps a streamed tool interruption incomplete', async () => {
+    executeSyncMock.mockResolvedValue({
+      interruption: { reason: 'client_tool_execution' },
+      messages: [
+        {
+          role: 'assistant',
+          tool_calls: [
+            { function: { arguments: '{}', name: 'lobe-client-fn____lookup' }, id: 'call_1' },
+          ],
+        },
+      ],
+      status: 'waiting_for_async_tool',
+    });
+    expect((await streamEvents()).at(-1)).toMatchObject({
+      response: {
+        completed_at: null,
+        error: null,
+        incomplete_details: { reason: 'client_tool_execution' },
+        output: [{ call_id: 'call_1', name: 'lookup', type: 'function_call' }],
+        status: 'incomplete',
+      },
+      type: 'response.incomplete',
+    });
+  });
+
   it('starts the run under the API key that asked for the response', async () => {
     executeSyncMock.mockResolvedValue({ messages: [], status: 'done', stepCount: 1 });
     const service = new (ResponsesService as any)(null, 'user_1', 'ws_1', { apiKeyId: 'key_1' });
@@ -150,6 +377,12 @@ describe('ResponsesService.createStreamingResponse', () => {
     const deltas = events.filter((event) => event.type === 'response.output_text.delta');
     expect(deltas.map((delta) => delta.delta)).toEqual(['hi']);
     expect(events.at(-1)?.type).toBe('response.completed');
+    expect(events.at(-1)?.response).toMatchObject({
+      completed_at: expect.any(Number),
+      error: null,
+      output_text: 'hi',
+      status: 'completed',
+    });
 
     // The terminal push has to land before the invocation can be frozen.
     expect(drainPushesMock).toHaveBeenCalledWith('op_1');
