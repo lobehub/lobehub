@@ -160,14 +160,16 @@ const liveVariables = [
  * may change which they are during the run, so the engine gets all of them, and
  * asks for the names before every request.
  */
-function hiddenAttachments(state: AgentState, { knowledge }: ContextInput) {
+export function hiddenAttachments(state: AgentState, { knowledge }: ContextInput) {
+  if (state.principal?.actor?.isolatedVisitorUserId) return;
   const scope = documentScopeOf({}, state);
   const all = attachedFiles(state.world?.agent?.files) ?? [];
   if (scope.type !== 'ordinary' || !scope.excludePrivate || all.length === 0) return;
-  const shown = new Set(knowledge?.fileContents?.map(({ fileId }) => fileId));
+  const shown = new Map(knowledge?.fileContents?.map((file) => [file.fileId, file]));
   return {
     hiddenFiles: all.flatMap(({ fileId }) => (shown.has(fileId) ? [] : [fileId])),
-    knowledge: { ...knowledge, fileContents: all },
+    // Keep the resolved text and parse errors when the engine checks visibility again.
+    knowledge: { ...knowledge, fileContents: all.map((file) => shown.get(file.fileId) ?? file) },
   };
 }
 

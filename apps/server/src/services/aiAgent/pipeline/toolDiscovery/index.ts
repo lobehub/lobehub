@@ -347,6 +347,7 @@ export const discoverTools = async (
     : readInventory(deps, {
         agentConfig,
         attachedFileIds,
+        botContext,
         deviceGatewayConfigured,
         // The builtins a share run always gets are never connectors; leaving
         // them out keeps an ungranted share from reading connector rows.

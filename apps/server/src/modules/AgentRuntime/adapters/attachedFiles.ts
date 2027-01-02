@@ -1,7 +1,7 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 
-import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
+import { visibleKnowledgeFiles } from '@/server/services/file/resolveKnowledgeFileContents';
 
 import type { RuntimePromptContext } from '../context';
 
@@ -49,12 +49,15 @@ export const listHiddenAttachments = async (
   state: Pick<AgentState, 'origin' | 'principal'>,
   fileIds: string[],
   agentId?: string,
-) =>
-  fileIds.length > 0
-    ? new AgentDocumentModel(
-        ctx.serverDB,
-        ctx.userId!,
-        ctx.workspaceId,
-        documentScopeOf(ctx, state),
-      ).listHiddenDocumentIds(fileIds, agentId)
-    : [];
+) => {
+  const visible = await visibleKnowledgeFiles({
+    agentId,
+    db: ctx.serverDB,
+    files: fileIds.map((id) => ({ enabled: true, id })),
+    scope: documentScopeOf(ctx, state),
+    userId: ctx.userId,
+    workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
+  });
+  const allowed = new Set(visible.map(({ id }) => id));
+  return fileIds.filter((id) => !allowed.has(id));
+};

@@ -45,11 +45,15 @@ import {
   revokedContextSources,
 } from '@/server/services/contextReplay';
 import { getCurrentExecutionBinding } from '@/server/services/contextReplay/toolDispatch';
+import {
+  resolveKnowledgeFileContents,
+  visibleKnowledgeFiles,
+} from '@/server/services/file/resolveKnowledgeFileContents';
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
 import { timeFunctions, timePart } from '@/server/utils/workTimings';
 
 import type { RuntimePromptContext } from '../context';
-import { attachedFiles, listHiddenAttachments } from './attachedFiles';
+import { documentScopeOf } from './attachedFiles';
 import { channelProgressReminder } from './channelProgressReminder';
 import {
   resolveServerCallLlmContextHints,
@@ -313,15 +317,16 @@ export const buildServerCallLlmContext = async ({
         }),
       )));
   if (executionBinding) state.binding = { ...state.binding, executionBinding };
-  const hiddenFileIds = await timePart('hiddenFiles', () =>
-    listHiddenAttachments(
-      ctx,
-      state,
-      (agentConfig.files ?? []).flatMap((file: { id?: string | null }) =>
-        file.id ? [file.id] : [],
-      ),
+  const knowledgeWorkspaceId = state.origin?.workspaceId ?? ctx.workspaceId;
+  const knowledgeFiles = await timePart('hiddenFiles', () =>
+    visibleKnowledgeFiles({
       agentId,
-    ),
+      db: ctx.serverDB,
+      files: isolatedVisitorUserId ? [] : agentConfig.files,
+      scope: documentScopeOf({ ...ctx, topicId }, state),
+      userId: ctx.userId,
+      workspaceId: knowledgeWorkspaceId,
+    }),
   );
   const documentAccess = {
     agentId: documentAgentId,
@@ -416,9 +421,15 @@ export const buildServerCallLlmContext = async ({
     // input preprocessing (#18109). Same source, both runtimes.
     inputTemplate: agentConfig.chatConfig?.inputTemplate,
     knowledge: {
-      // A mount the caller cannot see comes back with a null id. Its empty source id would be
-      // judged revoked by context replay and reset the history on every turn.
-      fileContents: attachedFiles(agentConfig.files, hiddenFileIds),
+      // Apply the conversation's access rules before parsing any missing content.
+      fileContents: await timePart('knowledgeFiles', () =>
+        resolveKnowledgeFileContents({
+          db: ctx.serverDB,
+          files: knowledgeFiles,
+          userId: ctx.userId,
+          workspaceId: knowledgeWorkspaceId,
+        }),
+      ),
       knowledgeBases: agentConfig.knowledgeBases
         ?.filter(
           (knowledgeBase: { enabled?: boolean | null; id?: string | null }) =>
