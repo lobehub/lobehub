@@ -145,7 +145,6 @@ export const DeliveriesDynamicMeta = createAgentSectionDynamicMeta('navigation.d
 export const StatisticsDynamicMeta = createAgentSectionDynamicMeta('navigation.stats');
 export const SelfLearningDynamicMeta = createAgentSectionDynamicMeta('navigation.selfLearning');
 export const CharacterDynamicMeta = createAgentSectionDynamicMeta('navigation.character');
-export const PetDynamicMeta = createAgentSectionDynamicMeta('navigation.pet');
 export const GraphDynamicMeta = createAgentSectionDynamicMeta('navigation.graph');
 export const PermissionDynamicMeta = createAgentSectionDynamicMeta('navigation.permission');
 export const DocumentsDynamicMeta = createAgentSectionDynamicMeta('navigation.document');

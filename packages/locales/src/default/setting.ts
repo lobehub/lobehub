@@ -550,7 +550,6 @@ export default {
   'agentSkillModal.url.urlPlaceholder': 'https://example.com/path/to/SKILL.md',
   'agentSkillTag': 'Agent skill',
   'agentTab.character': 'Character card',
-  'agentTab.lobePet': 'LobePet',
   'agentTab.graph': 'Graph runtime',
   'agentTab.plugin': 'Tool settings',
   'agentTab.prompt': 'Agent profile',
@@ -1865,10 +1864,6 @@ export default {
   'settingAgent.lobePet.agentId': 'Agent ID',
   'settingAgent.lobePet.agentIdDesc':
     'Use this ID to match the right agent when binding inside LobePet.',
-  'settingAgent.lobePet.displayName.desc':
-    'Overrides how this agent is named on your desktop. Leave empty to use its profile name.',
-  'settingAgent.lobePet.displayName.label': 'Desktop display name',
-  'settingAgent.lobePet.displayName.placeholder': 'Defaults to agent name (up to 20 characters)',
   'settingAgent.lobePet.download.action': 'Download LobePet',
   'settingAgent.lobePet.download.desc':
     'Install the desktop companion app to bring this agent onto your screen with Live2D, Studio, or VRM avatars.',
@@ -1879,11 +1874,6 @@ export default {
   'settingAgent.lobePet.download.step3':
     'Pick this agent to chat on your desktop without altering its persona or history',
   'settingAgent.lobePet.download.title': 'Use this agent in LobePet',
-  'settingAgent.lobePet.greeting.desc':
-    'Short note shown in LobePet profile & greeting. Does not change this agent’s system prompt.',
-  'settingAgent.lobePet.greeting.label': 'Desktop greeting',
-  'settingAgent.lobePet.greeting.placeholder': 'Optional short line shown in LobePet',
-  'settingAgent.lobePet.title': 'LobePet Desktop Companion',
   'settingAgent.profile.activity.title': 'Token activity',
   'settingAgent.profile.activity.tooltip': '{{count}} tokens on {{date}}',
   'settingAgent.profile.activity.total': '{{count}} tokens in the past year',

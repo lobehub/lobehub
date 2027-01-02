@@ -1,31 +1,27 @@
 'use client';
 
-import { LOBE_PET_DISPLAY_NAME_MAX_LENGTH, LOBE_PET_GREETING_MAX_LENGTH } from '@lobechat/types';
-import { Button, Flexbox, Input, Tag, Text } from '@lobehub/ui';
+import { Button, Flexbox, Tag, Text } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import isEqual from 'fast-deep-equal';
-import { DownloadIcon, MonitorSmartphoneIcon, SparklesIcon } from 'lucide-react';
-import { memo, useEffect, useState } from 'react';
+import { DownloadIcon, MonitorSmartphoneIcon } from 'lucide-react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useHasActiveWorkspace } from '@/business/client/hooks/useHasActiveWorkspace';
 import CopyableLabel from '@/components/CopyableLabel';
 import { FORM_STYLE } from '@/const/layoutTokens';
-import { useAgentStore } from '@/store/agent';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
-import { useStore } from '../store';
-import { selectors } from '../store/selectors';
-import {
-  LOBE_PET_DOWNLOAD_URL,
-  type LobePetConfig,
-  mergeLobePetConfig,
-  normalizeLobePetText,
-  shouldShowLobePetCard,
-} from './helpers';
+import { LOBE_PET_DOWNLOAD_URL, shouldShowLobePetCard } from './helpers';
 
 const styles = stylex.create({
+  agentIdRow: {
+    paddingBlockStart: '16px',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartWidth: '1px',
+  },
   code: {
     fontFamily: cssVar.fontFamilyCode,
     fontSize: '13px',
@@ -39,10 +35,6 @@ const styles = stylex.create({
     borderBlockEndColor: cssVar.colorBorderSecondary,
     borderBlockEndStyle: 'solid',
     borderBlockEndWidth: '1px',
-  },
-  inputControl: {
-    width: '100%',
-    maxWidth: '360px',
   },
   link: {
     flexShrink: 0,
@@ -68,112 +60,22 @@ const styles = stylex.create({
   },
 });
 
+export interface AgentLobePetProps {
+  agentId?: string;
+}
+
 /**
- * Standalone LobePet desktop companion settings page (Agent Profile sidebar → LobePet).
- * Gated behind the `lobe_pet` runtime feature flag (`enableLobePet`).
+ * LobePet desktop companion download & binding guide rendered at the bottom of a personal
+ * Agent's Character Card. Gated behind the `lobe_pet` runtime feature flag (`enableLobePet`)
+ * and hidden inside team workspaces.
  */
-const AgentLobePet = memo(() => {
+const AgentLobePet = memo<AgentLobePetProps>(({ agentId }) => {
   const enableLobePet = useServerConfigStore(serverConfigSelectors.enableLobePet);
+  const hasActiveWorkspace = useHasActiveWorkspace();
   const { t } = useTranslation('setting');
   const form = useForm();
 
-  const agentId = useStore((s) => s.id ?? '');
-  const disabled = useStore((s) => Boolean(s.disabled));
-  const config = useStore(selectors.currentAgentConfig, isEqual);
-  const meta = useStore(selectors.currentMetaConfig, isEqual);
-  const updateAgentChatConfigById = useAgentStore((s) => s.updateAgentChatConfigById);
-
-  const petConfig = config?.chatConfig?.lobePet;
-  const fallbackName = meta?.name?.trim() || meta?.title?.trim() || '';
-
-  const [displayName, setDisplayName] = useState(petConfig?.displayName ?? '');
-  const [greeting, setGreeting] = useState(petConfig?.greeting ?? '');
-
-  useEffect(() => {
-    setDisplayName(petConfig?.displayName ?? '');
-  }, [agentId, petConfig?.displayName]);
-
-  useEffect(() => {
-    setGreeting(petConfig?.greeting ?? '');
-  }, [agentId, petConfig?.greeting]);
-
-  if (!shouldShowLobePetCard(enableLobePet, agentId)) return null;
-
-  const saveLobePet = async (patch: Partial<LobePetConfig>) => {
-    if (disabled) return;
-    await updateAgentChatConfigById(agentId, {
-      lobePet: mergeLobePetConfig(petConfig, patch),
-    });
-  };
-
-  const commitDisplayName = () => {
-    const next = normalizeLobePetText(displayName);
-    if ((next ?? '') === (petConfig?.displayName ?? '')) return;
-    void saveLobePet({ displayName: next });
-  };
-
-  const commitGreeting = () => {
-    const next = normalizeLobePetText(greeting);
-    if ((next ?? '') === (petConfig?.greeting ?? '')) return;
-    void saveLobePet({ greeting: next });
-  };
-
-  const settingsGroup: FormGroupItem = {
-    children: [
-      {
-        children: (
-          <div {...stylex.props(styles.inputControl)}>
-            <Input
-              allowClear
-              disabled={disabled}
-              maxLength={LOBE_PET_DISPLAY_NAME_MAX_LENGTH}
-              placeholder={fallbackName || t('settingAgent.lobePet.displayName.placeholder')}
-              value={displayName}
-              onBlur={commitDisplayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              onPressEnter={commitDisplayName}
-            />
-          </div>
-        ),
-        desc: t('settingAgent.lobePet.displayName.desc'),
-        label: t('settingAgent.lobePet.displayName.label'),
-        minWidth: undefined,
-      },
-      {
-        children: (
-          <div {...stylex.props(styles.inputControl)}>
-            <Input
-              allowClear
-              disabled={disabled}
-              maxLength={LOBE_PET_GREETING_MAX_LENGTH}
-              placeholder={t('settingAgent.lobePet.greeting.placeholder')}
-              value={greeting}
-              onBlur={commitGreeting}
-              onChange={(e) => setGreeting(e.target.value)}
-              onPressEnter={commitGreeting}
-            />
-          </div>
-        ),
-        desc: t('settingAgent.lobePet.greeting.desc'),
-        label: t('settingAgent.lobePet.greeting.label'),
-        minWidth: undefined,
-      },
-      {
-        children: (
-          <div {...stylex.props(styles.code)}>
-            <CopyableLabel value={agentId} />
-          </div>
-        ),
-        desc: t('settingAgent.lobePet.agentIdDesc'),
-        label: t('settingAgent.lobePet.agentId'),
-        minWidth: undefined,
-      },
-    ],
-    collapsible: false,
-    icon: SparklesIcon,
-    key: 'settings',
-    title: t('settingAgent.lobePet.title'),
-  };
+  if (!shouldShowLobePetCard(enableLobePet, hasActiveWorkspace, agentId) || !agentId) return null;
 
   const steps = [
     t('settingAgent.lobePet.download.step1'),
@@ -219,6 +121,27 @@ const AgentLobePet = memo(() => {
             </Flexbox>
           ))}
         </Flexbox>
+
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.agentIdRow).className}
+          gap={16}
+          justify={'space-between'}
+          wrap={'wrap'}
+        >
+          <Flexbox gap={2}>
+            <Text fontSize={13} weight={500}>
+              {t('settingAgent.lobePet.agentId')}
+            </Text>
+            <Text fontSize={12} type={'secondary'}>
+              {t('settingAgent.lobePet.agentIdDesc')}
+            </Text>
+          </Flexbox>
+          <div {...stylex.props(styles.code)}>
+            <CopyableLabel value={agentId} />
+          </div>
+        </Flexbox>
       </Flexbox>
     ),
     collapsible: false,
@@ -229,11 +152,11 @@ const AgentLobePet = memo(() => {
   };
 
   return (
-    <Flexbox data-testid={'agent-lobepet-page'} width={'100%'}>
+    <Flexbox data-testid={'agent-lobepet-card'} width={'100%'}>
       <Form
         collapsible={false}
         form={form}
-        items={[settingsGroup, guideGroup]}
+        items={[guideGroup]}
         itemsType={'group'}
         variant={'filled'}
         {...FORM_STYLE}

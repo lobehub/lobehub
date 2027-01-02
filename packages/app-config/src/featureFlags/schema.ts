@@ -145,9 +145,9 @@ export const FeatureFlagsSchema = z.object({
   large_document: FeatureFlagValue.optional(),
 
   /**
-   * LobePet desktop companion: shows the LobePet display configuration and download
-   * guidance inside an Agent's profile settings. Off by default; array values are
-   * user ids (with optional `rollout:<n>` token).
+   * LobePet desktop companion: shows the LobePet download and binding guide at the bottom of
+   * a personal Agent's Character Card. Off by default; array values are user ids (with
+   * optional `rollout:<n>` token).
    */
   lobe_pet: FeatureFlagValue.optional(),
 

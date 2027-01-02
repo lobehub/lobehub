@@ -113,8 +113,8 @@ export type IFeatureFlagsState = {
    */
   enableLargeDocument: boolean | undefined;
   /**
-   * LobePet desktop companion configuration on Agent Profile (`lobe_pet`): lets
-   * users configure desktop display preferences and download LobePet. Off by default.
+   * LobePet desktop companion guide on personal Agent Character Cards (`lobe_pet`): lets
+   * users download LobePet and copy the Agent ID for binding. Off by default.
    */
   enableLobePet: boolean | undefined;
   /**

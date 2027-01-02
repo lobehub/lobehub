@@ -21,7 +21,6 @@ export type BuiltinAgentProfileTab =
   | 'knowledge'
   | 'mail'
   | 'permission'
-  | 'pet'
   | 'profile'
   | 'self-evolving'
   | 'share'
@@ -55,7 +54,7 @@ export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) 
   urlJoin('/agent', agentId, tab);
 
 const PROFILE_SEGMENTS = [
-  'profile|character|pet|instruction|knowledge(?:/documents)?|engine|environment|tools|skills|credentials|graph|inbox',
+  'profile|character|instruction|knowledge(?:/documents)?|engine|environment|tools|skills|credentials|graph|inbox',
   'mail(?:/[^/]+)?|channel(?:/[^/]+)?|automations|webhook|self-evolving(?:/[^/]+)*',
   'deliveries|statistics|permission|share',
   ...businessAgentProfileTabs,
@@ -96,7 +95,6 @@ export const buildAgentProfileTabOptions = ({
   hosted = false,
   instructionSupported,
   labels,
-  lobePetSupported = false,
   mailSupported,
   permissionSupported = false,
   selfLearningSupported,
@@ -120,8 +118,6 @@ export const buildAgentProfileTabOptions = ({
    */
   instructionSupported?: boolean;
   labels: Record<BuiltinAgentProfileTab, string>;
-  /** LobePet desktop companion configuration is enabled for this user (`lobe_pet`). */
-  lobePetSupported?: boolean;
   mailSupported: boolean;
   /** The agent lives in a workspace and this surface lists the page (`permission`). */
   permissionSupported?: boolean;
@@ -135,7 +131,6 @@ export const buildAgentProfileTabOptions = ({
 }): AgentProfileTabOption[] => {
   const showProfile = canConfigure || active === 'profile';
   const showCharacter = canConfigure || active === 'character';
-  const showPet = (canConfigure && lobePetSupported) || active === 'pet';
   // Pages that edit the agent configuration share the Profile access gate.
   const showEngine = canConfigure || active === 'engine';
   const showKnowledge = (canConfigure && !heterogeneous) || active === 'knowledge';
@@ -174,7 +169,6 @@ export const buildAgentProfileTabOptions = ({
   return [
     showProfile ? { label: labels.profile, value: 'profile' as const } : null,
     showCharacter ? { label: labels.character, value: 'character' as const } : null,
-    showPet ? { label: labels.pet, value: 'pet' as const } : null,
     showInstruction ? { label: labels.instruction, value: 'instruction' as const } : null,
     showKnowledge ? { label: labels.knowledge, value: 'knowledge' as const } : null,
     showEngine ? { label: labels.engine, value: 'engine' as const } : null,
@@ -219,7 +213,7 @@ const AGENT_PROFILE_TAB_GROUPS: {
   tabs: BuiltinAgentProfileTab[];
 }[] = [
   { key: 'profile', tabs: ['profile'] },
-  { key: 'shape', tabs: ['character', 'pet', 'instruction', 'knowledge'] },
+  { key: 'shape', tabs: ['character', 'instruction', 'knowledge'] },
   { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills', 'credentials'] },
   { key: 'connections', tabs: ['inbox', 'mail', 'channel'] },
   { key: 'advanced', tabs: ['automations', 'webhook', 'graph'] },

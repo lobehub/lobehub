@@ -25,7 +25,7 @@ export const serverConfigSelectors = {
   enableAdvancedSecurity: (s: ServerConfigStore) => s.featureFlags.enableAdvancedSecurity === true,
   /** Runtime flag `large_document`: long-page virtualization and the single-writer room fallback. */
   enableLargeDocument: (s: ServerConfigStore) => s.featureFlags.enableLargeDocument === true,
-  /** Runtime flag `lobe_pet`: LobePet desktop companion config and download guide on Agent Profile. */
+  /** Runtime flag `lobe_pet`: LobePet download and binding guide on personal Agent Character Cards. */
   enableLobePet: (s: ServerConfigStore) => s.featureFlags.enableLobePet === true,
   /** Runtime flag `next_message_suggestion`: the predicted next message in the empty input. */
   enableNextMessageSuggestion: (s: ServerConfigStore) =>

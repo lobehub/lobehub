@@ -1,32 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  LOBE_PET_DOWNLOAD_URL,
-  mergeLobePetConfig,
-  normalizeLobePetText,
-  shouldShowLobePetCard,
-} from './helpers';
+import { LOBE_PET_DOWNLOAD_URL, shouldShowLobePetCard } from './helpers';
 
 describe('AgentLobePet helpers', () => {
-  it('gates visibility on the enableLobePet feature flag and a non-empty agentId', () => {
-    expect(shouldShowLobePetCard(false, 'agt_123')).toBe(false);
-    expect(shouldShowLobePetCard(true, '')).toBe(false);
-    expect(shouldShowLobePetCard(true, undefined)).toBe(false);
-    expect(shouldShowLobePetCard(true, 'agt_123')).toBe(true);
-  });
-
-  it('normalizes trimmed text and clears blank input to undefined', () => {
-    expect(normalizeLobePetText('  哈基米  ')).toBe('哈基米');
-    expect(normalizeLobePetText('   ')).toBeUndefined();
-    expect(normalizeLobePetText('')).toBeUndefined();
-  });
-
-  it('merges patches without losing sibling fields', () => {
-    const merged = mergeLobePetConfig({ displayName: '哈基米' }, { greeting: '随时陪你写代码' });
-    expect(merged).toEqual({
-      displayName: '哈基米',
-      greeting: '随时陪你写代码',
-    });
+  it('shows only when enableLobePet is true, outside team workspaces, with a non-empty agentId', () => {
+    expect(shouldShowLobePetCard(false, false, 'agt_123')).toBe(false);
+    expect(shouldShowLobePetCard(true, true, 'agt_123')).toBe(false);
+    expect(shouldShowLobePetCard(true, false, '')).toBe(false);
+    expect(shouldShowLobePetCard(true, false, undefined)).toBe(false);
+    expect(shouldShowLobePetCard(true, false, 'agt_123')).toBe(true);
   });
 
   it('points the download CTA to the official LobePet releases page', () => {
