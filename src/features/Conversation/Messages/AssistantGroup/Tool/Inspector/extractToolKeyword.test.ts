@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { extractToolKeyword } from './extractToolKeyword';
+import { extractToolKeyword, getShellCommandTitle } from './extractToolKeyword';
 
 describe('extractToolKeyword', () => {
   it('returns undefined for missing or empty args', () => {
@@ -103,6 +103,32 @@ describe('extractToolKeyword', () => {
 
     it('keeps a sharper keyword when the tool also carries one', () => {
       expect(extractToolKeyword({ file_path: '/repo/a.ts', summary: 'Fix the bug' })).toBe('a.ts');
+    });
+  });
+
+  describe('antigravity args', () => {
+    // Regression: agy `run_command` carries `toolSummary` plus a PascalCase
+    // `CommandLine`; neither key was recognized, so the collapsed row read only
+    // the apiName ("Run_command").
+    it('uses toolSummary as the step description', () => {
+      expect(
+        extractToolKeyword({
+          CommandLine: 'which sshpass expect python3; ssh -o BatchMode=yes host true',
+          WaitMsBeforeAsync: 10_000,
+          toolSummary: 'Check SSH tools and connectivity',
+        }),
+      ).toBe('Check SSH tools and connectivity');
+    });
+
+    it('falls back to the PascalCase command line without a summary', () => {
+      expect(extractToolKeyword({ CommandLine: 'git status' })).toBe('git status');
+    });
+
+    it('describes a PascalCase command line as what it does', () => {
+      expect(getShellCommandTitle({ CommandLine: 'cat src/app.ts' })).toEqual({
+        action: 'read',
+        subject: 'app.ts',
+      });
     });
   });
 });
