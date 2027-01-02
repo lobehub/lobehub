@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Writable } from 'node:stream';
 
+import { isUncheckedActionsResult, UncheckedActionsEnd } from './uncheckedActions';
+
 /**
  * How long the session may sit between turns with no stdout before stdin is
  * closed anyway. Background tasks that stream (sub-agents) keep resetting it;
@@ -34,6 +36,8 @@ export interface ClaudeCodeTurnOutcome {
   /** The turn was stopped by an interrupt (`terminal_reason: aborted_*`), not failed. */
   aborted: boolean;
   terminalReason?: string;
+  /** The turn finished its reply, but auto mode could not check some of its actions. */
+  uncheckedActions?: boolean;
 }
 
 const isAbortedResult = (message: any): boolean =>
@@ -54,7 +58,8 @@ export interface ClaudeCodeLiveExit {
  * reports once, at process exit: complete, or interrupted when its last turn
  * was stopped. Only a clean exit after a finished turn ends the run here — a
  * crash after a result is a failure, not a completion. Print mode exits 1 when
- * its last turn was an error result, which an interrupt is.
+ * its last turn was an error result, which an interrupt is, and so is a reply
+ * with actions auto mode could not check.
  *
  * Shared by every host of a live CLI (`lh hetero exec`, the desktop's local
  * spawn) so they end a run by the same rule.
@@ -68,7 +73,8 @@ export const resolveClaudeCodeLiveRuntimeEnd = (
   if (!lastTurn || exit.killedByHost || exit.sawError) return;
 
   const cleanExit =
-    exit.code === 0 || (lastTurn.aborted && exit.code === 1 && exit.signal === null);
+    exit.code === 0 ||
+    ((lastTurn.aborted || lastTurn.uncheckedActions) && exit.code === 1 && exit.signal === null);
   if (!cleanExit) return;
 
   const end = lastTurn.aborted
@@ -152,6 +158,7 @@ export class ClaudeCodeLiveInput {
   private readonly idleCloseMs: number;
   private lastOutcome: ClaudeCodeTurnOutcome | undefined;
   private lineBuffer = '';
+  private readonly uncheckedEnd = new UncheckedActionsEnd();
   private readonly listeners = new Set<(message: unknown) => void>();
   private readonly sentListeners = new Set<
     (request: ClaudeCodeControlRequest, meta: Record<string, unknown> | undefined) => void
@@ -179,7 +186,8 @@ export class ClaudeCodeLiveInput {
 
   /** How the last turn ended; undefined while the session has not finished one. */
   get lastTurn(): ClaudeCodeTurnOutcome | undefined {
-    return this.lastOutcome;
+    if (!this.lastOutcome || !this.uncheckedEnd.isEnd) return this.lastOutcome;
+    return { ...this.lastOutcome, uncheckedActions: true };
   }
 
   /**
@@ -293,6 +301,7 @@ export class ClaudeCodeLiveInput {
       if (!line.trim()) continue;
       try {
         const message = JSON.parse(line);
+        this.uncheckedEnd.observe(message);
         if (message?.type === 'result') {
           this.lastOutcome = {
             aborted: isAbortedResult(message),
@@ -364,7 +373,8 @@ export class ClaudeCodeLiveInput {
         this.turnOpen = false;
         // A failed turn ends the run for the host, so nothing would read later
         // input. An interrupt the host sent reports `aborted_*` and is not one.
-        if (message.is_error && !isAbortedResult(message)) this.close();
+        if (message.is_error && !isAbortedResult(message) && !isUncheckedActionsResult(message))
+          this.close();
         else this.closeIfIdle();
         return;
       }

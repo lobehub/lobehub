@@ -61,6 +61,7 @@ import type {
 import { ClaudeCodeBackgroundTasks } from './backgroundTasks';
 import { ClaudeCodeStreamedOutput, isProgressUpdate } from './streamedOutput';
 import { ClaudeCodeTaskSignals } from './taskSignals';
+import { UncheckedActionsEnd } from './uncheckedActions';
 
 /**
  * The CC tool_use `name` we synthesize `pluginState.todos` for. Inlined here
@@ -1077,6 +1078,7 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
    * itself carries no text; cleared at end of run.
    */
   private lastApiErrorText?: string;
+  private readonly uncheckedEnd = new UncheckedActionsEnd();
   private readonly streamedOutput = new ClaudeCodeStreamedOutput();
   /**
    * Cumulative tool_use blocks per message.id. CC streams each tool_use in
@@ -1254,6 +1256,7 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
 
   adapt(raw: any): HeterogeneousAgentEvent[] {
     if (!raw || typeof raw !== 'object') return [];
+    this.uncheckedEnd.observe(raw);
 
     switch (raw.type) {
       case 'rate_limit_event': {
@@ -1284,6 +1287,11 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
         return [];
       }
     }
+  }
+
+  /** Print mode exits 1 after a reply with unchecked actions; the run itself completed. */
+  resolveExitCode(code: number | null): number | null {
+    return code === 1 && this.uncheckedEnd.isEnd ? 0 : code;
   }
 
   flush(): HeterogeneousAgentEvent[] {
@@ -2084,7 +2092,7 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
     // now a non-error terminal like one.
     const aborted = isAbortedResult(raw);
     const finalEvent: HeterogeneousAgentEvent | undefined =
-      raw.is_error && !aborted
+      raw.is_error && !aborted && !this.uncheckedEnd.isEnd
         ? this.makeEvent(
             'error',
             rateLimitError ||

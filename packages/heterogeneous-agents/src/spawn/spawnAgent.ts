@@ -762,7 +762,7 @@ const spawnCliAgent = async (
   return {
     events,
     exit:
-      options.agentType === 'opencode'
+      options.agentType === 'opencode' || options.agentType === 'claude-code'
         ? exit.then(async (status) => {
             if (status.code !== 1 || status.signal || killedByUs) return status;
             try {

@@ -43,6 +43,7 @@ import {
   resolveClaudeCodePermissionMode,
 } from './permission';
 import { readClaudeCodeSessionCost } from './sessionCost';
+import { UncheckedActionsEnd } from './uncheckedActions';
 
 const DEFAULT_INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000;
 const DEFAULT_TERMINAL_ERROR_CLOSE_GRACE_MS = 5 * 1000;
@@ -339,8 +340,15 @@ export class ClaudeAgentSdkSession {
 
       this.emitStatus('running');
 
-      for await (const message of this.queryHandle) {
-        await this.consumeSdkMessage(message);
+      const uncheckedEnd = new UncheckedActionsEnd();
+      try {
+        for await (const message of this.queryHandle) {
+          uncheckedEnd.observe(message);
+          await this.consumeSdkMessage(message);
+        }
+      } catch (error) {
+        // Claude Code exits 1 after such a reply, which the SDK throws as an error result.
+        if (!uncheckedEnd.isEnd || this.closedByHost) throw error;
       }
 
       await this.flushPipeline();
