@@ -121,21 +121,23 @@ func TestAFreshStartDoesNotLookAgainForTheFirstRequest(t *testing.T) {
 		input *js.Object
 		asked int
 		kind  string
+		step  int
 		wrong bool
 	}{
-		"before the first request": {plain(""), 0, turnKind, true},
-		"before a later one":       {plain(""), 1, turnKind, false},
-		"after a message joined":   {plain(`"before":[` + steer("u1", "x") + `]`), 0, turnKind, false},
-		"after a decision":         {decided, 0, turnKind, false},
+		"before the first request": {plain(""), 0, turnKind, 0, true},
+		"before a later one":       {plain(""), 1, turnKind, 2, false},
+		"after a message joined":   {plain(`"before":[` + steer("u1", "x") + `]`), 0, turnKind, 0, false},
+		"after a decision":         {decided, 0, turnKind, 0, false},
 		"for a summary that comes before": {
-			recording(`{"step":1,"kind":"summary","at":1767323050000,"calls":[` + says("x") + `]}`), 0, summaryKind, false},
-		"for a summary that the recording does not have": {plain(""), 0, summaryKind, false},
+			recording(`{"step":1,"kind":"summary","at":1767323050000,"calls":[` + says("x") + `]}`), 0, summaryKind, 0, false},
+		"for a summary that the recording does not have": {plain(""), 0, summaryKind, 0, false},
+		"after a summary that it gave up":                {plain(""), 0, turnKind, 2, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := fresh(t, test.input)
 			p.requests = make([]*Request, test.asked)
 			state := asks(t, p, "look_again", js.Obj())
-			p.asks(test.kind)
+			p.asks(test.kind, test.step)
 			if wrong := len(p.problems) > 0; wrong != test.wrong || !wrong && (state == nil || p.unsupported != "") {
 				t.Fatalf("problems %v, answer %s, unsupported %q", p.problems, js.Stringify(state), p.unsupported)
 			}
@@ -155,6 +157,29 @@ func TestAFreshStartMaySummarizeWhatTheRecordingDidNot(t *testing.T) {
 	}
 	if a, b := texts(own.turn.Get("problems")), texts(host.turn.Get("problems")); a != b {
 		t.Errorf("problems%s", differ(a, b))
+	}
+	if a, b := sent(own), sent(host); a != b {
+		t.Errorf("requests%s", differ(a, b))
+	}
+}
+
+// It may also give up on a summary before it asks for one. The request that
+// follows is then not the one that everything was collected for.
+func TestAFreshStartMayGiveUpOnASummary(t *testing.T) {
+	input := func() *js.Object {
+		input := long(recording(round("a1", 0, says("done"), `"revokedSources":["document-read:d1"]`)))
+		history, _ := js.AsArray(at(input, "start.context.materialsJson.input").Get("messages"))
+		call := js.Obj("id", "c0", "identifier", "lobe-agent-documents", "apiName", "readDocument", "arguments", `{"id":"d1"}`, "type", "builtin")
+		js.AsObject(history[1]).Set("tools", []any{call})
+		at(input, "start.context.materialsJson.input").Set("messages", slices.Insert(history, 2, any(js.Obj("id", "h01t", "role", "tool", "content", "text", "parentId", "h01",
+			"tool_call_id", "c0", "plugin", call, "pluginState", js.Obj("id", "d1"), "createdAt", 1767323000001.5, "updatedAt", 1767323000001.5))))
+		return input
+	}
+	host, own := play(t, Config{}, input())[0], play(t, Config{Fresh: true}, input())[0]
+	for _, one := range []output{host, own} {
+		if one.turn.Get("status") != Replayed || len(one.requests) != 1 || !strings.Contains(texts(one.turn.Get("warnings")), "history is not summarized") {
+			t.Fatalf("got %s", one.text)
+		}
 	}
 	if a, b := sent(own), sent(host); a != b {
 		t.Errorf("requests%s", differ(a, b))

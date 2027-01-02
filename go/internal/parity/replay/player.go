@@ -409,10 +409,11 @@ func (p *player) withoutResult(r *result, row string) {
 }
 
 // asks notes when everything was just collected for the request the engine is
-// about to make, and it looked again all the same. Before a summary it has to,
-// also when the recording has none.
-func (p *player) asks(kind string) {
-	if p.early && len(p.requests) == 0 && kind == turnKind && p.in.opens() {
+// about to make, and it looked again all the same. It has to before a summary,
+// also when the recording has none, and in a later step, which follows one that
+// it gave up.
+func (p *player) asks(kind string, step int) {
+	if p.early && len(p.requests) == 0 && kind == turnKind && step == 0 && p.in.opens() {
 		p.problem("the engine looks again before the first request, for which everything was just collected")
 	}
 }
@@ -449,8 +450,8 @@ func (p *player) Call(ctx context.Context, request *engine.Request, _ func(model
 		}
 		session = now.calls[now.used].session
 	}
-	p.asks(kind)
 	step := request.Step - 1
+	p.asks(kind, step)
 	p.request(kind, step, route, session, request.Payload, request.Activations)
 	if len(p.problems) > 0 {
 		return nil, context.Canceled
