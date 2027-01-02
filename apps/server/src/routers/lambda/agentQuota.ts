@@ -18,7 +18,7 @@ import { CodexHostedLoginService } from '@/server/services/codexHostedLogin';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
 import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
-import { assertWorkspaceDeviceVisible } from './deviceWorkspaceGuard';
+import { assertDeviceOperable } from './device/guards';
 
 /**
  * Workspace scope only after membership is confirmed: the models below are built
@@ -34,6 +34,7 @@ const quotaProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) =>
       bindingModel: new AgentAccountBindingModel(ctx.serverDB, ctx.userId, workspaceId),
       quotaService: new AgentQuotaService(ctx.serverDB, ctx.userId, workspaceId),
       windowModel: new AgentQuotaWindowModel(ctx.serverDB, ctx.userId, workspaceId),
+      workspaceId,
     },
   });
 });
@@ -129,11 +130,11 @@ export const agentQuotaRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      if (ctx.workspaceId) await assertWorkspaceDeviceVisible(ctx.deviceModel, input.deviceId);
+      await assertDeviceOperable(ctx, input.deviceId, 'refresh Codex quota');
       const snapshot = await deviceGateway.codexQuota({
         ...input,
         userId: ctx.userId,
-        workspaceId: ctx.workspaceId ?? undefined,
+        workspaceId: ctx.workspaceId,
       });
       if (snapshot?.status !== 'ok' || !snapshot.identity?.externalAccountId)
         return snapshot ?? null;
@@ -178,11 +179,11 @@ export const agentQuotaRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      if (ctx.workspaceId) await assertWorkspaceDeviceVisible(ctx.deviceModel, input.deviceId);
+      await assertDeviceOperable(ctx, input.deviceId, 'refresh Kimi Code quota');
       const snapshot = await deviceGateway.kimiCodeQuota({
         ...input,
         userId: ctx.userId,
-        workspaceId: ctx.workspaceId ?? undefined,
+        workspaceId: ctx.workspaceId,
       });
       if (
         snapshot?.status !== 'ok' ||
