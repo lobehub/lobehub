@@ -36,7 +36,7 @@
   },
   "dependencies": {
     "@lydell/node-pty": "1.2.0-beta.15",
-    "ws": "^8.21.0"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@lobechat/agent-gateway-client": "workspace:*",
