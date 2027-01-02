@@ -1,0 +1,53 @@
+---
+title: 在 LobeHub 中使用 GetAPI
+description: >-
+  通过一个 GetAPI 美元 API Key，在 LobeHub 中以原生协议直连 Claude、GPT、Gemini、DeepSeek、Kimi、MiniMax、Qwen 与 Grok。
+tags:
+  - GetAPI
+  - 服务商配置
+  - 配置指南
+---
+
+# 在 LobeHub 中使用 GetAPI
+
+[GetAPI](https://getapi.pro) 是由欧盟西班牙公司 Kaelis Technologies, S.L. 运营的统一美元（USD）按量计费 AI API 网关。使用一个 API Key 即可通过原厂原生协议调用 Anthropic、OpenAI、Google Gemini、DeepSeek、MoonshotAI、MiniMax、Qwen 与 xAI 等模型，完整保留 Prompt Caching（Anthropic `5m`/`1h`、OpenAI `30m`/`12h`）与深度思考能力。
+
+<Steps>
+  ### 创建 GetAPI API Key
+
+  - 登录 [getapi.pro](https://getapi.pro) 并按需充值 USD 余额（平台充值手续费 0%，余额永不过期）。
+  - 前往 [API Keys 页面](https://getapi.pro/keys) 创建密钥。
+
+  ### 在 LobeHub 中配置 GetAPI
+
+  - 打开 **设置 > 语言模型（Provider）** 并选择 **GetAPI**。
+  - 填入 API Key 后点击 **检查（Check）** 验证连通性（默认使用 `openai/gpt-6-luna`）。
+  - **API 代理地址** 留空即可自动使用 `https://api.getapi.pro`；若误填末尾 `/v1`，运行时会自动归一化避免重复拼接。
+
+  ### 选择模型
+
+  - 预设主力旗舰模型已使用规范的 `vendor/model` ID 开箱可用。
+  - 点击 **获取模型列表** 可从 `GET /v1/models` 动态同步完整目录；实时美元价格也可免登录查阅 [getapi.pro/pricing](https://getapi.pro/pricing) 或 [getapi.pro/api/public/pricing.json](https://getapi.pro/api/public/pricing.json)。
+</Steps>
+
+## 原生协议路由
+
+LobeHub 会将 GetAPI 的不同模型自动路由至对应的原生运行时：
+
+- **Anthropic**（`anthropic/*`）：`POST https://api.getapi.pro/v1/messages`（`x-api-key`）
+- **Google Gemini**（`google/*`）：`POST https://api.getapi.pro/v1beta/models/...`（`x-goog-api-key`）
+- **OpenAI / Grok**（`openai/*`、`x-ai/*`）：`POST https://api.getapi.pro/v1/responses`（Bearer 鉴权）
+- **OpenAI 兼容模型**（DeepSeek、MoonshotAI、MiniMax、Qwen、Zhipu）：`POST https://api.getapi.pro/v1/chat/completions`（Bearer 鉴权）
+
+每次请求均返回 `X-GetAPI-Generation-Id` 响应头，可通过 `GET https://api.getapi.pro/v1/generation?id=<id>` 核验单笔真实 USD 扣费与缓存命中。
+
+## 服务端环境变量配置
+
+自托管部署可通过 `GETAPI_API_KEY` 在服务端统一启用 GetAPI，使用 `GETAPI_PROXY_URL` 覆盖网关地址，并通过 `GETAPI_MODEL_LIST` 控制模型列表。详见 [模型服务商环境变量](/docs/self-hosting/environment-variables/model-provider#getapi)。
+
+## 常见问题排查
+
+- **401 Unauthorized**：检查 [getapi.pro/keys](https://getapi.pro/keys) 中的 API Key 是否有效。
+- **402 Insufficient balance**：检查账户 USD 余额或单个密钥的消费上限。
+- **400 协议不匹配**：Anthropic 原生 Claude 模型需走 `/v1/messages`（GetAPI 路由运行时已自动处理）。
+- **服务状态**：可随时查看 [getapi.pro/status](https://getapi.pro/status)。
