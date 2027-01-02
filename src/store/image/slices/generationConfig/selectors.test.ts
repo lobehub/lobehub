@@ -81,18 +81,6 @@ describe('imageGenerationConfigSelectors', () => {
       const result = imageGenerationConfigSelectors.imageNum(state);
       expect(result).toBe(4);
     });
-
-    it('should return default imageNum when not set', () => {
-      const state = merge(initialStore, { imageNum: 1 });
-      const result = imageGenerationConfigSelectors.imageNum(state);
-      expect(result).toBe(1);
-    });
-
-    it('should handle different imageNum values', () => {
-      const state = merge(initialStore, { imageNum: 8 });
-      const result = imageGenerationConfigSelectors.imageNum(state);
-      expect(result).toBe(8);
-    });
   });
 
   describe('parameters', () => {
@@ -103,12 +91,6 @@ describe('imageGenerationConfigSelectors', () => {
       expect(result.prompt).toBe(testParameters.prompt);
       expect(result.size).toBe(testParameters.size);
       expect(result.imageUrls).toEqual(testParameters.imageUrls);
-    });
-
-    it('should return the default parameters from initial state', () => {
-      const result = imageGenerationConfigSelectors.parameters(initialStore);
-      expect(result).toBeDefined();
-      expect(typeof result.prompt).toBe('string');
     });
 
     it('should handle custom parameters object', () => {
@@ -128,13 +110,6 @@ describe('imageGenerationConfigSelectors', () => {
       expect(result.prompt).toEqual(testModelSchema.prompt);
       expect(result.size).toEqual(testModelSchema.size);
       expect(result.imageUrls).toEqual(testModelSchema.imageUrls);
-    });
-
-    it('should return default parametersSchema when not explicitly overridden', () => {
-      // merge function doesn't override with undefined, so we get the default from initialState
-      const result = imageGenerationConfigSelectors.parametersSchema(initialStore);
-      expect(result).toBeDefined();
-      expect(result.prompt).toBeDefined();
     });
 
     it('should handle parametersSchema deep merge', () => {

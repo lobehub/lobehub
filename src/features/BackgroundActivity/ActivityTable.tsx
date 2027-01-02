@@ -1,13 +1,6 @@
-import {
-  Button,
-  createStaticStyles,
-  cssVar,
-  cx,
-  Empty,
-  Flexbox,
-  Icon,
-  Skeleton,
-} from '@lobehub/ui';
+import { Button, Empty, Flexbox, Icon, Skeleton } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   ChevronRightIcon,
   CpuIcon,
@@ -20,7 +13,8 @@ import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
 import { useChatStore } from '@/store/chat';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import {
   type Activity,
@@ -45,135 +39,133 @@ export const topicName = (id?: string) => {
 
 const GRID = '16px minmax(0, 1fr) 88px 72px 56px 28px';
 
-const tableStyles = createStaticStyles(({ css }) => ({
-  alert: css`
-    display: flex;
-    gap: 8px;
-    align-items: center;
+const gap = densityTokens['--lobe-density-content-gap'];
 
-    padding-block: 8px;
-    padding-inline: ${densityVars.contentGap};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-
-    font-size: 12px;
-    color: ${cssVar.colorError};
-
-    background: ${cssVar.colorErrorBg};
-  `,
-  chevron: css`
-    color: ${cssVar.colorTextQuaternary};
-    transition: transform 0.15s ease;
-  `,
-  chevronOpen: css`
-    transform: rotate(90deg);
-  `,
-  critical: css`
-    color: ${cssVar.colorError};
-  `,
-  group: css`
-    position: sticky;
-    z-index: 1;
-    inset-block-start: 0;
-
-    display: flex;
-    gap: 6px;
-    align-items: center;
-
-    height: 30px;
-    padding-inline: ${densityVars.contentGap};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-
-    font-size: 12px;
-    font-weight: 600;
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorBgLayout};
-  `,
-  head: css`
-    display: grid;
-    gap: 8px;
-    align-items: center;
-
-    height: 28px;
-    padding-inline: ${densityVars.contentGap};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-
-    font-size: 11px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  headLabel: css`
-    font-size: 11px;
-    font-weight: 600;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  headNum: css`
-    text-align: end;
-  `,
-  label: css`
-    overflow: hidden;
-    display: flex;
-    gap: 6px;
-    align-items: center;
-
-    min-width: 0;
-
-    font-size: 13px;
-    color: ${cssVar.colorText};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  num: css`
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    color: ${cssVar.colorTextSecondary};
-    text-align: end;
-  `,
-  proc: css`
-    display: grid;
-    gap: 8px;
-    align-items: center;
-
-    height: 26px;
-    padding-inline: ${densityVars.contentGap};
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 11.5px;
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  procName: css`
-    overflow: hidden;
-    min-width: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  row: css`
-    cursor: pointer;
-
-    display: grid;
-    gap: 8px;
-    align-items: center;
-
-    height: 36px;
-    padding-inline: ${densityVars.contentGap};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  selected: css`
-    background: ${cssVar.colorFillSecondary};
-  `,
-  stale: css`
-    opacity: 0.55;
-  `,
-  warning: css`
-    color: ${cssVar.colorWarning};
-  `,
-}));
+const tableStyles = stylex.create({
+  alert: {
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'center',
+    paddingBlock: '8px',
+    paddingInline: gap,
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+    fontSize: '12px',
+    color: cssVar.colorError,
+    backgroundColor: cssVar.colorErrorBg,
+    backgroundImage: 'none',
+  },
+  chevron: {
+    color: cssVar.colorTextQuaternary,
+    transition: 'transform 0.15s ease',
+  },
+  chevronOpen: {
+    transform: 'rotate(90deg)',
+  },
+  critical: {
+    color: cssVar.colorError,
+  },
+  group: {
+    position: 'sticky',
+    zIndex: 1,
+    insetBlockStart: 0,
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+    height: '30px',
+    paddingInline: gap,
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+    fontSize: '12px',
+    fontWeight: 600,
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorBgLayout,
+    backgroundImage: 'none',
+  },
+  head: {
+    display: 'grid',
+    gap: '8px',
+    alignItems: 'center',
+    height: '28px',
+    paddingInline: gap,
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+    fontSize: '11px',
+    color: cssVar.colorTextTertiary,
+  },
+  headLabel: {
+    fontSize: '11px',
+    fontWeight: 600,
+    color: cssVar.colorTextTertiary,
+  },
+  headNum: {
+    textAlign: 'end',
+  },
+  label: {
+    overflow: 'hidden',
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+    minWidth: 0,
+    fontSize: '13px',
+    color: cssVar.colorText,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  num: {
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '12px',
+    fontVariantNumeric: 'tabular-nums',
+    color: cssVar.colorTextSecondary,
+    textAlign: 'end',
+  },
+  proc: {
+    display: 'grid',
+    gap: '8px',
+    alignItems: 'center',
+    height: '26px',
+    paddingInline: gap,
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '11.5px',
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  procName: {
+    overflow: 'hidden',
+    minWidth: 0,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  row: {
+    cursor: 'pointer',
+    display: 'grid',
+    gap: '8px',
+    alignItems: 'center',
+    height: '36px',
+    paddingInline: gap,
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+  // The row's :hover outranked this in the merged emotion class, so a hovered
+  // selected row still shows the hover fill.
+  selected: {
+    backgroundColor: { 'default': cssVar.colorFillSecondary, ':hover': cssVar.colorFillTertiary },
+    backgroundImage: 'none',
+  },
+  stale: {
+    opacity: 0.55,
+  },
+  warning: {
+    color: cssVar.colorWarning,
+  },
+});
 
 export function TopicTitle({ id }: { id: string }) {
   const { t } = useTranslation('chat');
@@ -198,10 +190,9 @@ function ActivityRows({ activity, selected }: { activity: Activity; selected: bo
     <>
       <div
         aria-expanded={open}
-        className={cx(tableStyles.row, selected && tableStyles.selected)}
         ref={ref}
         role={'button'}
-        style={{ gridTemplateColumns: GRID }}
+        {...sx(tableStyles.row, selected && tableStyles.selected, { gridTemplateColumns: GRID })}
         tabIndex={0}
         onClick={() => setOpen(!open)}
         onKeyDown={(event) => {
@@ -213,34 +204,34 @@ function ActivityRows({ activity, selected }: { activity: Activity; selected: bo
         }}
       >
         <Icon
-          className={cx(tableStyles.chevron, open && tableStyles.chevronOpen)}
+          className={stylex.props(tableStyles.chevron, open && tableStyles.chevronOpen).className}
           icon={ChevronRightIcon}
           size={ICON_SIZE.xs}
         />
-        <span className={tableStyles.label} title={activity.label}>
-          {alert && <Icon className={tone} icon={TriangleAlertIcon} />}
+        <span title={activity.label} {...stylex.props(tableStyles.label)}>
+          {alert && <Icon className={stylex.props(tone).className} icon={TriangleAlertIcon} />}
           {activity.label}
         </span>
-        <span className={tableStyles.num}>
+        <span {...stylex.props(tableStyles.num)}>
           {t('backgroundActivity.processCount', { count: activity.processes.length })}
         </span>
-        <span className={cx(tableStyles.num, alert && tone)}>
+        <span {...stylex.props(tableStyles.num, alert && tone)}>
           {formatMemory(activity.memoryMB)}
         </span>
-        <span className={tableStyles.num}>{formatCpu(activity.cpuPercent)}</span>
+        <span {...stylex.props(tableStyles.num)}>{formatCpu(activity.cpuPercent)}</span>
         <StopButton rootId={activity.rootId} />
       </div>
       {open &&
         processTree(activity.processes).map(({ depth, row }) => (
-          <div className={tableStyles.proc} key={row.id} style={{ gridTemplateColumns: GRID }}>
+          <div key={row.id} {...sx(tableStyles.proc, { gridTemplateColumns: GRID })}>
             <span />
-            <span className={tableStyles.procName} style={{ paddingInlineStart: depth * 14 }}>
+            <span {...sx(tableStyles.procName, { paddingInlineStart: depth * 14 })}>
               {depth > 0 && '└ '}
               {row.name}
             </span>
-            <span className={tableStyles.num}>{row.pid}</span>
-            <span className={tableStyles.num}>{formatMemory(row.memoryMB)}</span>
-            <span className={tableStyles.num}>{formatCpu(row.cpuPercent)}</span>
+            <span {...stylex.props(tableStyles.num)}>{row.pid}</span>
+            <span {...stylex.props(tableStyles.num)}>{formatMemory(row.memoryMB)}</span>
+            <span {...stylex.props(tableStyles.num)}>{formatCpu(row.cpuPercent)}</span>
             <span />
           </div>
         ))}
@@ -263,7 +254,7 @@ export default function ActivityTable() {
   return (
     <Flexbox>
       {state.error && (
-        <div className={tableStyles.alert} role={'alert'}>
+        <div role={'alert'} {...stylex.props(tableStyles.alert)}>
           <Icon icon={TriangleAlertIcon} />
           <Flexbox flex={1}>{t('backgroundActivity.unavailable')}</Flexbox>
           <Button
@@ -285,20 +276,20 @@ export default function ActivityTable() {
           />
         )
       ) : (
-        <div className={cx(state.error && tableStyles.stale)}>
-          <div className={tableStyles.head} style={{ gridTemplateColumns: GRID }}>
+        <div {...stylex.props(Boolean(state.error) && tableStyles.stale)}>
+          <div {...sx(tableStyles.head, { gridTemplateColumns: GRID })}>
             <span />
-            <span className={tableStyles.headLabel}>
+            <span {...stylex.props(tableStyles.headLabel)}>
               {t('backgroundActivity.title')} · {state.activities.length}
             </span>
             <span />
-            <span className={tableStyles.headNum}>{t('backgroundActivity.memory')}</span>
-            <span className={tableStyles.headNum}>{t('backgroundActivity.cpu')}</span>
+            <span {...stylex.props(tableStyles.headNum)}>{t('backgroundActivity.memory')}</span>
+            <span {...stylex.props(tableStyles.headNum)}>{t('backgroundActivity.cpu')}</span>
             <span />
           </div>
           {groups.map((group) => (
             <div key={group ?? 'shared'}>
-              <div className={tableStyles.group}>
+              <div {...stylex.props(tableStyles.group)}>
                 <Icon icon={group ? MessageSquareIcon : CpuIcon} />
                 {group ? <TopicTitle id={group} /> : t('backgroundActivity.shared')}
               </div>

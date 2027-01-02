@@ -18,7 +18,7 @@ import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agen
 import { normalizeChatMessageError } from '@lobechat/model-runtime/errors';
 import type { ConversationContext, UIChatMessage } from '@lobechat/types';
 import { isClientLlmWaitableError } from '@lobechat/types';
-import { isRecord, pickNonEmptyString, toRecord } from '@lobechat/utils/object';
+import { isRecord, pickNonEmptyString } from '@lobechat/utils/object';
 
 import { llmRelayExecutor } from '@/services/llmRelay';
 import type { RelayProtocolChunk } from '@/services/llmRelay/protocolChunks';
@@ -37,6 +37,7 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { turnApplied } from '@/utils/turnBrowserTiming';
 
 import { applyMessagePatch } from '../messagePatch';
+import { createModelWaitTracker } from '../modelWait';
 import {
   findTerminalAssistantError,
   isCompletedRuntimeEnd,
@@ -50,6 +51,12 @@ import { refreshAfterNotify } from './notifyUpdate';
 import type { RuntimeEndData } from './runtimeEndMessages';
 import { reconcileRuntimeEndMessages } from './runtimeEndMessages';
 import { createSnapshotApplier } from './streamedSnapshot';
+import {
+  applyStreamEnd,
+  applyStreamRetryReset,
+  applyVisibleOutputEnd,
+  isDiscardedAttemptStreamRetry,
+} from './streamLifecycle';
 import {
   dispatchOnAfterCall,
   dispatchOnBeforeCall,
@@ -111,16 +118,6 @@ export const createGatewayEventHandler = (
   const { context, operationId, runLifecycle } = params;
   const gatewayOperationId = params.gatewayOperationId ?? operationId;
   const runtimeType = params.runtimeType ?? 'gateway';
-
-  /**
-   * Agent self-iteration signals are an owner-side feature: the agentSignal
-   * lambda resolves the agent in the caller's own scope, so a share visitor's
-   * emission 404s with "Agent not found". Drop them for share-visitor runs.
-   */
-  const emitAgentSignal: typeof emitClientAgentSignalSourceEvent = async (input) => {
-    if (context.agentShareId) return undefined;
-    return emitClientAgentSignalSourceEvent(input);
-  };
 
   const runScope: RunScope = context.scope === 'sub_agent' ? 'sub_agent' : 'top_level';
   const lifecycleEventBase = {
@@ -212,6 +209,8 @@ export const createGatewayEventHandler = (
     readStored: (id) => dbMessageSelectors.getDbMessageById(id)(get()),
     refetch: () => refreshMessagesFromDb({ skipWorks: true }),
   }));
+
+  const trackWait = createModelWaitTracker(get, () => [operationId, currentAssistantMessageId]);
 
   const applyPushedSnapshot = (
     messages: UIChatMessage[],
@@ -420,6 +419,8 @@ export const createGatewayEventHandler = (
       llmRelayExecutor.cancelOperation(event.operationId || gatewayOperationId);
     }
 
+    enqueue(() => trackWait(event));
+
     switch (event.type) {
       case 'stream_start': {
         enqueue(async () => {
@@ -523,7 +524,7 @@ export const createGatewayEventHandler = (
             }
           }
 
-          void emitAgentSignal({
+          void emitClientAgentSignalSourceEvent({
             payload: {
               agentId: context.agentId,
               ...(currentAssistantMessageId
@@ -640,27 +641,32 @@ export const createGatewayEventHandler = (
         break;
       }
 
+      case 'stream_retry': {
+        enqueue(() => {
+          if (!isDiscardedAttemptStreamRetry(event.data)) return;
+          endReasoningIfNeeded();
+          accumulatedContent = '';
+          accumulatedReasoning = '';
+          if (relayRender?.messageId === currentAssistantMessageId) relayRender = undefined;
+          applyStreamRetryReset(get, {
+            assistantMessageId: currentAssistantMessageId,
+            dispatchContext,
+          });
+        });
+        break;
+      }
+
       case 'stream_end': {
         enqueue(() => {
-          const data = toRecord(event.data);
-          const finalContent = pickNonEmptyString(data?.finalContent);
+          const finalContent = applyStreamEnd(get, {
+            assistantMessageId: currentAssistantMessageId,
+            data: event.data,
+            dispatchContext,
+          });
           if (finalContent !== undefined) {
-            // Example: reasoning-only answers stream as reasoning chunks, then
-            // the server promotes that text into stream_end.finalContent. Apply
-            // it before ending reasoning so visible_output_end cannot leave an
-            // empty completed assistant bubble while waiting for terminal SoT.
             accumulatedContent = finalContent;
             hasStreamedContent = true;
-            get().internal_dispatchMessage(
-              {
-                id: currentAssistantMessageId,
-                type: 'updateMessage',
-                value: { content: accumulatedContent },
-              },
-              dispatchContext,
-            );
           }
-          get().internal_toggleToolCallingStreaming(currentAssistantMessageId, undefined);
           endReasoningIfNeeded();
         });
         break;
@@ -668,27 +674,12 @@ export const createGatewayEventHandler = (
 
       case 'visible_output_end': {
         enqueue(() => {
-          // Guard: only clear visible loading when the streamed content has
-          // actually landed in the store. If the message shell is missing (or
-          // text streamed but never applied), clearing here would show
-          // "loading done" with the answer still invisible —
-          // skip the hint instead and let agent_runtime_end reconcile content
-          // and loading in the same frame, i.e. the pre-early-hint behavior.
-          const stored = dbMessageSelectors.getDbMessageById(currentAssistantMessageId)(get());
-          if (!stored || (accumulatedContent && !stored.content)) return;
-
-          get().internal_toggleToolCallingStreaming(currentAssistantMessageId, undefined);
-          endReasoningIfNeeded();
-          // Example: CC/Codex may emit stream_end -> stream_start(newStep) for
-          // assistant-assistant transitions. Only this explicit producer signal
-          // means visible output is done; the operation still waits for
-          // agent_runtime_end to preserve terminal side-effect ordering.
-          get().updateOperationMetadata(operationId, { visibleLoadingDone: true });
-          // From here the sidebar item stops showing the running spinner (the
-          // answer is visibly complete) and — when the user isn't viewing the
-          // topic — shows the unread dot instead, ahead of markTopicUnread's
-          // persisted 'unread' at the terminal. See `isRunningTailUnread` in
-          // the sidebar topic Item.
+          applyVisibleOutputEnd(get, {
+            accumulatedContent,
+            assistantMessageId: currentAssistantMessageId,
+            endReasoningIfNeeded,
+            operationId,
+          });
         });
         break;
       }
@@ -890,7 +881,7 @@ export const createGatewayEventHandler = (
         // waiting on a DB read, and the claim deadline is 15 s. Its output is
         // rendered through the queue so it keeps its order with stream_start.
         const data = event.data as LlmExecuteData | undefined;
-        if (!data?.callId || context.agentShareId) break;
+        if (!data?.callId) break;
         void llmRelayExecutor.execute(data, {
           // A sub-agent's call rides this run's channel: this run ending ends it.
           channelOperationId: event.operationId || gatewayOperationId,
@@ -961,7 +952,7 @@ export const createGatewayEventHandler = (
         // Refresh on execution_complete unless message revisions settle the run
         if (data?.phase === 'execution_complete') {
           enqueue(async () => {
-            void emitAgentSignal({
+            void emitClientAgentSignalSourceEvent({
               payload: {
                 agentId: context.agentId,
                 operationId,
@@ -983,7 +974,7 @@ export const createGatewayEventHandler = (
         enqueue(async () => {
           const data = event.data as RuntimeEndData | undefined;
 
-          void emitAgentSignal({
+          void emitClientAgentSignalSourceEvent({
             payload: {
               agentId: context.agentId,
               ...(currentAssistantMessageId
@@ -1120,7 +1111,7 @@ export const createGatewayEventHandler = (
 
           const errorMessage = messageError.message;
 
-          void emitAgentSignal({
+          void emitClientAgentSignalSourceEvent({
             payload: {
               agentId: context.agentId,
               errorMessage,
@@ -1143,23 +1134,14 @@ export const createGatewayEventHandler = (
             get().completeOperation(operationId);
           }
 
-          // Share visitors must not persist through the owner-scoped
-          // `message.update`: it resolves rows in the CALLER's scope, so the
-          // visitor call "succeeds" with 0 rows updated and its response
-          // messages (queried as the visitor) come back empty — replacing the
-          // bucket with [] and leaving the inline error overlay nothing to
-          // attach to. Fall through to the share-aware refetch + overlay;
-          // server-side error persistence for share runs is a known v1 gap.
-          const updateResult = context.agentShareId
-            ? undefined
-            : await messageService
-                .updateMessageError(currentAssistantMessageId, messageError, {
-                  agentId: context.agentId,
-                  groupId: context.groupId,
-                  threadId: context.threadId,
-                  topicId: context.topicId,
-                })
-                .catch(console.error);
+          const updateResult = await messageService
+            .updateMessageError(currentAssistantMessageId, messageError, {
+              agentId: context.agentId,
+              groupId: context.groupId,
+              threadId: context.threadId,
+              topicId: context.topicId,
+            })
+            .catch(console.error);
 
           if (updateResult?.success && updateResult.messages) {
             get().replaceMessages(updateResult.messages, { context });

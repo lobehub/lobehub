@@ -5,17 +5,19 @@ import {
   Block,
   Center,
   ContextMenuTrigger,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the action reveal hangs on the row's :has() (focus or an open popup anywhere inside), which StyleX can only write as a universal descendant
   createStaticStyles,
   cssVar,
-  cx,
   Flexbox,
   Icon,
   Spin,
   Text,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { type FocusEvent, type PointerEvent, type ReactNode } from 'react';
 import { memo } from 'react';
 
+import { sx } from '@/styles/sx';
 import { isModifierClick } from '@/utils/navigation';
 
 import { useNavItemMetrics } from '../density';
@@ -23,9 +25,6 @@ import { type LazyActions, useLazyActions } from './useLazyActions';
 import {
   NAV_ITEM_ACTIONS_INSET_VAR,
   NAV_ITEM_CONTENT_FADE,
-  TITLE_MARQUEE_FADE,
-  TITLE_MARQUEE_FADE_END_VAR,
-  TITLE_MARQUEE_FADE_START_VAR,
   useTitleMarquee,
   useTitleMarqueeAvailable,
 } from './useTitleMarquee';
@@ -44,22 +43,48 @@ const isInteractiveExtraTarget = (target: EventTarget | null, container: Node): 
   return !!interactive && container.contains(interactive);
 };
 
-const styles = createStaticStyles(({ css }) => ({
+const styles = stylex.create({
+  container: {
+    // Width the title fades out under: one small action icon (24px) plus spacing.
+    // Each extra icon adds its 24px plus the 2px gap. The focus guards and the
+    // aria-owns portal marker an open menu inserts beside its trigger are not
+    // icons, so they are not counted. Same name as NAV_ITEM_ACTIONS_INSET_VAR,
+    // which StyleX cannot read from an import.
+    '--nav-item-actions-inset': {
+      'default': '28px',
+      ':has(.nav-item-actions > :nth-child(2 of :not([data-base-ui-focus-guard], [aria-owns])))':
+        '54px',
+    },
+    'userSelect': 'none',
+    'overflow': 'hidden',
+    'minWidth': '32px',
+  },
+  marqueeText: {
+    display: 'block',
+    width: 'max-content',
+  },
+  /* Clipped titles fade out at the right edge instead of ending in an ellipsis,
+     which spends ~3ch of row width on punctuation. The box is as wide as the
+     row, so a title that fits never reaches the fade. While hovered, the
+     marquee animates both edge widths (see useTitleMarquee). The custom
+     properties are TITLE_MARQUEE_FADE_END_VAR / TITLE_MARQUEE_FADE_START_VAR and
+     16px is TITLE_MARQUEE_FADE, written out because StyleX cannot read imports. */
+  marqueeViewport: {
+    '--nav-title-marquee-fade-end': '16px',
+    'overflow': 'hidden',
+    'display': 'block',
+    'whiteSpace': 'nowrap',
+    'maskImage':
+      'linear-gradient(to right, transparent, black var(--nav-title-marquee-fade-start, 0px), black calc(100% - var(--nav-title-marquee-fade-end)), transparent)',
+  },
+});
+
+// The reveal is keyed on the row's `:has()` (focus inside the actions, an open
+// popup anywhere in the row), which StyleX can only express as a universal
+// descendant after `:has()`. The actions' resting state stays beside it so
+// both sides of the reveal resolve in the same stylesheet.
+const fallback = createStaticStyles(({ css }) => ({
   container: css`
-    /* Width the title fades out under: one small action icon (24px) plus spacing.
-       Each extra icon adds its 24px plus the 2px gap. The focus guards and the
-       aria-owns portal marker an open menu inserts beside its trigger are not
-       icons, so they are not counted. */
-    ${NAV_ITEM_ACTIONS_INSET_VAR}: 28px;
-
-    user-select: none;
-    overflow: hidden;
-    min-width: 32px;
-
-    &:has(.${ACTION_CLASS_NAME} > :nth-child(2 of :not([data-base-ui-focus-guard], [aria-owns]))) {
-      ${NAV_ITEM_ACTIONS_INSET_VAR}: 54px;
-    }
-
     /* focus-visible, not focus-within: closing a dropdown hands focus back to its
        trigger, which would pin the actions open after the pointer has left. */
     &:hover,
@@ -93,29 +118,6 @@ const styles = createStaticStyles(({ css }) => ({
 
       opacity: 0;
     }
-  `,
-  marqueeText: css`
-    display: block;
-    width: max-content;
-  `,
-  /* Clipped titles fade out at the right edge instead of ending in an ellipsis,
-     which spends ~3ch of row width on punctuation. The box is as wide as the
-     row, so a title that fits never reaches the fade. While hovered, the
-     marquee animates both edge widths (see useTitleMarquee). */
-  marqueeViewport: css`
-    ${TITLE_MARQUEE_FADE_END_VAR}: ${TITLE_MARQUEE_FADE}px;
-
-    overflow: hidden;
-    display: block;
-    white-space: nowrap;
-
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      black var(${TITLE_MARQUEE_FADE_START_VAR}, 0px),
-      black calc(100% - var(${TITLE_MARQUEE_FADE_END_VAR})),
-      transparent
-    );
   `,
 }));
 
@@ -258,8 +260,8 @@ const NavItem = memo<NavItemProps>(
     const titleStyle = description ? undefined : { flex: 1 };
     const titleNode = marquee ? (
       <Text color={textColor} fontSize={metrics.fontSize} style={{ ...titleStyle, minWidth: 0 }}>
-        <span className={styles.marqueeViewport} ref={titleViewportRef}>
-          <span className={styles.marqueeText} ref={titleTextRef}>
+        <span {...stylex.props(styles.marqueeViewport)} ref={titleViewportRef}>
+          <span {...stylex.props(styles.marqueeText)} ref={titleTextRef}>
             {title}
           </span>
         </span>
@@ -297,7 +299,7 @@ const NavItem = memo<NavItemProps>(
       <Block
         horizontal
         align={'center'}
-        className={cx(styles.container, className)}
+        className={sx(styles.container, fallback.container, className).className}
         clickable={!disabled}
         data-nav-item=""
         gap={metrics.gap}

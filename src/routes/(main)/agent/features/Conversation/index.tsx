@@ -45,7 +45,8 @@ const ChatConversation = memo(() => {
     model,
     provider,
   });
-  const { enableLocalPathReference, handleLocalPaths } = useLocalPathReference(agentId, topicId);
+  const { enableLocalPathReference, folderUnsupportedReason, handleLocalPaths } =
+    useLocalPathReference(agentId, topicId);
 
   const content = (
     <Flexbox flex={1} height={'100%'} style={{ minWidth: 0 }}>
@@ -60,6 +61,7 @@ const ChatConversation = memo(() => {
       {canUseResource ? (
         <DragUploadZone
           enableLocalPathReference={enableLocalPathReference}
+          folderUnsupportedReason={folderUnsupportedReason}
           style={wrapperStyle}
           uploadImagesDirectly={canUploadImage}
           onLocalPaths={enableLocalPathReference ? handleLocalPaths : undefined}

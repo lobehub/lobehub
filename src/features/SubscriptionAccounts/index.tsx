@@ -1,5 +1,6 @@
 'use client';
 
+import { isManagedCloudDevice } from '@lobechat/types';
 import { ActionIcon, Button, Empty, Flexbox, SearchBar, Select, Tabs, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { RefreshCwIcon } from 'lucide-react';
@@ -11,19 +12,28 @@ import VisibilityFilter, {
   matchesVisibilityFilter,
   type VisibilityFilterValue,
 } from '@/components/VisibilityFilter';
-import CodexLoginRow from '@/features/CodexHostedLogin/CodexLoginRow';
+import { useCodexLoginControl } from '@/features/CodexHostedLogin/useCodexLoginControl';
 import { cacheScope } from '@/libs/replica';
 import { agentQuotaSelectors, type QuotaAccount, useAgentQuotaStore } from '@/store/agentQuota';
+import { useDeviceList } from '@/store/device';
 
 import AccountDetailPanel from './AccountDetailPanel';
-import AccountRow, { AccountListHeader, LIST_MIN_WIDTH, PROVIDER_NAME } from './AccountRow';
+import AccountRow, {
+  AccountListHeader,
+  CLOUD_LOGIN_MIN_WIDTH,
+  LIST_MIN_WIDTH,
+  PROVIDER_NAME,
+} from './AccountRow';
 import {
+  isHostedLoginAccount,
   isSubscriptionProvider,
   matchesKeyword,
+  needsHostedLoginRow,
   sortAccounts,
   SUBSCRIPTION_PROVIDERS,
   type SubscriptionProvider,
 } from './accountView';
+import CodexLoginRow from './CodexLoginRow';
 import QuotaCalendar from './QuotaCalendar';
 import { type PageTab, resolvePageBody, usePageTab } from './usePageTab';
 
@@ -39,6 +49,9 @@ const ALL = 'all';
  *
  * In a workspace the shared accounts and the caller's own private ones list
  * together, the private ones marked with a lock (as on the Devices page).
+ *
+ * The Codex login LobeHub keeps for the viewer is a column, filled on its account.
+ * A row of its own holds it only when no listed account does, or to sign in.
  *
  * Two tabs share one set of filters: the account list (default) and the
  * capacity calendar (`?tab=capacity`). The calendar grows a row per account,
@@ -75,6 +88,29 @@ const SubscriptionAccounts = () => {
       matchesKeyword(a, keyword),
   );
   const openAccount = accounts.find((a) => a.id === openId);
+
+  const codexLogin = useCodexLoginControl();
+  const { data: devices } = useDeviceList();
+  const hasCloudMachine = !!devices?.some(isManagedCloudDevice);
+  // Someone with neither a login nor a machine to use it on has nothing to read in that column.
+  const showCloudLogin = hasCloudMachine || !!codexLogin?.account;
+  const isCloudLogin = (a: ProviderAccount) => isHostedLoginAccount(a, codexLogin?.account);
+  // Without a listed account there are no tabs to leave the capacity view by.
+  const openTab = accounts.length > 0 ? tab : 'accounts';
+  const showLoginRow =
+    codexLogin &&
+    loaded &&
+    openTab === 'accounts' &&
+    needsHostedLoginRow({
+      accounts,
+      hasCloudMachine,
+      keyword,
+      login: codexLogin.account,
+      provider: active === ALL ? undefined : active,
+      visibility: showVisibilityFilter ? visibilityFilter : 'all',
+    });
+  const extra = codexLogin?.account && showLoginRow ? 1 : 0;
+
   // The summary counts what the filters leave, so it moves with them.
   const inRotation = visible.filter((a) => a.enabled !== false).length;
 
@@ -97,10 +133,17 @@ const SubscriptionAccounts = () => {
   const { body: shown, showTabs } = resolvePageBody({
     failed: !!error,
     settling,
-    tab,
-    total: accounts.length,
-    visible: visible.length,
+    tab: openTab,
+    total: accounts.length + extra,
+    visible: visible.length + extra,
   });
+  const loginRow = showLoginRow && (
+    <CodexLoginRow
+      inTable={shown === 'accounts'}
+      isPrivate={showVisibilityFilter}
+      login={codexLogin}
+    />
+  );
 
   const body =
     shown === 'loading' ? (
@@ -116,29 +159,41 @@ const SubscriptionAccounts = () => {
         <Button onClick={() => void revalidate()}>{t('retry', { ns: 'common' })}</Button>
       </Flexbox>
     ) : shown === 'empty' ? (
-      <Empty
-        description={t('subscriptionAccounts.empty.desc')}
-        style={{ paddingBlock: 40 }}
-        title={t('subscriptionAccounts.empty.title')}
-      />
+      <Flexbox>
+        <Empty
+          description={t('subscriptionAccounts.empty.desc')}
+          style={{ paddingBlock: 40 }}
+          title={t('subscriptionAccounts.empty.title')}
+        />
+        {loginRow}
+      </Flexbox>
     ) : shown === 'filterEmpty' ? (
-      <Empty description={t('subscriptionAccounts.filterEmpty')} style={{ paddingBlock: 40 }} />
+      <Flexbox>
+        <Empty description={t('subscriptionAccounts.filterEmpty')} style={{ paddingBlock: 40 }} />
+        {loginRow}
+      </Flexbox>
     ) : shown === 'capacity' ? (
       <QuotaCalendar accounts={visible} activeId={openId} onOpen={setOpenId} />
     ) : (
       // The settings pane hides horizontal overflow, so a narrow pane scrolls the
       // list sideways rather than clipping the switch and menu off the row.
       <div style={{ overflowX: 'auto' }}>
-        <Flexbox gap={2} style={{ minWidth: LIST_MIN_WIDTH }}>
-          <AccountListHeader />
+        <Flexbox
+          gap={2}
+          style={{ minWidth: LIST_MIN_WIDTH + (showCloudLogin ? CLOUD_LOGIN_MIN_WIDTH : 0) }}
+        >
+          <AccountListHeader showCloudLogin={showCloudLogin} />
           {visible.map((account) => (
             <AccountRow
               account={account}
               active={account.id === openId}
+              cloudLogin={isCloudLogin(account) ? codexLogin : undefined}
               key={account.id}
+              showCloudLogin={showCloudLogin}
               onOpen={() => setOpenId(account.id)}
             />
           ))}
+          {loginRow}
         </Flexbox>
       </div>
     );
@@ -154,7 +209,7 @@ const SubscriptionAccounts = () => {
           <SkeletonBar height={28} width={72} />
         </Flexbox>
       )}
-      {showTabs && (
+      {showTabs && accounts.length > 0 && (
         <Tabs
           activeKey={tab}
           style={{ flex: 'none', width: 'fit-content' }}
@@ -168,14 +223,13 @@ const SubscriptionAccounts = () => {
       )}
       <Text fontSize={13} type={'secondary'}>
         {accounts.length > 0 &&
-          t('subscriptionAccounts.summary', { count: visible.length, inRotation })}
+          t('subscriptionAccounts.summary', { count: visible.length + extra, inRotation })}
       </Text>
     </Flexbox>
   );
 
   return (
     <Flexbox gap={16} width={'100%'}>
-      <CodexLoginRow />
       {/* The tabs, the summary and the toolbar share one row. */}
       <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
         {leading}

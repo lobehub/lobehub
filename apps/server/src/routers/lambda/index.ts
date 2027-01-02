@@ -12,7 +12,6 @@ import { fileEditorRouter } from '@/business/server/lambda-routers/fileEditor';
 import { fileShareRouter } from '@/business/server/lambda-routers/fileShare';
 import { pageShareRouter } from '@/business/server/lambda-routers/pageShare';
 import { referralRouter } from '@/business/server/lambda-routers/referral';
-import { shareChatRouter } from '@/business/server/lambda-routers/shareChat';
 import { spendRouter } from '@/business/server/lambda-routers/spend';
 import { storageOverageRouter } from '@/business/server/lambda-routers/storageOverage';
 import { subscriptionRouter } from '@/business/server/lambda-routers/subscription';
@@ -247,7 +246,6 @@ export const lambdaRouter = router({
   session: sessionRouter,
   sessionGroup: sessionGroupRouter,
   share: shareRouter,
-  shareChat: shareChatRouter,
   task: taskRouter,
   taskLabel: taskLabelRouter,
   thread: threadRouter,

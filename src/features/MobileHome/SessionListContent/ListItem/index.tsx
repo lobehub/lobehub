@@ -1,32 +1,35 @@
-import { createStaticStyles, cx } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { useHover } from 'ahooks';
 import { memo, useMemo, useRef } from 'react';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import GroupAvatar from '@/features/GroupAvatar';
 import { useServerConfigStore } from '@/store/serverConfig';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import Item from './BaseListItem';
 import type { ListItemProps } from './type';
 
-const styles = createStaticStyles(({ css, cssVar }) => {
-  return {
-    container: css`
-      position: relative;
-      margin-block: 2px;
-      padding-inline: ${densityVars.contentGap} 16px;
-      border-radius: ${cssVar.borderRadius};
-    `,
-    mobile: css`
-      margin-block: 0;
-      padding-inline-start: ${densityVars.contentGap};
-      border-radius: 0;
-    `,
-    title: css`
-      line-height: 1.2;
-    `,
-  };
+const styles = stylex.create({
+  container: {
+    position: 'relative',
+    marginBlock: '2px',
+    paddingInlineStart: densityTokens['--lobe-density-content-gap'],
+    paddingInlineEnd: '16px',
+    borderRadius: cssVar.borderRadius,
+  },
+  // BaseListItem's root gives the row its own radius on the same element, and
+  // StyleX orders two atomic rules for one property by build, not by argument:
+  // !important keeps the flat mobile row square.
+  mobile: {
+    marginBlock: 0,
+    paddingInlineStart: densityTokens['--lobe-density-content-gap'],
+    borderRadius: '0 !important',
+  },
+  title: {
+    lineHeight: 1.2,
+  },
 });
 
 const ListItem = memo<
@@ -68,10 +71,10 @@ const ListItem = memo<
       actions={actions}
       active={mobile ? false : active}
       avatar={avatarRender}
-      className={cx(styles.container, mobile && styles.mobile)}
+      className={stylex.props(styles.container, mobile && styles.mobile).className}
       ref={ref}
       showAction={actions && (isHovering || showAction || mobile)}
-      title={<span className={styles.title}>{title}</span>}
+      title={<span {...stylex.props(styles.title)}>{title}</span>}
       {...(props as any)}
     />
   );

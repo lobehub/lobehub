@@ -187,14 +187,12 @@ export const getFileLinkOpenAction = ({
 };
 
 /**
- * Whether the conversation is read through a share page (agent or topic
- * share). Its reader does not own the creator's files: the owner-scoped file
+ * Whether the conversation is read through a topic share page.
+ * Its reader does not own the creator's files: the owner-scoped file
  * store holds none of them (and is an empty stub during share SSR).
  */
-export const isShareVisitorContext = (context: {
-  agentShareId?: string | null;
-  topicShareId?: string | null;
-}): boolean => !!context.agentShareId || !!context.topicShareId;
+export const isShareVisitorContext = (context: { topicShareId?: string | null }): boolean =>
+  !!context.topicShareId;
 
 /**
  * Where the link points for this reader: the address as written for the

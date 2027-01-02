@@ -17,10 +17,10 @@ export interface EdgeConfigOptions {
   readRedis?: EdgeConfigRedisReader;
 }
 
-const getInternalRedisUrl = () => redisEnv.INTERNAL_REDIS_URL || undefined;
+const getInternalRedisUrl = () => redisEnv.CONFIG_REDIS_URL || undefined;
 
 /**
- * Edge Config items live in the internal Redis (`INTERNAL_REDIS_URL`), read through
+ * Edge Config items live in the internal Redis (`CONFIG_REDIS_URL`), read through
  * `options.readRedis`. Read errors are thrown to the caller, which decides how to degrade.
  */
 export class EdgeConfig {
@@ -28,11 +28,11 @@ export class EdgeConfig {
 
   private readRedis(keys: readonly string[]) {
     if (!getInternalRedisUrl()) {
-      throw new Error('INTERNAL_REDIS_URL is not set');
+      throw new Error('CONFIG_REDIS_URL is not set');
     }
     if (!this.options.readRedis) {
       throw new Error(
-        'INTERNAL_REDIS_URL is set but this EdgeConfig has no Redis reader; use EdgeConfig from @/server/services/edgeConfig',
+        'CONFIG_REDIS_URL is set but this EdgeConfig has no Redis reader; use EdgeConfig from @/server/services/edgeConfig',
       );
     }
     return this.options.readRedis(keys);

@@ -445,6 +445,50 @@ export const userMemoryRouter = router({
       });
     }),
 
+  updatePersona: personalUserMemoryWriteProcedure
+    .input(
+      z
+        .object({
+          content: z.string().optional(),
+          operationId: z.string().trim().min(1).max(255).optional(),
+          summary: z.string().nullable().optional(),
+        })
+        .strict()
+        .refine((input) => input.content !== undefined || input.summary !== undefined, {
+          message: 'At least one of content or summary must be provided',
+        }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      let persona = input.content;
+
+      if (persona === undefined) {
+        const existing = await ctx.personaModel.getLatestPersonaDocument();
+        if (!existing) {
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: 'Persona was not found. Provide content to create one.',
+          });
+        }
+        persona = existing.persona ?? '';
+      }
+
+      const saved = await ctx.personaDocumentService.savePersona({
+        editedBy: 'user',
+        operationId: input.operationId,
+        persona,
+        saveSource: 'manual',
+        ...(input.summary !== undefined ? { tagline: input.summary } : {}),
+      });
+
+      return {
+        content: saved.document.persona ?? '',
+        documentId: saved.backingDocumentId,
+        historyId: saved.historyId ?? null,
+        summary: saved.document.tagline ?? '',
+        version: saved.document.version,
+      };
+    }),
+
   updatePreference: userMemoryWriteProcedure
     .input(
       z.object({

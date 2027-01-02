@@ -5,7 +5,7 @@ import AppKit
 /// front (the front window, the clipboard's clip) hides what it covers. Off they are template
 /// images the system tints; on they take the app icon's blue-to-teal.
 enum ToolbarGlyph: CaseIterable {
-  case window, layers, fit, soundOn, soundOff, clipboard, clipboardSync, quality, qualityLimited, stats, pin
+  case window, layers, fit, rdp, scaleSharp, scaleFast, soundOn, soundOff, clipboard, clipboardSync, keyboard, quality, qualityLimited, stats, pin
 }
 
 enum ToolbarGlyphs {
@@ -24,11 +24,18 @@ enum ToolbarGlyphs {
   private static let board = Part.body(rect(5, 4.5, 14, 16.5, 2.6))
   private static let clip = Part.body(rect(8.75, 2.75, 6.5, 3.6, 1.3))
   private static let gauge = Part.body("M3.8 16a8.2 8.2 0 0 1 16.4 0z")
+  private static let screen = Part.body(rect(3, 4.2, 18, 12.6, 2.4))
 
   private static func parts(_ glyph: ToolbarGlyph) -> [Part] {
     switch glyph {
     case .window: [.body(rect(2.8, 4.2, 13, 10, 2.2)), .body(rect(8.2, 9.6, 13, 10, 2.2)), .dot(10.9, 12.2, 0.95)]
     case .layers: [.body(rect(2.5, 3.5, 11.5, 8.5, 2)), .body(rect(6.25, 7.75, 11.5, 8.5, 2)), .body(rect(10, 12, 11.5, 8.5, 2))]
+    // A bolt: the faster picture of high-performance mode (RDP).
+    case .rdp: [.body("M13.4 2.8 5.2 13.4h6.1l-1.1 7.8 8.4-10.9h-6.2z")]
+    // A screen on its stand: fine pixels for Sharp, two coarse blocks for Fast.
+    case .scaleSharp: [screen, .line("M12 16.8v3"), .line("M8.5 20h7")]
+      + [7.6, 10.5, 13.4, 16.3].flatMap { x in [8, 10.9, 13.8].map { y in Part.dot(x, y, 0.85) } }
+    case .scaleFast: [screen, .line("M12 16.8v3"), .line("M8.5 20h7"), .body(rect(6.6, 7.1, 4.6, 6.6, 1.1)), .body(rect(12.8, 7.1, 4.6, 6.6, 1.1))]
     case .fit: ["M4 9.5V6.2A2.2 2.2 0 0 1 6.2 4h3.3", "M14.5 4h3.3A2.2 2.2 0 0 1 20 6.2v3.3",
                 "M20 14.5v3.3a2.2 2.2 0 0 1-2.2 2.2h-3.3", "M9.5 20H6.2A2.2 2.2 0 0 1 4 17.8v-3.3"].map { .line($0) }
     case .soundOn: [speaker, .line("M15 9.2a4 4 0 0 1 0 5.6"), .line("M17.7 6.5a7.8 7.8 0 0 1 0 11")]
@@ -36,6 +43,9 @@ enum ToolbarGlyphs {
     case .clipboard: [board, clip, .line("M9 11.5h6"), .line("M9 15h4")]
     case .clipboardSync: [board, clip, .line("M8.9 14.6a3.2 3.2 0 0 1 5.5-2.6"), .line("M15.1 13.4a3.2 3.2 0 0 1-5.5 2.6"),
                           .line("M14.7 10v2.3h-2.3"), .line("M9.3 18v-2.3h2.3")]
+    // Two rows of keys over a space bar.
+    case .keyboard: [.body(rect(2.5, 6, 19, 12.5, 2.8))] + [7.2, 10.4, 13.6, 16.8].map { .dot($0, 9.8, 0.95) }
+      + [8.8, 12, 15.2].map { .dot($0, 12.6, 0.95) } + [.line("M8.6 15.4h6.8")]
     case .quality: [gauge, .line("M12 16l3.7-4.8"), .dot(12, 16, 1.5)]
     case .qualityLimited: [gauge, .line("M12 16l-4.6-2.4"), .dot(12, 16, 1.5)]
     case .stats: [.body(rect(3.5, 4.5, 17, 15, 3.2)), .line("M7 15.2l3-3.7 3 2.5 4-5.2")]

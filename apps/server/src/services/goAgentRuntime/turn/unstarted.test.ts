@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messages, threads, topics } from '@/database/schemas';
+import { announceRunChange } from '@/server/services/realtime/runNotices';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import {
@@ -13,6 +14,7 @@ import { clean, ids, seed } from '../host/host.testHelper';
 import { endUnstarted, reportUnstarted } from './unstarted';
 
 vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
+vi.mock('@/server/services/realtime/runNotices', () => ({ announceRunChange: vi.fn() }));
 
 const db = await getTestDB();
 const turnId = 'op_1798459200000_agt_a_tpc_b_go_0123456789abcdef0123456789abcdef';
@@ -141,6 +143,27 @@ describe('endUnstarted with a failure', () => {
     expect(report).not.toHaveBeenCalled();
   });
 });
+
+// A turn that another run goes on with has no report, and any other may be lost.
+it.each(['stopped', 'answered'] as const)(
+  'tells the clients once that a turn was %s, without its report',
+  async (left) => {
+    vi.mocked(announceRunChange).mockClear();
+    await accept({ status: 'waiting_for_human' });
+    vi.mocked(announceRunChange).mockImplementationOnce(() => {
+      expect(report).not.toHaveBeenCalled();
+    });
+    await endUnstarted(db, turnId, report, { left });
+    await endUnstarted(db, turnId, report, { left });
+    expect(announceRunChange).toHaveBeenCalledOnce();
+    expect(announceRunChange).toHaveBeenCalledWith({
+      db,
+      operationId: turnId,
+      userId: ids.user,
+      workspaceId: null,
+    });
+  },
+);
 
 describe('how many turns end before Go has them', () => {
   const unstarted = vi.fn();

@@ -8,9 +8,6 @@
       "include_dirs": [
         "<!@(node -p \"require('node-addon-api').include\")"
       ],
-      "dependencies": [
-        "<!(node -p \"require('node-addon-api').gyp\")"
-      ],
       "defines": [
         "NAPI_DISABLE_CPP_EXCEPTIONS"
       ],
@@ -22,6 +19,9 @@
               "native/Display.cc",
               "native/DisplayInput.cc",
               "native/DisplayStream.cc",
+              "native/Duplication.cc",
+              "native/HdrToSdr.cc",
+              "native/OpaqueBounds.cc",
               "native/Encoder.cc",
               "native/H264.cc",
               "native/VideoStreamWrap.cc"
@@ -37,6 +37,7 @@
               "user32.lib",
               "shcore.lib",
               "d3d11.lib",
+              "d3dcompiler.lib",
               "dxgi.lib",
               "mfplat.lib",
               "mf.lib",

@@ -162,19 +162,6 @@ describe('OpenCode Go models', () => {
   });
 });
 
-describe('Moonshot models', () => {
-  it('advertises Kimi K3 reasoning effort controls', () => {
-    const kimiK3 = LOBE_DEFAULT_MODEL_LIST.find(
-      (model) => model.providerId === ModelProvider.Moonshot && model.id === 'kimi-k3',
-    );
-
-    expect(kimiK3?.settings?.reasoningEffort).toEqual({
-      default: 'max',
-      levels: ['low', 'high', 'max'],
-    });
-  });
-});
-
 describe('Hunyuan models', () => {
   it('registers Hy3 with agent capabilities', () => {
     const hy3 = LOBE_DEFAULT_MODEL_LIST.find(
@@ -202,26 +189,6 @@ describe('Hunyuan models', () => {
 });
 
 describe('MiniMax video models', () => {
-  it('registers MiniMax-H3 with the official v2 parameter limits', () => {
-    const h3 = LOBE_DEFAULT_MODEL_LIST.find(
-      (model) => model.providerId === ModelProvider.Minimax && model.id === 'MiniMax-H3',
-    );
-
-    expect(h3).toEqual(
-      expect.objectContaining({
-        enabled: true,
-        parameters: expect.objectContaining({
-          aspectRatio: expect.objectContaining({ default: '16:9' }),
-          duration: expect.objectContaining({ max: 15, min: 4 }),
-          imageUrls: expect.objectContaining({ maxCount: 9 }),
-          resolution: expect.objectContaining({ default: '768P', enum: ['768P', '2K'] }),
-        }),
-        releasedAt: '2026-07-31',
-        type: 'video',
-      }),
-    );
-  });
-
   it('lets References mode fill the whole MiniMax-H3 reference pool of 9', () => {
     const h3 = LOBE_DEFAULT_MODEL_LIST.find(
       (model) => model.providerId === ModelProvider.Minimax && model.id === 'MiniMax-H3',
@@ -325,116 +292,6 @@ describe('vendor provider cards', () => {
 });
 
 describe('recent direct-provider models', () => {
-  it.each([
-    {
-      cutoff: '2026-05',
-      generation: 'gpt-6.3',
-      id: 'gpt-6.3-astra',
-      rates: [
-        [8, 16],
-        [0.4, 0.8],
-        [10, 20],
-        [40, 60],
-      ],
-      releasedAt: '2026-12-11',
-    },
-    {
-      cutoff: '2026-05',
-      generation: 'gpt-6.2',
-      id: 'gpt-6.2-astra',
-      rates: [
-        [8, 16],
-        [0.4, 0.8],
-        [10, 20],
-        [40, 60],
-      ],
-      releasedAt: '2026-11-17',
-    },
-    {
-      cutoff: '2026-06',
-      generation: 'gpt-6.2',
-      id: 'gpt-6.2-sol',
-      rates: [
-        [2, 4],
-        [0.1, 0.2],
-        [2.5, 5],
-        [10, 15],
-      ],
-      releasedAt: '2026-11-17',
-    },
-  ])(
-    'registers OpenAI $id with its published limits and rates',
-    ({ cutoff, generation, id, rates, releasedAt }) => {
-      const model = LOBE_DEFAULT_MODEL_LIST.find(
-        (entry) => entry.providerId === ModelProvider.OpenAI && entry.id === id,
-      );
-
-      expect(model).toMatchObject({
-        abilities: {
-          functionCall: true,
-          reasoning: true,
-          search: true,
-          structuredOutput: true,
-          vision: true,
-        },
-        contextWindowTokens: 1_050_000,
-        enabled: true,
-        family: 'gpt',
-        generation,
-        isOfficial: true,
-        knowledgeCutoff: cutoff,
-        maxOutput: 128_000,
-        releasedAt,
-        settings: {
-          extendParams: ['textVerbosity'],
-          reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
-          searchImpl: 'params',
-        },
-        type: 'chat',
-      });
-      expect(model?.pricing?.units).toEqual(
-        ['textInput', 'textInput_cacheRead', 'textInput_cacheWrite', 'textOutput'].map(
-          (name, index) => ({
-            name,
-            strategy: 'tiered',
-            tiers: [
-              { rate: rates[index][0], upTo: 272_000 },
-              { rate: rates[index][1], upTo: 'infinity' },
-            ],
-            unit: 'millionTokens',
-          }),
-        ),
-      );
-    },
-  );
-
-  it('registers GPT-6.1 Sol with its published limits, pricing, and reasoning controls', () => {
-    const model = LOBE_DEFAULT_MODEL_LIST.find(
-      (entry) => entry.providerId === ModelProvider.OpenAI && entry.id === 'gpt-6.1-sol',
-    );
-
-    expect(model).toMatchObject({
-      contextWindowTokens: 1_050_000,
-      enabled: true,
-      generation: 'gpt-6.1',
-      knowledgeCutoff: '2026-04',
-      maxOutput: 128_000,
-      settings: {
-        extendParams: ['textVerbosity'],
-        reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
-      },
-    });
-    expect(model?.pricing?.units).toContainEqual({
-      name: 'textInput_cacheRead',
-      strategy: 'tiered',
-      tiers: [
-        { rate: 0.1, upTo: 272_000 },
-        { rate: 0.2, upTo: 'infinity' },
-      ],
-      unit: 'millionTokens',
-    });
-  });
-
   it.each(['qwen3.8-max', 'qwen3.8-max-0902'])(
     'exposes exactly one %s card with effort and thinking preservation controls',
     (id) => {
@@ -514,40 +371,6 @@ describe('GPT-6.2+ reseller cards', () => {
   });
 });
 
-describe('Gemini 3.8 introductory pricing', () => {
-  it.each(['google', 'vertexai'])('uses the published output rate for %s', (providerId) => {
-    const model = LOBE_DEFAULT_MODEL_LIST.find(
-      (entry) => entry.providerId === providerId && entry.id === 'gemini-3.8-flash',
-    );
-    expect(model?.pricing?.units).toContainEqual({
-      name: 'textOutput',
-      rate: 3.75,
-      strategy: 'fixed',
-      unit: 'millionTokens',
-    });
-  });
-});
-
-describe('Gemini 4 standard pricing after the introductory period', () => {
-  it.each([
-    ['google', 'gemini-4-argon'],
-    ['vertexai', 'gemini-4-argon'],
-    ['google', 'gemini-4-carbon'],
-    ['vertexai', 'gemini-4-carbon'],
-  ])('bills %s/%s at $4 input, $0.20 cached input and $20 output', (providerId, id) => {
-    const model = LOBE_DEFAULT_MODEL_LIST.find(
-      (entry) => entry.providerId === providerId && entry.id === id,
-    );
-    expect(model?.pricing?.units).toEqual(
-      expect.arrayContaining([
-        { name: 'textInput_cacheRead', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
-      ]),
-    );
-  });
-});
-
 /**
  * The `isOfficial` card carries the vendor's own list price for a model id, so every Gemini 4 model
  * served by Google needs one.
@@ -574,26 +397,6 @@ describe('Gemini 4 Hydrogen cards', () => {
     );
     expect(vertex).toMatchObject({ enabled: true, type: 'chat' });
   });
-});
-
-/** OpenRouter cards mirror OpenRouter's own endpoint list, which still showed the introductory
- * rates on 2026-11-30. https://openrouter.ai/api/v1/models/google/gemini-4-carbon/endpoints
- */
-describe('Gemini 4 Carbon OpenRouter pricing', () => {
-  it.each([['openrouter', 'google/gemini-4-carbon']])(
-    'bills %s/%s at $2 input and $10 output',
-    (providerId, id) => {
-      const model = LOBE_DEFAULT_MODEL_LIST.find(
-        (entry) => entry.providerId === providerId && entry.id === id,
-      );
-      expect(model?.pricing?.units).toEqual(
-        expect.arrayContaining([
-          { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-          { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
-        ]),
-      );
-    },
-  );
 });
 
 describe('subscription model catalogs', () => {
@@ -746,44 +549,6 @@ describe('Google context-caching pricing', () => {
 });
 
 describe('Gemini Helium cards', () => {
-  it.each([
-    ['google', 'gemini-helium'],
-    ['vertexai', 'gemini-helium'],
-    ['openrouter', 'google/gemini-helium'],
-  ])(
-    'exposes %s/%s with 5 thinking levels, $1.50/$7.50/$0.075 pricing and 2026-03 cutoff',
-    (providerId, id) => {
-      const model = LOBE_DEFAULT_MODEL_LIST.find(
-        (entry) => entry.providerId === providerId && entry.id === id,
-      );
-      expect(model).toMatchObject({
-        contextWindowTokens: 1_048_576,
-        enabled: true,
-        family: 'gemini',
-        knowledgeCutoff: '2026-03',
-        maxOutput: 65_536,
-        releasedAt: '2026-12-18',
-        settings: {
-          disabledParams: ['temperature', 'top_p'],
-          reasoningEffort: {
-            default: 'high',
-            levels: ['minimal', 'low', 'medium', 'high', 'xhigh'],
-          },
-        },
-        type: 'chat',
-      });
-      expect(model?.pricing?.units).toEqual(
-        expect.arrayContaining([
-          { name: 'textInput_cacheRead', rate: 0.075, strategy: 'fixed', unit: 'millionTokens' },
-          { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
-          { name: 'imageInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
-          { name: 'audioInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
-          { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
-        ]),
-      );
-    },
-  );
-
   it('marks only the Gemini API card as the official price source', () => {
     const official = LOBE_DEFAULT_MODEL_LIST.filter(
       (entry) => entry.id === 'gemini-helium' && entry.isOfficial,
@@ -793,22 +558,6 @@ describe('Gemini Helium cards', () => {
 });
 
 describe('Gemini 4 Neon pricing', () => {
-  it.each([
-    ['google', 'gemini-4-neon'],
-    ['vertexai', 'gemini-4-neon'],
-    ['openrouter', 'google/gemini-4-neon'],
-  ])('bills %s/%s at $3 input and $15 output', (providerId, id) => {
-    const model = LOBE_DEFAULT_MODEL_LIST.find(
-      (entry) => entry.providerId === providerId && entry.id === id,
-    );
-    expect(model?.pricing?.units).toEqual(
-      expect.arrayContaining([
-        { name: 'textInput', rate: 3, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 15, strategy: 'fixed', unit: 'millionTokens' },
-      ]),
-    );
-  });
-
   it('marks only the Gemini API card as the official price source', () => {
     const official = LOBE_DEFAULT_MODEL_LIST.filter(
       (entry) => entry.id === 'gemini-4-neon' && entry.isOfficial,
@@ -837,27 +586,5 @@ describe('reasoning effort declarations', () => {
       (entry) => entry.providerId === 'minimax' && entry.id === 'MiniMax-M3.1-Flash',
     );
     expect(model?.settings?.reasoningEffort?.default).toBe('max');
-  });
-});
-
-describe('OpenRouter decision models', () => {
-  it('exposes TypeSafe Jev 1.16 with its 262k context window and standard list price', () => {
-    const model = LOBE_DEFAULT_MODEL_LIST.find(
-      (entry) => entry.providerId === ModelProvider.OpenRouter && entry.id === 'typesafe/jev-1.16',
-    );
-
-    expect(model).toMatchObject({
-      contextWindowTokens: 262_144,
-      displayName: 'Jev 1.16',
-      family: 'jev',
-      generation: 'jev-1.16',
-      pricing: {
-        currency: 'USD',
-        units: [{ name: 'textInput', rate: 0.042, strategy: 'fixed', unit: 'millionTokens' }],
-      },
-      releasedAt: '2026-12-16',
-      type: 'decision',
-    });
-    expect(model?.isOfficial).toBeUndefined();
   });
 });

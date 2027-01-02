@@ -2,23 +2,32 @@ import { randomBytes } from 'node:crypto';
 
 import type {
   GenericWebhookTopicMode,
+  InboundWebhookBranch,
+  InboundWebhookBranchInput,
+  InboundWebhookBranchTarget,
+  InboundWebhookBranchTargetInput,
   InboundWebhookChannelDelivery,
-  InboundWebhookChannelRoute,
-  InboundWebhookChannelRouteInput,
   InboundWebhookDeliverySelection,
   InboundWebhookStatus,
 } from '@lobechat/types';
 import {
+  DEFAULT_WEBHOOK_ELSE_BRANCH_ID,
   genericWebhookIdentifierFromName,
   genericWebhookIdentifierOf,
+  INBOUND_WEBHOOK_DIRECT_CHANNEL,
   isInboundWebhookOfKind,
-  MAX_INBOUND_WEBHOOK_ROUTES,
+  LEGACY_DELIVERY_ROUTE_ID,
+  MAX_INBOUND_WEBHOOK_BRANCH_TARGETS,
+  MAX_INBOUND_WEBHOOK_BRANCHES,
+  MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES,
+  normalizeGenericWebhookBranches,
   uniqueGenericWebhookIdentifier,
 } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 
 import { assertChannelDelivery } from '@/business/server/channel/runDelivery';
 import { resolveDefaultChannelDelivery } from '@/business/server/channel/webhookDeliveryTargets';
+import { getInboundWebhookLimits } from '@/business/server/inboundWebhookLimits';
 import type { InboundWebhookView, InboundWebhookViewOf } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { TopicModel } from '@/database/models/topic';
@@ -32,6 +41,8 @@ import { generateWebhookToken } from './token';
 
 export interface GenericWebhookSettings {
   autoApprove?: boolean;
+  /** Ordered `if / else-if / else` delivery branches (each with parallel Channel targets). */
+  branches?: InboundWebhookBranchInput[];
   delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
   name?: string | null;
@@ -71,7 +82,31 @@ const pinnedTopic = async (
 };
 
 const sameTarget = (a: InboundWebhookChannelDelivery, b: InboundWebhookChannelDelivery) =>
-  a.channelId === b.channelId && a.threadId === b.threadId;
+  a.channelId === b.channelId && (a.threadId ?? undefined) === (b.threadId ?? undefined);
+
+const newBranchId = () => `br_${randomBytes(6).toString('hex')}`;
+const newTargetId = () => `tg_${randomBytes(6).toString('hex')}`;
+
+const makeBranchTarget = (
+  target: InboundWebhookChannelDelivery,
+  options: { enabled?: boolean; id?: string; instructions?: string } = {},
+): InboundWebhookBranchTarget => {
+  const instructions = options.instructions?.trim();
+  const id = options.id && options.id !== LEGACY_DELIVERY_ROUTE_ID ? options.id : newTargetId();
+  return {
+    channelId: target.channelId,
+    ...(options.enabled === false ? { enabled: false } : {}),
+    id,
+    ...(instructions ? { instructions } : {}),
+    ...(target.threadId ? { threadId: target.threadId } : {}),
+  };
+};
+
+const isEmptyTopicOnlyBranches = (branches: readonly InboundWebhookBranch[]): boolean =>
+  branches.length === 1 &&
+  Boolean(branches[0].fallback) &&
+  branches[0].enabled !== false &&
+  branches[0].targets.length === 0;
 
 const resolveDelivery = async (
   db: LobeChatDatabase,
@@ -80,12 +115,155 @@ const resolveDelivery = async (
   target: InboundWebhookDeliverySelection | undefined,
 ): Promise<InboundWebhookChannelDelivery | undefined> => {
   if (target === null) return undefined;
-  if (target && target !== 'direct') return assertChannelDelivery(db, scope, agentId, target);
+  if (target && target !== INBOUND_WEBHOOK_DIRECT_CHANNEL)
+    return assertChannelDelivery(db, scope, agentId, target);
 
   const delivery = await resolveDefaultChannelDelivery(db, scope, agentId);
-  if (target === 'direct' && !delivery)
+  if (target === INBOUND_WEBHOOK_DIRECT_CHANNEL && !delivery)
     throw new ChannelDeliveryError("This Agent's direct Channel is unavailable.");
   return delivery;
+};
+
+/** Resolve a route target, opening the Agent's direct Channel when `channelId === 'direct'`. */
+const resolveRouteTarget = async (
+  db: LobeChatDatabase,
+  scope: { userId: string; workspaceId?: string },
+  agentId: string,
+  target: { channelId: string; threadId?: string },
+): Promise<InboundWebhookChannelDelivery> => {
+  if (target.channelId === INBOUND_WEBHOOK_DIRECT_CHANNEL) {
+    const direct = await resolveDefaultChannelDelivery(db, scope, agentId);
+    if (!direct) throw new ChannelDeliveryError("This Agent's direct Channel is unavailable.");
+    return target.threadId
+      ? assertChannelDelivery(db, scope, agentId, {
+          channelId: direct.channelId,
+          threadId: target.threadId,
+        })
+      : direct;
+  }
+  return assertChannelDelivery(db, scope, agentId, {
+    channelId: target.channelId,
+    ...(target.threadId ? { threadId: target.threadId } : {}),
+  });
+};
+
+const resolveBranchTargets = async (
+  db: LobeChatDatabase,
+  scope: { userId: string; workspaceId?: string },
+  agentId: string,
+  entries: readonly InboundWebhookBranchTargetInput[],
+  previousTargets: readonly InboundWebhookBranchTarget[] = [],
+): Promise<InboundWebhookBranchTarget[]> => {
+  if (entries.length > MAX_INBOUND_WEBHOOK_BRANCH_TARGETS)
+    throw new GenericWebhookError(
+      'route_limit',
+      `A branch can have at most ${MAX_INBOUND_WEBHOOK_BRANCH_TARGETS} parallel Channel targets.`,
+    );
+  const explicitIds = new Set<string>();
+  for (const entry of entries) {
+    if (!entry.id) continue;
+    if (explicitIds.has(entry.id))
+      throw new GenericWebhookError('invalid_route', 'Duplicate target ID within the same branch.');
+    explicitIds.add(entry.id);
+  }
+  const usedIds = new Set<string>();
+  const built: InboundWebhookBranchTarget[] = [];
+  for (const entry of entries) {
+    const checked = await resolveRouteTarget(db, scope, agentId, entry);
+    if (built.some((other) => sameTarget(other, checked)))
+      throw new GenericWebhookError(
+        'invalid_route',
+        'Duplicate Channel or Thread target within the same branch.',
+      );
+    const matchedPrev = entry.id
+      ? previousTargets.find((prev) => prev.id === entry.id)
+      : previousTargets.find((prev) => sameTarget(prev, checked));
+    const enabled = entry.enabled ?? matchedPrev?.enabled;
+    const reusedPrevId =
+      !entry.id &&
+      matchedPrev?.id &&
+      !explicitIds.has(matchedPrev.id) &&
+      !usedIds.has(matchedPrev.id)
+        ? matchedPrev.id
+        : undefined;
+    const target = makeBranchTarget(checked, {
+      ...(enabled === false ? { enabled: false } : {}),
+      id: entry.id ?? reusedPrevId,
+      instructions: entry.instructions,
+    });
+    usedIds.add(target.id);
+    built.push(target);
+  }
+  return built;
+};
+
+const buildInitialBranches = async (
+  db: LobeChatDatabase,
+  scope: { userId: string; workspaceId?: string },
+  agentId: string,
+  input: Pick<GenericWebhookSettings, 'branches' | 'delivery'>,
+): Promise<InboundWebhookBranch[]> => {
+  if (input.branches === undefined) {
+    const delivery = await resolveDelivery(db, scope, agentId, input.delivery);
+    return delivery
+      ? [
+          {
+            fallback: true,
+            id: DEFAULT_WEBHOOK_ELSE_BRANCH_ID,
+            targets: [makeBranchTarget(delivery)],
+          },
+        ]
+      : [];
+  }
+
+  const entries = input.branches;
+  if (entries.length > MAX_INBOUND_WEBHOOK_BRANCHES)
+    throw new GenericWebhookError(
+      'route_limit',
+      `A webhook can have at most ${MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES} conditional branches.`,
+    );
+  if (entries.filter((entry) => entry.fallback).length > 1)
+    throw new GenericWebhookError('invalid_route', 'Only one fallback branch is allowed.');
+  if (entries.filter((entry) => !entry.fallback).length > MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES)
+    throw new GenericWebhookError(
+      'route_limit',
+      `A webhook can have at most ${MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES} conditional branches.`,
+    );
+
+  const usedBranchIds = new Set<string>();
+  const built: InboundWebhookBranch[] = [];
+  for (const entry of entries) {
+    const condition = entry.condition?.trim();
+    if (entry.fallback && condition)
+      throw new GenericWebhookError(
+        'invalid_route',
+        'The fallback branch cannot carry a condition.',
+      );
+    if (!entry.fallback && !condition)
+      throw new GenericWebhookError('invalid_route', 'A conditional branch requires a condition.');
+    const branchId = entry.id || (entry.fallback ? DEFAULT_WEBHOOK_ELSE_BRANCH_ID : newBranchId());
+    if (
+      usedBranchIds.has(branchId) ||
+      (!entry.fallback && branchId === DEFAULT_WEBHOOK_ELSE_BRANCH_ID)
+    )
+      throw new GenericWebhookError('invalid_route', 'Duplicate branch ID in webhook branches.');
+    usedBranchIds.add(branchId);
+    const targets = await resolveBranchTargets(db, scope, agentId, entry.targets);
+    built.push({
+      ...(!entry.fallback && condition ? { condition } : {}),
+      ...(entry.enabled === false ? { enabled: false } : {}),
+      ...(entry.fallback ? { fallback: true } : {}),
+      id: branchId,
+      targets,
+    });
+  }
+  const normalized = normalizeGenericWebhookBranches({ branches: built });
+  if (normalized.length > MAX_INBOUND_WEBHOOK_BRANCHES)
+    throw new GenericWebhookError(
+      'route_limit',
+      `A webhook can have at most ${MAX_INBOUND_WEBHOOK_BRANCHES} delivery branches.`,
+    );
+  return isEmptyTopicOnlyBranches(normalized) ? [] : normalized;
 };
 
 /** Model scoped to the row's creator, with a gatekeeper: secrets are read and written as theirs. */
@@ -125,13 +303,13 @@ export async function createGenericWebhook(
   const topicMode = input.topicMode ?? 'new';
   const topicId = await pinnedTopic(db, scope, input.agentId, topicMode, input.topicId);
   const autoApprove = input.autoApprove ?? false;
-  const delivery = await resolveDelivery(db, scope, input.agentId, input.delivery);
+  const branches = await buildInitialBranches(db, scope, input.agentId, input);
   const row = await model.createWithLimits(
     {
       agentId: input.agentId,
       config: {
         autoApprove,
-        ...(delivery && { delivery }),
+        ...(branches.length > 0 && { branches }),
         // Fixed from here on: renaming the webhook for people leaves what the Agent knows it as.
         // Made unique under the creation locks, below.
         identifier: genericWebhookIdentifierFromName(input.name),
@@ -146,7 +324,7 @@ export async function createGenericWebhook(
       status: 'active',
       verification: { scheme: 'bearer_token' },
     },
-    undefined,
+    await getInboundWebhookLimits(scope),
     // Under the creation locks, so two webhooks made at once for one agent cannot both take it.
     async (tx, config) => {
       const existing = await tx
@@ -203,13 +381,71 @@ export async function updateGenericWebhook(
       input.topicId === undefined ? row.config.topicId : input.topicId,
     );
     const autoApprove = input.autoApprove ?? row.config.autoApprove;
-    const routes = row.config.routes;
-    const delivery =
-      input.delivery === undefined
-        ? row.config.delivery
-        : await resolveDelivery(db, scope, row.agentId, input.delivery);
+    let branches = row.config.branches;
+    let routes = row.config.routes;
+    let delivery = row.config.delivery;
+    if (input.delivery !== undefined) {
+      if (input.delivery === null) {
+        branches = undefined;
+        routes = undefined;
+        delivery = undefined;
+      } else {
+        const resolved = await resolveDelivery(db, scope, row.agentId, input.delivery);
+        if (!resolved)
+          throw new ChannelDeliveryError("This Agent's direct Channel is unavailable.");
+        const normalized = normalizeGenericWebhookBranches(row.config);
+        const conditionals = normalized.filter((b) => !b.fallback);
+        const elseBranch = normalized.find((b) => b.fallback)!;
+        const isSingleUnconditional =
+          conditionals.length === 0 &&
+          elseBranch.targets.length <= 1 &&
+          !elseBranch.targets[0]?.instructions?.trim();
+        const elseBranchId =
+          elseBranch.id !== LEGACY_DELIVERY_ROUTE_ID
+            ? elseBranch.id
+            : DEFAULT_WEBHOOK_ELSE_BRANCH_ID;
+        if (isSingleUnconditional) {
+          branches = [
+            {
+              fallback: true,
+              id: elseBranchId,
+              targets: [makeBranchTarget(resolved, { id: elseBranch.targets[0]?.id })],
+            },
+          ];
+        } else {
+          const existingIdx = elseBranch.targets.findIndex((t) => sameTarget(t, resolved));
+          const existingSiblings = elseBranch.targets.map((t) =>
+            elseBranch.enabled === false ? { ...t, enabled: false } : t,
+          );
+          const nextElseTargets =
+            existingIdx >= 0
+              ? existingSiblings.map((t, i) =>
+                  i === existingIdx
+                    ? makeBranchTarget(resolved, { id: t.id, instructions: t.instructions })
+                    : t,
+                )
+              : [...existingSiblings, makeBranchTarget(resolved)];
+          if (nextElseTargets.length > MAX_INBOUND_WEBHOOK_BRANCH_TARGETS)
+            throw new GenericWebhookError(
+              'route_limit',
+              `A branch can have at most ${MAX_INBOUND_WEBHOOK_BRANCH_TARGETS} parallel Channel targets.`,
+            );
+          branches = [
+            ...conditionals,
+            {
+              fallback: true,
+              id: elseBranchId,
+              targets: nextElseTargets,
+            },
+          ];
+        }
+        routes = undefined;
+        delivery = undefined;
+      }
+    }
     config = {
       autoApprove,
+      ...(branches?.length ? { branches } : {}),
       ...(delivery && { delivery }),
       ...(row.config.identifier && { identifier: row.config.identifier }),
       ...(routes?.length ? { routes } : {}),
@@ -231,85 +467,145 @@ export async function updateGenericWebhook(
 }
 
 /**
- * Add or update a Layer 2 Channel route on a generic webhook. Matches by `input.id` when given,
- * otherwise upserts by `(channelId, threadId)` so re-stating a rule in the same Channel updates
- * it in place instead of creating duplicates.
+ * Add or update an ordered `if / else-if / else` delivery branch on a generic webhook.
+ * Materializes any legacy `config.routes` and `config.delivery` into `config.branches` on write.
  */
-export async function upsertGenericWebhookRoute(
+export async function upsertGenericWebhookBranch(
   db: LobeChatDatabase,
   row: InboundWebhookViewOf<'generic'>,
-  input: InboundWebhookChannelRouteInput & { autoApprove?: boolean },
-): Promise<{ route: InboundWebhookChannelRoute; row: InboundWebhookViewOf<'generic'> }> {
-  const instructions = input.instructions.trim();
-  if (!instructions)
-    throw new GenericWebhookError('invalid_route', 'Route instructions cannot be empty.');
-
-  const enabled = input.enabled ?? true;
+  input: InboundWebhookBranchInput & { autoApprove?: boolean },
+): Promise<{ branch: InboundWebhookBranch; row: InboundWebhookViewOf<'generic'> }> {
   const autoApprove = input.autoApprove ?? row.config.autoApprove;
-
   const scope = { userId: row.userId, workspaceId: row.workspaceId ?? undefined };
-  const checked = await assertChannelDelivery(db, scope, row.agentId, {
-    channelId: input.channelId,
-    ...(input.threadId ? { threadId: input.threadId } : {}),
-  });
+  const existing = normalizeGenericWebhookBranches(row.config);
+  const elseIndex = existing.findIndex((b) => b.fallback);
 
-  const existing = [...(row.config.routes ?? [])];
-  const targetIndex = existing.findIndex((route) => sameTarget(route, checked));
-  const index = input.id ? existing.findIndex((route) => route.id === input.id) : targetIndex;
-  if (input.id && index === -1) throw new GenericWebhookError('not_found', 'Route not found.');
-  if (targetIndex >= 0 && targetIndex !== index)
-    throw new GenericWebhookError(
-      'invalid_route',
-      `Route ${existing[targetIndex].id} already targets this Channel or Thread. Edit that route or choose a different target.`,
-    );
+  const isFallback =
+    Boolean(input.fallback) || (Boolean(input.id) && existing[elseIndex]?.id === input.id);
+  const condition = input.condition?.trim();
+  if (isFallback && condition)
+    throw new GenericWebhookError('invalid_route', 'The fallback branch cannot carry a condition.');
+  if (!isFallback && !condition)
+    throw new GenericWebhookError('invalid_route', 'A conditional branch requires a condition.');
 
-  const nextRoute: InboundWebhookChannelRoute = {
-    channelId: checked.channelId,
-    ...(enabled ? {} : { enabled: false }),
-    id: index >= 0 ? existing[index].id : `rt_${randomBytes(6).toString('hex')}`,
-    instructions,
-    ...(checked.threadId ? { threadId: checked.threadId } : {}),
+  const matchIndex = isFallback
+    ? elseIndex
+    : input.id
+      ? existing.findIndex((b) => b.id === input.id && !b.fallback)
+      : -1;
+  if (!isFallback && input.id && matchIndex === -1)
+    throw new GenericWebhookError('not_found', 'Branch not found.');
+
+  const previous = matchIndex >= 0 ? existing[matchIndex] : undefined;
+  const enabled = input.enabled ?? (previous ? previous.enabled !== false : true);
+  const targets = await resolveBranchTargets(
+    db,
+    scope,
+    row.agentId,
+    input.targets,
+    previous?.targets,
+  );
+
+  const savedBranch: InboundWebhookBranch = {
+    ...(!isFallback && condition ? { condition } : {}),
+    ...(enabled === false ? { enabled: false } : {}),
+    ...(isFallback ? { fallback: true } : {}),
+    id:
+      previous && previous.id !== LEGACY_DELIVERY_ROUTE_ID
+        ? previous.id
+        : isFallback
+          ? DEFAULT_WEBHOOK_ELSE_BRANCH_ID
+          : newBranchId(),
+    targets,
   };
 
-  if (index >= 0) {
-    existing[index] = nextRoute;
+  let nextBranches: InboundWebhookBranch[];
+  if (matchIndex >= 0) {
+    nextBranches = existing.map((b, i) => (i === matchIndex ? savedBranch : b));
   } else {
-    if (existing.length >= MAX_INBOUND_WEBHOOK_ROUTES)
+    if (existing.filter((b) => !b.fallback).length >= MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES)
       throw new GenericWebhookError(
         'route_limit',
-        `A webhook can have at most ${MAX_INBOUND_WEBHOOK_ROUTES} Channel routes.`,
+        `A webhook can have at most ${MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES} conditional branches.`,
       );
-    existing.push(nextRoute);
+    nextBranches = [...existing.slice(0, elseIndex), savedBranch, ...existing.slice(elseIndex)];
   }
 
-  const config = { ...row.config, autoApprove, routes: existing };
-  const model = await ownerModel(db, row);
-  const updated = await model.update(row.id, { config }, row.config);
-  return { route: nextRoute, row: asGeneric(updated) };
+  const updated = await saveBranchesConfig(db, row, nextBranches, autoApprove);
+  return { branch: savedBranch, row: updated };
 }
 
-/** Remove a Layer 2 Channel route from a generic webhook, by `routeId` or `(channelId, threadId)`. */
-export async function removeGenericWebhookRoute(
+const saveBranchesConfig = async (
   db: LobeChatDatabase,
   row: InboundWebhookViewOf<'generic'>,
-  selector: { channelId?: string; routeId?: string; threadId?: string },
-): Promise<InboundWebhookViewOf<'generic'>> {
-  const existing = row.config.routes ?? [];
-  const index = selector.routeId
-    ? existing.findIndex((route) => route.id === selector.routeId)
-    : selector.channelId
-      ? existing.findIndex((route) =>
-          sameTarget(route, { channelId: selector.channelId!, threadId: selector.threadId }),
-        )
-      : -1;
-  if (index === -1) throw new GenericWebhookError('not_found', 'Route not found.');
-
-  const remaining = existing.filter((_, i) => i !== index);
-  const { routes: _prev, ...restConfig } = row.config;
-  const config = remaining.length > 0 ? { ...restConfig, routes: remaining } : restConfig;
+  nextBranches: InboundWebhookBranch[],
+  autoApprove = row.config.autoApprove,
+): Promise<InboundWebhookViewOf<'generic'>> => {
+  const {
+    branches: _prevBranches,
+    delivery: _legacyDelivery,
+    routes: _legacyRoutes,
+    ...restConfig
+  } = row.config;
+  const config = {
+    ...restConfig,
+    autoApprove,
+    ...(!isEmptyTopicOnlyBranches(nextBranches) ? { branches: nextBranches } : {}),
+  };
   const model = await ownerModel(db, row);
-  const updated = await model.update(row.id, { config }, row.config);
-  return asGeneric(updated);
+  return asGeneric(await model.update(row.id, { config }, row.config));
+};
+
+/**
+ * Remove a conditional branch by `branchId` (or clear all targets of the trailing `fallback` branch).
+ */
+export async function removeGenericWebhookBranch(
+  db: LobeChatDatabase,
+  row: InboundWebhookViewOf<'generic'>,
+  branchId: string,
+): Promise<InboundWebhookViewOf<'generic'>> {
+  const existing = normalizeGenericWebhookBranches(row.config);
+  const index = existing.findIndex((b) => b.id === branchId);
+  if (index === -1) throw new GenericWebhookError('not_found', 'Branch not found.');
+
+  const targetBranch = existing[index];
+  const nextBranches = targetBranch.fallback
+    ? existing.map((b, i) =>
+        i === index
+          ? { fallback: true as const, id: DEFAULT_WEBHOOK_ELSE_BRANCH_ID, targets: [] }
+          : b,
+      )
+    : existing.filter((_, i) => i !== index);
+
+  return saveBranchesConfig(db, row, nextBranches);
+}
+
+/**
+ * Reorder the conditional (`if / else-if`) branches of a generic webhook while keeping the trailing
+ * `fallback` ("otherwise") branch last.
+ */
+export async function reorderGenericWebhookBranches(
+  db: LobeChatDatabase,
+  row: InboundWebhookViewOf<'generic'>,
+  branchIds: readonly string[],
+): Promise<InboundWebhookViewOf<'generic'>> {
+  const existing = normalizeGenericWebhookBranches(row.config);
+  const conditionals = existing.filter((b) => !b.fallback);
+  const elseBranch = existing.find((b) => b.fallback)!;
+
+  if (
+    branchIds.length !== conditionals.length ||
+    new Set(branchIds).size !== conditionals.length ||
+    branchIds.some((id) => !conditionals.some((b) => b.id === id))
+  ) {
+    throw new GenericWebhookError(
+      'invalid_route',
+      'branchIds must list every conditional branch exactly once.',
+    );
+  }
+
+  const byId = new Map(conditionals.map((b) => [b.id, b]));
+  return saveBranchesConfig(db, row, [...branchIds.map((id) => byId.get(id)!), elseBranch]);
 }
 
 /**
@@ -350,6 +646,7 @@ export async function sendGenericWebhookTest(
   });
   return {
     accepted: result.status === 200 || result.status === 202,
+    deliveryId: typeof result.body.id === 'string' ? result.body.id : undefined,
     error: typeof result.body.error === 'string' ? result.body.error : undefined,
     status: result.status,
   };

@@ -122,7 +122,7 @@ it('signs a command on a device in as the previous engine does', async () => {
   const { env } = JSON.parse(mocks.device.mock.calls[0][0].arguments);
 
   const deps = services(db);
-  const keep = [vi.spyOn(deps.store, 'set'), vi.spyOn(deps.store, 'setNew')];
+  const keep = [vi.spyOn(deps.stores.main, 'set'), vi.spyOn(deps.stores.main, 'setNew')];
   const logged = (['log', 'warn', 'error'] as const).map((level) =>
     vi.spyOn(console, level).mockImplementation(() => {}),
   );

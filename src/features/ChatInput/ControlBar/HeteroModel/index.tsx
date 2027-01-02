@@ -5,8 +5,11 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { usePermission } from '@/hooks/usePermission';
+import { useUserStore } from '@/store/user';
+import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import { useAgentModelSelection } from '../../hooks/useAgentModelSelection';
+import CreativeSelector from './CreativeSelector';
 import { ModelCatalogSelector } from './ModelCatalogSelector';
 import SelectorMenu from './SelectorMenu';
 import { resolveSelectorShape } from './selectorView';
@@ -18,6 +21,7 @@ const HeteroModel = memo(() => {
   const { t } = useTranslation('chat');
   const { agentId, effectiveProvider, provider, topicId, topicPin } = useEffectiveHeteroProvider();
   const { reason } = usePermission('create_content');
+  const selectorStyle = useUserStore(userGeneralSettingsSelectors.heteroModelSelectorStyle);
   // Same rules as a native Agent's model trigger: a member of a shared Workspace
   // Agent picks their own model (when its policy allows), a manager edits the
   // Agent default. See `useAgentModelSelection`.
@@ -54,8 +58,12 @@ const HeteroModel = memo(() => {
       />
     );
 
+  // The dial needs a reasoning effort to turn; agents without one keep the menu.
+  const Selector =
+    selectorStyle === 'advanced' && shape.capability.effort ? CreativeSelector : SelectorMenu;
+
   return (
-    <SelectorMenu
+    <Selector
       agentId={agentId}
       capability={shape.capability}
       modelLocked={modelLocked}

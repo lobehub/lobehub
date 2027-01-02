@@ -349,12 +349,15 @@ describe('Home input banner queue', () => {
         </InputBannerQueue>,
       );
 
+      // jsdom gets no StyleX CSS, so check the structure the queue's hiding rule
+      // (`:is([data-home-input-banner-queue] > [data-home-input-banner] ~ *)`) keys on.
+      const hiddenInQueue = '[data-home-input-banner-queue] > [data-home-input-banner] ~ *';
       expect(container.querySelector('[data-home-input-banner]')).toHaveTextContent('First');
-      expect(screen.getByTestId('first')).toBeVisible();
-      expect(screen.getByTestId('second')).not.toBeVisible();
+      expect(screen.getByTestId('first').matches(hiddenInQueue)).toBe(false);
+      expect(screen.getByTestId('second').matches(hiddenInQueue)).toBe(true);
       fireEvent.click(within(screen.getByTestId('first')).getByRole('button'));
       expect(container.querySelector('[data-home-input-banner]')).toHaveTextContent('Second');
-      expect(screen.getByTestId('second')).toBeVisible();
+      expect(screen.getByTestId('second').matches(hiddenInQueue)).toBe(false);
     } finally {
       vi.doUnmock('@lobehub/ui');
       useGlobalStore.setState((state) => ({

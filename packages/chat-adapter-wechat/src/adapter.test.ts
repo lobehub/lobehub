@@ -482,10 +482,7 @@ describe('WechatAdapter', () => {
         item_list: [
           {
             type: MessageItemType.VOICE,
-            voice_item: {
-              media: { aes_key: 'k', encrypt_query_param: 'q' },
-              text: 'transcribed',
-            },
+            voice_item: { media: { aes_key: 'k', encrypt_query_param: 'q' } },
           },
         ],
       });
@@ -499,7 +496,27 @@ describe('WechatAdapter', () => {
       expect(message?.attachments).toEqual([
         { mimeType: 'audio/wav', name: 'voice.wav', type: 'audio', url: '' },
       ]);
-      // The transcription text should still flow into message.text via extractText
+    });
+
+    it('should send only the text when WeChat transcribed the voice', async () => {
+      const raw = makeRawMessage({
+        item_list: [
+          {
+            type: MessageItemType.VOICE,
+            voice_item: {
+              media: { aes_key: 'k', encrypt_query_param: 'q' },
+              text: 'transcribed',
+            },
+          },
+        ],
+      });
+
+      await adapter.handleWebhook(makeRequest(raw));
+
+      const factory = vi.mocked(mockChat.processMessage).mock.calls[0]?.[2];
+      const message = await factory?.();
+
+      expect(message?.attachments).toEqual([]);
       expect(message?.text).toBe('transcribed');
     });
   });
@@ -933,6 +950,50 @@ describe('downloadMediaFromRawMessage', () => {
         url: '',
       },
     ]);
+  });
+
+  it('does not download a voice that WeChat transcribed', async () => {
+    const media = { aes_key: 'k', encrypt_query_param: 'q' };
+    const imageBytes = Buffer.from([0xff, 0xd8]);
+    downloadSpy.mockResolvedValueOnce(imageBytes);
+
+    const result = await downloadMediaFromRawMessage(
+      api,
+      makeRawMessage({
+        item_list: [
+          { type: MessageItemType.VOICE, voice_item: { media, text: 'transcribed' } },
+          { image_item: { media }, type: MessageItemType.IMAGE },
+        ],
+      }),
+    );
+
+    expect(downloadSpy).toHaveBeenCalledTimes(1);
+    expect(mockDecodeWechatVoice).not.toHaveBeenCalled();
+    expect(result.map(({ type }) => type)).toEqual(['image']);
+  });
+
+  it('downloads a voice whose transcript is blank', async () => {
+    const wav = Buffer.from('RIFF');
+    downloadSpy.mockResolvedValueOnce(Buffer.from([0x02]));
+    mockDecodeWechatVoice.mockResolvedValueOnce({
+      buffer: wav,
+      mimeType: 'audio/wav',
+      name: 'voice.wav',
+    });
+
+    const result = await downloadMediaFromRawMessage(
+      api,
+      makeRawMessage({
+        item_list: [
+          {
+            type: MessageItemType.VOICE,
+            voice_item: { media: { aes_key: 'k', encrypt_query_param: 'q' }, text: ' ' },
+          },
+        ],
+      }),
+    );
+
+    expect(result).toHaveLength(1);
   });
 
   it('keeps raw bytes when voice decoding falls back', async () => {

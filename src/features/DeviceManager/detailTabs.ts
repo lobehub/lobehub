@@ -1,4 +1,4 @@
-const DETAIL_TABS = ['overview', 'files', 'agents', 'connect', 'terminal'] as const;
+const DETAIL_TABS = ['overview', 'files', 'monitoring', 'connect', 'terminal'] as const;
 export type DetailTab = (typeof DETAIL_TABS)[number];
 
 interface DetailTabAccess {

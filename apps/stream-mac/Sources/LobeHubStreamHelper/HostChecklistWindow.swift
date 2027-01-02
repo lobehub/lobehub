@@ -234,7 +234,7 @@ final class HostChecklistWindow: NSObject, NSWindowDelegate {
   }
 
   /// LobeHub's own icon: this helper sits in LobeHub.app/Contents/Helpers.
-  private static func lobeHubIcon() -> NSImage {
+  static func lobeHubIcon() -> NSImage {
     let outer = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     guard outer.pathExtension == "app" else { return NSApp.applicationIconImage }
     return NSWorkspace.shared.icon(forFile: outer.path)

@@ -138,6 +138,8 @@ message ContextSection {
   string label = 2;
   uint64 tokens = 3;
   bool estimated = 4;
+  // What the section is made of, largest first. Empty when it is not split.
+  repeated ContextSection children = 5;
 }
 
 message ContextEstimate {

@@ -13,26 +13,31 @@ vi.mock('react-i18next', () => ({
 }));
 afterEach(cleanup);
 
-const text = (usage?: Parameters<typeof RequestUsage>[0]['usage'], remaining?: number) =>
-  render(<RequestUsage remaining={remaining} usage={usage} />).container.textContent;
+const text = (usage?: Parameters<typeof RequestUsage>[0]['usage']) =>
+  render(<RequestUsage usage={usage} />).container.textContent;
 
 describe('the usage of the last request', () => {
   it('is what the provider counted, with cache reads as a part of the input', () => {
-    const shown = text(
-      { inputCachedTokens: 5, totalInputTokens: 900, totalOutputTokens: 30, totalTokens: 930 },
-      100,
-    );
-    expect(shown).toContain('output 30 100');
+    const shown = text({
+      inputCachedTokens: 5,
+      totalInputTokens: 900,
+      totalOutputTokens: 30,
+      totalTokens: 930,
+    });
+    expect(shown).toContain('inputTokens900');
+    expect(shown).toContain('outputTokens30');
+    expect(shown).toContain('cachedTokens5');
     expect(shown).toContain('total 930');
-    expect(shown).toContain('cacheRead 5');
     expect(shown).not.toContain('missingUsage');
   });
   it('does not infer what was not reported, and keeps a reported zero', () => {
-    expect(text({ totalTokens: 91 })).toContain('output turn.context.unknown turn.context.unknown');
+    const total = text({ totalTokens: 91 });
+    expect(total).toContain('outputTokensturn.context.unknown');
+    expect(total).toContain('cachedTokensturn.context.unknown');
     cleanup();
-    const zero = text({ inputCachedTokens: 0, totalOutputTokens: 0 }, 0);
-    expect(zero).toContain('output 0 0');
-    expect(zero).toContain('cacheRead 0');
+    const zero = text({ inputCachedTokens: 0, totalOutputTokens: 0 });
+    expect(zero).toContain('outputTokens0');
+    expect(zero).toContain('cachedTokens0');
   });
   it.each([undefined, {}])('says when nothing was reported: %s', (usage) => {
     expect(text(usage)).toContain('missingUsage');

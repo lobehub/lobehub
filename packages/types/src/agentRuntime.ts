@@ -14,6 +14,8 @@ export interface RouterRuntimeRequestContext {
    * derive per-request channel options such as a sticky-session header.
    */
   metadata?: Record<string, unknown>;
+  /** Runtime method being invoked (e.g. `chat`, `textToSpeech`, `cloneVoice`). */
+  method?: string;
   model?: string;
   pricingContext?: ModelPricingContext;
 }
@@ -29,6 +31,8 @@ export enum RequestTrigger {
   Bot = 'bot',
   /** Agent builder suggestion chips. */
   BuilderSuggestion = 'builder_suggestion',
+  /** A person's private summary of a Channel conversation. */
+  ChannelSummary = 'channel_summary',
   Chat = 'chat',
   Cli = 'cli',
   /** Context compression summary that replaces older messages in a conversation. */
@@ -598,6 +602,15 @@ export const HETERO_BRAIN_EXEC_RUNTIME = 'hetero-brain-exec-v1';
 export const HETERO_BRAIN_LOCAL_PROXY_RUNTIME = 'hetero-brain-local-proxy-v1';
 
 /**
+ * Device capability of a client whose per-run loopback credential proxy tunnels
+ * upstream provider requests through an account-scoped `egressProxy` (SOCKS5 or
+ * HTTP(S)) while keeping LobeHub telemetry and renewal calls direct. A server
+ * refuses to dispatch a credential with `egressProxy` to a client that does not
+ * advertise it so account traffic never silently leaks over the host's default IP.
+ */
+export const HETERO_BRAIN_EGRESS_PROXY_RUNTIME = 'hetero-brain-egress-proxy-v1';
+
+/**
  * Device capability of a client whose `lh connect` hosts the per-run loopback
  * credential proxy for Codex (`codex-chatgpt-local-proxy`): the ChatGPT access
  * token stays in its memory and Codex reaches it as an `openai-relay` provider.
@@ -665,6 +678,11 @@ export interface HeteroBrainExecTarget {
   handDeviceId?: string;
   /** Gateway workspace pool of the Hand device (`undefined` for personal devices). */
   handDeviceWorkspaceId?: string;
+  /**
+   * Opaque ticket bound to this operation and Hand device; forwarded on `lh device exec`
+   * so the Hand redeems agent env vars and allowed Vault credentials directly from the server.
+   */
+  handEnvTicket?: string;
   /** Hand device OS, shell, and known user directories (`homePath`, `desktopPath`, ...). */
   handSystemInfo?: HeteroBrainExecHandSystemInfo;
   /** Resolved working directory on the Hand device. */
@@ -730,6 +748,7 @@ export const isHeteroBrainExecTarget = (value: unknown): value is HeteroBrainExe
   if (obj.handDeviceId !== undefined && typeof obj.handDeviceId !== 'string') return false;
   if (obj.handDeviceWorkspaceId !== undefined && typeof obj.handDeviceWorkspaceId !== 'string')
     return false;
+  if (obj.handEnvTicket !== undefined && typeof obj.handEnvTicket !== 'string') return false;
   if (obj.handSystemInfo !== undefined && !isHeteroBrainExecHandSystemInfo(obj.handSystemInfo))
     return false;
   if (obj.handWorkingDirectory !== undefined && typeof obj.handWorkingDirectory !== 'string')

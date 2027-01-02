@@ -6,6 +6,7 @@ import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { createTurnClient, type TurnClient, TurnRequestError } from '@/services/goAgentRuntime';
 import { closeTurnTiming, turnFrame, turnSocketReady } from '@/utils/turnBrowserTiming';
 
+import { LatestModelWait, modelWaitChange, modelWaitEvent } from './modelWait';
 import { parseTurnEvent, TurnProjection, viewPosition } from './turnProjection';
 import { TurnText } from './turnText';
 
@@ -51,6 +52,7 @@ export class TurnSubscription {
   #replaying = true;
   #text = this.#newText();
   #requested?: Requested;
+  readonly #modelWait = new LatestModelWait();
   #pending: Pending[] = [];
   #fetching = false;
   #retry?: ReturnType<typeof setTimeout>;
@@ -145,6 +147,7 @@ export class TurnSubscription {
       this.#queue({ frame });
       return;
     }
+    this.#modelWait.note(modelWaitChange(event));
     if (!this.#text.forward(event, this.emit)) this.#queue({ chunk: event });
     else if (event.type === 'stream_start') this.#started(event);
   };
@@ -184,6 +187,7 @@ export class TurnSubscription {
     this.#resync = false;
     clearTimeout(this.#retry);
     this.#retry = undefined;
+    const readWait = this.#modelWait.reading();
     try {
       const snapshot = await this.client.view(this.operationId, this.#abort.signal);
       if (this.#abort.signal.aborted) return;
@@ -202,6 +206,9 @@ export class TurnSubscription {
       for (const id of this.#projection?.unknownCalls ?? []) this.#sought.add(id);
       this.#projection = new TurnProjection(snapshot);
       this.#text.seed(this.#projection.view, this.emit);
+      // Nothing is sent while a model is silent, so a window that was away learns of it only here.
+      const wait = readWait(snapshot.modelWait ?? null);
+      if (wait) this.emit(modelWaitEvent(this.operationId, wait));
       // The read may have begun before the request that is shown.
       if (snapshot.llmCallId && this.#text.isPast(snapshot.llmCallId)) this.#showRequested();
       const pending = this.#pending;

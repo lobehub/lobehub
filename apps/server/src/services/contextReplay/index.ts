@@ -1,4 +1,4 @@
-import { isWithholdableContextSource, memoryPersonaRevision } from '@lobechat/context-engine';
+import { isWithholdableContextSource } from '@lobechat/context-engine';
 import type { AgentShareVisitorContext, ContextReplaySnapshot } from '@lobechat/types';
 import {
   agentShareDocumentAccessScope,
@@ -165,20 +165,15 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
           }
           case 'memory-persona': {
             if (ctx.shareVisitor && !ctx.shareVisitor.allowReadMemory) return false;
-            const persona = await new UserPersonaModel(
-              ctx.db,
-              ctx.userId,
-            ).getLatestPersonaDocument();
-            return (
-              !!persona &&
-              id ===
-                (await memoryPersonaRevision({
-                  narrative: persona.persona,
-                  tagline: persona.tagline,
-                }))
-            );
+            const personas = new UserPersonaModel(ctx.db, ctx.userId);
+            // TODO: remove once no snapshot or worker names a persona by the SHA-256 of its text.
+            if (/^[\da-f]{64}$/.test(id)) return !!(await personas.getLatestPersonaDocument());
+            return id.length > 0 && !!(await personas.findById(id));
           }
           // The engine checks these against this invocation's current eligible set.
+          case 'unverified-memory': {
+            return id.length > 0 && (!ctx.shareVisitor || !!ctx.shareVisitor.allowReadMemory);
+          }
           case 'skill':
           case 'tool': {
             return true;

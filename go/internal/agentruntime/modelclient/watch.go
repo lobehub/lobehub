@@ -2,7 +2,6 @@ package modelclient
 
 import (
 	"context"
-	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -168,23 +167,7 @@ func (w *watch) heard() {
 
 // wrote counts the output of an event.
 func (w *watch) wrote(event modelruntime.Event) {
-	size := 0.0
-	switch event.Type {
-	case "text", "reasoning":
-		size = float64(js.Units(js.AsString(event.Data)))
-	case "content_part", "reasoning_part":
-		part := js.AsObject(event.Data)
-		if size = float64(js.Units(js.AsString(part.Get("content")))); part.Get("partType") == "image" {
-			size = math.Inf(1)
-		}
-	case "base64_image":
-		size = math.Inf(1)
-	case "tool_calls":
-		calls, _ := js.AsArray(event.Data)
-		for _, call := range calls {
-			size += float64(js.Units(js.AsString(js.AsObject(js.AsObject(call).Get("function")).Get("arguments"))))
-		}
-	}
+	size := event.Written()
 	w.mu.Lock()
 	w.written += size
 	w.mu.Unlock()

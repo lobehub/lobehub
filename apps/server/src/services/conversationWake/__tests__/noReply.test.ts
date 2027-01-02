@@ -15,6 +15,7 @@ describe('detectNoReply', () => {
     ['[NO_REPLY:off_topic]', 'off_topic'],
     ['NO_REPLY：nothing_to_add', 'nothing_to_add'],
     ['NO_REPLY:not_addressed', 'not_addressed'],
+    ['NO_REPLY:already_handled\n\nNO_REPLY:already_handled', 'already_handled'],
   ])('reads %j as silence for a followup wake (%s)', (content, reason) => {
     expect(detectNoReply({ content, wakeKind: 'followup' })).toEqual({ reason });
   });

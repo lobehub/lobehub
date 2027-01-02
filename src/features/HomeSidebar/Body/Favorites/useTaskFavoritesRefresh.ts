@@ -1,20 +1,30 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
+import type { FavoriteItem } from '@lobechat/types';
 import { useEffect, useRef } from 'react';
 
-import { type RealtimeTopic, useRealtimeTopics } from '@/libs/realtime';
+import {
+  liveRefreshInterval,
+  type RealtimeTopic,
+  RUN_LIVE_REFRESH_MS,
+  useRealtimeTopics,
+  useRealtimeTopicsStatus,
+} from '@/libs/realtime';
 import { useHomeStore } from '@/store/home';
 import { favoriteSelectors } from '@/store/home/selectors';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
 
-/**
- * How often the list is refetched while a favorited task is running, push or not: a Task's final
- * status is written by its run's completion hook after the run's own notices, and nothing announces
- * it yet, so only this poll reads it.
- */
+/** How often favorites are re-read while a favorited task runs, until push is live. */
 export const RUNNING_TASK_REFRESH_MS = 30_000;
 
-const ANY_RUN: RealtimeTopic[] = [{ kind: 'operation' }];
-const NO_TOPICS: RealtimeTopic[] = [];
+const TASKS_TOPIC: RealtimeTopic = { kind: 'user', topic: REALTIME_USER_TOPICS.tasks };
+const RUN_TOPIC: RealtimeTopic = { kind: 'operation' };
+
+const hasRunningTask = (items?: FavoriteItem[]) =>
+  items?.some((item) => item.type === 'task' && item.status === 'running') ?? false;
+
+const hasTaskFavorite = (items?: FavoriteItem[]) =>
+  items?.some((item) => item.type === 'task') ?? false;
 
 const refresh = (refreshFavorites: () => Promise<void>) => {
   refreshFavorites().catch((error) => {
@@ -22,25 +32,19 @@ const refresh = (refreshFavorites: () => Promise<void>) => {
   });
 };
 
-/**
- * Keep the listed status of task favorites current. While a task's page is
- * open its row follows the live detail; otherwise it shows the listed status,
- * so the list is refetched when a favorited task's page closes (to pick up a
- * change made there) and, while any favorited task is running, on every run
- * notice and on an interval that stops once none is (a run finishes in the
- * background). Run notices read the start and end of runs sooner; the interval stays, because the
- * Task's own status lands after them unannounced.
- */
 export const useTaskFavoritesRefresh = () => {
   const activeTaskId = useTaskStore(taskDetailSelectors.activeTaskDatabaseId);
   const refreshFavorites = useHomeStore((s) => s.refreshFavorites);
-  const hasRunningTask = useHomeStore(
-    (s) =>
-      favoriteSelectors
-        .favoriteList(s)
-        ?.some((item) => item.type === 'task' && item.status === 'running') ?? false,
-  );
+  const favoriteList = useHomeStore((s) => favoriteSelectors.favoriteList(s));
+  const running = hasRunningTask(favoriteList);
   const previous = useRef(activeTaskId);
+
+  const topics: RealtimeTopic[] = [];
+  if (hasTaskFavorite(favoriteList)) topics.push(TASKS_TOPIC);
+  if (running) topics.push(RUN_TOPIC);
+  const status = useRealtimeTopicsStatus(topics);
+  useRealtimeTopics(topics, () => refreshFavorites().catch(() => undefined));
+  const interval = liveRefreshInterval(status, RUNNING_TASK_REFRESH_MS, RUN_LIVE_REFRESH_MS);
 
   useEffect(() => {
     const left = previous.current;
@@ -51,16 +55,14 @@ export const useTaskFavoritesRefresh = () => {
     refresh(refreshFavorites);
   }, [activeTaskId, refreshFavorites]);
 
-  const topics = hasRunningTask ? ANY_RUN : NO_TOPICS;
-  useRealtimeTopics(topics, () => refreshFavorites().catch(() => undefined));
   useEffect(() => {
-    if (!hasRunningTask) return;
+    if (!running || interval <= 0) return;
 
     const timer = setInterval(() => {
       // A hidden tab refetches on focus anyway.
       if (document.visibilityState === 'visible') refresh(refreshFavorites);
-    }, RUNNING_TASK_REFRESH_MS);
+    }, interval);
 
     return () => clearInterval(timer);
-  }, [hasRunningTask, refreshFavorites]);
+  }, [interval, refreshFavorites, running]);
 };

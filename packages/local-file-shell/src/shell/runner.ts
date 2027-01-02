@@ -257,7 +257,9 @@ export async function runCommand(
 
     handle.on('exit', (code: number | null) => {
       logger?.debug(`${logPrefix} Process exited`, { code, shellId });
-      shellProcess.exitCode = code ?? 0;
+      // `null` means a signal ended it (`signalCode` names it). Recording 0 here
+      // would report a killed command as "completed successfully".
+      shellProcess.exitCode = code;
     });
 
     handle.on('error', (error: Error) => {

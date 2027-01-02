@@ -72,6 +72,25 @@ private func client(_ gateway: FakeGateway, _ events: Events, timing: GatewayCli
   #expect(gateway.connections.count == 1)
 }
 
+@Test func reconnectsAtOnceWhenAskedAfterTheMacWakes() async throws {
+  let gateway = try FakeGateway()
+  defer { gateway.stop() }
+  let events = Events()
+  // Long heartbeats and backoff: only reconnectNow can open the second socket in time.
+  let c = client(gateway, events, timing: .init(heartbeatInterval: 30, maxMissedHeartbeats: 3, connectTimeout: 15,
+                                                initialReconnectDelay: 30, maxReconnectDelay: 30))
+  c.connect()
+  try await eventually { events.all.contains("status:connected") }
+  c.reconnectNow()
+  try await eventually { gateway.connections.count == 2 && events.all.filter { $0 == "status:connected" }.count == 2 }
+  c.disconnect()
+  try await eventually { events.all.last == "status:disconnected" }
+  // Disconnected by the user: waking does not bring it back.
+  c.reconnectNow()
+  try await Task.sleep(for: .milliseconds(300))
+  #expect(gateway.connections.count == 2)
+}
+
 @Test func reconnectsAfterAnOrdinaryClose() async throws {
   let gateway = try FakeGateway()
   defer { gateway.stop() }

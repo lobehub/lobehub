@@ -50,6 +50,13 @@ export interface ManagedDeviceProvider {
    */
   assertMemberAccess?: (scope: ManagedDeviceScope, deviceId: string) => Promise<void>;
   /**
+   * Optional hook invoked before changing a workspace managed cloud device's
+   * visibility (`setWorkspaceDeviceVisibility`). Runs outside the database
+   * transaction so the deployment can synchronize external provider state
+   * (such as Data Plane access labels) and fail closed before committing.
+   */
+  beforeVisibilityChange?: (change: Omit<ManagedDeviceVisibilityChange, 'db'>) => Promise<void>;
+  /**
    * Why a device a run could not find is gone, when it was a managed device
    * whose service ended: `frozen` (paused, can still be restored) or `ended`
    * (deleted). `undefined` when the device is not one this deployment knows,

@@ -1,3 +1,4 @@
+import { LayersEnum } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { UpdateIdentityMemoryParams } from '../types';
@@ -9,6 +10,7 @@ const createService = (overrides: Partial<MemoryRuntimeService> = {}): MemoryRun
     addContextMemory: vi.fn(),
     addIdentityMemory: vi.fn(),
     addPreferenceMemory: vi.fn(),
+    listMemories: vi.fn(),
     queryTaxonomyOptions: vi.fn(),
     removeActivityMemory: vi.fn(),
     removeContextMemory: vi.fn(),
@@ -267,6 +269,62 @@ describe('MemoryExecutionRuntime', () => {
       expect(service.updateContextMemory).not.toHaveBeenCalled();
       expect(service.removeContextMemory).not.toHaveBeenCalled();
       expect(service.removeActivityMemory).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('listUserMemories', () => {
+    it('lists a layer with pagination and formats ids for follow-up updates or removals', async () => {
+      const listMemories = vi.fn().mockResolvedValue({
+        hasMore: true,
+        items: [
+          {
+            content: 'Legacy migration finished in Q1',
+            id: 'ctx_123',
+            status: 'completed',
+            title: 'Old migration',
+          },
+        ],
+        layer: LayersEnum.Context,
+        page: 1,
+        pageSize: 10,
+        total: 15,
+      });
+      const runtime = new MemoryExecutionRuntime({
+        service: createService({ listMemories }),
+        toolPermission: 'read-only',
+      });
+
+      const result = await runtime.listUserMemories({
+        layer: LayersEnum.Context,
+        page: 1,
+        pageSize: 10,
+        status: ['completed'],
+      });
+
+      expect(result.success).toBe(true);
+      expect(listMemories).toHaveBeenCalledWith({
+        layer: LayersEnum.Context,
+        page: 1,
+        pageSize: 10,
+        status: ['completed'],
+      });
+      expect(result.content).toContain('layer="context" page="1" pageSize="10"');
+      expect(result.content).toContain('hasMore="true"');
+      expect(result.content).toContain('id="ctx_123"');
+      expect(result.state).toMatchObject({ hasMore: true, layer: LayersEnum.Context, total: 15 });
+    });
+
+    it('rejects an invalid layer before calling the service', async () => {
+      const listMemories = vi.fn();
+      const runtime = new MemoryExecutionRuntime({
+        service: createService({ listMemories }),
+      });
+
+      const result = await runtime.listUserMemories({ layer: 'experience' } as never);
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('listUserMemories with error detail');
+      expect(listMemories).not.toHaveBeenCalled();
     });
   });
 });

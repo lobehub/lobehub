@@ -1,0 +1,81 @@
+name: Device Key Native CI
+
+# Compiles the addon that holds device keys, and tries the key stores of each
+# system. The Secure Enclave needs a signed app, so macOS only shows that an
+# unsigned one is refused.
+on:
+  push:
+    branches: [main, canary]
+    paths: &paths
+      - '.github/workflows/device-key-native.yml'
+      - 'packages/device-key/**'
+      - 'packages/electron-device-key/**'
+      - 'packages/electron-win-stream/**'
+      - 'packages/napi-loader/**'
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  native:
+    name: Native Key Stores (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest, windows-11-arm]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
+
+      - name: Install the addons alone
+        run: pnpm install --no-frozen-lockfile --ignore-scripts --filter '@lobechat/electron-device-key...' --filter '@lobechat/device-key...' --filter '@lobechat/electron-win-stream...'
+
+      - name: Build
+        working-directory: packages/electron-device-key
+        run: pnpm build:native
+
+      # `pnpm install` builds both at once. gyp writes the project files of a
+      # dependency next to its source, so neither may leave any in node-addon-api.
+      - name: Build together with the other Windows addon
+        if: matrix.os == 'windows-latest'
+        run: |
+          pnpm --parallel --filter '@lobechat/electron-device-key' --filter '@lobechat/electron-win-stream' build:native
+          cd packages/electron-device-key
+          node -e '
+            const fs = require("node:fs");
+            const dir = require("node:path").dirname(require.resolve("node-addon-api/package.json"));
+            const shared = fs.readdirSync(dir).filter((name) => /\.(sln|vcxproj.*)$/.test(name));
+            if (shared.length > 0) throw new Error(`Project files written to ${dir}: ${shared}`);
+          '
+
+      - name: Is there a TPM
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Get-Tpm | Format-List TpmPresent, TpmReady, ManufacturerIdTxt, ManufacturerVersion
+
+      - name: Try the key stores
+        if: runner.os != 'Linux'
+        working-directory: packages/electron-device-key
+        run: pnpm smoke
+
+      - name: Try the keyring
+        if: runner.os == 'Linux'
+        working-directory: packages/electron-device-key
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes gnome-keyring libsecret-1-0 dbus-daemon
+          dbus-run-session -- bash -c 'echo -n test | gnome-keyring-daemon --unlock --components=secrets && pnpm smoke'

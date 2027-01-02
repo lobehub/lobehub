@@ -246,7 +246,7 @@ func TestDeviceCallOutlivesItsWorker(t *testing.T) {
 	if got := l.toolRow(); got != "built " {
 		t.Errorf("%q", got)
 	}
-	if n := len(l.bodies); n != 2 {
+	if n := len(l.received().bodies); n != 2 {
 		t.Errorf("%d requests", n)
 	}
 	d.alone()
@@ -262,7 +262,7 @@ func TestDeviceCallAtTheHost(t *testing.T) {
 	if f := l.finished(); f.GetStatus() != "done" {
 		t.Fatal(f)
 	}
-	if len(l.calls) != 1 || l.calls[0].GetIdentifier() != "lobe-local-system" || l.toolRow() != "42 " {
-		t.Error(fmt.Sprint(l.calls), l.toolRow())
+	if calls := l.received().calls; len(calls) != 1 || calls[0].GetIdentifier() != "lobe-local-system" || l.toolRow() != "42 " {
+		t.Error(fmt.Sprint(calls), l.toolRow())
 	}
 }

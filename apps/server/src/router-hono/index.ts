@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 
 import { honoExtensions } from '@/server/router-hono/extensions';
 
+import { forwardToGoApi } from '../services/goApi/forward';
 import { requestScope } from '../utils/requestScope';
 import acceptanceReview from './acceptance-review';
 import agent from './agent';
@@ -53,6 +54,7 @@ export const routeTemplates = [
   '/api/device/managed/[...route]',
   '/api/webhooks/[...route]',
   '/api/workflows/[[...route]]',
+  '/rpc/[...route]',
   ...internalRpcTemplates,
   ...honoExtensions.mounts.map((mount) => mount.template),
   ...routeTrees.flatMap(({ modules, root }) =>
@@ -94,6 +96,7 @@ app.all('/api/device/managed/*', (c) => device.fetch(c.req.raw));
 app.all('/api/webhooks/*', (c) => webhooks.fetch(c.req.raw));
 app.all('/api/workflows', (c) => workflows.fetch(c.req.raw));
 app.all('/api/workflows/*', (c) => workflows.fetch(c.req.raw));
+app.all('/rpc/*', forwardToGoApi);
 app.all('/trpc/async/*', (c) => trpcAsync.fetch(c.req.raw));
 app.all('/trpc/lambda/*', (c) => trpcLambda.fetch(c.req.raw));
 app.all('/trpc/mobile/*', (c) => trpcMobile.fetch(c.req.raw));

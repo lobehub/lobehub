@@ -15,6 +15,8 @@ import type { TopicPopupBroadcastEvents } from './topicPopup';
 import type { UpdateBroadcastEvents } from './update';
 import type { ZoomBroadcastEvents } from './zoom';
 
+export type { StreamPairingState } from './streaming';
+
 /**
  * main -> render broadcast events
  */

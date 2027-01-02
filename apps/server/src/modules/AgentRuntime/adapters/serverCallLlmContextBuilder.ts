@@ -49,8 +49,8 @@ import {
   resolveKnowledgeFileContents,
   visibleKnowledgeFiles,
 } from '@/server/services/file/resolveKnowledgeFileContents';
-import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
+import { timeFunctions, timePart } from '@/server/utils/workTimings';
 
 import type { RuntimePromptContext } from '../context';
 import { documentScopeOf } from './attachedFiles';
@@ -64,6 +64,11 @@ import { contextFactRequest, factsInput } from './serverContextFacts';
 import { createToolActivationResolver } from './serverToolActivationContext';
 
 interface BuildServerCallLlmContextInput {
+  /**
+   * `false` only collects `contextEngineInput`, for the Go engine to build the messages from.
+   * `processedMessages` is empty then.
+   */
+  assemble?: boolean;
   contextReplay?: ContextBuildInput['contextReplay'];
   ctx: RuntimePromptContext;
   llmPayload: CallLLMPayload;
@@ -141,6 +146,7 @@ const withTail = (
 };
 
 export const buildServerCallLlmContext = async ({
+  assemble = true,
   contextReplay,
   ctx,
   llmPayload,
@@ -163,16 +169,18 @@ export const buildServerCallLlmContext = async ({
   const { resolved, resolvedSkills, toolDiscoveryConfig, activeDeviceId, executionTarget } =
     tooling;
   const topicId = ctx.topicId ?? state.origin?.topicId;
-  const contextHints = await resolveServerCallLlmContextHints({
-    ctx,
-    llmPayload,
-    model,
-    provider,
-    topicId,
-    trigger: typeof state.origin?.trigger === 'string' ? state.origin.trigger : undefined,
-    userAgent: state.principal?.audit?.userAgent,
-    world: state.world,
-  });
+  const contextHints = await timePart('contextHints', () =>
+    resolveServerCallLlmContextHints({
+      ctx,
+      llmPayload,
+      model,
+      provider,
+      topicId,
+      trigger: typeof state.origin?.trigger === 'string' ? state.origin.trigger : undefined,
+      userAgent: state.principal?.audit?.userAgent,
+      world: state.world,
+    }),
+  );
   const {
     capabilities,
     enableAgentMode,
@@ -206,11 +214,9 @@ export const buildServerCallLlmContext = async ({
   // The cloud-sandbox prompt blocks render from a snapshot; a change since
   // (e.g. the topic's folder cleared mid-stream) is noted after the prefix.
   const sandboxContext = createSandboxContextResolver({ agentId, ctx, state, turn: indexTurn });
-  const factProviders = createServerContextFactProviders({
-    ctx,
-    documentIndexTurn: indexTurn,
-    state,
-  });
+  const factProviders = timeFunctions(
+    createServerContextFactProviders({ ctx, documentIndexTurn: indexTurn, state }),
+  );
   const [facts, skillIndexSnapshot] = await Promise.all([
     contextFactRequest({
       activeDeviceId,
@@ -236,17 +242,19 @@ export const buildServerCallLlmContext = async ({
       ),
     ),
     !isolatedVisitorUserId && enableAgentMode !== false
-      ? resolveServerSkillIndex({
-          agentId,
-          ctx,
-          skills: liveSkills,
-          state,
-          turn: indexTurn,
-        }).catch(() => undefined)
+      ? timePart('skillIndex', () =>
+          resolveServerSkillIndex({
+            agentId,
+            ctx,
+            skills: liveSkills,
+            state,
+            turn: indexTurn,
+          }),
+        ).catch(() => undefined)
       : Promise.resolve(undefined),
   ]);
 
-  const sandboxOutcome = await sandboxContext.finish();
+  const sandboxOutcome = await timePart('sandboxContext', () => sandboxContext.finish());
 
   const effectiveSkills = skillIndexSnapshot
     ? skillsFromSnapshot(liveSkills, skillIndexSnapshot)
@@ -254,7 +262,8 @@ export const buildServerCallLlmContext = async ({
   const skillChanges = skillIndexSnapshot ? skillChangesByMessage(skillIndexSnapshot) : undefined;
 
   const documentAgentId = state.origin?.editingAgentId ?? agentId;
-  const time = <T>(name: string, fn: () => Promise<T>) => (timer ? timer.time(name, fn) : fn());
+  const time = <T>(name: string, fn: () => Promise<T>) =>
+    timePart(name, () => (timer ? timer.time(name, fn) : fn()));
 
   const {
     invalidatedBy,
@@ -295,26 +304,30 @@ export const buildServerCallLlmContext = async ({
   const executionBinding =
     (contextReplay || isolatedVisitorUserId) &&
     (replayExecutionBinding ??
-      (await getCurrentExecutionBinding({
-        db: ctx.serverDB,
-        userId: ctx.userId!,
-        workspaceId: ctx.workspaceId,
-        agentId: agentId!,
-        topicId,
-        includeShareVisitor: true,
-        isolatedVisitorUserId,
-        ...(runTopicLoader && { topic: runTopicLoader }),
-      })));
+      (await timePart('executionBinding', () =>
+        getCurrentExecutionBinding({
+          db: ctx.serverDB,
+          userId: ctx.userId!,
+          workspaceId: ctx.workspaceId,
+          agentId: agentId!,
+          topicId,
+          includeShareVisitor: true,
+          isolatedVisitorUserId,
+          ...(runTopicLoader && { topic: runTopicLoader }),
+        }),
+      )));
   if (executionBinding) state.binding = { ...state.binding, executionBinding };
   const knowledgeWorkspaceId = state.origin?.workspaceId ?? ctx.workspaceId;
-  const knowledgeFiles = await visibleKnowledgeFiles({
-    agentId,
-    db: ctx.serverDB,
-    files: isolatedVisitorUserId ? [] : agentConfig.files,
-    scope: documentScopeOf({ ...ctx, topicId }, state),
-    userId: ctx.userId,
-    workspaceId: knowledgeWorkspaceId,
-  });
+  const knowledgeFiles = await timePart('hiddenFiles', () =>
+    visibleKnowledgeFiles({
+      agentId,
+      db: ctx.serverDB,
+      files: isolatedVisitorUserId ? [] : agentConfig.files,
+      scope: documentScopeOf({ ...ctx, topicId }, state),
+      userId: ctx.userId,
+      workspaceId: knowledgeWorkspaceId,
+    }),
+  );
   const documentAccess = {
     agentId: documentAgentId,
     db: ctx.serverDB,
@@ -364,9 +377,10 @@ export const buildServerCallLlmContext = async ({
         },
       },
     }),
-    enableMcpAppContext: await isMcpAppsEnabled(ctx.userId),
     additionalContexts: withTail(
-      await resolveAdditionalContexts(operationId, state, llmPayload),
+      await timePart('additionalContexts', () =>
+        resolveAdditionalContexts(operationId, state, llmPayload),
+      ),
       sandboxOutcome.tail,
       state.origin?.trigger === 'channel' && !state.origin.lineage?.isSubAgent && !state.forceFinish
         ? channelProgressReminder({
@@ -408,12 +422,14 @@ export const buildServerCallLlmContext = async ({
     inputTemplate: agentConfig.chatConfig?.inputTemplate,
     knowledge: {
       // Apply the conversation's access rules before parsing any missing content.
-      fileContents: await resolveKnowledgeFileContents({
-        db: ctx.serverDB,
-        files: knowledgeFiles,
-        userId: ctx.userId,
-        workspaceId: knowledgeWorkspaceId,
-      }),
+      fileContents: await timePart('knowledgeFiles', () =>
+        resolveKnowledgeFileContents({
+          db: ctx.serverDB,
+          files: knowledgeFiles,
+          userId: ctx.userId,
+          workspaceId: knowledgeWorkspaceId,
+        }),
+      ),
       knowledgeBases: agentConfig.knowledgeBases
         ?.filter(
           (knowledgeBase: { enabled?: boolean | null; id?: string | null }) =>
@@ -458,6 +474,17 @@ export const buildServerCallLlmContext = async ({
       documentReferences: facts.step.documentReferences,
     }),
   };
+
+  const collected = {
+    contextEngineInput,
+    ...(executionModel && { executionModel }),
+    preserveThinkingForPayload,
+    resolvedExtendParams,
+    ...(sandboxOutcome.tail && { sandboxTail: sandboxOutcome.tail }),
+    shouldReplayAssistantReasoning,
+    stream: ctx.stream ?? contextHints.stream,
+  };
+  if (!assemble) return { ...collected, processedMessages: [] };
 
   const { messages: processedMessages, metadata: ceMetadata } =
     await agentRuntimeTracer.startActiveSpan(
@@ -522,20 +549,14 @@ export const buildServerCallLlmContext = async ({
   );
 
   return {
-    contextEngineInput,
+    ...collected,
     ...(!isolatedVisitorUserId && { contextReplaySnapshot: ceMetadata.contextReplaySnapshot }),
-    ...(executionModel && { executionModel }),
     getToolActivationContext: createToolActivationResolver(
       state,
       resolved,
       contextEngineInput,
       processedMessages,
     ),
-    preserveThinkingForPayload,
     processedMessages,
-    resolvedExtendParams,
-    ...(sandboxOutcome.tail && { sandboxTail: sandboxOutcome.tail }),
-    shouldReplayAssistantReasoning,
-    stream: ctx.stream ?? contextHints.stream,
   };
 };

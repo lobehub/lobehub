@@ -10,6 +10,12 @@ describe('resolveDetailTab', () => {
     expect(resolveDetailTab('files', none)).toBe('files');
     expect(resolveDetailTab('terminal', all)).toBe('terminal');
     expect(resolveDetailTab('connect', all)).toBe('connect');
+    expect(resolveDetailTab('monitoring', none)).toBe('monitoring');
+  });
+
+  // Agent runtimes moved into the overview; an old link still lands on it.
+  it('opens the overview for the retired agents tab', () => {
+    expect(resolveDetailTab('agents', all)).toBe('overview');
   });
 
   it('falls back to the overview for a missing or unknown tab', () => {

@@ -1,4 +1,8 @@
-import { DECISION_ANSWER_RULE, DECISION_QUESTION_RULES } from './decisionQuestion';
+import {
+  DECISION_ANSWER_RULE,
+  DECISION_QUESTION_RULES,
+  DECISION_REPORT_RULES,
+} from './decisionQuestion';
 
 /**
  * Everything an Agent can do in a Channel, written once for both runtimes: a native run calls the
@@ -173,7 +177,7 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     title: 'Ask your requester to choose',
   },
   requestDecisions: {
-    cli: '`lh channel decide --file <items.json>` (the JSON is `{ "title"?, "items": [...] }`, items as the builtin tool takes them)',
+    cli: '`lh channel decide --file <items.json>` (the JSON is `{ "title"?, "report"?, "items": [...] }`, items as the builtin tool takes them)',
     cliCommands: ['channel decide'],
     group: 'conversation',
     guide: ({ pick }) =>
@@ -183,6 +187,8 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
         ...DECISION_QUESTION_RULES.map((rule) => `  - ${rule}`),
         `  - ${DECISION_ANSWER_RULE}`,
         '  - The last confirmation is one more `decide` item, sent once every question is answered and before you act: title "As you decided, I will do this next", points listing what they decided and, one line per kind, the small steps that needed only their yes, with the actions "go ahead" and "change something" (type comment). Until then, mention those small steps in your lead-in. With no question to ask, send this confirmation right away; after a single question and nothing else pending, skip it and act.',
+        'For a report:',
+        ...DECISION_REPORT_RULES.map((rule) => `  - ${rule}`),
         ...(pick({ cli: 'cli' })
           ? [
               '  - Fields: `points: [{ label, text, note? }]` (up to 5), `actions: [{ key, label, type?: "resolve" | "comment", note?, points? }]`, `surface: { operations }` with the A2UI messages of one card (`lh card guide`), without buttons or inputs, up to 16 KB.',
@@ -211,7 +217,12 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
   fileUpload: {
     cli: '`lh file upload <path>`',
     group: 'conversation',
-    guide: () => 'Prints the `url` to put in your reply, so people in the cloud can open the file.',
+    guide: ({ has, pick }) =>
+      pick({
+        cli: 'Prints the `url` to put in your reply, so people in the cloud can open the file. Not needed for a picture whose `url` a tool result already gives.',
+        native: `Neither your answer${has('postMessage') ? ' nor postMessage' : ''} takes attachments: write \`![short description](url)\` for a picture, or \`[file name](url)\` for another file, in the text itself. A picture a tool returned with its \`url\` is ready to use. A file that only has a path gets a \`url\` from the tool that reaches it, when you have one: exportFile for a sandbox file, readFile for an image.`,
+      }),
+    nativeLabel: 'Pictures and files in your messages',
     title: 'Show a file',
   },
   listThreads: {
@@ -298,11 +309,19 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     title: 'Watch Threads',
   },
   postMessage: {
-    cli: '`lh channel post -c "<self-contained message>"`: `--channel <channelId>` for another Channel, `--thread <threadId>` for a Thread (of this Channel, or of that one), `--user <userId>` for a person (`--user owner` for your owner); none of them for this Channel’s main timeline',
+    cli: '`lh channel post [-c "<self-contained message>"] [--card <card.json>]`: `--channel <channelId>` for another Channel, `--thread <threadId>` for a Thread (of this Channel, or of that one), `--user <userId>` for a person (`--user owner` for your owner); none of them for this Channel’s main timeline',
     cliCommands: ['channel post'],
     group: 'elsewhere',
     guide: ({ cards, pick, ref }) =>
-      `Post as yourself where you are not answering: the main timeline or another Thread of this Channel, or another Channel you are a member of. Use it when the person asks you to publish something elsewhere (a Thread run asked to post its summary on the main timeline, a report that belongs in a team Channel), or to say something to someone: find them with ${ref('listChannels')} by their name, then post in a Channel you share with them, or pass their userId to post in their direct conversation with you (opened for them when needed; they reply to you there). To reach your owner (the person who made you), pass \`owner\` as the userId: no lookup is needed, and it works even when you answer someone through your owner's share. A message the requester asks you to send to a person goes to that person this way, not into a public Channel with an @-mention. When your owner asks, it reaches anyone they can message one-on-one, even someone who cannot use you yet: their reply then waits for your owner's approval (awaitingApproval in the result), so say so in your answer. \`@\` and a member's name in a Channel post mentions that member there, as in your answer: a person is notified and an Agent is woken to answer in that Channel, so this is how you hand work to an Agent in another Channel (a project's group Channel, say) where everyone sees it. Without an @mention it wakes no one. A scheduled or routine run that finds nothing new or nothing anyone needs to act on posts nothing: silence is the right report then.${cards ? pick({ native: ' A card you draw (lobe-a2ui renderUI) goes out with your answer, where you are answering; to put a card somewhere else, draw it first, then post: postMessage carries the cards you drew in this run and have not posted yet, and content may then be empty. A card it posted is not posted again, neither by a later postMessage nor with your final answer; name it in surfaceIds to post it again.' }) : ''} When your answer tells where you posted, write the result's \`reference\` (\`<#…>\`) there, e.g. "已同步到 <#chn_…>": it shows as a chip that opens that conversation, so use it instead of the url, a Markdown link or the bare title. Never use it for where you are answering: your final answer is posted there; a progress update there goes through ${ref('reportProgress')}.`,
+      `Post as yourself where you are not answering: the main timeline or another Thread of this Channel, or another Channel you are a member of. Use it when the person asks you to publish something elsewhere (a Thread run asked to post its summary on the main timeline, a report that belongs in a team Channel), or to say something to someone: find them with ${ref('listChannels')} by their name, then post in a Channel you share with them, or pass their userId to post in their direct conversation with you (opened for them when needed; they reply to you there). To reach your owner (the person who made you), pass \`owner\` as the userId: no lookup is needed, and it works even when you answer someone through your owner's share. A message the requester asks you to send to a person goes to that person this way, not into a public Channel with an @-mention. When your owner asks, it reaches anyone they can message one-on-one, even someone who cannot use you yet: their reply then waits for your owner's approval (awaitingApproval in the result), so say so in your answer. \`@\` and a member's name in a Channel post mentions that member there, as in your answer: a person is notified and an Agent is woken to answer in that Channel, so this is how you hand work to an Agent in another Channel (a project's group Channel, say) where everyone sees it. Without an @mention it wakes no one. A scheduled or routine run that finds nothing new or nothing anyone needs to act on posts nothing: silence is the right report then.${
+        cards
+          ? pick({
+              cli: ' A card you draw (`lh card render`) goes out with your answer, where you are answering; to put a card somewhere else, pass `--card <card.json>` directly (repeatable, `-` reads stdin; `-c` may be omitted), or draw it first and post — `lh channel post` carries unposted cards drawn in this run unless you pass `--no-cards` or `--card`, and `--surface-id <id>` names specific drawn cards (including ones already posted). A drawn card it posted is not posted again with your final answer.',
+              native:
+                ' A card you draw (lobe-a2ui renderUI) goes out with your answer, where you are answering; to put a card somewhere else, draw it first, then post: postMessage carries the cards you drew in this run and have not posted yet, and content may then be empty. A card it posted is not posted again, neither by a later postMessage nor with your final answer; name it in surfaceIds to post it again.',
+            })
+          : ''
+      } When your answer tells where you posted, write the result's \`reference\` (\`<#…>\`) there, e.g. "已同步到 <#chn_…>": it shows as a chip that opens that conversation, so use it instead of the url, a Markdown link or the bare title. Never use it for where you are answering: your final answer is posted there; a progress update there goes through ${ref('reportProgress')}.`,
     native: ['postMessage'],
     title: 'Post elsewhere as yourself',
   },

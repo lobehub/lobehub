@@ -834,6 +834,10 @@
         "source": "\\blimit reached\\b"
       },
       {
+        "ignoreCase": true,
+        "source": "\\bexceed your account'?s rate limit\\b"
+      },
+      {
         "ignoreCase": false,
         "source": "使用上限"
       }

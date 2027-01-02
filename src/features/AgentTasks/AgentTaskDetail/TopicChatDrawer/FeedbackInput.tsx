@@ -1,14 +1,20 @@
+import type { ContextSelection } from '@lobechat/types';
 import { ChatInput, ChatInputActionBar, SendButton, useEditor } from '@lobehub/editor/react';
-import { Button, Flexbox } from '@lobehub/ui';
+import { Button, Flexbox, Tag, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { $getRoot } from 'lexical';
-import { ChevronDownIcon, MessageCirclePlus } from 'lucide-react';
-import { memo, useCallback, useRef, useState } from 'react';
+import { ChevronDownIcon, MessageCirclePlus, SquareDashedMousePointer } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AttachmentUploadButton } from '@/features/AttachmentInput';
 import OpStatusTray from '@/features/Conversation/ChatInput/OpStatusTray';
 import QueueTray from '@/features/Conversation/ChatInput/QueueTray';
-import RunSlotQueueActivity from '@/features/Conversation/ChatInput/RunSlotQueueActivity';
+import RunSlotQueueActivity, {
+  selectWaitingRunSlot,
+} from '@/features/Conversation/ChatInput/RunSlotQueueActivity';
 import { useConversationChatInputUiState } from '@/features/Conversation/ChatInput/useConversationChatInputUiState';
 import { useConversationResourceAccess } from '@/features/Conversation/hooks/useConversationResourceAccess';
 import type { RestoredInput } from '@/features/Conversation/Messages/components/MessageActionBar/actions/buildRestoredInput';
@@ -21,40 +27,115 @@ import {
 } from '@/features/EditorCanvas/editorAttachments';
 import { useEnterToSend } from '@/hooks/useEnterToSend';
 import { useChatStore } from '@/store/chat';
-import { topicSelectors } from '@/store/chat/selectors';
 
 import { useComposerFocus } from './useComposerFocus';
 import { useFollowUpQueue } from './useFollowUpQueue';
 
-interface FeedbackInputProps {
+const selectionStyles = stylex.create({
+  bar: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '6px',
+    paddingBlockStart: '4px',
+  },
+  name: {
+    display: 'inline-block',
+    overflow: 'hidden',
+    maxWidth: '180px',
+    textOverflow: 'ellipsis',
+    verticalAlign: 'bottom',
+    whiteSpace: 'nowrap',
+  },
+  selector: {
+    overflow: 'hidden',
+    maxWidth: 'min(360px, 65vw)',
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  tagBadge: {
+    paddingBlock: '0',
+    paddingInline: '4px',
+    borderRadius: '4px',
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorFillSecondary,
+    backgroundImage: 'none',
+  },
+  thumbnail: {
+    display: 'block',
+    maxWidth: 'min(360px, 65vw)',
+    maxHeight: '200px',
+    marginBlockEnd: '4px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: '6px',
+    objectFit: 'contain',
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  url: {
+    overflow: 'hidden',
+    fontSize: '12px',
+    color: cssVar.colorTextQuaternary,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
+
+export interface FeedbackInputProps {
+  /** Optional external context selections (e.g. picked DOM elements) attached to the next message. */
+  contextSelections?: ContextSelection[];
   /** Acceptance's in-flow topic rail starts with the composer visible. The
       floating Topic drawer keeps its compact, opt-in default. */
   defaultExpanded?: boolean;
   /** Hide the collapse affordance when the hosting surface intentionally pins
       the composer open, as Acceptance's in-flow right rail does. */
   disableCollapse?: boolean;
+  /** Extra action controls rendered in the composer's bottom-left action bar. */
+  extraLeftActions?: ReactNode;
   /** Expand and focus the composer whenever this changes — the floating drawer
       opened by "Continue chat" wants the input hot, while read-first surfaces
       keep the compact, opt-in default. */
   focusRequest?: number;
+  /** Called once external `contextSelections` have been submitted with a message. */
+  onContextSelectionsConsumed?: () => void;
+  /** Called when hovering or leaving an external context selection chip. */
+  onHoverContextSelection?: (id: string | null) => void;
+  /** Called once `pendingFiles` have been inserted into the editor. */
+  onPendingFilesConsumed?: () => void;
+  /** Called when the user dismisses an external context selection chip. */
+  onRemoveContextSelection?: (id: string) => void;
+  /** Files queued by the host (e.g. element screenshots) to insert into the editor. */
+  pendingFiles?: File[];
 }
 
 const FeedbackInput = memo<FeedbackInputProps>(
-  ({ defaultExpanded = false, disableCollapse = false, focusRequest }) => {
+  ({
+    contextSelections,
+    defaultExpanded = false,
+    disableCollapse = false,
+    extraLeftActions,
+    focusRequest,
+    onContextSelectionsConsumed,
+    onHoverContextSelection,
+    onPendingFilesConsumed,
+    onRemoveContextSelection,
+    pendingFiles,
+  }) => {
     const { t } = useTranslation('chat');
     const editor = useEditor();
     const sendMessage = useConversationStore((s) => s.sendMessage);
     const stopGenerating = useConversationStore((s) => s.stopGenerating);
-    const topicId = useConversationStore((s) => s.context?.topicId);
-    const isWaitingRunSlot = useChatStore((s) => {
-      if (!topicId) return false;
-      const topic = topicSelectors.getTopicById(topicId)(s);
-      return (
-        topic?.status === 'scheduled' && topic.metadata?.scheduledRun?.kind === 'waiting_run_slot'
-      );
-    });
+    const context = useConversationStore((s) => s.context);
+    const isWaitingRunSlot = useChatStore((s) => Boolean(selectWaitingRunSlot(context)(s)));
     const pendingRestoreRef = useRef<RestoredInput | null>(null);
     const [submitting, setSubmitting] = useState(false);
+    const [editorReady, setEditorReady] = useState(false);
     const [hasContent, setHasContent] = useState(false);
     const [hasAttachments, setHasAttachments] = useState(false);
     const [uploadingAttachments, setUploadingAttachments] = useState(false);
@@ -109,6 +190,23 @@ const FeedbackInput = memo<FeedbackInputProps>(
       [editor],
     );
 
+    useEffect(() => {
+      if (!composerExpanded) setEditorReady(false);
+    }, [composerExpanded]);
+
+    useEffect(() => {
+      if (
+        !pendingFiles?.length ||
+        !composerExpanded ||
+        !editorReady ||
+        !editor?.getLexicalEditor?.()
+      ) {
+        return;
+      }
+      insertFilesIntoEditor(editor, pendingFiles);
+      onPendingFilesConsumed?.();
+    }, [composerExpanded, editor, editorReady, onPendingFilesConsumed, pendingFiles]);
+
     const handleFeedbackEditorInit = useCallback(
       (instance: any) => {
         const pending = pendingRestoreRef.current;
@@ -121,6 +219,7 @@ const FeedbackInput = memo<FeedbackInputProps>(
           }
           handleContentChange();
         }
+        setEditorReady(true);
         handleEditorInit(instance);
       },
       [handleContentChange, handleEditorInit],
@@ -145,6 +244,8 @@ const FeedbackInput = memo<FeedbackInputProps>(
       const hasFiles = getAttachmentFileIdsFromEditor(editor).length > 0;
       if (!markdown && !hasFiles) return;
 
+      const activeSelections = contextSelections?.length ? contextSelections : undefined;
+
       // Clear the editor synchronously BEFORE await so the input feels
       // responsive — sendMessage's optimistic-update pipeline keeps a copy
       // of the captured markdown / editorData for rendering. Keep the
@@ -163,16 +264,37 @@ const FeedbackInput = memo<FeedbackInputProps>(
         // Force the gateway runtime so the follow-up runs on the same
         // server-side path as the original `runTask` that spawned this topic,
         // regardless of the user's global local/cloud preference.
-        await sendMessage({ editorData, forceRuntime: 'gateway', message: markdown });
+        // Release external contextSelections only via `onMessageAccepted` so a
+        // preflight failure that restores the editor snapshot keeps the picks.
+        await sendMessage({
+          ...(activeSelections
+            ? {
+                contextSelections: activeSelections,
+                ...(onContextSelectionsConsumed
+                  ? { onMessageAccepted: onContextSelectionsConsumed }
+                  : {}),
+              }
+            : {}),
+          editorData,
+          forceRuntime: 'gateway',
+          message: markdown,
+        });
       } finally {
         setSubmitting(false);
       }
-    }, [editor, isWaitingRunSlot, sendMessage, submitting]);
+    }, [
+      contextSelections,
+      editor,
+      isWaitingRunSlot,
+      onContextSelectionsConsumed,
+      sendMessage,
+      submitting,
+    ]);
 
     if (!canUseResource)
       return (
         <>
-          <RunSlotQueueActivity readOnly />
+          <RunSlotQueueActivity readOnly seamless />
           <OpStatusTray seamless />
         </>
       );
@@ -183,7 +305,7 @@ const FeedbackInput = memo<FeedbackInputProps>(
     if (!composerExpanded) {
       return (
         <Flexbox gap={8}>
-          <RunSlotQueueActivity editor={null} onRestored={handleQueueCancelRestored} />
+          <RunSlotQueueActivity seamless editor={null} onRestored={handleQueueCancelRestored} />
           <OpStatusTray seamless />
           <Button block icon={MessageCirclePlus} variant={'secondary'} onClick={expand}>
             {t('taskDetail.sendFollowUp')}
@@ -192,18 +314,81 @@ const FeedbackInput = memo<FeedbackInputProps>(
       );
     }
 
+    const hasAttachedTray = hasQueuedMessages || isWaitingRunSlot;
+
     return (
-      <Flexbox gap={hasQueuedMessages ? 0 : 8}>
-        <RunSlotQueueActivity editor={editor} onRestored={handleQueueCancelRestored} />
-        {hasQueuedMessages ? (
-          // Same stack as the main composer: the queue and the run status ride
+      <Flexbox gap={hasAttachedTray ? 0 : 8}>
+        {hasAttachedTray ? (
+          // Same stack as the main composer: the queue and status trays ride
           // flush on the input as attached cards, inset from its edges.
           <Flexbox paddingInline={12}>
-            <QueueTray />
-            <OpStatusTray topAttached />
+            {hasQueuedMessages && <QueueTray />}
+            <OpStatusTray topAttached={hasQueuedMessages} />
+            <RunSlotQueueActivity
+              editor={editor}
+              topAttached={hasQueuedMessages}
+              onRestored={handleQueueCancelRestored}
+            />
           </Flexbox>
         ) : (
-          <OpStatusTray seamless />
+          <>
+            <RunSlotQueueActivity seamless editor={editor} onRestored={handleQueueCancelRestored} />
+            <OpStatusTray seamless />
+          </>
+        )}
+        {contextSelections && contextSelections.length > 0 && (
+          <div {...stylex.props(selectionStyles.bar)} data-testid="feedback-context-selections">
+            {contextSelections.map((item) => {
+              const isElement = item.source === 'element';
+              const label = item.title || item.preview || item.id;
+              const tooltip = isElement ? (
+                <div>
+                  {item.element.thumbnailUrl && (
+                    <img
+                      alt={item.element.selector || item.element.tag}
+                      {...stylex.props(selectionStyles.thumbnail)}
+                      src={item.element.thumbnailUrl}
+                    />
+                  )}
+                  <div {...stylex.props(selectionStyles.selector)}>
+                    {item.element.selector || `<${item.element.tag}>`}
+                  </div>
+                  {(item.element.pageTitle || item.element.url) && (
+                    <div {...stylex.props(selectionStyles.url)}>
+                      {item.element.pageTitle || item.element.url}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                item.preview || item.content
+              );
+              return (
+                <span
+                  key={item.id}
+                  onMouseEnter={() => onHoverContextSelection?.(item.id)}
+                  onMouseLeave={() => onHoverContextSelection?.(null)}
+                >
+                  <Tag
+                    closable={Boolean(onRemoveContextSelection)}
+                    icon={isElement ? <SquareDashedMousePointer size="1em" /> : undefined}
+                    size={'small'}
+                    onClose={() => onRemoveContextSelection?.(item.id)}
+                  >
+                    <Tooltip title={tooltip}>
+                      <span>
+                        {isElement && (
+                          <span {...stylex.props(selectionStyles.tagBadge)}>
+                            {`<${item.element.tag}>`}
+                          </span>
+                        )}{' '}
+                        <span {...stylex.props(selectionStyles.name)}>{label}</span>
+                      </span>
+                    </Tooltip>
+                  </Tag>
+                </span>
+              );
+            })}
+          </div>
         )}
         <ChatInput
           maxHeight={240}
@@ -224,6 +409,7 @@ const FeedbackInput = memo<FeedbackInputProps>(
                     </Button>
                   )}
                   <AttachmentUploadButton onFiles={handleAttach} />
+                  {extraLeftActions}
                 </Flexbox>
               }
               right={

@@ -430,6 +430,7 @@ export default {
     'It is not in the project “{{project}}” yet: it joins the project first, then this channel.',
   'mentionInvite.confirmOk': 'Invite and mention',
   'openDirect.unavailable': "This agent's conversation can't be opened right now.",
+  'unavailable': "You don't have access to this channel, or it no longer exists.",
   // A person's card page, opened from their personal QR code or invite link.
   'userCard.action.accept': 'Accept',
   'userCard.action.add': 'Add to contacts',

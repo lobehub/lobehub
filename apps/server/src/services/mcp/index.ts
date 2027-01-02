@@ -266,7 +266,7 @@ export class MCPService {
   async listRawTools(
     params: MCPClientParams,
     /**
-     * List on a session that announces MCP Apps (the user's `mcp_apps` flag):
+     * List on a session that announces MCP Apps:
      * a server may list the tools only its views call just to such a client.
      */
     {
@@ -409,9 +409,9 @@ export class MCPService {
     fromApp?: boolean;
     fromEntrypoint?: boolean;
     /**
-     * Runtime flag `mcp_apps` for the calling user. On: the session advertises
-     * MCP Apps and the result carries the tool's `ui://` view. Off: the call
-     * runs as it did before MCP Apps, with no capability and no tool lookup.
+     * Whether the call runs on a session with MCP Apps. On: the session advertises
+     * MCP Apps and the result carries the tool's `ui://` view. Off: no
+     * capability is advertised and no view is looked up.
      */
     mcpApps?: boolean;
     /** The account the call runs for; its MCP session is never shared with another. */

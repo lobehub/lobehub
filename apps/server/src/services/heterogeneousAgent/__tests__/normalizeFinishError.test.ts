@@ -101,4 +101,16 @@ describe('normalizeHeterogeneousFinishError', () => {
       }),
     );
   });
+
+  it('returns undefined when error is missing unless fallbackOnMissing is requested', () => {
+    expect(normalizeHeterogeneousFinishError('claude-code', undefined)).toBeUndefined();
+    expect(
+      normalizeHeterogeneousFinishError('claude-code', undefined, { fallbackOnMissing: true }),
+    ).toMatchObject({
+      body: { agentType: 'claude-code', reason: 'missing_finish_error' },
+      errorRef: 'H9002',
+      message: 'claude-code finished with an error without reporting error details',
+      type: 'HeteroAgentRuntimeError',
+    });
+  });
 });

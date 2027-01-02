@@ -8,6 +8,12 @@ export interface SecretCodec {
 }
 
 /**
+ * Marks a credential saved since credentials were bound to the viewer's identity key. One saved
+ * before has no mark: its publisher no longer accepts it, so it is forgotten when read.
+ */
+const BOUND = '2:';
+
+/**
  * Viewer side of unattended access: the credential each publisher Mac issued to this device, kept
  * encrypted with the OS keychain. Without secure storage nothing is kept, and the Mac asks again
  * every time rather than a credential sitting on disk in the clear.
@@ -23,7 +29,7 @@ export class ViewerCredentials {
     if (!this.codec.isAvailable()) return false;
     this.backend.write({
       ...this.backend.read(),
-      [publisherDeviceId]: this.codec.encrypt(credential).toString('base64'),
+      [publisherDeviceId]: BOUND + this.codec.encrypt(credential).toString('base64'),
     });
     return true;
   }
@@ -31,8 +37,13 @@ export class ViewerCredentials {
   get(publisherDeviceId: string): string | undefined {
     const stored = this.backend.read();
     if (!Object.hasOwn(stored, publisherDeviceId) || !this.codec.isAvailable()) return undefined;
+    const value = stored[publisherDeviceId];
+    if (!value.startsWith(BOUND)) {
+      this.forget(publisherDeviceId);
+      return undefined;
+    }
     try {
-      return this.codec.decrypt(Buffer.from(stored[publisherDeviceId], 'base64'));
+      return this.codec.decrypt(Buffer.from(value.slice(BOUND.length), 'base64'));
     } catch {
       // Keychain reset or another user's data: unusable, so drop it and let the Mac ask.
       this.forget(publisherDeviceId);

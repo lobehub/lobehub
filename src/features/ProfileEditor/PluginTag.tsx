@@ -2,19 +2,10 @@
 
 import type { ComposioAppType, LobehubSkillProviderType } from '@lobechat/const';
 import { getCliConnectorById, resolveConnectorCatalogItem } from '@lobechat/const';
-import {
-  ActionIcon,
-  Avatar,
-  createStaticStyles,
-  cssVar,
-  Flexbox,
-  Icon,
-  Switch,
-  Tag,
-  Text,
-  Tooltip,
-} from '@lobehub/ui';
+import { ActionIcon, Avatar, cssVar, Flexbox, Icon, Switch, Tag, Text, Tooltip } from '@lobehub/ui';
 import { McpIcon, SkillsIcon } from '@lobehub/ui/icons';
+import { cssVar as stylexCssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { AlertCircle, Loader2, Square, SquareCheckBig, SquareMinus, X } from 'lucide-react';
 import React, { memo, useMemo } from 'react';
@@ -71,35 +62,29 @@ const LobehubSkillIcon = memo<Pick<LobehubSkillProviderType, 'icon' | 'label'>>(
 const EMPTY_CONNECTORS: ReturnType<typeof connectorSelectors.connectorList> = [];
 const emptyConnectorList = () => EMPTY_CONNECTORS;
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  loadingIcon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorTextSecondary};
-    animation: spin 1s linear infinite;
+const spin = stylex.keyframes({
+  from: { transform: 'rotate(0deg)' },
+  to: { transform: 'rotate(360deg)' },
+});
 
-    @keyframes spin {
-      from {
-        transform: rotate(0deg);
-      }
-
-      to {
-        transform: rotate(360deg);
-      }
-    }
-  `,
-  notInstalledTag: css`
-    border-color: ${cssVar.colorWarningBorder};
-    background: ${cssVar.colorWarningBg};
-  `,
-  tag: css`
-    height: 28px !important;
-    border-radius: ${cssVar.borderRadiusSM} !important;
-  `,
-  warningIcon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorWarning};
-  `,
-}));
+const styles = stylex.create({
+  loadingIcon: {
+    flexShrink: 0,
+    color: stylexCssVar.colorTextSecondary,
+    animationName: spin,
+    animationDuration: '1s',
+    animationTimingFunction: 'linear',
+    animationIterationCount: 'infinite',
+  },
+  tag: {
+    height: '28px !important',
+    borderRadius: `${stylexCssVar.borderRadiusSM} !important`,
+  },
+  warningIcon: {
+    flexShrink: 0,
+    color: stylexCssVar.colorWarning,
+  },
+});
 
 export interface PluginTagProps {
   /**
@@ -441,12 +426,12 @@ const PluginTag = memo<PluginTagProps>(
     const renderIcon = () => {
       // Show loading spinner when loading
       if (isLoading) {
-        return <Loader2 className={styles.loadingIcon} size={ICON_SIZE.sm} />;
+        return <Loader2 {...stylex.props(styles.loadingIcon)} size={ICON_SIZE.sm} />;
       }
 
       // Show warning icon when not installed
       if (!meta.isInstalled) {
-        return <AlertCircle className={styles.warningIcon} size={ICON_SIZE.sm} />;
+        return <AlertCircle {...stylex.props(styles.warningIcon)} size={ICON_SIZE.sm} />;
       }
 
       if (showMarketSkillIcon) {
@@ -611,7 +596,7 @@ const PluginTag = memo<PluginTagProps>(
 
     return (
       <Tag
-        className={styles.tag}
+        className={stylex.props(styles.tag).className}
         closable={removable && !disabled && !selectable}
         closeIcon={<X size={ICON_SIZE.xs} />}
         color={showErrorState ? 'error' : undefined}

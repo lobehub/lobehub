@@ -61,6 +61,23 @@ describe('loadFile', () => {
     }
   });
 
+  it('loads an unknown type as text only when asked to', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const tempDir = await mkdtemp(path.join(tmpdir(), 'lobe-file-loaders-'));
+
+    try {
+      const file = path.join(tempDir, 'ars.R');
+      await writeFile(file, 'x <- 1');
+
+      await expect(loadFile(file)).rejects.toMatchObject({ name: 'UnsupportedFileTypeError' });
+      const doc = await loadFile(file, undefined, { unknownAsText: true });
+      expect(doc).toMatchObject({ content: 'x <- 1', fileType: 'r' });
+    } finally {
+      warn.mockRestore();
+      await rm(tempDir, { force: true, recursive: true });
+    }
+  });
+
   it('surfaces a binary .ipynb rejection at the document level', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const tempDir = await mkdtemp(path.join(tmpdir(), 'lobe-file-loaders-'));

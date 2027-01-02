@@ -1,8 +1,5 @@
 import type {
-  HeterogeneousAgentMode,
   HeterogeneousProviderConfig,
-  HeterogeneousReasoningEffort,
-  HeterogeneousSpeedMode,
   HeterogeneousTopicPin,
   HeteroSelection,
   HeteroSelectorCapability,
@@ -17,14 +14,12 @@ import {
   renderDropdownMenuItems,
   Tooltip,
 } from '@lobehub/ui';
-import { memo, useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { memo, useState } from 'react';
 
 import { buildSelectorSubmenu } from '../../components/buildSelectorSubmenu';
 import Trigger from '../../components/SelectorTrigger';
 import { ModelCatalogSelector } from './ModelCatalogSelector';
-import { buildSelectorView, resolveModelSwitchSelection } from './selectorView';
-import { useTargetModelCatalog } from './useTargetModelCatalog';
+import { useHeteroSelector } from './useHeteroSelector';
 
 interface SelectorMenuProps {
   agentId?: string;
@@ -52,48 +47,17 @@ const SelectorMenu = memo<SelectorMenuProps>(
     topicPin,
     topicScoped,
   }) => {
-    const { t } = useTranslation('chat');
     const [open, setOpen] = useState(false);
-    const { data } = useTargetModelCatalog({
+    const { select, view } = useHeteroSelector({
       agentId,
-      enabled: !!capability.speed || provider.type === 'antigravity',
+      capability,
+      modelLocked,
       open,
-      type: provider.type as ListHeterogeneousAgentModelsParams['type'],
+      patch,
+      provider,
+      topicPin,
+      topicScoped,
     });
-    const models = data?.models;
-
-    const view = useMemo(
-      () =>
-        buildSelectorView({ capability, modelLocked, models, provider, t, topicPin, topicScoped }),
-      [capability, modelLocked, models, provider, t, topicPin, topicScoped],
-    );
-
-    const select = useCallback(
-      (key: string, value: string) => {
-        if (key === 'model' && modelLocked) return;
-        if (key === 'model' && capability.model) {
-          const selection = resolveModelSwitchSelection({
-            capability: { ...capability, model: capability.model },
-            effort: view.legacyEffort ?? capability.effort?.resolve(provider),
-            models: models ?? [],
-            speed: view.speed,
-            value,
-          });
-          return void patch(
-            view.legacyEffort ? { effort: view.legacyEffort, ...selection } : selection,
-          );
-        }
-
-        if (key === 'mode') return void patch({ mode: value as HeterogeneousAgentMode });
-        if (key === 'speed') return void patch({ speed: value as HeterogeneousSpeedMode });
-
-        void patch({
-          effort: value as HeterogeneousReasoningEffort,
-          ...(view.legacyEffort ? { model: view.model } : {}),
-        });
-      },
-      [capability, modelLocked, models, patch, provider, view.legacyEffort, view.model, view.speed],
-    );
 
     const items = view.dimensions.map((dimension) =>
       buildSelectorSubmenu({

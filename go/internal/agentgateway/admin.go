@@ -191,7 +191,7 @@ func (s *Server) stats() map[string]uint64 {
 	n["slow_windows"] = s.gate.slowWindows.Load()
 	n["active_publish_streams"] = uint64(s.gate.publishers.Load())
 	n["active_rpc"] = uint64(s.gate.activeRPC.Load())
-	if s.gate.draining.Load() {
+	if s.gate.leaving.Load() || s.gate.draining.Load() {
 		n["draining"] = 1
 	}
 	n["users"] = uint64(len(s.users))

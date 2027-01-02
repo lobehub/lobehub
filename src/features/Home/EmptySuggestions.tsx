@@ -1,53 +1,50 @@
-import { Button, createStaticStyles, Flexbox, Icon, Text } from '@lobehub/ui';
+import { Button, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { FileTextIcon, ListTodoIcon, SearchIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDensityTokens } from '@/styles/density';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { homeType } from './components/homeType';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  description: css`
-    font-size: 13px;
-    color: ${cssVar.colorTextTertiary};
+const COMPACT = ':is(html[data-density="compact"] *)';
 
-    html[data-density='compact'] & {
-      font-size: 12px;
-    }
-  `,
-  icon: css`
-    flex: none;
-    padding-block-start: 2px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  row: css`
-    justify-content: flex-start;
+const styles = stylex.create({
+  description: {
+    fontSize: { default: '13px', [COMPACT]: '12px' },
+    color: cssVar.colorTextTertiary,
+  },
+  icon: {
+    flex: 'none',
+    paddingBlockStart: '2px',
+    color: cssVar.colorTextSecondary,
+  },
+  row: {
+    justifyContent: 'flex-start',
 
-    width: calc(100% + 20px);
-    height: auto;
-    min-height: calc(${densityVars.listRowHeight} + 10px);
-    margin-inline: -10px;
-    padding-block: 9px;
-    padding-inline: 10px;
-    border: 0;
+    width: 'calc(100% + 20px)',
+    height: 'auto',
+    minHeight: `calc(${densityTokens['--lobe-density-list-row-height']} + 10px)`,
+    marginInline: '-10px',
+    paddingBlock: { default: '9px', [COMPACT]: '6px' },
+    paddingInline: '10px',
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    borderRadius: cssVar.borderRadiusLG,
 
-    html[data-density='compact'] & {
-      padding-block: 6px;
-    }
-    border-radius: ${cssVar.borderRadiusLG};
+    textAlign: 'start',
+    whiteSpace: 'normal',
 
-    text-align: start;
-    white-space: normal;
+    transition: `background ${cssVar.motionDurationFast}`,
 
-    transition: background ${cssVar.motionDurationFast};
-
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
-}));
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+});
 
 const suggestions = [
   { icon: FileTextIcon, key: 'summarize' },
@@ -69,8 +66,12 @@ const EmptySuggestions = memo<EmptySuggestionsProps>(({ onSelect }) => {
     // outside the page's own rhythm.
     <Flexbox gap={12} paddingBlock={8} paddingInline={12}>
       <Flexbox gap={2}>
-        <Text className={homeType.sectionLabel}>{t('dashboard.empty.title')}</Text>
-        <Text className={homeType.supporting}>{t('dashboard.empty.subtitle')}</Text>
+        <Text className={stylex.props(homeType.sectionLabel).className}>
+          {t('dashboard.empty.title')}
+        </Text>
+        <Text className={stylex.props(homeType.supporting).className}>
+          {t('dashboard.empty.subtitle')}
+        </Text>
       </Flexbox>
       <Flexbox gap={1}>
         {suggestions.map(({ icon, key }) => {
@@ -78,20 +79,20 @@ const EmptySuggestions = memo<EmptySuggestionsProps>(({ onSelect }) => {
 
           return (
             <Button
-              className={styles.row}
+              className={stylex.props(styles.row).className}
               key={key}
               variant={'ghost'}
               onClick={() => onSelect(prompt)}
             >
               <Flexbox horizontal align={'flex-start'} gap={contentGap} style={{ width: '100%' }}>
-                <Flexbox className={styles.icon}>
+                <Flexbox className={stylex.props(styles.icon).className}>
                   <Icon icon={icon} size={iconSize} />
                 </Flexbox>
                 <Flexbox gap={2} style={{ flex: 1, minWidth: 0 }}>
-                  <Text className={homeType.itemTitleProse}>
+                  <Text className={stylex.props(homeType.itemTitleProse).className}>
                     {t(`dashboard.empty.${key}.title`)}
                   </Text>
-                  <Text className={styles.description}>
+                  <Text className={stylex.props(styles.description).className}>
                     {t(`dashboard.empty.${key}.description`)}
                   </Text>
                 </Flexbox>

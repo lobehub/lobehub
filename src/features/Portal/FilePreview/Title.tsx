@@ -1,4 +1,5 @@
 import { Flexbox, Skeleton, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 
 import { oneLineEllipsis } from '@/styles';
 
@@ -13,7 +14,11 @@ const Title = () => {
       {isLoading ? (
         <Skeleton height={16} width={160} />
       ) : (
-        <Text className={oneLineEllipsis} style={{ fontSize: 16 }} type={'secondary'}>
+        <Text
+          className={stylex.props(oneLineEllipsis).className}
+          style={{ fontSize: 16 }}
+          type={'secondary'}
+        >
           {data?.name}
         </Text>
       )}

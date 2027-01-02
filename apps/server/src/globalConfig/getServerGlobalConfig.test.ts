@@ -355,6 +355,12 @@ describe('getServerGlobalConfig', () => {
     ).resolves.not.toHaveProperty('oidcPublicUrl');
   });
 
+  it('offers the API service in Go only where there is one', async () => {
+    await expect(loadServerConfig(false)).resolves.toHaveProperty('enableGoApi', false);
+    vi.stubEnv('GO_API_URL', 'http://api:3314');
+    await expect(loadServerConfig(false)).resolves.toHaveProperty('enableGoApi', true);
+  });
+
   it('reports internal device gateway configuration independently of its public URL', async () => {
     vi.stubEnv('DEVICE_GATEWAY_URL', undefined);
     vi.stubEnv('DEVICE_GATEWAY_PUBLIC_URL', 'https://public-gateway.example.com');

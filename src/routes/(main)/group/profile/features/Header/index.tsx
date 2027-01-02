@@ -1,6 +1,8 @@
 'use client';
 
-import { createStaticStyles, type DropdownItem, Flexbox, Icon, ScrollShadow } from '@lobehub/ui';
+import { type DropdownItem, Flexbox, Icon, ScrollShadow } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Crown, Sparkles, Users, UsersRound } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,32 +18,32 @@ import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupSelectors } from '@/store/agentGroup/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import AgentBuilderToggle from './AgentBuilderToggle';
 import ChromeTabs from './ChromeTabs';
 import { type ChromeTabItem } from './ChromeTabs';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  header: css`
-    overflow: hidden;
-    flex: none;
-
-    width: 100%;
-    height: ${densityVars.headerHeight};
-    padding-block: 0;
-    padding-inline: ${densityVars.contentGap};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  tabsWrapper: css`
+const styles = stylex.create({
+  header: {
+    overflow: 'hidden',
+    flex: 'none',
+    width: '100%',
+    height: densityTokens['--lobe-density-header-height'],
+    paddingBlock: 0,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+  },
+  tabsWrapper: {
     /* A swipe past the tabs' edge must not fire the browser back gesture. */
-    overscroll-behavior-x: none;
-    flex: 1;
-
-    min-width: 0;
-  `,
-}));
+    overscrollBehaviorX: 'none',
+    flex: '1',
+    minWidth: 0,
+  },
+});
 
 const Header = memo(() => {
   const { t } = useTranslation('chat');
@@ -124,12 +126,18 @@ const Header = memo(() => {
 
   return (
     <>
-      <Flexbox horizontal align="center" className={styles.header} gap={4} justify="space-between">
+      <Flexbox
+        horizontal
+        align="center"
+        className={stylex.props(styles.header).className}
+        gap={4}
+        justify="space-between"
+      >
         {isMobileSurface() ? <MobileHeaderNav /> : !showLeftPanel && <ToggleLeftPanelButton />}
         {/* Fades at the edge while more members are beyond it. */}
         <ScrollShadow
           hideScrollBar
-          className={styles.tabsWrapper}
+          className={stylex.props(styles.tabsWrapper).className}
           orientation={'horizontal'}
           size={12}
         >

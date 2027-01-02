@@ -102,10 +102,9 @@ const SubmitWorktreeTurnSchema = z.object({
  * authoritative operation/batch from the tool rows and claim the same generic
  * intervention before the legacy message CAS can run.
  *
- * Shared by the owner `execAgent` and the share-visitor `shareChat.execAgent`
- * resume paths; `shareVisitor` scopes the claim to the visitor's own share run.
- * Resolves `undefined` when no durable generic row exists (OSS, or a pre-v2
- * row), so the caller continues with the legacy message-row resume.
+ * Shared by the owner and the share-visitor resume paths; `shareVisitor` scopes the claim to the
+ * visitor's own share run. Resolves `undefined` when no durable generic row exists (OSS, or a
+ * pre-v2 row), so the caller continues with the legacy message-row resume.
  */
 export const bridgeLegacyResumeToSourceIntervention = async (
   params: {

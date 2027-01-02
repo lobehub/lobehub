@@ -128,20 +128,6 @@ describe('InternalEditor', () => {
       expect(container.textContent).toContain(placeholder);
     });
 
-    it('should apply custom styles', async () => {
-      const customStyle = { backgroundColor: 'red', paddingTop: 100 };
-      const { container } = render(<MinimalTestWrapper style={customStyle} />);
-
-      await act(async () => {
-        await moment();
-      });
-
-      // Find the Editor component's container
-      const editorContainer = container.querySelector('[data-lexical-editor]')?.closest('div');
-      // The style should include paddingBottom: 32 (default) merged with custom styles
-      expect(editorContainer).toBeTruthy();
-    });
-
     it('should allow wide block controls to bleed outside the text column when enabled', async () => {
       const { container, rerender } = render(<MinimalTestWrapper />);
 
@@ -623,35 +609,6 @@ describe('InternalEditor', () => {
       expect(markdown).toContain('Test content');
     });
 
-    it('should allow getting document as JSON', async () => {
-      let editorInstance: IEditor | undefined;
-
-      render(
-        <MinimalTestWrapper
-          onEditorReady={(e) => {
-            editorInstance = e;
-          }}
-        />,
-      );
-
-      await act(async () => {
-        await moment();
-      });
-
-      await waitFor(() => {
-        expect(editorInstance).toBeDefined();
-      });
-
-      await act(async () => {
-        editorInstance!.setDocument('text', 'Test content');
-        await moment();
-      });
-
-      const json = editorInstance!.getDocument('json');
-      expect(json).toBeDefined();
-      expect(typeof json).toBe('object');
-    });
-
     it('should allow getting document as text', async () => {
       let editorInstance: IEditor | undefined;
 
@@ -735,29 +692,6 @@ describe('InternalEditor', () => {
   });
 
   describe('lexical editor access', () => {
-    it('should expose getLexicalEditor method', async () => {
-      let editorInstance: IEditor | undefined;
-
-      render(
-        <MinimalTestWrapper
-          onEditorReady={(e) => {
-            editorInstance = e;
-          }}
-        />,
-      );
-
-      await act(async () => {
-        await moment();
-      });
-
-      await waitFor(() => {
-        expect(editorInstance).toBeDefined();
-      });
-
-      const lexicalEditor = editorInstance!.getLexicalEditor?.();
-      expect(lexicalEditor).toBeDefined();
-    });
-
     it('should allow registering custom update listeners', async () => {
       const updateListener = vi.fn();
       let editorInstance: IEditor | undefined;

@@ -136,6 +136,10 @@ const requestsOf = (provider: string, chatModels: string[]): [string, ...unknown
     'textToSpeech',
     { input: 'hello', model, voice: 'a'.repeat(32) },
   ]),
+  [
+    'cloneVoice',
+    { audio: new Uint8Array([1, 2, 3, 4]), fileName: 'sample.mp3', name: 'test-voice' },
+  ],
   ...modelsOf(provider, 'asr').map((model): [string, ...unknown[]] => [
     'transcribe',
     { file: audio, model },

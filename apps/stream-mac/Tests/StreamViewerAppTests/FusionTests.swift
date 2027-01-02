@@ -30,7 +30,7 @@ private let screen = CGRect(x: 0, y: 25, width: 1440, height: 875) // visible fr
 @Test func onALockedMacTheWindowsSaySoAndTakeNoInput() {
   var state = ProxyState()
   #expect(state.takesInput && state.notice == nil)
-  state.busy = true
+  state.limited = true
   #expect(state.takesInput && state.notice != nil)
   state.locked = true
   // Typing would go into the lock screen's password field.
@@ -78,6 +78,30 @@ private let screen = CGRect(x: 0, y: 25, width: 1440, height: 875) // visible fr
   _ = launch.begin()
   let result = launch.receive(.init(windows: []), for: "mine")
   #expect(result?.failure == .noWindow)
+}
+
+@MainActor @Test func aWindowWithoutButtonsOfItsOwnShowsNoTrafficLights() {
+  // A PC's window keeps its own title bar buttons: window-frame comes without buttons.
+  let fusion = FusionWindow(windowId: 0x1234, title: "Notepad")
+  defer { fusion.window.close() }
+  fusion.follow(WindowFrame(x: 100, y: 100, width: 800, height: 600))
+  fusion.showButtons(nil)
+  for kind: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+    #expect(fusion.window.standardWindowButton(kind)?.isHidden != false)
+  }
+}
+
+@MainActor @Test func aNoticeLongerThanItsWindowLeavesTheWindowItsRemoteWidth() {
+  // A narrow window (a PC's Calculator, 323 points) must stay the remote window's shape: a wider
+  // window stretches the picture sideways.
+  let fusion = FusionWindow(windowId: 0x4242, title: "Calculator")
+  defer { fusion.window.close() }
+  fusion.follow(WindowFrame(x: 100, y: 100, width: 323, height: 534))
+  fusion.setNotice("No virtual display there: pointing may reach the window in front")
+  fusion.window.layoutIfNeeded()
+  fusion.follow(WindowFrame(x: 120, y: 100, width: 323, height: 534))
+  fusion.window.layoutIfNeeded()
+  #expect(fusion.window.frame.width == 323)
 }
 
 @MainActor @Test func putBackShowsOnlyWhileOptionCommandIsHeld() {

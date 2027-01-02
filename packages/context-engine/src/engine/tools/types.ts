@@ -37,6 +37,8 @@ export interface LobeToolManifest {
   connector?: { id: string; identifier: string };
   connectorLinks?: { connectorId: string; param: string };
   identifier: string;
+  /** The connector's tools that open as an MCP App of their own. */
+  mcpAppEntrypoints?: { icon?: string; title: string; toolName: string }[];
   meta: any;
   systemRole?: string;
   type?: 'default' | 'standalone' | 'markdown' | 'mcp' | 'builtin';

@@ -1,6 +1,8 @@
 import type { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
+import { LOCAL_MESSAGE_SCOPE } from '@/store/chat/utils/localMessages';
+
 import { buildChatRows } from './chatRows';
 
 const msg = (
@@ -45,6 +47,17 @@ describe('buildChatRows', () => {
 
   it('is a pure function of the messages', () => {
     expect(buildChatRows(steered)).toEqual(buildChatRows([...steered]));
+  });
+
+  it('keeps the same virtual rows while a queued steer waits for cancellation and then continues', () => {
+    const preview = msg('s3', 'user', { scope: LOCAL_MESSAGE_SCOPE, steer: true });
+    const pending = buildChatRows([...steered, preview]);
+    const continued = buildChatRows([...steered, preview, msg('a4', 'assistant')]);
+    expect(pending.map(({ id }) => id)).toEqual(['u1', 'g1']);
+    expect(pending.at(-1)?.pendingSteerId).toBe('s3');
+    expect(continued.map(({ id }) => id)).toEqual(['u1', 'g1']);
+    expect(continued.at(-1)?.pendingSteerId).toBeUndefined();
+    expect(continued.at(-1)?.continuations?.at(-1)?.steerUserId).toBe('s3');
   });
 
   it('leaves a steer message flat when nothing follows it or no group precedes it', () => {

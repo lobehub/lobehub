@@ -12,7 +12,6 @@ import {
   McpBoundDeviceUnavailableError,
   McpDeviceUnavailableError,
 } from '@/server/services/mcp/deviceTunnel';
-import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
 /**
  * A connection test that must run on the user's device: an HTTP server set to
@@ -83,7 +82,6 @@ export const getDeviceMcpManifest = async ({
   /** The caller's scope: a binding names a device of this workspace, or a personal one. */
   workspaceId?: string;
 }) => {
-  const mcpApps = await isMcpAppsEnabled(userId);
   const boundDevice = connection.boundDeviceId
     ? { deviceId: connection.boundDeviceId, ...(workspaceId && { workspaceId }) }
     : undefined;
@@ -92,15 +90,15 @@ export const getDeviceMcpManifest = async ({
   try {
     const rawTools =
       deviceGateway.isConfigured || params.type === 'stdio'
-        ? await listMcpToolsOnDevice({ mcpApps, params, serverDB, userId })
-        : await mcpService.listRawTools(params, { mcpApps, owner: { userId, workspaceId } });
+        ? await listMcpToolsOnDevice({ mcpApps: true, params, serverDB, userId })
+        : await mcpService.listRawTools(params, { mcpApps: true, owner: { userId, workspaceId } });
 
     return mcpService.buildStreamableMcpManifest(
       connection.identifier,
       params,
       rawTools,
       connection.metadata,
-      { mcpApps },
+      { mcpApps: true },
     );
   } catch (error) {
     // The connection's own TRPC errors (authorization, ...) keep their data

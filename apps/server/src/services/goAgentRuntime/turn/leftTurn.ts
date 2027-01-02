@@ -5,7 +5,7 @@ import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { abortOperationCards } from '@/server/services/agentRuntime/abortOperationCards';
-import { createHostStore } from '@/server/services/redis/agentRuntimeHost';
+import { createHostStores } from '@/server/services/redis/agentRuntimeHost';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { endedStatuses, type HostOperation } from '../host/operation';
@@ -33,7 +33,7 @@ const reporter = (db: LobeChatDatabase, operation: HostOperation) => async (even
     cancelTools: nothing,
     db,
     followUps: { deliverBackgroundResults: nothing, startNext: nothing },
-    store: createHostStore(acceptedTurn(operation)?.deploymentId ?? 'none'),
+    stores: createHostStores(acceptedTurn(operation)?.deploymentId ?? 'none'),
     // The end of a turn without a parent asks the engine for nothing.
   } satisfies Partial<EventServices> as unknown as EventServices;
   await new TurnEvents(services).handle(event);

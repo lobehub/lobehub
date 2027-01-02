@@ -92,6 +92,59 @@ DisplaySource::DisplaySource(int width, int height, uint32_t windowId)
 
 DisplaySource::~DisplaySource() { Stop(); }
 
+static SCStreamConfiguration *Configuration(int width, int height, bool audio, bool alpha) {
+  SCStreamConfiguration *config = [[SCStreamConfiguration alloc] init];
+  config.width = width;
+  config.height = height;
+  config.minimumFrameInterval = CMTimeMake(1, 60);
+  if (alpha) {
+    config.pixelFormat = kCVPixelFormatType_32BGRA;
+    config.backgroundColor = CGColorGetConstantColor(kCGColorClear);
+    if (@available(macOS 14.0, *)) {
+      config.shouldBeOpaque = NO;
+      config.ignoreShadowsSingleWindow = YES;
+    }
+  } else {
+    config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+    config.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
+  }
+  // In sRGB, which the stream says it is (BT.709): left in the display's own space (Display P3 on a
+  // MacBook), its colours would be shown as sRGB and come out washed out on the viewer.
+  config.colorSpaceName = kCGColorSpaceSRGB;
+  // The viewer's own pointer already sits where the remote one is, without the round trip; a
+  // captured cursor would draw a second, lagging one beside it.
+  config.showsCursor = NO;
+  // Two frames in the encoder plus the one kept for Refresh() must not starve the surface pool.
+  config.queueDepth = 5;
+  if (audio) {
+    config.capturesAudio = YES;
+    // The stream host's own sound (none today) never echoes back to the viewer.
+    config.excludesCurrentProcessAudio = YES;
+    config.sampleRate = 48000;
+    config.channelCount = 2;
+  }
+
+  return config;
+}
+
+void DisplaySource::ResizeWindow(int width, int height, void (^completion)(bool)) {
+  SCStream *stream = stream_;
+  if (!stream || !windowId_ || width < 2 || height < 2) {
+    completion(false);
+    return;
+  }
+  // The completion can outlive this source. VideoEncoder picks up the new buffer
+  // dimensions and starts the new format with a keyframe on the same serial queue.
+  SCStreamConfiguration *config = Configuration(width, height, !!onAudio_, windowAlpha_);
+  // Fusion input uses the whole picture even when the window changes shape again.
+  config.scalesToFit = YES;
+  if (@available(macOS 14.0, *)) config.preservesAspectRatio = NO;
+  [stream updateConfiguration:config
+            completionHandler:^(NSError *error) {
+              completion(error == nil);
+            }];
+}
+
 bool DisplaySource::Start(FrameHandler onFrame, EventHandler onEvent, std::string *error) {
   onFrame_ = std::move(onFrame);
   onEvent_ = std::move(onEvent);
@@ -135,27 +188,7 @@ bool DisplaySource::Start(FrameHandler onFrame, EventHandler onEvent, std::strin
     }
     filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
   }
-  SCStreamConfiguration *config = [[SCStreamConfiguration alloc] init];
-  config.width = width_;
-  config.height = height_;
-  config.minimumFrameInterval = CMTimeMake(1, 60);
-  config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
-  config.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
-  // In sRGB, which the stream says it is (BT.709): left in the display's own space (Display P3 on a
-  // MacBook), its colours would be shown as sRGB and come out washed out on the viewer.
-  config.colorSpaceName = kCGColorSpaceSRGB;
-  // The viewer's own pointer already sits where the remote one is, without the round trip; a
-  // captured cursor would draw a second, lagging one beside it.
-  config.showsCursor = NO;
-  // Two frames in the encoder plus the one kept for Refresh() must not starve the surface pool.
-  config.queueDepth = 5;
-  if (onAudio_) {
-    config.capturesAudio = YES;
-    // The stream host's own sound (none today) never echoes back to the viewer.
-    config.excludesCurrentProcessAudio = YES;
-    config.sampleRate = 48000;
-    config.channelCount = 2;
-  }
+  SCStreamConfiguration *config = Configuration(width_, height_, !!onAudio_, windowAlpha_);
 
   LobeDisplayOutput *output = [[LobeDisplayOutput alloc] initWithSource:this queue:queue_];
   SCStream *stream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:output];
@@ -209,6 +242,26 @@ void DisplaySource::OnSample(CMSampleBufferRef sample) {
   if (last_) CVPixelBufferRelease(last_);
   last_ = CVPixelBufferRetain(pixelBuffer);
   if (onFrame_) onFrame_(pixelBuffer, captureUs);
+  ScheduleSettle();
+}
+
+// ScreenCaptureKit sends nothing while the picture stays still, so the viewer keeps whatever the
+// encoder made of the last change: soft text after a burst or a keyframe. Encoding the same picture
+// again once it settles spends the idle budget on sharpening it; a new change cancels them. On a 4K
+// text picture at 20 Mbps these five took a keyframe from 33.6 to 41.0 dB for about 120 KB; at 10
+// Mbps and below low-latency rate control drops them, as it does any frame over its budget.
+static constexpr int64_t kSettleMs[] = {150, 300, 600, 1200, 2400};
+
+void DisplaySource::ScheduleSettle() {
+  std::shared_ptr<Settle> settle = settle_;
+  uint64_t generation = ++settle->generation;
+  DisplaySource *self = this;
+  for (int64_t ms : kSettleMs) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * NSEC_PER_MSEC), queue_, ^{
+      if (!settle->live || settle->generation != generation) return;
+      if (self->running_ && self->last_ && self->onFrame_) self->onFrame_(self->last_, NowUs());
+    });
+  }
 }
 
 void DisplaySource::OnAudioSample(CMSampleBufferRef sample) {
@@ -260,7 +313,9 @@ void DisplaySource::OnStopped(NSError *error) {
 void DisplaySource::Refresh() {
   DisplaySource *self = this;
   dispatch_async(queue_, ^{
-    if (self->running_ && self->last_ && self->onFrame_) self->onFrame_(self->last_, NowUs());
+    if (!self->running_ || !self->last_ || !self->onFrame_) return;
+    self->onFrame_(self->last_, NowUs());
+    self->ScheduleSettle();
   });
 }
 
@@ -283,6 +338,7 @@ void DisplaySource::Stop() {
   // Wait for a sample already running on the queue, then drop state there.
   dispatch_sync(queue_, ^{
     running_ = false;
+    settle_->live = false;
     [output detach];
     if (last_) CVPixelBufferRelease(last_);
     last_ = nullptr;

@@ -242,7 +242,13 @@ export const PROVIDER_WORDING_PATTERNS: ErrorPattern[] = [
     'flagged for possible cybersecurity risk',
     'after an upstream policy refusal',
   ]),
-  ...wordings(AgentRuntimeErrorType.InvalidRequestFormat, ['does not represent a valid image']),
+  ...wordings(AgentRuntimeErrorType.InvalidRequestFormat, [
+    'does not represent a valid image',
+    /unsupported image format or invalid image data/i,
+    /invalid image or video input/i,
+    /image_decode_failed/i,
+    /the image format could not be determined/i,
+  ]),
   ...wordings(AgentRuntimeErrorType.UpstreamGatewayError, [
     'The request body was not received in time',
     // The proxy's own page, so the request never reached the provider's API.

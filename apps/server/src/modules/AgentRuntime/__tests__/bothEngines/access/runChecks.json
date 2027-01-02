@@ -1,0 +1,79 @@
+{
+  "about": "Whether a run that is under way may take its next step. Both engines are checked against these cases. They differ in when they look at the account of the owner: the previous engine before every step, the one in Go once each time a worker takes the run, which is when it begins, goes on after a wait or moves to another worker. The agent belongs to `creator`, and `visitor` started the run through the share.",
+  "owners": [
+    { "name": "an active account", "allowed": true },
+    { "name": "an account without an end of its ban", "banned": true, "allowed": false },
+    { "name": "a ban that lasts", "banned": true, "expiresInSeconds": 3600, "allowed": false },
+    { "name": "a ban that is over", "banned": true, "expiresInSeconds": -3600, "allowed": true },
+    {
+      "name": "an account that was never banned but has an end",
+      "banned": false,
+      "expiresInSeconds": 3600,
+      "allowed": true
+    }
+  ],
+  "shares": [
+    { "name": "a link share", "visibility": "link", "allowed": true },
+    { "name": "a card share with a grant", "visibility": "card", "grant": "live", "allowed": true },
+    { "name": "a card share without a grant", "visibility": "card", "allowed": false },
+    {
+      "name": "a card share whose grant was revoked",
+      "visibility": "card",
+      "grant": "revoked",
+      "allowed": false
+    },
+    {
+      "name": "a card share that somebody else was granted",
+      "visibility": "card",
+      "grant": "live",
+      "grantedTo": "other",
+      "allowed": false
+    },
+    {
+      "name": "a card share, tried by the creator",
+      "visibility": "card",
+      "visitor": "creator",
+      "allowed": true
+    },
+    {
+      "name": "a paused share, tried by the creator",
+      "visibility": "private",
+      "visitor": "creator",
+      "allowed": true
+    },
+    { "name": "a paused share, used by somebody else", "visibility": "private", "allowed": false },
+    {
+      "name": "a paused share with a grant",
+      "visibility": "private",
+      "grant": "live",
+      "allowed": false
+    },
+    {
+      "name": "a link share that replaced the one of the run",
+      "visibility": "link",
+      "replaced": true,
+      "allowed": false
+    },
+    {
+      "name": "a replaced share, tried by the creator",
+      "visibility": "link",
+      "visitor": "creator",
+      "replaced": true,
+      "allowed": false
+    },
+    { "name": "a share that was removed", "allowed": false },
+    {
+      "name": "a link share of a deleted agent",
+      "visibility": "link",
+      "agentDeleted": true,
+      "allowed": false
+    },
+    {
+      "name": "a share of a deleted agent, tried by the creator",
+      "visibility": "link",
+      "visitor": "creator",
+      "agentDeleted": true,
+      "allowed": false
+    }
+  ]
+}

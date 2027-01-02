@@ -1,5 +1,5 @@
 import { useForm } from '@lobehub/ui/form';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 
@@ -37,6 +37,7 @@ export const useSignUp = () => {
       }),
   });
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   const { getCaptchaTokenOnError, getFetchOptions, preSocialSignupCheck, businessElement } =
     useBusinessSignup(form);
   const enableEmailVerification = useAuthServerConfigStore(
@@ -47,13 +48,17 @@ export const useSignUp = () => {
   );
 
   const handleSignUp = async (values: SignUpFormValues) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
     setFormError('');
-    await trackLoginOrSignupClicked({ spm: 'signup.submit.click' });
+    void trackLoginOrSignupClicked({ spm: 'signup.submit.click' });
 
     try {
-      if (enableBusinessFeatures && !(await preSocialSignupCheck(values))) {
-        setLoading(false);
+      const email = values.email.trim();
+      const normalizedValues = email === values.email ? values : { ...values, email };
+
+      if (enableBusinessFeatures && !(await preSocialSignupCheck(normalizedValues))) {
         return;
       }
 
@@ -61,13 +66,13 @@ export const useSignUp = () => {
       // New users always go through onboarding first; the original target is
       // threaded via the `callbackUrl` query param and restored on finish.
       const redirectUrl = buildOnboardingRedirectUrl(callbackUrl);
-      const username = values.email.split('@')[0];
+      const username = email.split('@')[0];
       const fetchOptions = await getFetchOptions();
 
       const submit = async (nextFetchOptions?: AuthFetchOptions) =>
         signUp.email({
           callbackURL: toAbsoluteAuthCallbackUrl(redirectUrl, window.location.origin),
-          email: values.email,
+          email,
           fetchOptions: nextFetchOptions,
           name: username,
           password: values.password,
@@ -92,7 +97,7 @@ export const useSignUp = () => {
 
       if (enableEmailVerification) {
         navigate(
-          `/verify-email?email=${encodeURIComponent(values.email)}&callbackUrl=${encodeURIComponent(redirectUrl)}`,
+          `/verify-email?email=${encodeURIComponent(email)}&callbackUrl=${encodeURIComponent(redirectUrl)}`,
         );
       } else {
         // onboarding lives in the main app, outside this auth SPA — full page load required
@@ -102,6 +107,7 @@ export const useSignUp = () => {
       console.error('Sign up error:', error);
       setFormError(t('betterAuth.errors.requestFailed'));
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };

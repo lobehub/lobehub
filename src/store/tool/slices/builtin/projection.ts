@@ -1,6 +1,6 @@
 import { onDemandBuiltinToolIds } from '@lobechat/builtin-tools';
 import {
-  getImplicitBuiltinSkillIds,
+  getDefaultBuiltinSkillIds,
   getLegacyDisabledBuiltinSkillIds,
   legacyBuiltinSkillIds,
   type SkillDiscoveryChatConfig,
@@ -77,15 +77,14 @@ export const runtimeUninstalledBuiltinTools = (state: BuiltinToolState) =>
 
 /**
  * Skills the agent's list shows as on without an entry in its plugins: the bundled
- * ones an older agent keeps, and the server's `enabledByDefault` ones, which a
- * manual-mode agent has to select.
+ * ones and the server's `enabledByDefault` ones. A manual-mode agent has to select
+ * both.
  */
 export const listedImplicitSkillIds = (
   skills: readonly BuiltinSkillManifest[],
-  createdAt: Date | string | undefined,
   chatConfig: SkillDiscoveryChatConfig | null | undefined,
 ): string[] => {
-  const bundled = getImplicitBuiltinSkillIds(createdAt, chatConfig);
+  const bundled = getDefaultBuiltinSkillIds(chatConfig);
   const isManual = chatConfig?.skillActivateMode === 'manual';
   return skills
     .filter(
@@ -98,10 +97,9 @@ export const listedImplicitSkillIds = (
 /** A client run confirms the scoped uninstall list before preparing its tools. */
 export const installedImplicitBuiltinSkillIds = (
   state: BuiltinToolState,
-  createdAt: Date | string | undefined,
   chatConfig: SkillDiscoveryChatConfig | null | undefined,
 ) => {
-  const implicit = getImplicitBuiltinSkillIds(createdAt, chatConfig);
+  const implicit = getDefaultBuiltinSkillIds(chatConfig);
   if (!implicit.length) return implicit;
   const uninstalled = confirmedUninstalledBuiltinTools(state);
   return uninstalled ? implicit.filter((id) => !uninstalled.includes(id)) : [];

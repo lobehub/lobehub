@@ -58,7 +58,7 @@ vi.mock('@/server/services/redis', () => ({
   },
 }));
 vi.mock('@/server/services/inboundWebhook/scheduler', () => ({
-  scheduleInboundWebhookWake: scheduleWake,
+  scheduleInboundWebhookGroupWake: scheduleWake,
 }));
 // Receiver integration exercises actual kind parsing while isolating remote connection maintenance.
 vi.mock('./kinds/mcpEvents/subscription', () => ({

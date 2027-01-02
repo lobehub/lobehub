@@ -19,3 +19,10 @@ export const TUNNEL_ACCESS_JWT_PURPOSE = 'tunnel-access';
  * may operate that device.
  */
 export const DEVICE_EXEC_JWT_PURPOSE = 'device-exec';
+
+/**
+ * A colleague's short-lived ticket to watch or control the screen of one
+ * device its owner let them into. The gateway lets the holder into the owner's
+ * connections for that one stream only.
+ */
+export const DEVICE_STREAM_JWT_PURPOSE = 'device-stream';

@@ -15,6 +15,13 @@ export const endedStatuses = ['abandoned', 'done', 'error', 'interrupted'] as co
 export const isEnded = ({ status }: Pick<HostOperation, 'status'>) =>
   (endedStatuses as readonly string[]).includes(status);
 
+/** The agent whose documents a run has: a builder works on those of the agent it edits. */
+export const documentsAgentOf = ({
+  agentId,
+  appContext,
+}: Pick<HostOperation, 'agentId' | 'appContext'>) =>
+  appContext?.editingAgentId ?? agentId ?? undefined;
+
 /**
  * Notes what a turn goes on as after an answer. The previous engine started
  * another run for it, with a trigger of its own.

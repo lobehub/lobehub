@@ -26,6 +26,28 @@ const runShim = async (shimPath: string, args: string[], env: NodeJS.ProcessEnv)
   return stdout;
 };
 
+const runShimResult = (
+  shimPath: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+): Promise<{ code: number | null; stderr: string; stdout: string }> =>
+  new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [shimPath, ...args], {
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8');
+    });
+    child.once('error', reject);
+    child.once('close', (code) => resolve({ code, stderr, stdout }));
+  });
+
 describe('fastDeviceShim', () => {
   const tempDirs: string[] = [];
   const cleanups: Array<() => Promise<void> | void> = [];
@@ -301,6 +323,82 @@ describe('fastDeviceShim', () => {
     );
     expect(largeWriteOut).toContain('Created');
     expect(fs.readFileSync(path.join(remoteRoot, 'large-remote.txt'), 'utf8')).toBe(largeText);
+
+    // 8. Fast exec enforces explicit --timeout and env/agent default timeouts without falling back
+    const explicitTimeout = await runShimResult(
+      info!.shimPath,
+      [
+        'device',
+        'exec',
+        '--no-agent-files',
+        '--timeout',
+        '0.15',
+        '--',
+        process.execPath,
+        '-e',
+        'setInterval(() => {}, 1000)',
+      ],
+      env,
+    );
+    expect(explicitTimeout.code).toBe(124);
+    expect(explicitTimeout.stderr).toContain('timed out after');
+    expect(explicitTimeout.stdout).not.toContain('FALLBACK');
+
+    const envTimeout = await runShimResult(
+      info!.shimPath,
+      [
+        'device',
+        'exec',
+        '--no-agent-files',
+        '--',
+        process.execPath,
+        '-e',
+        'setInterval(() => {}, 1000)',
+      ],
+      {
+        ...env,
+        LOBEHUB_DEVICE_EXEC_TIMEOUT_SEC: '0.15',
+        LOBEHUB_OPERATION_ID: 'op_fast_shim_test',
+      },
+    );
+    expect(envTimeout.code).toBe(124);
+    expect(envTimeout.stderr).toContain('timed out after');
+    expect(envTimeout.stdout).not.toContain('FALLBACK');
+
+    // Explicit --timeout 0 disables env/agent timeout and completes cleanly on the warm pool
+    const disabledTimeout = await runShimResult(
+      info!.shimPath,
+      [
+        'device',
+        'exec',
+        '--no-agent-files',
+        '--timeout',
+        '0',
+        '--',
+        process.execPath,
+        '-e',
+        'setTimeout(() => process.stdout.write("done-no-timeout"), 250)',
+      ],
+      {
+        ...env,
+        LOBEHUB_DEVICE_EXEC_TIMEOUT_SEC: '0.1',
+        LOBEHUB_OPERATION_ID: 'op_fast_shim_test',
+      },
+    );
+    expect(disabledTimeout.code).toBe(0);
+    expect(disabledTimeout.stdout).toBe('done-no-timeout');
+
+    // Pool session remained healthy across all timeout runs without reconnecting!
+    expect(sessionOpens).toBe(1);
+
+    // Invalid --timeout delegates to the full CLI for validation error formatting
+    const invalidTimeout = await runShimResult(
+      info!.shimPath,
+      ['device', 'exec', '--timeout', '-1', '--', 'echo', 'hi'],
+      env,
+    );
+    expect(invalidTimeout.code).not.toBe(0);
+    expect(invalidTimeout.stderr).toContain('UNEXPECTED_FALLBACK');
   });
 
   it('replays consumed stdin to fallback CLI when pool fails after reading stdin, and falls back for legacy pool hosts lacking rendered-agent-files', async () => {

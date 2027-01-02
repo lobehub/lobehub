@@ -30,48 +30,100 @@ type clientWait struct {
 	Ready bool `json:"ready,omitempty"`
 }
 
-// hostGoneError says that the host left a relayed call without an outcome. The
-// model did not fail, so this is no attempt.
+// hostGoneError says that the host left a call without an outcome: one that it
+// relayed, or one through its model gateway. The model did not fail, so this is
+// no attempt.
 type hostGoneError struct {
 	err error
-	// answering is set when a device had begun to answer.
+	// answering is set when a device had begun to answer, or the gateway had the
+	// request. It costs something to send such a call again.
 	answering bool
+	gateway   bool
+}
+
+// GatewayGone is the error of a request without an outcome because the
+// connection to the model gateway failed. Sent says that the gateway had the
+// request, so that it may have asked a vendor. The cause goes into the log.
+func GatewayGone(sent bool, cause error) error {
+	return &hostGoneError{err: cause, answering: sent, gateway: true}
+}
+
+// GatewayLeft reports whether an error is such a one, and whether the gateway
+// had the request.
+func GatewayLeft(err error) (sent, gone bool) {
+	var left *hostGoneError
+	if !errors.As(err, &left) || !left.gateway {
+		return false, false
+	}
+	return left.answering, true
 }
 
 func (e *hostGoneError) Error() string {
+	if e.gateway {
+		return e.Kind()
+	}
 	if e.err == nil {
 		return "the host ended a relayed call without its outcome"
 	}
 	return "the host left a relayed call: " + e.err.Error()
 }
 
-// Kind names it for a log. What broke off can quote the answer.
+// Kind names it for a log. What a device sent can be part of the error.
 func (e *hostGoneError) Kind() string {
-	if e.err == nil {
+	switch {
+	case e.gateway && e.answering:
+		return "model gateway gone: " + e.err.Error()
+	case e.gateway:
+		return "model gateway not reached: " + e.err.Error()
+	case e.err == nil:
 		return "no outcome"
 	}
 	return connect.CodeOf(e.err).String()
 }
 
-// mostBrokenOff is how many answers in a row the host may break off. The device
-// starts over each time, so what follows counts as an attempt of the model.
+// mostBrokenOff is how many answers in a row the host may break off. The model
+// starts over each time, so what follows counts as an attempt of it.
 const mostBrokenOff = 5
 
 // goesAgain reports whether a call that the host left goes out again as if it
-// had never been made. A host that is not there is waited for, however long.
+// had never been made. A device is waited for, however long its host is not
+// there. The gateway may be away for as long as a host that runs a tool.
 func (t *turn) goesAgain(gone *hostGoneError) bool {
-	if gone.answering {
+	switch {
+	case gone.answering:
+		t.AwaySince = 0
 		if t.BrokenOff >= mostBrokenOff {
 			return false
 		}
 		t.BrokenOff++
+	case gone.gateway && t.AwaySince == 0:
+		t.AwaySince = t.millis()
+	case gone.gateway:
+		return t.millis()-t.AwaySince <= t.Outage.Milliseconds()
 	}
 	return true
 }
 
 // failed is what it is as an error of the model.
 func (e *hostGoneError) failed() error {
+	switch {
+	case e.gateway && e.answering:
+		return gatewayFailed(fmt.Sprintf("The connection to LobeHub's model gateway broke off %d times in a row", mostBrokenOff+1))
+	case e.gateway:
+		return gatewayAway()
+	}
 	return &modelruntime.Failure{Name: "Error", Message: "The connection to the device that runs the model broke off"}
+}
+
+func gatewayAway() *modelruntime.Failure {
+	return gatewayFailed("LobeHub's model gateway could not be reached")
+}
+
+func gatewayFailed(message string) *modelruntime.Failure {
+	const kind = "ProviderNetworkError"
+	return &modelruntime.Failure{Type: kind, Name: "Error", Message: message, Thrown: true, Detail: js.Obj(
+		"error", js.Obj("message", message), "errorType", kind, "provider", "lobehub",
+	)}
 }
 
 // noClientError is a call that nobody took, but somebody still can.
@@ -118,7 +170,7 @@ func (t *turn) executing() string { return orElse(t.Executor, t.plan.start.GetLl
 // relay has a device call the model. It runs beside the turn.
 func (t *turn) relay(ctx context.Context, request *Request, relayed *agentruntimev1.RelayModelCallRequest, emit func(modelruntime.Event) error) (*modelruntime.Completion, error) {
 	reply := modelruntime.NewRelayed(relayed.GetModel(), modelruntime.ReadOptions{
-		StartedAt: request.StartedAt, Provider: relayed.GetProvider(), Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: t.Now,
+		StartedAt: request.StartedAt, Provider: relayed.GetProvider(), Model: request.Model, Attempt: request.Attempt, MaxAttempts: request.MaxAttempts, Now: t.Now,
 	})
 	var outcome error
 	over, answering := false, false
@@ -161,7 +213,7 @@ func (t *turn) relay(ctx context.Context, request *Request, relayed *agentruntim
 	case err != nil && refusedForGood(err):
 		return nil, &failure{thrown("Error", "LobeHub refused the model call: "+err.Error())}
 	}
-	return reply.Completion(), &hostGoneError{err, answering}
+	return reply.Completion(), &hostGoneError{err: err, answering: answering}
 }
 
 // relayFailure is what the host says went wrong. The second error is about the
@@ -199,7 +251,7 @@ const (
 
 // hostAway waits before a call goes out again that the host left.
 func (t *turn) hostAway(ctx context.Context, wait *time.Duration, gone error) error {
-	t.log.Warn("a relayed model call goes out again", "error", modelruntime.Brief(gone))
+	t.log.Warn("a model call goes out again", "error", modelruntime.Brief(gone))
 	if t.leaving() {
 		return t.handOver(ctx)
 	}

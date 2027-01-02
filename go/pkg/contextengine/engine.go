@@ -57,10 +57,15 @@ type Output struct {
 	Reset *HistoryReset
 	// Filled are the names of the placeholders in the request.
 	Filled map[string]bool
+
+	additions additions
 }
 
 type engine struct {
 	env       Env
+	additions additions
+	// partItems are what the provider that runs now says its text holds.
+	partItems []Part
 	now       float64
 	params    params
 	variables *variables
@@ -84,7 +89,7 @@ type params struct {
 
 	systemRole, connectorNote, inputTemplate any
 	modelDisplayName, modelKnowledgeCutoff   any
-	inlineVisuals, mcpApps, forceFinish      any
+	inlineVisuals, forceFinish               any
 	enableHistoryCount, historyCount         any
 	staleTrim                                any
 
@@ -137,6 +142,7 @@ func build(ctx context.Context, input Input, env Env, observe func(name string, 
 	if err != nil {
 		return Output{}, err
 	}
+	e.additions.variables = e.variables
 	s, err := runStages(stages, &state{messages: slices.Clone(e.params.messages), metadata: js.Obj()}, observe)
 	if err != nil {
 		return Output{}, err
@@ -147,6 +153,8 @@ func build(ctx context.Context, input Input, env Env, observe func(name string, 
 		Snapshot: obj(s.metadata.Get("contextReplaySnapshot")),
 		Reset:    e.reset,
 		Filled:   e.variables.filled,
+
+		additions: e.additions,
 	}, nil
 }
 
@@ -166,7 +174,7 @@ func (e *engine) read(input Input) error {
 		capabilities: capabilities, canUseFC: capabilities.Get("isCanUseFC") != false, runtimePrompt: get("runtimePrompt") != "none",
 		systemRole: get("systemRole"), connectorNote: get("connectorOwnershipNote"), inputTemplate: get("inputTemplate"),
 		modelDisplayName: get("modelDisplayName"), modelKnowledgeCutoff: get("modelKnowledgeCutoff"),
-		inlineVisuals: get("inlineVisuals"), mcpApps: get("enableMcpAppContext"), forceFinish: get("forceFinish"),
+		inlineVisuals: get("inlineVisuals"), forceFinish: get("forceFinish"),
 		enableHistoryCount: get("enableHistoryCount"), historyCount: get("historyCount"), staleTrim: get("enableStaleToolResultTrim"),
 		evalContext: world, botPlatform: obj(get("botPlatformContext")), group: obj(get("agentGroup")), discord: obj(get("discordContext")),
 		planTodo: obj(get("planTodo")), knowledge: obj(get("knowledge")), initialContext: obj(get("initialContext")),

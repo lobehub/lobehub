@@ -1,6 +1,8 @@
 'use client';
 
-import { Button, Center, createStaticStyles, cssVar, cx, Empty, Flexbox } from '@lobehub/ui';
+import { Button, Center, Empty, Flexbox } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { PackageOpenIcon, TriangleAlertIcon } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +16,7 @@ import {
 } from '@/features/CanvasStorage/useCanvasStorage';
 import NavHeader from '@/features/NavHeader';
 import { useFetchAgentList } from '@/hooks/useFetchAgentList';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import type { WorkGalleryKey } from './const';
@@ -25,89 +27,84 @@ import { useOpenWork } from './useOpenWork';
 import WorkPreviewCard from './WorkPreviewCard';
 import WorksTypeTabs from './WorksTypeTabs';
 
-const styles = createStaticStyles(({ css }) => ({
-  agentFilter: css`
-    flex: none;
-
-    padding-inline: 10px;
-    border: 1px solid transparent;
-    border-radius: 999px;
-
-    color: ${cssVar.colorTextSecondary};
-  `,
+const styles = stylex.create({
+  agentFilter: {
+    flex: 'none',
+    paddingInline: 10,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'transparent',
+    borderRadius: 999,
+    color: cssVar.colorTextSecondary,
+  },
   // The avatar already carries visual weight on the leading side.
-  agentFilterWithAvatar: css`
-    padding-inline-start: 5px;
-  `,
-  agentFilterActive: css`
-    border-color: ${cssVar.colorBorder};
-    color: ${cssVar.colorText};
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  container: css`
-    height: 100%;
-  `,
-  emptyState: css`
-    height: 100%;
-    min-height: 320px;
-  `,
-  filterBar: css`
-    scrollbar-width: none;
-
-    overflow: auto hidden;
-    flex: none;
-
-    padding-block: ${densityVars.contentGap} 10px;
-    padding-inline: ${densityVars.pagePaddingInline};
-
-    &::-webkit-scrollbar {
-      display: none;
-    }
-  `,
-  loadMoreError: css`
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
-    justify-content: center;
-
-    padding-block: ${densityVars.cardPadding};
-
-    font-size: 13px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  retry: css`
-    cursor: pointer;
-
-    padding-block: 4px;
-    padding-inline: ${densityVars.contentGap};
-    border: 1px solid ${cssVar.colorBorder};
-    border-radius: 6px;
-
-    font-size: 13px;
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorBgContainer};
-
-    &:hover {
-      border-color: ${cssVar.colorTextTertiary};
-      color: ${cssVar.colorText};
-    }
-  `,
-  typeBar: css`
-    flex: none;
-    padding-block: ${densityVars.contentGap} 0;
-    padding-inline: ${densityVars.pagePaddingInline};
-  `,
-  scroll: css`
-    overflow: hidden auto;
-    flex: 1;
-
-    min-height: 0;
-    padding-block: 8px ${densityVars.pagePaddingBlockEnd};
-    padding-inline: ${densityVars.pagePaddingInline};
-  `,
-}));
+  agentFilterWithAvatar: {
+    paddingInlineStart: 5,
+  },
+  agentFilterActive: {
+    borderColor: cssVar.colorBorder,
+    color: cssVar.colorText,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  container: {
+    height: '100%',
+  },
+  emptyState: {
+    height: '100%',
+    minHeight: 320,
+  },
+  filterBar: {
+    'scrollbarWidth': 'none',
+    'overflowX': 'auto',
+    'overflowY': 'hidden',
+    'flex': 'none',
+    'paddingBlockStart': densityTokens['--lobe-density-content-gap'],
+    'paddingBlockEnd': 10,
+    'paddingInline': densityTokens['--lobe-density-page-padding-inline'],
+    '::-webkit-scrollbar': {
+      display: 'none',
+    },
+  },
+  loadMoreError: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingBlock: densityTokens['--lobe-density-card-padding'],
+    fontSize: 13,
+    color: cssVar.colorTextTertiary,
+  },
+  retry: {
+    cursor: 'pointer',
+    paddingBlock: 4,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: { 'default': cssVar.colorBorder, ':hover': cssVar.colorTextTertiary },
+    borderRadius: 6,
+    fontSize: 13,
+    color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  typeBar: {
+    flex: 'none',
+    paddingBlockStart: densityTokens['--lobe-density-content-gap'],
+    paddingBlockEnd: 0,
+    paddingInline: densityTokens['--lobe-density-page-padding-inline'],
+  },
+  scroll: {
+    overflowX: 'hidden',
+    overflowY: 'auto',
+    flex: '1',
+    minHeight: 0,
+    paddingBlockStart: 8,
+    paddingBlockEnd: densityTokens['--lobe-density-page-padding-block-end'],
+    paddingInline: densityTokens['--lobe-density-page-padding-inline'],
+  },
+});
 
 interface AgentFilterProps {
   active: boolean;
@@ -123,11 +120,13 @@ const AgentFilter = memo<AgentFilterProps>(({ active, agentId, onSelect }) => {
     <Button
       size={'small'}
       variant={'ghost'}
-      className={cx(
-        styles.agentFilter,
-        styles.agentFilterWithAvatar,
-        active && styles.agentFilterActive,
-      )}
+      className={
+        stylex.props(
+          styles.agentFilter,
+          styles.agentFilterWithAvatar,
+          active && styles.agentFilterActive,
+        ).className
+      }
       icon={
         <AgentAvatar
           agentId={agentId}
@@ -191,13 +190,13 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
   const renderBody = () => {
     if (error && items.length === 0)
       return (
-        <Center className={styles.emptyState} gap={12}>
+        <Center className={stylex.props(styles.emptyState).className} gap={12}>
           <Empty
             description={t('work.loadError')}
             icon={TriangleAlertIcon}
             title={t('work.loadErrorTitle')}
           />
-          <button className={styles.retry} type={'button'} onClick={() => reload()}>
+          <button type={'button'} onClick={() => reload()} {...stylex.props(styles.retry)}>
             {t('work.retry')}
           </button>
         </Center>
@@ -205,7 +204,7 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
 
     if (items.length === 0)
       return (
-        <Center className={styles.emptyState}>
+        <Center className={stylex.props(styles.emptyState).className}>
           <Empty
             description={t('work.empty.desc')}
             icon={PackageOpenIcon}
@@ -216,7 +215,7 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
 
     if (filteredItems.length === 0)
       return (
-        <Center className={styles.emptyState}>
+        <Center className={stylex.props(styles.emptyState).className}>
           <Empty description={t('work.agentEmpty.desc')} title={t('work.agentEmpty.title')} />
         </Center>
       );
@@ -236,9 +235,9 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
         </WorkGalleryGrid>
         <div aria-hidden ref={sentinelRef} style={{ height: 1 }} />
         {!isLoadingMore && error ? (
-          <div className={styles.loadMoreError}>
+          <div {...stylex.props(styles.loadMoreError)}>
             <span>{t('work.loadMoreError')}</span>
-            <button className={styles.retry} type={'button'} onClick={() => reload()}>
+            <button type={'button'} onClick={() => reload()} {...stylex.props(styles.retry)}>
               {t('work.retry')}
             </button>
           </div>
@@ -257,7 +256,7 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
 
   const typeBar =
     mobile || galleryKey === 'canvas' ? (
-      <Flexbox className={styles.typeBar} gap={12}>
+      <Flexbox className={stylex.props(styles.typeBar).className} gap={12}>
         {mobile ? typeTabs : null}
         {galleryKey === 'canvas' && <CanvasStorageSummary summary={canvasSummary} />}
       </Flexbox>
@@ -273,11 +272,19 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
       <>
         {typeBar}
         {agentIds.length > 0 && (
-          <Flexbox horizontal align={'center'} className={styles.filterBar} gap={4}>
+          <Flexbox
+            horizontal
+            align={'center'}
+            className={stylex.props(styles.filterBar).className}
+            gap={4}
+          >
             <Button
-              className={cx(styles.agentFilter, !activeAgentId && styles.agentFilterActive)}
               size={'small'}
               variant={'ghost'}
+              className={
+                stylex.props(styles.agentFilter, !activeAgentId && styles.agentFilterActive)
+                  .className
+              }
               onClick={() => setActiveAgentId(null)}
             >
               {t('work.agentFilter.all')}
@@ -292,12 +299,12 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
             ))}
           </Flexbox>
         )}
-        <Flexbox className={styles.scroll}>{renderBody()}</Flexbox>
+        <Flexbox className={stylex.props(styles.scroll).className}>{renderBody()}</Flexbox>
       </>
     );
 
   return (
-    <Flexbox className={styles.container}>
+    <Flexbox className={stylex.props(styles.container).className}>
       <NavHeader
         left={mobile ? undefined : typeTabs}
         styles={mobile ? undefined : { left: { paddingInlineStart: 16 } }}

@@ -2,6 +2,7 @@ import { type HomeStore } from '@/store/home/store';
 
 import {
   INBOX_NAVIGATION_COUNTS_KEY,
+  INBOX_UNREAD_COUNT_KEY,
   type InboxNotificationParams,
   inboxNotificationsKey,
   PENDING_TRANSFER_REQUESTS_KEY,
@@ -25,6 +26,9 @@ const isNotificationFeedConfirmed = (params: InboxNotificationParams) => (s: Hom
 /** Sidebar counts; `undefined` until hydrated or fetched. */
 const navigationCounts = (s: HomeStore) => s.inboxNavigationCountsMap[INBOX_NAVIGATION_COUNTS_KEY];
 
+/** The bell badge count; `0` until the first read answers. */
+const inboxUnreadCount = (s: HomeStore) => s.inboxUnreadCountMap[INBOX_UNREAD_COUNT_KEY] ?? 0;
+
 const isNavigationCountsConfirmed = (s: HomeStore) =>
   isServerConfirmed(s.inboxNavigationCountsReplica.entries[INBOX_NAVIGATION_COUNTS_KEY]);
 
@@ -43,6 +47,7 @@ const isTransferManifestConfirmed = (requestId: string) => (s: HomeStore) =>
   isServerConfirmed(s.transferManifestReplica.entries[requestId]);
 
 export const homeNotificationSelectors = {
+  inboxUnreadCount,
   isNavigationCountsConfirmed,
   isNotificationFeedConfirmed,
   isPendingTransferRequestsConfirmed,

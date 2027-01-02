@@ -10,6 +10,7 @@ import {
   Icon,
   stopPropagation,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { Loader2, MoreVerticalIcon, Plus, Unplug } from 'lucide-react';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -105,7 +106,7 @@ const Item = memo<ItemProps>(({ agentId, appSlug, description, icon, identifier,
     <Block
       horizontal
       align={'center'}
-      className={styles.container}
+      className={stylex.props(styles.container).className}
       gap={12}
       paddingBlock={12}
       paddingInline={12}
@@ -113,8 +114,10 @@ const Item = memo<ItemProps>(({ agentId, appSlug, description, icon, identifier,
     >
       {renderIcon()}
       <Flexbox flex={1} gap={4} style={{ minWidth: 0, overflow: 'hidden' }}>
-        <span className={styles.title}>{label}</span>
-        {localizedDescription && <span className={styles.description}>{localizedDescription}</span>}
+        <span {...stylex.props(styles.title)}>{label}</span>
+        {localizedDescription && (
+          <span {...stylex.props(styles.description)}>{localizedDescription}</span>
+        )}
       </Flexbox>
       <div onClick={stopPropagation}>{renderAction()}</div>
     </Block>

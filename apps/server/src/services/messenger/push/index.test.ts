@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
 
-import { getMessengerPushWindow, MESSENGER_PUSH_PLATFORMS, sendMessengerPush } from './index';
+import { getMessengerPushWindow, sendMessengerPush } from './index';
 
 const mocks = vi.hoisted(() => ({
   findByPlatform: vi.fn(),
@@ -70,10 +70,6 @@ afterEach(() => {
 });
 
 describe('messenger proactive push', () => {
-  it('exposes every currently supported System Bot platform', () => {
-    expect(MESSENGER_PUSH_PLATFORMS).toEqual(['telegram', 'slack', 'discord', 'wechat', 'linq']);
-  });
-
   it.each([
     ['telegram', 'telegram:singleton'],
     ['discord', 'discord:singleton'],

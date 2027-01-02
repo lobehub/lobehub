@@ -21,8 +21,6 @@ type prompt struct {
 	activations object
 	offer       *agentruntime.ToolOffer
 	accounting  object
-	// sources are what the added context was made from.
-	sources []string
 	// replays is set when the model reads its earlier reasoning again.
 	replays bool
 }
@@ -44,6 +42,12 @@ func (t *turn) ask(ctx context.Context) error {
 	if t.leaving() {
 		return t.handOver(ctx)
 	}
+	if !t.admitted {
+		if err := t.mayGoOn(ctx); err != nil {
+			return err
+		}
+	}
+	t.admitted = false
 	if err := t.switchModel(ctx); err != nil {
 		return err
 	}
@@ -170,6 +174,7 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 	}
 	t.withSandbox(input, offer)
 	reminded := t.withReminder(input, offer, messages)
+	reminded = t.withRepeatGuardReminder(input, messages, summary) || reminded
 	withoutHidden(input)
 	env := contextengine.Env{
 		Now: t.Now(), LiteralMark: t.Mark, ToolNameMaxLength: t.Names.MaxLength,
@@ -196,9 +201,18 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 			return t.assemble(ctx, messages, summary, true)
 		}
 	}
+	if built.Reset != nil && !summary && t.trial == nil && t.Steps == 1 && plan.start.GetContext().GetFresh() {
+		// The host logs it when it builds the first request.
+		t.logReset(built.Reset, replay.denied)
+	}
 	accounting := agentruntime.RequestTokens(built.Messages, offer.Tools)
 	if t.trial != nil {
 		t.trial.accounting, t.trial.output = accounting, t.payload(built.Messages, offer, params).Get("max_tokens")
+		by := obj(accounting.Get("bySource"))
+		system, others := built.Parts()
+		t.trial.system = agentruntime.SourceParts(sources(system), tokenField(accounting, "system"), "other")
+		t.trial.history = agentruntime.SourceParts(sources(others), tokenField(by, "content"), "conversation")
+		t.trial.tools = agentruntime.ToolParts(offer.Tools)
 	}
 	if !summary && !t.Summarized && plan.start.GetCompression().GetEnabled() {
 		// The answer that waits must not count as the last reply.
@@ -206,8 +220,7 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 		summaryCard, _ := parseObject(summary.GetCardJson(), "model card")
 		if compress := agentruntime.ChooseCompression(agentruntime.CompressionInput{
 			Accounting: accounting, Messages: t.withFirstAnswer(messages), Previews: previews, Window: window, Model: model, PendingID: t.Answer,
-			Summarizer: agentruntime.Model{Provider: summary.GetProvider(), ID: summary.GetModel()},
-			ModelRate:  agentruntime.InputRate(card.Get("pricing")), SummarizerRate: agentruntime.InputRate(summaryCard.Get("pricing")),
+			Summarizer: t.summarizer(), ModelRate: agentruntime.InputRate(card.Get("pricing")), SummarizerRate: agentruntime.InputRate(summaryCard.Get("pricing")),
 			Now: float64(t.millis()),
 		}); compress != nil {
 			if t.trial != nil {
@@ -247,9 +260,6 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 		return nil, nil, buildFailed(ctx, err)
 	}
 	p := &prompt{payload: t.payload(built.Messages, offer, params), activations: activations, offer: offer, accounting: accounting, replays: replays}
-	for _, id := range list(built.Snapshot.Get("sourceIds")) {
-		p.sources = append(p.sources, str(id))
-	}
 	if !summary {
 		t.assembled(input, built, p.payload)
 	}
@@ -333,9 +343,6 @@ func (t *turn) request(ctx context.Context, p *prompt) (_ *modelReply, err error
 	asked := t.inquire()
 	defer func() { asked.over(err) }()
 	for away := firstAway; ; {
-		if err := t.stillReadable(ctx, p.sources); err != nil {
-			return nil, err
-		}
 		started := t.Now()
 		t.Call = t.name(t.plan.route, llmCall{ID: t.NewID(), Started: started.UnixMilli(), Epoch: t.claim.Epoch, Model: t.model()}, t.Failed+1)
 		if err := t.commit(ctx); err != nil {
@@ -344,7 +351,7 @@ func (t *turn) request(ctx context.Context, p *prompt) (_ *modelReply, err error
 		}
 		t.show("stream_start", js.Obj("assistantMessage", t.seed(), "model", t.model().ID, "provider", t.model().Provider))
 		completion, err := t.call(ctx, p, t.timed(&Request{
-			Turn: t.id, LLMCall: t.Call.ID, Step: t.Steps, Start: t.plan.start, Route: t.plan.route, Payload: p.payload, Activations: p.activations,
+			Turn: t.id, LLMCall: t.Call.ID, Step: t.Steps, Start: t.plan.start, Route: t.plan.route, Model: t.model().ID, Payload: p.payload, Activations: p.activations,
 			Attempt: t.Failed + 1, MaxAttempts: agentruntime.MaxModelAttempts(t.model().Provider), StartedAt: started,
 			Closing: t.Forced != "",
 		}))
@@ -420,15 +427,6 @@ func (t *turn) seed() object {
 	return seed.Set("topicId", scope.GetTopicId())
 }
 
-// stillReadable fails when the turn lost access to something in its request.
-func (t *turn) stillReadable(ctx context.Context, sources []string) error {
-	revoked, err := t.revoked(ctx, sources)
-	if err == nil && len(revoked) > 0 {
-		err = &failure{thrown("Error", "Context source access revoked before dispatch")}
-	}
-	return err
-}
-
 // call runs one attempt while signals keep arriving. A request for a summary
 // has no prompt.
 func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelruntime.Completion, error) {
@@ -441,12 +439,13 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelrun
 	done := make(chan result, 1)
 	stream := t.update("stream_chunk", t.Answer, nil)
 	executors := obj(t.plan.tools.Get("executorMap"))
-	check := time.NewTicker(accessTime)
+	check := time.NewTicker(t.Recheck)
 	defer check.Stop()
-	clock, send := t.clock, t.caller(request)
+	clock, send, wait := t.clock, t.caller(request), t.watchWait(request)
 	go func() {
 		var calls modelruntime.ToolCalls
 		completion, err := send(ctx, request, func(event modelruntime.Event) error {
+			wait.wrote(event)
 			clock.first.CompareAndSwap(0, t.millis())
 			if t.Viewer == nil || request.Summary {
 				return nil
@@ -460,6 +459,7 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelrun
 			t.Viewer.Show(t.id, next)
 			return nil
 		})
+		wait.close()
 		done <- result{completion, err}
 	}()
 	for {
@@ -467,6 +467,9 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelrun
 		case r := <-done:
 			if cause := context.Cause(ctx); r.err != nil && cause != nil {
 				r.err = cause
+			}
+			if _, gone := GatewayLeft(r.err); !gone {
+				t.AwaySince = 0
 			}
 			return r.completion, r.err
 		case <-t.signaled:
@@ -478,7 +481,7 @@ func (t *turn) call(ctx context.Context, p *prompt, request *Request) (*modelrun
 				cancel(ErrStopped)
 			}
 		case <-check.C:
-			if reason, err := t.Access.Allowed(ctx, t.plan.start); err == nil && reason != "" {
+			if reason, err := t.Access.Allowed(ctx, t.plan.start); err == nil && reason != nil {
 				cancel(t.denied(reason))
 			}
 		}
@@ -500,7 +503,7 @@ func (t *turn) retry(ctx context.Context, p *prompt, completion *modelruntime.Co
 		}
 		failed = &modelruntime.Failure{Type: refused.Type, Message: refused.Message, Detail: js.Obj("errorType", refused.Type, "message", refused.Message)}
 	}
-	value := failureValue(failed, completion != nil)
+	value := agentruntime.FailureValue(failed, completion != nil)
 	t.Failed++
 	t.asked("failed", completion, err)
 	delay, again := agentruntime.ModelRetryDelay(t.model().Provider, value, t.Failed)
@@ -552,24 +555,6 @@ func (t *turn) pause(ctx context.Context, wait time.Duration) error {
 	}
 }
 
-// failureValue is a failed call as the rules read it: what the runtime threw,
-// or the error of a stream that had begun.
-func failureValue(f *modelruntime.Failure, begun bool) any {
-	if f.Thrown || !begun && f.Type != "" {
-		return f.Detail
-	}
-	fields := f.Detail.Clone()
-	for key, value := range map[string]string{"message": f.Message, "name": f.Name} {
-		if !fields.Has(key) {
-			fields.Set(key, value)
-		}
-	}
-	if f.Cause != nil {
-		fields.Set("cause", f.Cause)
-	}
-	return agentruntime.Exception{Fields: fields}
-}
-
 func thrown(name, message string) agentruntime.Exception {
 	return agentruntime.Exception{Fields: js.Obj("message", message, "name", name)}
 }
@@ -577,6 +562,12 @@ func thrown(name, message string) agentruntime.Exception {
 func buildFailed(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if errors.Is(err, ErrStopped) {
+		return ErrStopped
+	}
+	if known := (*failure)(nil); errors.As(err, &known) {
+		return known
 	}
 	return &failure{thrown("Error", err.Error())}
 }
@@ -783,6 +774,19 @@ func anys(texts []string) []any {
 	out := make([]any, len(texts))
 	for i, text := range texts {
 		out[i] = text
+	}
+	return out
+}
+
+func tokenField(o object, key string) float64 {
+	n, _ := o.Get(key).(float64)
+	return n
+}
+
+func sources(parts []contextengine.Part) []agentruntime.Source {
+	out := make([]agentruntime.Source, len(parts))
+	for i, part := range parts {
+		out[i] = agentruntime.Source{ID: part.Source, Text: part.Text, Items: sources(part.Items)}
 	}
 	return out
 }

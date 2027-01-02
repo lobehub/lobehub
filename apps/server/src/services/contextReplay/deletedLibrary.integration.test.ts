@@ -111,8 +111,8 @@ const step = async (history: UIChatMessage[]) => {
   }).process();
   const { sourceIds } = result.metadata.contextReplaySnapshot!;
   return {
-    revokedBeforeDispatch: await revokedContextSources(ctx, sourceIds),
     text: JSON.stringify(result.messages),
+    unreadable: await revokedContextSources(ctx, sourceIds),
   };
 };
 
@@ -154,7 +154,7 @@ describe('a library whose row is gone', () => {
     expect(next.text).toContain('EARLIER ANSWER');
     expect(next.text).toContain('RESULT');
     expect(next.text).not.toContain('THE LIST');
-    expect(next.revokedBeforeDispatch).toEqual([]);
+    expect(next.unreadable).toEqual([]);
   });
 
   it('still drops the conversation that searched it', async () => {

@@ -46,13 +46,21 @@ export const bootstrapServer = async (
       sweepDeletedDocumentBodies(await getServerDB(), ids),
     );
 
-    // Goal writes in the database package announce the goal here, which tells the clients
-    // showing it (the approval island, the goal page) to re-read.
-    const [{ registerGoalChangeListener }, { createGoalNoticeSender }] = await Promise.all([
+    // Goal and task status writes in the database package announce them here, which tells the
+    // clients showing them (the approval island, the goal page, task favorites) to re-read.
+    const [
+      { registerGoalChangeListener },
+      { createGoalNoticeSender },
+      { registerTaskChangeListener },
+      { createTaskNoticeSender },
+    ] = await Promise.all([
       import('@/database/utils/goalChanges'),
       import('@/server/services/realtime/goalNotices'),
+      import('@/database/utils/taskChanges'),
+      import('@/server/services/realtime/taskNotices'),
     ]);
     registerGoalChangeListener(createGoalNoticeSender({ getDB: getServerDB }));
+    registerTaskChangeListener(createTaskNoticeSender({ getDB: getServerDB }));
   }
 
   reportGoAgentRuntimeConfiguration(env);

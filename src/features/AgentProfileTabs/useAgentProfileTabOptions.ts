@@ -12,11 +12,7 @@ import { useSelfLearningSurface } from '@/features/SelfLearning/SurfaceGate/useS
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
-import {
-  featureFlagsSelectors,
-  serverConfigSelectors,
-  useServerConfigStore,
-} from '@/store/serverConfig';
+import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import {
@@ -42,8 +38,6 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
   const hasActiveWorkspace = useHasActiveWorkspace();
   const { visible: shareVisible } = useAgentShareSupported(agentId);
   const mailSupported = useShowAgentIdentity(agentId);
-  // One flag switches on everything that wakes an agent from outside: its list and its webhooks.
-  const webhookSupported = useServerConfigStore(serverConfigSelectors.enableWebhook);
   const isHeterogeneous = useAgentStore(agentByIdSelectors.isAgentHeterogeneousById(agentId));
   const isHosted = useAgentStore(agentByIdSelectors.isAgentHostedById(agentId));
   const instructionSupported = useAgentStore(
@@ -69,7 +63,6 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
     () =>
       buildAgentProfileTabOptions({
         active,
-        automationsSupported: webhookSupported,
         canConfigure,
         deliveriesSupported,
         graphSupported,
@@ -105,7 +98,6 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
         selfLearningSupported,
         shareSupported: shareVisible === true && canManageShare,
         heterogeneous: isHeterogeneous,
-        webhookSupported,
       }),
     [
       active,
@@ -121,7 +113,6 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
       selfLearningSupported,
       shareVisible,
       t,
-      webhookSupported,
     ],
   );
 

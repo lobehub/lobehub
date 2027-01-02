@@ -600,44 +600,45 @@ describe('buildServerCallLlmContext - knowledge files reach the engine parsed', 
     }
   });
 
-  it('waits for the on-demand parse and hands the parsed content to the engine', async () => {
-    let releaseParse: (value: { content: string }) => void = () => {};
-    parseFileMock.mockReturnValue(
-      new Promise<{ content: string }>((resolve) => {
-        releaseParse = resolve;
-      }),
-    );
-
-    const pending = buildServerCallLlmContext({
-      ctx: createCtx(),
-      llmPayload,
-      model: 'gpt-4',
-      provider: 'openai',
-      state: createState({ world: { agent: agentWithFile } }),
-      tooling,
-    });
-
-    // Execution must have reached the parse before anything is asserted about
-    // the engine; otherwise "not called yet" would also hold for a builder that
-    // never parses at all.
-    await vi.waitFor(() =>
-      expect(parseFileMock).toHaveBeenCalledWith('file-1', undefined, { automatic: true }),
-    );
-    expect(serverMessagesEngineMock).not.toHaveBeenCalled();
-
-    releaseParse({ content: 'Project setup steps' });
-    await pending;
-
-    expect(serverMessagesEngineMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        knowledge: expect.objectContaining({
-          fileContents: [
-            { content: 'Project setup steps', fileId: 'file-1', filename: 'setup.md' },
-          ],
+  it.each([true, false])(
+    'waits for the on-demand parse before returning engine input (assemble=%s)',
+    async (assemble) => {
+      let releaseParse: (value: { content: string }) => void = () => {};
+      parseFileMock.mockReturnValue(
+        new Promise<{ content: string }>((resolve) => {
+          releaseParse = resolve;
         }),
-      }),
-    );
-  });
+      );
+
+      const pending = buildServerCallLlmContext({
+        assemble,
+        ctx: createCtx(),
+        llmPayload,
+        model: 'gpt-4',
+        provider: 'openai',
+        state: createState({ world: { agent: agentWithFile } }),
+        tooling,
+      });
+
+      // The engine must not run while the parse is outstanding.
+      await vi.waitFor(() =>
+        expect(parseFileMock).toHaveBeenCalledWith('file-1', undefined, { automatic: true }),
+      );
+      expect(serverMessagesEngineMock).not.toHaveBeenCalled();
+
+      releaseParse({ content: 'Project setup steps' });
+      const result = await pending;
+      expect(result.contextEngineInput?.knowledge?.fileContents).toEqual([
+        { content: 'Project setup steps', fileId: 'file-1', filename: 'setup.md' },
+      ]);
+      if (assemble) {
+        expect(serverMessagesEngineMock).toHaveBeenCalledWith(result.contextEngineInput);
+      } else {
+        expect(serverMessagesEngineMock).not.toHaveBeenCalled();
+        expect(result.processedMessages).toEqual([]);
+      }
+    },
+  );
 
   it('scopes the parse to the workspace recorded on the operation, not the executor', async () => {
     parseFileMock.mockResolvedValue({ content: 'parsed', metadata: { originalCharCount: 80_000 } });

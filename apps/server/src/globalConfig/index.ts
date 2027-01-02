@@ -10,6 +10,7 @@ import { appEnv, getAppConfig } from '@/envs/app';
 import { authEnv } from '@/envs/auth';
 import { fileEnv } from '@/envs/file';
 import { gatewayEnv } from '@/envs/gateway';
+import { goApiEnv } from '@/envs/goApi';
 import { imageEnv } from '@/envs/image';
 import { knowledgeEnv } from '@/envs/knowledge';
 import { langfuseEnv } from '@/envs/langfuse';
@@ -212,6 +213,7 @@ export const getServerGlobalConfig = async () => {
     enableEmailVerification: authEnv.AUTH_EMAIL_VERIFICATION,
     enableComposio: !!composioEnv.COMPOSIO_API_KEY,
     enableGatewayMode,
+    enableGoApi: !!goApiEnv.GO_API_URL,
     enableLobehubSkill: isTrustedClientEnabled(),
     enableMagicLink: authEnv.AUTH_ENABLE_MAGIC_LINK,
     enableMarketTrustedClient: isTrustedClientEnabled(),

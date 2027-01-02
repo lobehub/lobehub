@@ -87,7 +87,6 @@ export const buildMessagesEngineParams = (snapshot: ContextSnapshot): MessagesEn
     enableAgentMode: run.enableAgentMode,
     enableExpertise: withRuntimePrompt && run.enableExpertise,
     ...(!withRuntimePrompt && { enableModelInfo: false, enableSentAt: false }),
-    enableMcpAppContext: run.enableMcpAppContext,
     expertise: run.expertise,
     forceFinish: run.forceFinish,
     formatHistorySummary: run.formatHistorySummary,

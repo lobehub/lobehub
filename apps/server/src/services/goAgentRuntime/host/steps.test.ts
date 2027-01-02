@@ -15,7 +15,7 @@ import { publishSubAgentProgress } from '@/server/services/agentRuntime/AgentRun
 import { type AgentHookEvent, hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import * as serverHooks from '@/server/services/agentRuntime/hooks/serverHooks';
 import { buildStepPresentation } from '@/server/services/agentRuntime/stepPresentation';
-import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
+import { hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, deployment, fullState, ids, scope, seed } from './host.testHelper';
@@ -142,7 +142,7 @@ const host = () =>
     deployment,
     followUps: { deliverBackgroundResults: vi.fn(), startNext: vi.fn() },
     signal: vi.fn(),
-    store: memoryStore(),
+    stores: hostStores(memoryStore()),
   });
 
 beforeEach(async () => {

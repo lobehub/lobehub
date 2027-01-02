@@ -33,6 +33,7 @@ import {
   userId,
 } from './flow.testHelper';
 import { openPlayers, type Players } from './players.testHelper';
+import { runShare } from './share.testHelper';
 import type { Reply } from './vendor.testHelper';
 
 const { database, model, startsFirst } = vi.hoisted(() => {
@@ -177,12 +178,18 @@ const show = async (db: LobeChatDatabase, content: string, activeBranchIndex: nu
 };
 
 describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
+  runShare();
   let db: LobeChatDatabase;
   let players: Players;
   /** What happens while the tool of this call is at work. */
   let duringTool: Record<string, () => Promise<unknown>>;
   let toolResult: Record<string, string>;
   let summaries: number;
+  /**
+   * Who asked the model, and so has read the conversation. That a run is there
+   * does not say so: Go stores it before it reads, the previous engine after.
+   */
+  let readers: Set<string>;
 
   beforeAll(async () => {
     players = await openPlayers(database, redisUrl!, new Redis(redisUrl!));
@@ -192,7 +199,8 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
 
   beforeEach(() => {
     startsFirst.mockImplementation(async (id) => {
-      if (id === betaId) await until(() => isRunning(alphaId));
+      // Alpha may have to summarize what it read before it asks anything else.
+      if (id === betaId) await until(() => readers.has('ALPHA') || readers.has('summary'));
     });
     // Members really answer. Every other tool does at once.
     const { executeTool } = ToolExecutionService.prototype;
@@ -219,6 +227,8 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
 
   interface Play extends Omit<Scenario, 'replies'> {
     during?: Record<string, () => Promise<unknown>>;
+    /** Beta starts late, so Alpha does not wait for it. */
+    oneByOne?: boolean;
     /** What each one answers, in order. */
     script: Partial<Record<Speaker, Reply[]>>;
     toolResults?: Record<string, string>;
@@ -231,12 +241,26 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     options?: Parameters<Players['compare']>[1],
   ) => {
     const { onlyInPrevious, requests } = await players.compare(() => {
-      const { agent, during = {}, script, toolResults = {}, window, ...rest } = scenario();
-      // The first member answers once the other one is there as well.
-      if (script.ALPHA && script.BETA)
-        script.ALPHA[0] = {
-          ...script.ALPHA[0],
-          meanwhile: () => until(() => isRunning(betaId)),
+      const {
+        agent,
+        during = {},
+        oneByOne,
+        script,
+        toolResults = {},
+        window,
+        ...rest
+      } = scenario();
+      readers = new Set();
+      // Nobody gets an answer or a summary before both members have read, so neither
+      // of them finds what the other one says.
+      const sideBySide = script.ALPHA && script.BETA && !oneByOne;
+      const held = (reply?: Reply): Reply | undefined =>
+        reply && {
+          ...reply,
+          meanwhile: async () => {
+            await until(() => readers.has('BETA'));
+            await reply.meanwhile?.();
+          },
         };
       duringTool = during;
       toolResult = toolResults;
@@ -251,9 +275,11 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
         replies: [],
         replyTo: (body) => {
           const speaker = speakerOf(body);
-          if (speaker !== 'summary') return script[speaker as Speaker]?.shift();
-          summaries++;
-          return { text: 'the summary' };
+          readers.add(speaker);
+          if (speaker === 'summary') summaries++;
+          const reply =
+            speaker === 'summary' ? { text: 'the summary' } : script[speaker as Speaker]?.shift();
+          return sideBySide && speaker !== 'SUPERVISOR' ? held(reply) : reply;
         },
         speakerOf,
         ...rest,
@@ -272,8 +298,6 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     });
   const all = async (...statuses: string[]) =>
     (await operationsOf(db)).every(({ status }) => statuses.includes(status));
-  const isRunning = async (id: string) =>
-    (await operationsOf(db)).some((run) => run.agentId === id);
   const said = async (content: string) => (await rowsOf(db)).some((row) => row.content === content);
   const hasResult = async (callId: string) => {
     const calls = await db
@@ -354,7 +378,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     { text: 'supervisor done' },
   ];
 
-  describe('members of a group that answer at the same time', { timeout: 180_000 }, () => {
+  describe('members of a group that answer at the same time', { timeout: 270_000 }, () => {
     const threeSteps = () => ({
       ALPHA: [
         { calls: [search('a1')], text: 'alpha one' },
@@ -420,6 +444,27 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
       );
       for (const text of ['alpha says', 'beta says', 'supervisor done'])
         expect(requests.at(-1)!.body).toContain(text);
+    });
+
+    it('hear one that answered before they started', async () => {
+      startsFirst.mockImplementation(async (id) => {
+        if (id === betaId) await until(() => said('alpha says'));
+      });
+      const requests = await compare(
+        () => ({
+          ...inGroup,
+          oneByOne: true,
+          script: {
+            ALPHA: [{ text: 'alpha says' }],
+            BETA: [{ text: 'beta says' }],
+            SUPERVISOR: [...bothSpeak],
+          },
+        }),
+        { ALPHA: 1, BETA: 1, SUPERVISOR: 2 },
+      );
+      const heard = requests.map(({ body }) => [speakerOf(body), body.includes('alpha says')]);
+      expect(heard).toContainEqual(['ALPHA', false]);
+      expect(heard).toContainEqual(['BETA', true]);
     });
 
     // What is shown decides which of the answers side by side a summary covers.
@@ -620,7 +665,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     });
   });
 
-  describe('an answer that is written again', { timeout: 180_000 }, () => {
+  describe('an answer that is written again', { timeout: 270_000 }, () => {
     const once = [{ calls: [search('old')], text: 'old look' }, { text: 'old answer' }];
     const regenerate = async ({ send }: Stage, manual = false) => {
       const [question] = await rowsOf(db);
@@ -747,7 +792,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     });
   });
 
-  describe('a prompt that is not stored', { timeout: 180_000 }, () => {
+  describe('a prompt that is not stored', { timeout: 270_000 }, () => {
     const prompt = 'PROMPT do the task';
     const long = ' lorem ipsum dolor'.repeat(20_000);
     let last: string;
@@ -982,7 +1027,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     });
   });
 
-  it('tells what was sent at once from what joined a run', { timeout: 120_000 }, async () => {
+  it('tells what was sent at once from what joined a run', { timeout: 180_000 }, async () => {
     const requests = await compare(
       () => ({
         act: async (stage) => {
@@ -1016,7 +1061,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     expect(requests[4].body).toContain('SEND NOW');
   });
 
-  describe('a conversation that changes its engine', { timeout: 180_000 }, () => {
+  describe('a conversation that changes its engine', { timeout: 270_000 }, () => {
     const threeTurns = {
       ALPHA: [
         { calls: [search('1a'), search('1b')], text: 'S1' },

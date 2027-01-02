@@ -4,6 +4,8 @@ import { buffer } from 'node:stream/consumers';
 import {
   type ArtboardContent,
   artboardPagePath,
+  checkArtboard,
+  formatArtboardCheck,
   formatArtboardResultLine,
   normalizeArtboardFilePath,
 } from '@lobechat/types';
@@ -46,6 +48,28 @@ const printBoard = async <T extends { artboard: BoardLike }>(
   if (json) return outputJson({ id: result.artboard.id, ...(url && { url }), ...result });
   console.log(resultLine(result.artboard));
   if (url) console.log(`url: ${url}`);
+};
+
+/** What `lh artboard check` exits with while the agent still has errors to fix, as `adeck check` does. */
+const CHECK_ISSUES_EXIT_CODE = 3;
+
+/**
+ * A write is saved even while the journey is unfinished: it takes several writes to build. Its
+ * output says what still keeps the board from being finalized, and `check` is the gate.
+ */
+const printWrite = async <T extends { artboard: BoardLike }>(
+  client: TrpcClient,
+  result: T,
+  json?: boolean,
+) => {
+  const report = checkArtboard(result.artboard.content);
+  if (json) return printBoard(client, { ...result, check: report }, true);
+  await printBoard(client, result);
+  if (report.status !== 'issues') return;
+  for (const line of formatArtboardCheck(result.artboard.content, report)) console.log(line);
+  console.log(
+    `Saved. Fix these before you hand the artboard over, then run lh artboard check ${result.artboard.id}.`,
+  );
 };
 
 const parseOps = (value?: string) => {
@@ -115,7 +139,7 @@ export const registerArtboardCommand = (program: Command) => {
           title: options.title,
           topicId: topicId(),
         });
-        return printBoard(client, result, options.json);
+        return printWrite(client, result, options.json);
       },
     );
 
@@ -146,7 +170,7 @@ export const registerArtboardCommand = (program: Command) => {
               ops: parseOps(options.ops),
               revision: options.revision,
             });
-            return printBoard(client, result, options.json);
+            return printWrite(client, result, options.json);
           },
         ),
     [{ nameAndArgs: 'update <id>' }],
@@ -161,6 +185,21 @@ export const registerArtboardCommand = (program: Command) => {
       const result = await client.artboard.read.query({ id });
       await printBoard(client, result, options.json);
       if (!options.json) console.log(JSON.stringify(result.artboard.content, null, 2));
+    });
+
+  artboard
+    .command('check <id>')
+    .description(
+      'Check whether the artboard can be finalized: errors to fix (exit 3), warnings, and what waits for the user',
+    )
+    .option('--json', 'Print structured JSON')
+    .action(async (id: string, options: { json?: boolean }) => {
+      const client = await getTrpcClient();
+      const { artboard: board } = await client.artboard.read.query({ id });
+      const report = checkArtboard(board.content);
+      if (options.json) outputJson({ id: board.id, ...report });
+      else for (const line of formatArtboardCheck(board.content, report)) console.log(line);
+      if (report.status === 'issues') process.exitCode = CHECK_ISSUES_EXIT_CODE;
     });
 
   artboard

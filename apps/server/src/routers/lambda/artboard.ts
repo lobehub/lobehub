@@ -250,6 +250,23 @@ export const artboardRouter = router({
       run('reopenComment', () => ctx.artboardService.reopenComment(input.commentId)),
     ),
 
+  postToChannel: artboardProcedureWrite
+    .input(
+      // The Channel the message lands in enforces its own length limit.
+      idInput.extend({
+        content: z.string().trim().min(1).max(100_000),
+        requestKey: z.string().min(1).max(200),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      run('postToChannel', () =>
+        ctx.artboardService.postToChannel(input.id, {
+          content: input.content,
+          requestKey: input.requestKey,
+        }),
+      ),
+    ),
+
   replyComment: artboardProcedureWrite
     .input(commentInput.extend({ clientId: z.string().min(1), content: commentContent }))
     .mutation(({ ctx, input }) =>

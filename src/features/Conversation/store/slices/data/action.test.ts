@@ -786,12 +786,6 @@ describe('DataSlice', () => {
       expect(message?.content).toBe('Hello');
     });
 
-    it('messagesInit should return initialization state', () => {
-      const store = createTestStore();
-
-      expect(dataSelectors.messagesInit(store.getState())).toBe(false);
-    });
-
     describe('getGroupLatestMessageWithoutTools', () => {
       it('should return undefined for non-existent message', () => {
         const store = createTestStore();

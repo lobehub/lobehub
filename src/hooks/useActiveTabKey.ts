@@ -23,9 +23,17 @@ const TAB_KEY_ALIASES: Record<string, string> = {
 export const getActiveTabKey = (pathname: string): SidebarTabKey => {
   const segments = pathname.split('/').filter(Boolean);
   const [first] = segments;
-  const tabSegment = first && !RESERVED_ROOT_SEGMENTS.has(first) ? segments[1] : first;
+  const isSlugPrefixed = Boolean(first && !RESERVED_ROOT_SEGMENTS.has(first));
+  const tabIndex = isSlugPrefixed ? 1 : 0;
+  const tabSegment = segments[tabIndex];
 
   if (!tabSegment) return SidebarTabKey.Home;
+
+  // Sub-pages mounted under `/apps/:sub` (and `/:workspaceSlug/apps/:sub`) identify
+  // their own sidebar destination rather than collapsing into the `/apps` root.
+  if (tabSegment === 'apps' && segments[tabIndex + 1]) {
+    return `apps/${segments[tabIndex + 1]}` as SidebarTabKey;
+  }
 
   return (TAB_KEY_ALIASES[tabSegment] ?? tabSegment) as SidebarTabKey;
 };

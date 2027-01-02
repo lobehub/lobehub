@@ -1,5 +1,5 @@
 import type { IEditor } from '@lobehub/editor';
-import { $getRoot } from 'lexical';
+import { $getRoot, $isParagraphNode } from 'lexical';
 import { type RefObject, useCallback, useEffect } from 'react';
 
 import { useNextMessageSuggestionAvailable } from '@/hooks/useNextMessageSuggestionAvailable';
@@ -14,13 +14,29 @@ import { shouldIgnoreInputHistoryKeyDown } from './useChatInputHistory';
 interface UseNextMessageGhostOptions {
   editor?: IEditor;
   isComposingRef: RefObject<boolean>;
+  /** The reported state, half a second late: good for feedback, not for what is on screen. */
   isEmpty: boolean;
 }
 
 /**
+ * Nothing in the input at all, the state the editor shows its placeholder in. Read from the editor
+ * itself: the reported state is late, and calls spaces or an empty list item empty too.
+ */
+const isBlank = (editor: IEditor) =>
+  !!editor
+    .getLexicalEditor()
+    ?.getEditorState()
+    .read(() => {
+      const root = $getRoot();
+      const first = root.getFirstChild();
+      return !first || (root.getChildrenSize() === 1 && $isParagraphNode(first) && first.isEmpty());
+    });
+
+/**
  * The predicted next message as grey text in the empty input. Tab fills it in
- * for the user to check and send, Escape closes it, and any input of the user's
- * own removes it for this reply.
+ * for the user to check and send, and Escape closes it. Writing something else
+ * only covers it: the editor hides its placeholder, and shows it again as soon as
+ * the input is empty.
  */
 export const useNextMessageGhost = ({
   editor,
@@ -42,45 +58,28 @@ export const useNextMessageGhost = ({
       s.dbMessagesMap[conversationKey]?.findLast(({ role }) => role === 'user')?.id ===
         suggestion.turnId,
   );
-  const text = enabled && isCurrent && isEmpty ? suggestion?.text : undefined;
+  const text = enabled && isCurrent ? suggestion?.text : undefined;
 
   useEffect(() => {
     if (!conversationKey) return;
-    const { dismiss, markShown } = useNextMessageSuggestionStore.getState();
+    const { dismiss, markShown, markTyped } = useNextMessageSuggestionStore.getState();
     if (!enabled) dismiss(conversationKey, 'off');
+    else if (!isEmpty) markTyped(conversationKey);
     else if (text) markShown(conversationKey);
-    // Also stops a prediction still on its way, which would otherwise land once
-    // the user clears what they wrote.
-    else if (!isEmpty) dismiss(conversationKey, 'typing');
   }, [conversationKey, enabled, isEmpty, suggestion, text]);
-
-  /** Input-method composition writes on screen before the document changes. */
-  const handleCompositionStart = useCallback(() => {
-    if (conversationKey)
-      useNextMessageSuggestionStore.getState().dismiss(conversationKey, 'typing');
-  }, [conversationKey]);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
-      if (!editor || !conversationKey) return false;
+      if (event.key !== 'Tab' && event.key !== 'Escape') return false;
+      if (!editor || !conversationKey || !text || !isBlank(editor)) return false;
+      if (shouldIgnoreInputHistoryKeyDown(event, isComposingRef.current)) return false;
 
       const { accept, dismiss } = useNextMessageSuggestionStore.getState();
-
-      // The editor reports its content with a delay, so one letter typed and
-      // deleted again would bring the suggestion back.
-      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
-        dismiss(conversationKey, 'typing');
-        return false;
-      }
-
-      if (!text || shouldIgnoreInputHistoryKeyDown(event, isComposingRef.current)) return false;
 
       if (event.key === 'Escape') {
         dismiss(conversationKey, 'esc');
         return true;
       }
-
-      if (event.key !== 'Tab') return false;
 
       const accepted = accept(conversationKey);
       if (!accepted) return false;
@@ -99,5 +98,5 @@ export const useNextMessageGhost = ({
     [conversationKey, editor, isComposingRef, text],
   );
 
-  return { handleCompositionStart, handleKeyDown, text };
+  return { handleKeyDown, text };
 };

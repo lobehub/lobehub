@@ -1862,6 +1862,20 @@
       "when": 1798569849459,
       "tag": "0265_agent_creator",
       "breakpoints": true
+    },
+    {
+      "idx": 266,
+      "version": "7",
+      "when": 1798616673844,
+      "tag": "0266_device_auth_decoupling",
+      "breakpoints": true
+    },
+    {
+      "idx": 267,
+      "version": "7",
+      "when": 1798644049707,
+      "tag": "0267_channel_messages_inbound_webhook_op_idx",
+      "breakpoints": true
     }
   ],
   "version": "6"

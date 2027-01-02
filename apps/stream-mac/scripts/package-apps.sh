@@ -25,6 +25,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 
 bash "$ROOT/scripts/build-libdatachannel.sh" >/dev/null
+bash "$ROOT/scripts/build-freerdp.sh" >/dev/null
 swift build --package-path "$ROOT" -c "$CONFIG" ${FLAGS[@]+"${FLAGS[@]}"} --product LobeHubStreamHelper >/dev/null
 swift build --package-path "$ROOT" -c "$CONFIG" ${FLAGS[@]+"${FLAGS[@]}"} --product LobeHubRemote >/dev/null
 BIN="$(swift build --package-path "$ROOT" -c "$CONFIG" ${FLAGS[@]+"${FLAGS[@]}"} --show-bin-path)"
@@ -74,6 +75,9 @@ PLIST
   # Their icon (Resources/AppIcon.icon, compiled by build-icon.sh): Assets.car on macOS 26, the .icns before.
   mkdir -p "$app/Contents/Resources"
   cp "$ROOT/Resources/AppIcon/Assets.car" "$ROOT/Resources/AppIcon/AppIcon.icns" "$app/Contents/Resources/"
+  if [ "$1" = "LobeHub Remote" ]; then
+    cp "$ROOT/vendor/freerdp/LICENSE" "$app/Contents/Resources/FreeRDP-LICENSE"
+  fi
   # The viewer and the helper's permissions window say what LobeHub says, in its languages (ViewerStrings).
   if [ "$1" = "LobeHub Remote" ] || [ "$1" = "LobeHub Stream" ]; then
     mkdir -p "$app/Contents/Resources/locales"

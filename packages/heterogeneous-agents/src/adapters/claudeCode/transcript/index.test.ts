@@ -169,6 +169,31 @@ describe('parseClaudeCodeSession', () => {
       expect(toolMessage.parentClientId).toBe(assistant.clientId);
   });
 
+  it('gives each step its own result when the provider repeats a tool id', () => {
+    const use = (input: string) => ({
+      id: 'Bash:0',
+      input: { input },
+      name: 'Bash',
+      type: 'tool_use',
+    });
+    const parsed = parseClaudeCodeSession(
+      [
+        userRecord('u1', null, 'go'),
+        assistantRecord('a1', 'u1', 'msg_1', use('one')),
+        toolResultRecord('r1', 'a1', 'Bash:0', 'one done'),
+        assistantRecord('a2', 'r1', 'msg_2', use('two')),
+        toolResultRecord('r2', 'a2', 'Bash:0', 'two done'),
+        assistantRecord('a3', 'r2', 'msg_3', { text: 'finished', type: 'text' }),
+      ].join('\n'),
+    )!;
+
+    expect(new Set(parsed.messages.map((m) => m.clientId)).size).toBe(6);
+    expect(parsed.messages.filter((m) => m.role === 'tool').map((m) => m.content)).toEqual([
+      'one done',
+      'two done',
+    ]);
+  });
+
   it('walks the trunk through meta records and picks the last-prompt leaf', () => {
     // attachment record sits between user and assistant in the parent chain
     const transcript = [

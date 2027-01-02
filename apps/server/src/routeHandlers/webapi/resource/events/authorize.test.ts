@@ -10,6 +10,10 @@ vi.mock('@/server/services/document', () => ({
     getDocumentById = getDocumentById;
   },
 }));
+const assertContentsNotInRestrictedKnowledgeBase = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/knowledgeBaseAccess', () => ({
+  assertContentsNotInRestrictedKnowledgeBase,
+}));
 const assertTopicCommentReadAccess = vi.hoisted(() => vi.fn());
 vi.mock('@/server/routers/lambda/_helpers/topicCommentAccess', () => ({
   assertTopicCommentReadAccess,
@@ -18,6 +22,7 @@ vi.mock('@/server/routers/lambda/_helpers/topicCommentAccess', () => ({
 const agentExists = vi.hoisted(() => vi.fn());
 const groupFind = vi.hoisted(() => vi.fn());
 const taskFind = vi.hoisted(() => vi.fn());
+const quotaAccountFind = vi.hoisted(() => vi.fn());
 const scopes = vi.hoisted(() => [] as unknown[][]);
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
@@ -25,6 +30,11 @@ vi.mock('@/database/models/agent', () => ({
       scopes.push(args);
     }
     existsById = agentExists;
+  },
+}));
+vi.mock('@/database/models/agentQuota', () => ({
+  AgentProviderAccountModel: class {
+    findById = quotaAccountFind;
   },
 }));
 vi.mock('@/database/models/chatGroup', () => ({
@@ -64,14 +74,38 @@ describe('canReadResource', () => {
   beforeEach(() => {
     canReadDocument.mockReset();
     getDocumentById.mockReset();
+    assertContentsNotInRestrictedKnowledgeBase.mockReset().mockResolvedValue(undefined);
     assertTopicCommentReadAccess.mockReset();
   });
 
   it('checks a document through the workspace-scoped visibility check, never loading its body', async () => {
     canReadDocument.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    await expect(canReadResource({ id: 'd1', type: 'document' }, input)).resolves.toBe(true);
-    await expect(canReadResource({ id: 'd2', type: 'document' }, input)).resolves.toBe(false);
+    await expect(canReadResource({ id: 'docs_1', type: 'document' }, input)).resolves.toBe(true);
+    expect(assertContentsNotInRestrictedKnowledgeBase).toHaveBeenCalledWith(
+      { serverDB: input.db, userId: 'u1', workspaceId: 'ws1' },
+      ['docs_1'],
+    );
+    await expect(canReadResource({ id: 'docs_2', type: 'document' }, input)).resolves.toBe(false);
+    expect(assertContentsNotInRestrictedKnowledgeBase).toHaveBeenCalledTimes(1);
     expect(getDocumentById).not.toHaveBeenCalled();
+  });
+
+  it('denies a document in a restricted knowledge base and rethrows unexpected KB-guard errors', async () => {
+    canReadDocument.mockResolvedValue(true);
+    assertContentsNotInRestrictedKnowledgeBase.mockRejectedValueOnce(
+      new TRPCError({
+        code: 'FORBIDDEN',
+        message: 'Only knowledge base managers can view this document',
+      }),
+    );
+    await expect(canReadResource({ id: 'docs_restricted', type: 'document' }, input)).resolves.toBe(
+      false,
+    );
+
+    assertContentsNotInRestrictedKnowledgeBase.mockRejectedValueOnce(new Error('db down'));
+    await expect(
+      canReadResource({ id: 'docs_restricted', type: 'document' }, input),
+    ).rejects.toThrow('db down');
   });
 
   it('checks an acceptance by its own read rule, and refuses a missing or malformed one', async () => {
@@ -106,6 +140,15 @@ describe('canReadResource', () => {
     taskFind.mockResolvedValueOnce({ id: 'task_1' }).mockResolvedValueOnce(null);
     await expect(canReadResource({ id: 'task_1', type: 'task' }, input)).resolves.toBe(true);
     await expect(canReadResource({ id: 'task_2', type: 'task' }, input)).resolves.toBe(false);
+  });
+
+  it('checks a quota account through the visibility-aware account model', async () => {
+    quotaAccountFind.mockReset().mockResolvedValueOnce({ id: 'acc_1' }).mockResolvedValueOnce(null);
+
+    await expect(canReadResource({ id: 'acc_1', type: 'quotaAccount' }, input)).resolves.toBe(true);
+    await expect(canReadResource({ id: 'acc_2', type: 'quotaAccount' }, input)).resolves.toBe(
+      false,
+    );
   });
 
   it('treats a hidden topic as unreadable and rethrows anything else', async () => {

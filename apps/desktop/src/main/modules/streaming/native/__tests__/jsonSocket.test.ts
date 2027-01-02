@@ -28,8 +28,7 @@ afterEach(async () => {
   rmSync(dir, { force: true, recursive: true });
 });
 
-const next = <T>(link: JsonLink<T, unknown>) =>
-  new Promise<T>((resolve) => link.onMessage(resolve));
+const next = <T>(link: JsonLink<T, never>) => new Promise<T>((resolve) => link.onMessage(resolve));
 
 const serve = async () => {
   const links: JsonLink<{ n: number }, { n: number }>[] = [];

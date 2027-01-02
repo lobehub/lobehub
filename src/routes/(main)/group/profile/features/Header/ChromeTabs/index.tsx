@@ -1,13 +1,8 @@
 'use client';
 
-import {
-  createStaticStyles,
-  cx,
-  type DropdownItem,
-  DropdownMenu,
-  Flexbox,
-  Tooltip,
-} from '@lobehub/ui';
+import { type DropdownItem, DropdownMenu, Flexbox, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Plus } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { memo, useEffect, useRef } from 'react';
@@ -15,104 +10,65 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-const styles = createStaticStyles(({ css, cssVar: cv }) => ({
-  addButton: css`
-    cursor: pointer;
-
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-
-    width: ${densityVars.iconBox};
-    height: ${densityVars.iconBox};
-    border-radius: ${densityVars.radius};
-
-    color: ${cv.colorTextTertiary};
-
-    background: transparent;
-
-    transition: all 0.2s;
-
-    &:hover {
-      color: ${cv.colorTextSecondary};
-      background: ${cv.colorFillTertiary};
-    }
-  `,
-  addButtonDisabled: css`
-    cursor: not-allowed;
-    color: ${cv.colorTextQuaternary};
-
-    &:hover {
-      color: ${cv.colorTextQuaternary};
-      background: transparent;
-    }
-  `,
-  container: css`
-    display: flex;
-    gap: 2px;
-    align-items: center;
-  `,
-  externalTag: css`
-    flex-shrink: 0;
-
-    padding-block: 1px;
-    padding-inline: 4px;
-    border-radius: 4px;
-
-    font-size: 10px;
-    line-height: 1.2;
-
-    background: ${cv.colorFillSecondary};
-  `,
-  tab: css`
-    cursor: pointer;
-
-    display: flex;
-    flex-shrink: 0;
-    gap: 6px;
-    align-items: center;
-
-    height: ${densityVars.controlHeight};
-    padding-block: 4px;
-    padding-inline: ${densityVars.contentGap};
-    border-radius: ${densityVars.radius};
-
-    font-size: ${densityVars.fontSize};
-
-    color: ${cv.colorTextTertiary};
-
-    background: transparent;
-
-    transition: all 0.2s;
-
-    &:hover {
-      color: ${cv.colorTextSecondary};
-      background: ${cv.colorFillTertiary};
-    }
-  `,
-  tabActive: css`
-    color: ${cv.colorText};
-    background: ${cv.colorFillTertiary};
-
-    &:hover {
-      color: ${cv.colorText};
-      background: ${cv.colorFillTertiary};
-    }
-  `,
-  tabTitle: css`
-    overflow: hidden;
-
-    max-width: 120px;
-
-    font-size: 13px;
-    line-height: 1.3;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-}));
+const styles = stylex.create({
+  addButton: {
+    cursor: 'pointer',
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: densityTokens['--lobe-density-icon-box'],
+    height: densityTokens['--lobe-density-icon-box'],
+    borderRadius: densityTokens['--lobe-density-radius'],
+    color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorTextSecondary },
+    backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
+    backgroundImage: 'none',
+    transition: 'all 0.2s',
+  },
+  addButtonDisabled: {
+    cursor: 'not-allowed',
+    color: cssVar.colorTextQuaternary,
+    backgroundColor: 'transparent',
+  },
+  container: { display: 'flex', gap: '2px', alignItems: 'center' },
+  externalTag: {
+    flexShrink: 0,
+    paddingBlock: '1px',
+    paddingInline: '4px',
+    borderRadius: '4px',
+    fontSize: '10px',
+    lineHeight: 1.2,
+    backgroundColor: cssVar.colorFillSecondary,
+    backgroundImage: 'none',
+  },
+  tab: {
+    cursor: 'pointer',
+    display: 'flex',
+    flexShrink: 0,
+    gap: '6px',
+    alignItems: 'center',
+    height: densityTokens['--lobe-density-control-height'],
+    paddingBlock: '4px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderRadius: densityTokens['--lobe-density-radius'],
+    fontSize: densityTokens['--lobe-density-font-size'],
+    color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorTextSecondary },
+    backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
+    backgroundImage: 'none',
+    transition: 'all 0.2s',
+  },
+  tabActive: { color: cssVar.colorText, backgroundColor: cssVar.colorFillTertiary },
+  tabTitle: {
+    overflow: 'hidden',
+    maxWidth: '120px',
+    fontSize: '13px',
+    lineHeight: 1.3,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
 
 export interface ChromeTabItem {
   avatar?: string;
@@ -159,13 +115,13 @@ const ChromeTabs = memo<ChromeTabsProps>(
     }, [activeId]);
 
     return (
-      <div className={styles.container} ref={containerRef}>
+      <div {...stylex.props(styles.container)} ref={containerRef}>
         {items.map((item) => {
           const isActive = item.id === activeId;
 
           return (
             <div
-              className={cx(styles.tab, isActive && styles.tabActive)}
+              {...stylex.props(styles.tab, isActive && styles.tabActive)}
               data-tab-id={item.id}
               key={item.id}
               onClick={() => onChange(item.id)}
@@ -180,9 +136,9 @@ const ChromeTabs = memo<ChromeTabsProps>(
                     size={18}
                   />
                 )}
-                <span className={styles.tabTitle}>{item.title}</span>
+                <span {...stylex.props(styles.tabTitle)}>{item.title}</span>
                 {item.isExternal && (
-                  <span className={styles.externalTag}>{t('group.profile.external')}</span>
+                  <span {...stylex.props(styles.externalTag)}>{t('group.profile.external')}</span>
                 )}
               </Flexbox>
             </div>
@@ -198,7 +154,7 @@ const ChromeTabs = memo<ChromeTabsProps>(
               trigger={['click']}
             >
               <div
-                className={cx(styles.addButton, addDisabled && styles.addButtonDisabled)}
+                {...stylex.props(styles.addButton, addDisabled && styles.addButtonDisabled)}
                 title={addDisabled ? addDisabledReason : undefined}
               >
                 <Plus size={ICON_SIZE.md} />
@@ -207,7 +163,7 @@ const ChromeTabs = memo<ChromeTabsProps>(
           ) : (
             <Tooltip title={addDisabled ? addDisabledReason : undefined}>
               <div
-                className={cx(styles.addButton, addDisabled && styles.addButtonDisabled)}
+                {...stylex.props(styles.addButton, addDisabled && styles.addButtonDisabled)}
                 onClick={() => {
                   if (addDisabled) return;
                   onAdd?.();

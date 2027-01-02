@@ -56,9 +56,9 @@ export interface AgentInterventionDispatchContext {
   serverDB: LobeChatDatabase;
   /**
    * Present when a share VISITOR resolved an intervention on their own share
-   * run (`shareChat.resolveInterventionBySource`). Rebuilt from the live share row by
-   * the caller — never from the parked run's state — so the continuation is
-   * gated by the share's CURRENT config exactly like a fresh visitor turn.
+   * run. Rebuilt from the live share row by the caller — never from the parked
+   * run's state — so the continuation is gated by the share's CURRENT config
+   * exactly like a fresh visitor turn.
    */
   shareGate?: AgentShareGate;
   /** The resolving actor: the owner/member, or the share visitor. */

@@ -44,6 +44,7 @@ interface AgentLoopObservers {
   delivery?: (summary: Summary) => void;
   heartbeat?: (intervalMs: number) => void;
   io?: (resource: IoResource, ms: number) => void;
+  modelWait?: (summary: Summary) => void;
   run?: (summary: Summary) => void;
   step?: (summary: Summary) => void;
 }
@@ -170,11 +171,14 @@ const ATTRIBUTIONS = new Set(['harness', 'none', 'provider', 'system', 'unknown'
 const TRIGGERS = new Set<string>(Object.values(RequestTrigger));
 const PROVIDERS = new Set<string>(Object.values(ModelProvider));
 
+const WAIT_STAGES = new Set(['first_chunk', 'stream_idle', 'too_slow']);
+
 /** The values each shared label can have besides `other`, for the contract test. */
 export const AGENT_LABEL_VALUES = {
   attribution: ATTRIBUTIONS,
   provider: PROVIDERS,
   reason: RUN_REASONS,
+  stage: WAIT_STAGES,
   status: RUN_STATUSES,
   trigger: TRIGGERS,
 };
@@ -253,6 +257,12 @@ export const installAgentLoopMetrics = (
     name: 'lobehub_agent_llm_retries_total',
     registers,
   });
+  const modelWaits = new Counter({
+    help: 'Times a model kept a run waiting so long that people were told: nothing arrived yet (first_chunk), nothing more came (stream_idle) or hardly any output did (too_slow). The request goes on.',
+    labelNames: ['engine', 'provider', 'stage'] as const,
+    name: 'lobehub_agent_model_waits_total',
+    registers,
+  });
   const deliveries = new Counter({
     help: 'Queue deliveries of the agent step endpoint by outcome: executed, re-queued or 429 on a held step lock, a stale or skipped step, ...',
     labelNames: ['outcome'] as const,
@@ -322,6 +332,12 @@ export const installAgentLoopMetrics = (
     },
     heartbeat: (intervalMs) => heartbeat.observe(intervalMs / 1000),
     io: onIo,
+    modelWait: (summary) =>
+      modelWaits.inc({
+        engine: ENGINE,
+        provider: label(summary.provider, PROVIDERS),
+        stage: label(summary.stage, WAIT_STAGES),
+      }),
     run: (summary) => {
       const status = label(summary.status, RUN_STATUSES);
       runsStopped.inc({

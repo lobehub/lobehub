@@ -25,6 +25,8 @@ var ErrInvalid = errors.New("the token is not valid")
 
 func invalid(reason string) error { return fmt.Errorf("%w: %s", ErrInvalid, reason) }
 
+var algorithms = []jose.SignatureAlgorithm{keys.Algorithm}
+
 // Expect is what a token has to be.
 type Expect struct {
 	// Issuer, Audience and Purpose have to be exactly these. An empty one means
@@ -174,7 +176,7 @@ func (v *Verifier) load(ctx context.Context, now time.Time, done chan struct{}) 
 // Verify returns the claims of a token of the expected kind, or of one of
 // several: a service that moves to stricter tokens accepts both for a while.
 func (v *Verifier) Verify(ctx context.Context, token string, expect ...Expect) (Claims, error) {
-	parsed, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{keys.Algorithm})
+	parsed, err := jose.ParseSignedCompact(token, algorithms)
 	if err != nil {
 		return nil, invalid("it is not a signed token")
 	}

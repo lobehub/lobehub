@@ -143,14 +143,6 @@ describe('Page list item dropdown menu', () => {
     useFavoriteMenuItemMock.mockImplementation(favoriteMenuItemFor);
   });
 
-  it('labels the page transfer action as Move', () => {
-    renderHook(() => useDropdownMenu({ pageId: 'page-1', toggleEditing: vi.fn() }));
-
-    expect(useDocumentTransferMenuItemMock).toHaveBeenCalledWith('page-1', {
-      transferLabel: 'pageEditor.menu.move',
-    });
-  });
-
   it('stops a menu click from reaching the row that opened it', () => {
     // A page row is a link. If the menu click keeps bubbling the row navigates,
     // which unmounts the inline rename field before it can be typed into.

@@ -622,10 +622,6 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   session: rw('chat:read', 'chat:write'),
   sessionGroup: rw('chat:read', 'chat:write'),
   share: rw('chat:read', 'chat:write'),
-  // visitor-side chat endpoints execute under the CREATOR's identity/budget via
-  // share authorization, not the caller's key scope; never reachable with a
-  // restricted key
-  shareChat: 'blocked',
   spend: 'blocked',
   storageOverage: 'blocked',
   subscription: 'blocked',

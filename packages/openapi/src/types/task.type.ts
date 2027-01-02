@@ -757,6 +757,7 @@ export const TaskRunStartedSchema = z
     historyRev: z.number().int().nonnegative().optional(),
     memberOperationId: z.string().optional(),
     message: z.string(),
+    liveSteer: z.boolean().optional(),
     messageId: z.string().optional(),
     operationId: z
       .string()

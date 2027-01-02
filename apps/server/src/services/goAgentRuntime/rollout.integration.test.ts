@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { rolloutDraw, roundDrawName } from '@lobechat/const/harness';
 import { isGoOperation } from '@lobechat/const/operationId';
+import { RunRestService } from '@lobechat/openapi/src/services/run.service';
 import type { ChatTopicMetadata, RunEngineNote } from '@lobechat/types';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -677,6 +678,27 @@ describe('what the Go engine cannot do', () => {
       run({ appContext: { topicId: at30 }, functionTools: [{ name: 'look', parameters: {} }] }),
     ).rejects.toThrow('Tools of the caller cannot run');
     expect(counted.fallbacks).toEqual([]);
+  });
+});
+
+describe('a run of the public API', () => {
+  const createRun = (more: object = {}) =>
+    new RunRestService(db, userId).createRun({ agentId, input: 'Hello', ...more } as never);
+
+  it('takes part like any other, now, later, and in a topic that exists', async () => {
+    share(100, 100);
+    const now = await createRun();
+    expect(await roundOf(now.id!)).toMatchObject({ engine: 'go-v1' });
+    await endRounds();
+    const later = await createRun({ scheduledAt: new Date(Date.now() + 3_600_000).toISOString() });
+    for (const { topicId } of [now, later])
+      expect(await metadataOf(topicId!)).toMatchObject({
+        harness: 'go-v1',
+        harnessUpgrade: { source: 'rollout' },
+      });
+    await seed(at60);
+    const { id } = await createRun({ topicId: at60 });
+    expect(await roundOf(id!)).toMatchObject({ engine: 'go-v1', note: { by: 'draw_hit' } });
   });
 });
 

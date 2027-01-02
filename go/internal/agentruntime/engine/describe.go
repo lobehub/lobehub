@@ -6,6 +6,7 @@ import (
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
 	"github.com/lobehub/lobehub/go/internal/agentruntime/state"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/js"
 )
 
@@ -73,6 +74,8 @@ type trial struct {
 	// output is how much the reply may hold, if that is set.
 	output   any
 	compress bool
+	// system and tools split those sections by where they come from.
+	system, tools, history []agentruntime.Part
 }
 
 // Estimate builds the next request of a conversation and measures it. It
@@ -106,13 +109,15 @@ func (e *Engine) Estimate(ctx context.Context, start *agentruntimev1.StartReques
 	if t.trial.compress {
 		out.Compression = "may_compress"
 	}
-	section := func(id, label string, value any) {
-		out.Sections = append(out.Sections, &agentruntimev1.ContextSection{Id: id, Label: label, Tokens: tokens(value), Estimated: true})
+	section := func(id, label string, value any, parts ...agentruntime.Part) {
+		s := &agentruntimev1.ContextSection{Id: id, Label: label, Tokens: tokens(value), Estimated: true}
+		s.Children = contextParts(parts, tokens)
+		out.Sections = append(out.Sections, s)
 	}
 	by := obj(size.Get("bySource"))
-	section("system", "Instructions", size.Get("system"))
-	section("tools", "Tool definitions", by.Get("toolDefinition"))
-	section("history", "Messages", by.Get("content"))
+	section("system", "Instructions", size.Get("system"), t.trial.system...)
+	section("tools", "Tool definitions", by.Get("toolDefinition"), t.trial.tools...)
+	section("history", "Messages", by.Get("content"), t.trial.history...)
 	section("files", "Attached text", by.Get("fileContext"))
 	section("calls", "Tool requests", by.Get("toolCalls"))
 	section("references", "Tool call references", by.Get("toolCallId"))
@@ -128,4 +133,16 @@ func (e *Engine) Estimate(ctx context.Context, start *agentruntimev1.StartReques
 		out.Unknown = append(out.Unknown, "window")
 	}
 	return out, nil
+}
+
+// contextParts are the parts of a section as the estimate reports them.
+func contextParts(parts []agentruntime.Part, tokens func(any) uint64) []*agentruntimev1.ContextSection {
+	var out []*agentruntimev1.ContextSection
+	for _, part := range parts {
+		if n := tokens(part.Tokens); n > 0 {
+			out = append(out, &agentruntimev1.ContextSection{Id: part.ID, Label: part.ID, Tokens: n, Estimated: true,
+				Children: contextParts(part.Children, tokens)})
+		}
+	}
+	return out
 }

@@ -40,11 +40,11 @@ export const createLogger = (namespace: string) => {
   const debugLogger = debug(namespace);
 
   return {
-    debug: (message, ...args) => {
+    debug: (message: unknown, ...args: unknown[]) => {
       record(namespace, 'debug', message, args);
       debugLogger(message, ...args);
     },
-    error: (message, ...args) => {
+    error: (message: unknown, ...args: unknown[]) => {
       record(namespace, 'error', message, args);
       // A packaged build has no console anyone can read, so its errors must reach
       // the log file. Development keeps `console.error` — the terminal is where a
@@ -57,7 +57,7 @@ export const createLogger = (namespace: string) => {
         rawConsole.error(message, ...args);
       }
     },
-    info: (message, ...args) => {
+    info: (message: unknown, ...args: unknown[]) => {
       record(namespace, 'info', message, args);
       if (isPackagedBuild()) {
         electronLog.info(`[${namespace}]`, message, ...args);
@@ -65,14 +65,14 @@ export const createLogger = (namespace: string) => {
 
       debugLogger(`INFO: ${message}`, ...args);
     },
-    verbose: (message, ...args) => {
+    verbose: (message: unknown, ...args: unknown[]) => {
       record(namespace, 'debug', message, args);
       electronLog.verbose(message, ...args);
       if (getDesktopEnv().DEBUG_VERBOSE) {
         debugLogger(`VERBOSE: ${message}`, ...args);
       }
     },
-    warn: (message, ...args) => {
+    warn: (message: unknown, ...args: unknown[]) => {
       record(namespace, 'warn', message, args);
       if (isPackagedBuild()) {
         electronLog.warn(`[${namespace}]`, message, ...args);

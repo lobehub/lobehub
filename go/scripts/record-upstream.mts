@@ -111,7 +111,7 @@ const { ERROR_CODE_SPECS } = await load('packages/model-runtime/src/errors/specs
 const texts = [
   'no', 'Your API key is wrong', 'BILLING hard limit', 'at capacity', '403 Forbidden', 'rate limit reached', 'Request timed out.', 'connection timeout',
   'the engine is overloaded', 'Permission Denied', 'quota used up', 'model not found', 'temporarily unavailable', 'too many requests', 'unauthorized',
-  'unable to process input image', 'Failed to decode image data', 'prompt is too long: 9 tokens', 'maximum context length is 8', 'invalid schema for response_format',
+  'unable to process input image', 'Failed to decode image data', 'image_decode_failed', 'Unsupported image format or invalid image data.', 'Invalid image or video input', 'The image format could not be determined', 'prompt is too long: 9 tokens', 'maximum context length is 8', 'invalid schema for response_format',
   'Invalid input', 'invalid request', 'messages with role tool', 'missing required parameter: x', 'tool_choice', 'unsupported parameter', 'request too large for model',
   'does not support parameter', 'assistant message prefill', 'conversation must end with a user message', 'expected a string', 'input is too long',
   'input tokens exceed 5', 'invalid type for x', 'maximum allowed number of input tokens', 'maximum input length', 'request body too large', 'schema validation error',

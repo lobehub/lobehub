@@ -204,8 +204,8 @@ const AgentTool = memo<AgentToolProps>(
       isEqual,
     );
     const implicitSkills = useMemo(
-      () => listedImplicitSkillIds(installedBuiltinSkills, createdAt, config?.chatConfig),
-      [createdAt, config?.chatConfig, installedBuiltinSkills],
+      () => listedImplicitSkillIds(installedBuiltinSkills, config?.chatConfig),
+      [config?.chatConfig, installedBuiltinSkills],
     );
     const privateSkillIds = useMemo(
       () =>

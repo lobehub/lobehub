@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package lobehub.api.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// DeviceKeyService keeps the public keys of the devices that were added
+// for advanced security. Keys belong to the signed-in user, in every
+// workspace.
+//
+// Binary values are base64url without padding, as the apps store and show them.
+//
+// It has no counterpart in tRPC, and uses nothing of the other services here, so
+// that it can move to a service of its own.
+service DeviceKeyService {
+  // Returns what a device has to sign to register its key. It is valid once, for
+  // this user, only for a few minutes, and only until the user asks for another.
+  rpc CreateDeviceKeyChallenge(CreateDeviceKeyChallengeRequest) returns (CreateDeviceKeyChallengeResponse);
+  // Adds the key, or updates what the device says about it. Fails with
+  // invalid_argument when the signature is not of this key, and with
+  // failed_precondition when the challenge cannot be used any more.
+  rpc RegisterDeviceKey(RegisterDeviceKeyRequest) returns (RegisterDeviceKeyResponse);
+  // Returns all keys of the user, the oldest first.
+  rpc ListDeviceKeys(ListDeviceKeysRequest) returns (ListDeviceKeysResponse);
+  // Removes a key. Succeeds too when there is none, so it can be repeated.
+  rpc RemoveDeviceKey(RemoveDeviceKeyRequest) returns (RemoveDeviceKeyResponse);
+}
+
+message CreateDeviceKeyChallengeRequest {}
+
+message CreateDeviceKeyChallengeResponse {
+  string challenge = 1;
+}
+
+message RegisterDeviceKeyRequest {
+  string challenge = 1;
+  // An uncompressed point on P-256.
+  string public_key = 2;
+  // r and s of ECDSA, 32 bytes each, over the digest that
+  // packages/device-key/src/protocol.ts describes: the purpose is
+  // "register", the payload the bytes of the challenge.
+  string signature = 3;
+  // What follows is what the device says. Nobody can check it.
+  string name = 4;
+  // Such as darwin, win32 or linux.
+  string platform = 5;
+  // hardware, system or file.
+  string level = 6;
+  // Why the level is not hardware. Empty when it is.
+  string degraded_reason = 7;
+}
+
+message RegisterDeviceKeyResponse {
+  DeviceKey key = 1;
+}
+
+message ListDeviceKeysRequest {}
+
+message ListDeviceKeysResponse {
+  repeated DeviceKey keys = 1;
+}
+
+message RemoveDeviceKeyRequest {
+  string public_key = 1;
+}
+
+message RemoveDeviceKeyResponse {}
+
+message DeviceKey {
+  string public_key = 1;
+  string name = 2;
+  string platform = 3;
+  string level = 4;
+  string degraded_reason = 5;
+  google.protobuf.Timestamp registered_at = 6;
+}

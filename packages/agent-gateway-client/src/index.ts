@@ -89,6 +89,7 @@ export type {
   LlmRelayMethod,
   MessagePatchData,
   MessagePatchUpsert,
+  ModelWaitData,
   SessionStatus,
   StepCompleteData,
   StreamChunkData,

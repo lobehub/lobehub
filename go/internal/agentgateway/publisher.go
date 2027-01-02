@@ -42,6 +42,9 @@ type frame struct {
 	Init    *Init           `json:"init,omitempty"`
 	EventID string          `json:"eventId,omitempty"`
 	Event   json.RawMessage `json:"event,omitempty"`
+	// More says that the next frame is on its way, so that they can go to the
+	// edge together. The edge never sees it, and an older gateway ignores it.
+	More bool `json:"more,omitempty"`
 }
 
 type viewCursors struct {
@@ -126,15 +129,113 @@ func Open(ctx context.Context, baseURL, serviceToken, requestSecret string, tran
 	return p, nil
 }
 
+// MostTogether is how many events the edge takes at once.
+const MostTogether = 64
+
+// Event is one that a worker publishes.
+type Event struct {
+	ID   string
+	Body json.RawMessage
+	// End says that nothing follows, and that TurnStore has the result.
+	End bool
+}
+
+func (e Event) frame() frame {
+	f := frame{Type: "publish", EventID: e.ID, Event: e.Body}
+	if e.End {
+		f.Type = "end"
+	}
+	return f
+}
+
 // Publish acknowledges receipt in the gateway's live replay window. An
 // uncertain reply can be retried with the exact same event ID and payload.
 func (p *Publisher) Publish(ctx context.Context, eventID string, event json.RawMessage) error {
-	return p.exchange(ctx, frame{Type: "publish", EventID: eventID, Event: event})
+	return p.exchange(ctx, Event{ID: eventID, Body: event}.frame())
 }
 
 // End sends the terminal event only after TurnStore committed the result.
 func (p *Publisher) End(ctx context.Context, eventID string, event json.RawMessage) error {
-	return p.exchange(ctx, frame{Type: "end", EventID: eventID, Event: event})
+	return p.exchange(ctx, Event{ID: eventID, Body: event, End: true}.frame())
+}
+
+// Send publishes events one after another without waiting for the answers, so
+// that a gateway can pass them on together. It calls taken for each that the
+// gateway has, in order, and stops without an error when that says no. Patience
+// is how long the gateway may need for one of them: an older gateway takes them
+// one by one, and the last has to wait for all others.
+//
+// After an error the rest may have arrived or not, and can be sent again. When
+// an event is TooLarge, those before it have arrived and the connection can go
+// on. After any other error it cannot.
+func (p *Publisher) Send(ctx context.Context, patience time.Duration, events []Event, taken func() bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var (
+		frames   []frame
+		raws     [][]byte
+		tooLarge error
+	)
+	for n, event := range events {
+		f := event.frame()
+		f.More = n < len(events)-1
+		raw, err := encodeFrame(f)
+		if errors.Is(err, ErrRejected) {
+			tooLarge = err
+			break
+		}
+		if err != nil {
+			return err
+		}
+		frames, raws = append(frames, f), append(raws, raw)
+	}
+	if last := len(frames) - 1; tooLarge != nil && last >= 0 {
+		frames[last].More = false
+		raw, err := encodeFrame(frames[last])
+		if err != nil {
+			return err
+		}
+		raws[last] = raw
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// While it writes, the answers have to be read: an older gateway does not
+	// read on before it has answered.
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		for _, raw := range raws {
+			if p.ws.Write(ctx, websocket.MessageText, raw) != nil {
+				// The connection is gone, and reading says why.
+				return
+			}
+		}
+	}()
+	defer func() { cancel(); <-written }()
+	for _, f := range frames {
+		wait, done := context.WithTimeout(ctx, patience)
+		_, err := p.answer(wait, f)
+		done()
+		if err != nil {
+			return err
+		}
+		if !taken() {
+			return nil
+		}
+	}
+	return tooLarge
+}
+
+func encodeFrame(f frame) ([]byte, error) {
+	// As it is, or a sender could not tell whether an event fits.
+	raw, err := bridge.Encode(f)
+	if err != nil {
+		return nil, fmt.Errorf("gateway send: %w", err)
+	}
+	if len(raw) > maxFrameSize {
+		return nil, &Rejection{f.Type, TooLarge}
+	}
+	return raw, nil
 }
 
 func (p *Publisher) exchange(ctx context.Context, f frame) error {
@@ -142,26 +243,16 @@ func (p *Publisher) exchange(ctx context.Context, f frame) error {
 	defer p.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
-	// As it is, or a sender could not tell whether an event fits.
-	raw, err := bridge.Encode(f)
+	raw, err := encodeFrame(f)
 	if err != nil {
-		return fmt.Errorf("gateway send: %w", err)
-	}
-	if len(raw) > maxFrameSize {
-		return &Rejection{f.Type, TooLarge}
+		return err
 	}
 	if err := p.ws.Write(ctx, websocket.MessageText, raw); err != nil {
 		return fmt.Errorf("gateway send: %w", err)
 	}
-	var reply response
-	if err := wsjson.Read(ctx, p.ws, &reply); err != nil {
-		return fmt.Errorf("gateway receive: %w", err)
-	}
-	if reply.Type == "reject" {
-		return &Rejection{f.Type, reply.Code}
-	}
-	if reply.Type != "ack" || reply.EventID != f.EventID {
-		return errors.New("gateway reply mismatch")
+	reply, err := p.answer(ctx, f)
+	if err != nil {
+		return err
 	}
 	if f.Type == "open" {
 		if !reply.viewCursors.valid(f.Init.Scope) {
@@ -170,6 +261,21 @@ func (p *Publisher) exchange(ctx context.Context, f frame) error {
 		p.open = reply.viewCursors
 	}
 	return nil
+}
+
+// answer reads what the gateway says to a frame. Answers come in the order of
+// the frames.
+func (p *Publisher) answer(ctx context.Context, f frame) (reply response, err error) {
+	if err := wsjson.Read(ctx, p.ws, &reply); err != nil {
+		return reply, fmt.Errorf("gateway receive: %w", err)
+	}
+	if reply.Type == "reject" {
+		return reply, &Rejection{f.Type, reply.Code}
+	}
+	if reply.Type != "ack" || reply.EventID != f.EventID {
+		return reply, errors.New("gateway reply mismatch")
+	}
+	return reply, nil
 }
 
 // Close releases this dedicated socket. Dropping the socket does not end

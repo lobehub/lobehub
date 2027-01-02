@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   enrollWorkspace: vi.fn(),
   findByDeviceId: vi.fn(),
   findWorkspaceDeviceById: vi.fn(),
+  hasFixedAgentBinding: vi.fn(),
   overwriteSharedWorkspaceDevice: vi.fn(),
   register: vi.fn(),
   registerWorkspaceDevice: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('@/database/models/device', async (importOriginal) => ({
     assertNoCrossUserPrivateConflict = mocks.assertNoCrossUserPrivateConflict;
     findByDeviceId = mocks.findByDeviceId;
     findWorkspaceDeviceById = mocks.findWorkspaceDeviceById;
+    hasFixedAgentBinding = mocks.hasFixedAgentBinding;
     overwriteSharedWorkspaceDevice = mocks.overwriteSharedWorkspaceDevice;
     register = mocks.register;
     registerWorkspaceDevice = mocks.registerWorkspaceDevice;
@@ -77,10 +79,12 @@ describe('registering a managed cloud device id', () => {
 
 describe('sharing a device into a workspace', () => {
   const personal = {
+    architecture: 'arm64',
     deviceId: 'laptop',
     friendlyName: null,
     hostname: 'laptop',
     identitySource: 'machine-id',
+    metadata: { app: 'lobehub', appVersion: '2.3.12' },
     platform: 'linux',
     userId: 'user',
     workspaceId: null,
@@ -91,6 +95,7 @@ describe('sharing a device into a workspace', () => {
     vi.clearAllMocks();
     mocks.findByDeviceId.mockResolvedValue(personal);
     mocks.findWorkspaceDeviceById.mockResolvedValue(undefined);
+    mocks.hasFixedAgentBinding.mockResolvedValue(false);
     mocks.enrollWorkspace.mockResolvedValue({ identity, success: true });
     mocks.registerWorkspaceDevice.mockResolvedValue({
       deviceId: identity.deviceId,
@@ -163,12 +168,48 @@ describe('sharing a device into a workspace', () => {
     expect(mocks.enrollWorkspace).not.toHaveBeenCalled();
   });
 
-  it('registers a client identity source', async () => {
+  it('registers a client identity source and carries personal metadata and architecture', async () => {
     await expect(
       workspaceCaller().shareDeviceToWorkspace({ deviceId: 'laptop' }),
     ).resolves.toMatchObject({ deviceId: identity.deviceId, success: true });
     expect(mocks.registerWorkspaceDevice).toHaveBeenCalledWith(
-      expect.objectContaining({ identitySource: 'machine-id' }),
+      expect.objectContaining({
+        architecture: 'arm64',
+        identitySource: 'machine-id',
+        metadata: { app: 'lobehub', appVersion: '2.3.12' },
+      }),
+    );
+  });
+
+  it('passes personal metadata and machine info when overwriting an existing workspace row', async () => {
+    mocks.findWorkspaceDeviceById.mockResolvedValue({
+      deviceId: identity.deviceId,
+      identitySource: 'machine-id',
+      userId: 'user',
+      visibility: 'private',
+    });
+    mocks.overwriteSharedWorkspaceDevice.mockResolvedValue({
+      deviceId: identity.deviceId,
+      friendlyName: null,
+      visibility: 'private',
+    });
+
+    await expect(
+      workspaceCaller().shareDeviceToWorkspace({
+        confirmOverwrite: true,
+        deviceId: 'laptop',
+      }),
+    ).resolves.toMatchObject({ deviceId: identity.deviceId, success: true });
+    expect(mocks.overwriteSharedWorkspaceDevice).toHaveBeenCalledWith(
+      identity.deviceId,
+      expect.objectContaining({
+        architecture: 'arm64',
+        hostname: 'laptop',
+        metadata: { app: 'lobehub', appVersion: '2.3.12' },
+        platform: 'linux',
+        sharedFromDeviceId: 'laptop',
+        visibility: 'private',
+      }),
     );
   });
 });

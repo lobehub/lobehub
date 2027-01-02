@@ -20,7 +20,7 @@ func aViewerSeesABootedSimulatorWithItsBody() async throws {
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, _ in ConsentResult(granted: false, credential: nil) }
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: false, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
@@ -54,6 +54,72 @@ func aViewerSeesABootedSimulatorWithItsBody() async throws {
   }
   // No consent was asked, so none was refused.
   #expect(!controls().contains { if case let .error(e) = $0 { e.code == "consent_denied" } else { false } })
+}
+
+/// Asks about Simulators apart from the desktop, before looking for the one selected: no Simulator
+/// needs to run. `allow`: what the person at this Mac answers; nil asks no one.
+private func selectSimulator(allow: Bool?) async throws -> (asked: [String], controls: [ControlMessage]) {
+  final class Asked: @unchecked Sendable {
+    private let lock = NSLock()
+    private var names: [String] = []
+    func add(_ name: String) { lock.withLock { names.append(name) } }
+    var all: [String] { lock.withLock { names } }
+  }
+  let asked = Asked()
+  let relay = FakeRelay()
+  let viewers = HelperViewers(send: { relay.fromViewer($0) })
+  viewers.bindAddress = "127.0.0.1"
+  let sessions = HelperSessions(send: { relay.fromPublisher($0) }, makeOptions: {
+    DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
+  })
+  sessions.bindAddress = "127.0.0.1"
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: false, credential: nil) }
+  if let allow {
+    sessions.requestSimulatorConsent = { _, viewerName, _, showCode in
+      asked.add(viewerName)
+      // The person here compares the digits: the viewer shows its own.
+      showCode()
+      return allow
+    }
+  }
+  relay.viewers = viewers
+  relay.sessions = sessions
+  defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
+  let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "sim.consent")))
+  let received = Received()
+  app.onFrame = { received.add($0) }
+  app.start()
+  defer { app.close() }
+  func controls() -> [ControlMessage] {
+    received.messages.compactMap { message in
+      guard message.type == "control", let data = message.message?.data else { return nil }
+      return StreamProtocol.parseControl(data)
+    }
+  }
+  app.send(ViewerLinkMessage(type: "open", deviceId: "air").frame())
+  try await eventually(15) { received.messages.contains { $0.type == "control-open" } }
+  app.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true}}"#.utf8))).frame())
+  app.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"select","source":{"kind":"simulator","udid":"00000000-0000-0000-0000-000000000000"}}"#.utf8))).frame())
+  try await eventually(10) { controls().contains { if case .error = $0 { true } else { false } } }
+  return (asked.all, controls())
+}
+
+@Test func asksThePersonHereBeforeShowingASimulatorAndStopsAtNo() async throws {
+  let (asked, controls) = try await selectSimulator(allow: false)
+  #expect(asked == ["Studio"])
+  #expect(controls.contains { if case let .consent(c) = $0 { c.state == .pending } else { false } })
+  #expect(controls.contains { if case let .consent(c) = $0 { c.state == .confirmCode } else { false } })
+  #expect(controls.contains { if case let .consent(c) = $0 { c.state == .denied } else { false } })
+  #expect(controls.contains { if case let .error(e) = $0 { e.code == "consent_denied" } else { false } })
+}
+
+@Test func looksForTheSimulatorOnceThePersonHereAllowsIt() async throws {
+  let (asked, controls) = try await selectSimulator(allow: true)
+  #expect(asked == ["Studio"])
+  #expect(controls.contains { if case let .error(e) = $0 { e.code == "source_unavailable" } else { false } })
 }
 
 /// Both set the process's ADB variable: one at a time.
@@ -122,7 +188,7 @@ func aViewerSeesABootedSimulatorWithItsBody() async throws {
       DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
     })
     sessions.bindAddress = "127.0.0.1"
-    sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+    sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: true, credential: nil) }
     relay.viewers = viewers
     relay.sessions = sessions
     defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }

@@ -63,7 +63,7 @@ export const createSteerRestart = ({
 
   const check = () => {
     if (ended) return;
-    const operation = get().operations[operationId];
+    const operation = get().operations?.[operationId];
     if (operation?.status !== 'running') return stop();
     if (!operation.metadata.steerUnsupported || !getRestartUnsteerableRun()) return;
     if (restarting.has(contextKey)) return;
@@ -122,8 +122,8 @@ export const watchSteerRestart = async (
     subscribe: (listener) =>
       useChatStore.subscribe((state, prev) => {
         if (
-          state.queuedMessages[contextKey] !== prev.queuedMessages[contextKey] ||
-          state.operations[options.operationId] !== prev.operations[options.operationId]
+          state.queuedMessages?.[contextKey] !== prev.queuedMessages?.[contextKey] ||
+          state.operations?.[options.operationId] !== prev.operations?.[options.operationId]
         )
           listener();
       }),

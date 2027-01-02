@@ -11,7 +11,7 @@ import {
   type ToolResult,
 } from '@lobechat/proto/agent-runtime/signal';
 import { eq } from 'drizzle-orm';
-import { vi } from 'vitest';
+import { beforeAll, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
 import {
@@ -24,7 +24,7 @@ import {
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
-import { memoryStore } from '@/server/services/redis/agentRuntimeHost';
+import { hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
 
 import type { ChildLauncher } from './children';
 import type { ToolReplyMetadata } from './reply';
@@ -121,6 +121,13 @@ export async function clean(db: LobeChatDatabase) {
   await db.delete(users).where(eq(users.id, ids.user));
 }
 
+/**
+ * For a file whose cases seed the rows themselves. The first delete of a user in a new database
+ * prepares what it deletes in every other table, which takes seconds on a busy machine. Without
+ * this it counts as the time of the first case.
+ */
+export const cleanOnceBeforeCases = (db: LobeChatDatabase) => beforeAll(() => clean(db), 60_000);
+
 export async function toolRow(db: LobeChatDatabase, id = ids.tool) {
   const [row] = await db
     .select({
@@ -189,7 +196,7 @@ export const services = (
   db,
   deployment,
   signal: vi.fn(async () => create(SignalResponseSchema, { status: SignalStatus.ACCEPTED })),
-  store: memoryStore(),
+  stores: hostStores(memoryStore()),
   ...values,
 });
 

@@ -3,7 +3,9 @@ import type { ViewerInput } from '@lobechat/electron-client-ipc/streaming';
 /** A large image over a slow link is not waited for: the keyboard would seem dead. */
 const MAX_HOLD_MS = 3000;
 
-const isMeta = (code: string) => code === 'MetaLeft' || code === 'MetaRight';
+const META = new Set(['MetaLeft', 'MetaRight']);
+/** A Windows PC pastes with Ctrl+V, and the viewer sends ⌘ there as Ctrl (keyMapping.ts). */
+const CONTROL = new Set(['ControlLeft', 'ControlRight']);
 
 interface PendingInput {
   cancelled?: boolean;
@@ -22,6 +24,8 @@ interface PendingInput {
  */
 export class PasteHold {
   private readonly metaDown = new Set<string>();
+  /** The keys a shortcut is held with on the publisher's system: ⌘ on a Mac, Ctrl on a PC. */
+  private shortcutKeys = META;
   private held?: PendingInput[];
   private pastePending = false;
 
@@ -55,7 +59,7 @@ export class PasteHold {
       ),
     };
     if (paste && !cancelled && (prepare || delivery)) this.pastePending = true;
-    if (input.t === 'key' && isMeta(input.code)) {
+    if (input.t === 'key' && this.shortcutKeys.has(input.code)) {
       if (input.phase === 'down') this.metaDown.add(input.code);
       else this.metaDown.delete(input.code);
     }
@@ -75,6 +79,14 @@ export class PasteHold {
     this.deps.send(pending.input);
   }
 
+  /** The publisher's platform, from its sources (`win32` for a PC; none from a Mac). */
+  setRemotePlatform(platform: string | undefined) {
+    const keys = platform === 'win32' ? CONTROL : META;
+    if (keys === this.shortcutKeys) return;
+    this.shortcutKeys = keys;
+    this.metaDown.clear();
+  }
+
   /** The session ended: what is held goes nowhere. */
   close() {
     this.held = undefined;
@@ -84,7 +96,10 @@ export class PasteHold {
 
   private isShortcut(input: ViewerInput) {
     return (
-      input.t === 'key' && input.phase === 'down' && this.metaDown.size > 0 && !isMeta(input.code)
+      input.t === 'key' &&
+      input.phase === 'down' &&
+      this.metaDown.size > 0 &&
+      !this.shortcutKeys.has(input.code)
     );
   }
 

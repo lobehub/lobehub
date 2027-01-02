@@ -59,7 +59,11 @@ const Title = () => {
 
   return (
     <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-      <Text className={oneLineEllipsis} style={{ fontSize: 16 }} type={'secondary'}>
+      <Text
+        className={stylex.props(oneLineEllipsis).className}
+        style={{ fontSize: 16 }}
+        type={'secondary'}
+      >
         {item?.title}
       </Text>
       {label && (

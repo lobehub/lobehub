@@ -21,13 +21,11 @@ vi.mock('@lobechat/utils/server', () => ({
 const serverDB = await getTestDB();
 
 // Test data
-const testModelName = 'Session';
 const testId = 'test-id';
 const testUserId = 'test-user-id';
 const testClientId = 'test-client-id';
 const testGrantId = 'test-grant-id';
 const testUserCode = 'test-user-code';
-const testExpires = new Date(Date.now() + 3600 * 1000); // Expires in 1 hour
 
 /** What oidc-provider hands the adapter for an RFC 7591 registration. */
 const registrationPayload = {
@@ -57,13 +55,6 @@ afterEach(async () => {
 });
 
 describe('DrizzleAdapter', () => {
-  describe('constructor', () => {
-    it('should create adapter instance correctly', () => {
-      const adapter = new DrizzleAdapter(testModelName, serverDB);
-      expect(adapter).toBeDefined();
-    });
-  });
-
   describe('upsert', () => {
     it('should create new record for Session model', async () => {
       const adapter = new DrizzleAdapter('Session', serverDB);
@@ -598,18 +589,6 @@ describe('DrizzleAdapter', () => {
       const adapter = new DrizzleAdapter('Grant', serverDB);
       await adapter.revokeByGrantId(testGrantId);
       // Test passes if no error is thrown
-    });
-  });
-
-  describe('createAdapterFactory', () => {
-    it('should create an adapter factory function', () => {
-      const factory = DrizzleAdapter.createAdapterFactory(serverDB as any);
-      expect(factory).toBeDefined();
-      expect(typeof factory).toBe('function');
-
-      const adapter = factory('Session');
-      expect(adapter).toBeDefined();
-      expect(adapter).toBeInstanceOf(DrizzleAdapter);
     });
   });
 

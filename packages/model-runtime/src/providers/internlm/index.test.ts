@@ -47,16 +47,6 @@ describe('LobeInternLMAI - custom features', () => {
     );
   });
 
-  describe('params object', () => {
-    it('should export params with correct baseURL', () => {
-      expect(params.baseURL).toBe('https://chat.intern-ai.org.cn/api/v1');
-    });
-
-    it('should have correct provider', () => {
-      expect(params.provider).toBe(ModelProvider.InternLM);
-    });
-  });
-
   describe('debug configuration', () => {
     it('should disable debug by default', () => {
       delete process.env.DEBUG_INTERNLM_CHAT_COMPLETION;

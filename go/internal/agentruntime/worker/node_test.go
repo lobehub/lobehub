@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -67,6 +68,8 @@ type lobehub struct {
 	gate         string
 	provider     http.HandlerFunc
 	model        string
+	// last is what the next worker does before its end.
+	last func()
 
 	mu     sync.Mutex
 	bodies []string
@@ -130,7 +133,7 @@ func newLobehub(t *testing.T) *lobehub {
 	env := map[string]string{"KEY_VAULTS_SECRET": secret}
 	l.config = Config{
 		RedisURL: testredis.URL(t), Deployment: "node-" + strings.ToLower(rand.Text()), DatabaseURL: db.URL, ServiceToken: rand.Text() + rand.Text(), RPCToken: rand.Text() + rand.Text(),
-		GatewayToken: rand.Text() + rand.Text(), RequestSecret: "edge-secret", Version: "2.1.0", Slots: 4,
+		GatewayToken: rand.Text() + rand.Text(), RequestSecret: "edge-secret", Version: "2.1.0",
 		Log: slog.New(slog.NewTextHandler(testLog{t}, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		Env: func(name string) (string, bool) { value, set := env[name]; return value, set },
 	}
@@ -226,7 +229,11 @@ func (l *lobehub) worker() *worker {
 	server := httptest.NewServer(n.Handler())
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &worker{Node: n, url: server.URL, kill: cancel, done: make(chan struct{})}
-	go func() { defer close(w.done); n.Run(ctx) }()
+	last := l.last
+	if last == nil {
+		last = func() {}
+	}
+	go func() { defer close(w.done); n.Run(ctx, last) }()
 	l.t.Cleanup(func() { cancel(); <-w.done; server.Close(); ok(l.t, n.Close()) })
 	w.client = agentruntimev1connect.NewTurnServiceClient(server.Client(), server.URL, connect.WithInterceptors(connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
@@ -254,6 +261,18 @@ func (l *lobehub) request() *agentruntimev1.StartRequest {
 			OptionsJson: fmt.Sprintf(`{"baseURL":%q}`, l.model+"/v1"), Credential: &agentruntimev1.Credential{Sealed: seal(l.t, `{"apiKey":"sk-test"}`)},
 		},
 	}
+}
+
+// received is what reached the fake services so far. Their handlers may still run.
+type received struct {
+	bodies, agents []string
+	calls          []*agentruntimev1.ExecuteToolRequest
+}
+
+func (l *lobehub) received() received {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return received{slices.Clone(l.bodies), slices.Clone(l.agents), slices.Clone(l.calls)}
 }
 
 func (l *lobehub) finished() *agentruntimev1.Finished {
@@ -351,9 +370,13 @@ func TestATurnFromEndToEnd(t *testing.T) {
 		t.Error("writes: " + got)
 	}
 	var second struct{ Messages []struct{ Role string } }
-	ok(t, json.Unmarshal([]byte(l.bodies[1]), &second))
-	if len(l.bodies) != 2 || second.Messages[len(second.Messages)-1].Role != "tool" || l.agents[0] != "lobehub/2.1.0 Bearer sk-test" {
-		t.Fatalf("%q %q", l.bodies, l.agents)
+	got := l.received()
+	if len(got.bodies) != 2 {
+		t.Fatalf("%q", got.bodies)
+	}
+	ok(t, json.Unmarshal([]byte(got.bodies[1]), &second))
+	if second.Messages[len(second.Messages)-1].Role != "tool" || got.agents[0] != "lobehub/2.1.0 Bearer sk-test" {
+		t.Fatalf("%q %q", got.bodies, got.agents)
 	}
 	seen := strings.Join(<-kinds, " ")
 	for _, kind := range []string{"stream_start", "tool_start", "tool_end", "stream_chunk", "agent_runtime_end"} {
@@ -363,13 +386,23 @@ func TestATurnFromEndToEnd(t *testing.T) {
 	}
 }
 
-// A worker's account reaches no more than grants.sql says.
+// A worker's account has the rows of all tables, also of later ones, and nothing else.
 func TestAccount(t *testing.T) {
 	l := newLobehub(t)
+	_, err := l.sql.Exec(t.Context(), `CREATE TABLE later (id serial PRIMARY KEY, name text)`)
+	ok(t, err)
 	for _, statement := range []string{
-		`SELECT key_vaults FROM user_settings`, `SELECT id FROM users`, `SELECT user_id FROM ai_providers`, `SELECT credentials FROM user_connectors`, `DELETE FROM topics`,
-		`DELETE FROM agent_operations`, `INSERT INTO agents (id, slug, user_id) VALUES ('x', 'x', 'u')`, `UPDATE agents SET slug = 'x'`, `CREATE TABLE mine ()`,
-		`SELECT id FROM fts_search_sync_outbox`, `UPDATE fts_search_sync_outbox SET document_id = 'x'`, `DELETE FROM fts_search_sync_outbox`,
+		`INSERT INTO later (name) VALUES ('x')`, `UPDATE later SET name = 'y' WHERE id = 1`, `SELECT name FROM later`, `DELETE FROM later`,
+		`SELECT metadata FROM documents`, `SELECT id FROM user_memories`, `DELETE FROM agent_share_grants`, `SELECT last_value FROM fts_search_sync_revision_seq`,
+	} {
+		if _, err := l.account.Exec(t.Context(), statement); err != nil {
+			t.Errorf("%s: %v", statement, err)
+		}
+	}
+	for _, statement := range []string{
+		`CREATE TABLE mine ()`, `ALTER TABLE later ADD COLUMN more text`, `DROP TABLE later`, `TRUNCATE later`, `CREATE INDEX ON later (name)`,
+		`CREATE TRIGGER t BEFORE UPDATE ON later FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger()`, `CREATE TABLE child (id int REFERENCES later (id))`,
+		`CREATE ROLE somebody`,
 	} {
 		if _, err := l.account.Exec(t.Context(), statement); err == nil || !strings.Contains(err.Error(), "42501") {
 			t.Errorf("%s: %v", statement, err)
@@ -465,15 +498,56 @@ func TestLeavingInTheMiddleOfAReply(t *testing.T) {
 	if f := l.finished(); f.GetStatus() != "done" {
 		t.Fatal(f)
 	}
-	if len(l.bodies) != 2 || len(l.calls) != 1 {
-		t.Fatalf("%d requests, calls %v", len(l.bodies), l.calls)
+	if got := l.received(); len(got.bodies) != 2 || len(got.calls) != 1 {
+		t.Fatalf("%d requests, calls %v", len(got.bodies), got.calls)
 	}
+}
+
+// Calls for turns of other workers still come to one that has no turn left.
+func TestAWorkerThatIsDoneStillAsksTheOthers(t *testing.T) {
+	l := newLobehub(t)
+	answering := make(chan struct{})
+	goOn := sync.OnceFunc(func() { close(answering) })
+	defer goOn()
+	l.provider = func(w http.ResponseWriter, _ *http.Request) {
+		send(w, `"delta":{"content":"Let me add."}`)
+		<-answering
+		send(w, `"delta":{},"finish_reason":"stop"`)
+		finish(w)
+	}
+	idle, left := make(chan struct{}), make(chan struct{})
+	leave := sync.OnceFunc(func() { close(left) })
+	defer leave()
+	l.last = func() { close(idle); <-left }
+	first := l.worker()
+	l.last = nil
+	first.Drain()
+	<-idle
+	second := l.worker()
+	_, err := first.client.Start(t.Context(), l.request())
+	ok(t, err)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		view, err := first.client.GetView(t.Context(), &agentruntimev1.GetViewRequest{TurnId: "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef", Visibility: "owner"})
+		ok(t, err)
+		if strings.Contains(view.String(), "Let me add.") {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the worker cannot say what the turn did", view)
+		}
+	}
+	leave()
+	<-first.done
+	goOn()
+	l.finished()
+	second.Drain()
+	<-second.done
 }
 
 func TestConfig(t *testing.T) {
 	good := Config{
 		HostURL: "http://host", RPCURL: "http://host:3313", GatewayURL: "https://gate",
-		ServiceToken: strings.Repeat("a", 32), GatewayToken: strings.Repeat("b", 32), RPCToken: strings.Repeat("c", 32), Slots: 1,
+		ServiceToken: strings.Repeat("a", 32), GatewayToken: strings.Repeat("b", 32), RPCToken: strings.Repeat("c", 32),
 	}
 	ok(t, good.check())
 	for name, change := range map[string]func(*Config){
@@ -485,7 +559,6 @@ func TestConfig(t *testing.T) {
 		"short token":   func(c *Config) { c.ServiceToken = "a" },
 		"one token":     func(c *Config) { c.GatewayToken = c.ServiceToken },
 		"a WebSocket":   func(c *Config) { c.GatewayURL = "wss://gate" },
-		"no slots":      func(c *Config) { c.Slots = 0 },
 		"release":       func(c *Config) { c.Release = "a|b" },
 	} {
 		c := good

@@ -6,5 +6,6 @@ export const devinDefinition = {
   },
   imageInput: false,
   sessionInitialModel: true,
+  steer: 'runtime',
   type: 'devin',
 } as const satisfies HarnessDefinition;

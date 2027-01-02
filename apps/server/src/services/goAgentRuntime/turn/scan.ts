@@ -6,6 +6,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { goOperation } from '@/database/utils/operationSource';
 import { registerTurnDeletion } from '@/database/utils/turnDeletion';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
+import type { HostStore } from '@/server/services/redis/agentRuntimeHost';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import {
@@ -36,7 +37,8 @@ interface ScanOptions {
   deploymentId: string;
   report: TurnServices['report'];
   restart: (turnId: string) => Promise<void>;
-  store: TurnServices['store'];
+  /** The main one: it has what belongs to no turn. */
+  store: HostStore;
   tellEnd: (end: UntoldEnd) => Promise<void>;
 }
 
@@ -184,7 +186,10 @@ export async function startTurnScan(env: Record<string, string | undefined>) {
   started = true;
   const db = await getServerDB();
   const services = turnServices(db, deployment);
-  const { report, store } = services;
+  const {
+    report,
+    stores: { main: store },
+  } = services;
   const deploymentId = deployment.AGENT_RUNTIME_DEPLOYMENT_ID;
   const purgeDeleted = () => drainDeleted(services);
   const purgeFailed = (error: unknown) =>

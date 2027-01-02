@@ -130,13 +130,6 @@ describe('resolveSendHarness', () => {
     expect(resolveSendHarness(store(bound), context)).toEqual({ boundTopic: bound, go: false });
     expect(resolveSendHarness(store(), { ...context, topicId: null }).go).toBe(false);
   });
-
-  it('does not enable a private rollout for a visitor', async () => {
-    vi.spyOn(gatewayMode, 'getGatewayServerConfig').mockReturnValue(goConfig);
-    expect(
-      resolveSendHarness(store(), { ...context, agentShareId: 'visitor', topicId: null }).go,
-    ).toBe(false);
-  });
 });
 
 describe('findUnlistedGoTopic', () => {

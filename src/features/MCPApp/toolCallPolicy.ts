@@ -175,7 +175,7 @@ const findToolIntervention = (
     // A tool only the model may call is refused before anyone is asked about it
     if (
       tool.permission === 'disabled' ||
-      (!fromEntrypoint && !isSyncedMcpToolVisibleTo(tool, 'app', true))
+      (!fromEntrypoint && !isSyncedMcpToolVisibleTo(tool, 'app'))
     )
       return null;
     // Same mapping as the connector manifest (`buildConnectorManifest`)

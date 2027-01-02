@@ -1,85 +1,80 @@
-import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-export const useStyles = createStaticStyles(({ css, cssVar }) => ({
-  actionIcon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorTextTertiary};
-    opacity: 0;
-    transition: opacity 0.2s ${cssVar.motionEaseOut};
-  `,
-  container: css`
-    overflow-y: auto;
-    width: 260px;
-    max-height: 320px;
-    padding: 4px;
-  `,
-  divider: css`
-    height: 1px;
-    margin-block: 4px;
-    background-color: ${cssVar.colorBorderSecondary};
-  `,
-  empty: css`
-    padding-block: ${densityVars.cardPadding};
-    padding-inline: ${densityVars.contentGap};
+import { pageItemMarker } from './markers.stylex';
 
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-    text-align: center;
-  `,
-  icon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  item: css`
-    cursor: default;
+export const styles = stylex.create({
+  actionIcon: {
+    flexShrink: 0,
+    color: {
+      default: cssVar.colorTextTertiary,
+      [stylex.when.ancestor(':hover', pageItemMarker)]: cssVar.colorText,
+    },
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(':hover', pageItemMarker)]: 1,
+    },
+    transition: `opacity 0.2s ${cssVar.motionEaseOut}`,
+  },
+  container: {
+    overflowY: 'auto',
+    width: '260px',
+    maxHeight: '320px',
+    padding: '4px',
+  },
+  divider: {
+    height: '1px',
+    marginBlock: '4px',
+    backgroundColor: cssVar.colorBorderSecondary,
+  },
+  empty: {
+    paddingBlock: densityTokens['--lobe-density-card-padding'],
+    paddingInline: densityTokens['--lobe-density-content-gap'],
 
-    overflow: hidden;
-    flex-shrink: 0;
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+    textAlign: 'center',
+  },
+  icon: {
+    flexShrink: 0,
+    color: cssVar.colorTextSecondary,
+  },
+  item: {
+    cursor: 'default',
 
-    padding-block: 3px;
-    padding-inline: 8px;
-    border-radius: ${cssVar.borderRadiusSM};
+    overflow: 'hidden',
+    flexShrink: 0,
 
-    transition: background-color 0.15s ${cssVar.motionEaseInOut};
+    paddingBlock: '3px',
+    paddingInline: '8px',
+    borderRadius: cssVar.borderRadiusSM,
 
-    &:hover {
-      background-color: ${cssVar.colorFillSecondary};
-    }
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillSecondary },
 
-    &:hover .actionIcon {
-      color: ${cssVar.colorText};
-      opacity: 1;
-    }
-  `,
-  itemActive: css`
-    background-color: ${cssVar.colorFillTertiary};
+    transition: `background-color 0.15s ${cssVar.motionEaseInOut}`,
+  },
+  itemActive: {
+    backgroundColor: { 'default': cssVar.colorFillTertiary, ':hover': cssVar.colorFillSecondary },
+  },
+  itemTitle: {
+    overflow: 'hidden',
+    flex: '1',
 
-    &:hover {
-      background-color: ${cssVar.colorFillSecondary};
-    }
-  `,
-  itemHovered: css`
-    background-color: ${cssVar.colorFillSecondary};
-  `,
-  itemTitle: css`
-    overflow: hidden;
-    flex: 1;
+    fontSize: '12px',
+    color: cssVar.colorText,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  title: {
+    paddingBlock: '4px',
+    paddingInline: '8px',
 
-    font-size: 12px;
-    color: ${cssVar.colorText};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  title: css`
-    padding-block: 4px;
-    padding-inline: 8px;
-
-    font-size: 11px;
-    font-weight: 500;
-    color: ${cssVar.colorTextTertiary};
-    text-transform: capitalize;
-    letter-spacing: 0.5px;
-  `,
-}));
+    fontSize: '11px',
+    fontWeight: 500,
+    color: cssVar.colorTextTertiary,
+    textTransform: 'capitalize',
+    letterSpacing: '0.5px',
+  },
+});

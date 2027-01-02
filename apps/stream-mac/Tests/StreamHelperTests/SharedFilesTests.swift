@@ -77,3 +77,28 @@ private func toLinks(_ out: [SharedFiles<String>.Out]) -> [String] {
   #expect(toPublisher(closed) == [#"{"id":2,"t":"cancel"}"#, #"{"id":3,"name":"c.txt","size":9,"t":"offer"}"#])
   #expect(toLinks(files.fromPublisher(text(["t": "accept", "id": 3]))) == [#"c {"id":5,"t":"accept"}"#])
 }
+
+@Test func aDragOutGoesBackToTheLinkThatPulledWithItsBytes() {
+  var files = SharedFiles<String>()
+  _ = files.fromLink("a", text(["t": "pull", "id": 1]))
+  // b pulls next: the publisher answers one pull at a time, b's is the one under way.
+  #expect(toPublisher(files.fromLink("b", text(["t": "pull", "id": 1]))) == [#"{"id":2,"t":"pull"}"#])
+  #expect(toLinks(files.fromPublisher(text(["t": "pulled", "id": 1, "items": []]))) == [#"a {"id":1,"items":[],"t":"pulled"}"#])
+  #expect(toLinks(files.fromPublisher(text(["t": "pull-file", "id": 2, "path": "a.txt", "size": 3, "folder": false])))
+    == [#"b {"folder":false,"id":1,"path":"a.txt","size":3,"t":"pull-file"}"#])
+  let chunk = files.fromPublisher((true, Data("abc".utf8)))
+  guard case let .toLink(link, binary, data)? = chunk.first else { Issue.record("no chunk"); return }
+  #expect(link == "b" && binary && data == Data("abc".utf8))
+  #expect(toPublisher(files.fromLink("b", text(["t": "pull-ack", "id": 1, "received": 3]))) == [#"{"id":2,"received":3,"t":"pull-ack"}"#])
+  // An offer of a's waits for no drag out, and a drag out waits for no offer.
+  #expect(toPublisher(files.fromLink("a", text(["t": "offer", "id": 1, "name": "x", "size": 1]))) == [#"{"id":1,"name":"x","size":1,"t":"offer"}"#])
+  #expect(toLinks(files.fromPublisher(text(["t": "pull-done", "id": 2, "copied": true]))) == [#"b {"copied":true,"id":1,"t":"pull-done"}"#])
+  #expect(files.fromPublisher((true, Data("late".utf8))).isEmpty)
+}
+
+@Test func aLinkThatGoesAwayStopsItsDragOut() {
+  var files = SharedFiles<String>()
+  _ = files.fromLink("a", text(["t": "pull", "id": 7]))
+  #expect(toPublisher(files.linkClosed("a")) == [#"{"id":1,"t":"pull-cancel"}"#])
+  #expect(files.fromPublisher((true, Data("x".utf8))).isEmpty)
+}

@@ -97,10 +97,20 @@ const trimTrailing = (value: string, char: string) => {
   return value.slice(0, end);
 };
 
-/** Accepts the host with or without a trailing `/v1`, since users often paste either. */
+/** Accepts the host with or without a trailing `/v1` path segment, never stripping the host itself. */
 export const normalizeFishAudioBaseURL = (baseURL?: string | null) => {
-  const url = trimTrailing(baseURL?.trim() || DEFAULT_FISH_AUDIO_BASE_URL, '/');
-  return url.endsWith('/v1') ? url.slice(0, -3) : url;
+  const raw = trimTrailing(baseURL?.trim() || DEFAULT_FISH_AUDIO_BASE_URL, '/');
+  try {
+    const parsed = new URL(raw);
+    const pathname = trimTrailing(parsed.pathname, '/');
+    if (pathname.endsWith('/v1')) {
+      parsed.pathname = pathname.slice(0, -3) || '/';
+      return trimTrailing(parsed.toString(), '/');
+    }
+    return raw;
+  } catch {
+    return raw;
+  }
 };
 
 /** Shared with the OpenAI-compatible path, where gateways bill Fish models the same way. */

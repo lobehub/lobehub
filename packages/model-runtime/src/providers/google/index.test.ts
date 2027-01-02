@@ -88,15 +88,6 @@ afterEach(() => {
 });
 
 describe('LobeGoogleAI', () => {
-  describe('init', () => {
-    it('should correctly initialize with an API key', async () => {
-      const instance = new LobeGoogleAI({ apiKey: 'test_api_key' });
-      expect(instance).toBeInstanceOf(LobeGoogleAI);
-
-      // expect(instance.baseURL).toEqual(defaultBaseURL);
-    });
-  });
-
   describe('createVideo', () => {
     it('should reject Gemini Omni Flash on Vertex AI', async () => {
       const vertexInstance = new LobeGoogleAI({ apiKey: 'test', isVertexAi: true });

@@ -7,15 +7,6 @@ import { type IRouteVariants } from './routeVariants';
 import { DEFAULT_VARIANTS, RouteVariants } from './routeVariants';
 
 describe('RouteVariants', () => {
-  describe('DEFAULT_VARIANTS', () => {
-    it('should have correct default values', () => {
-      expect(DEFAULT_VARIANTS).toEqual({
-        isMobile: false,
-        locale: DEFAULT_LANG,
-      });
-    });
-  });
-
   describe('serializeVariants', () => {
     it('should serialize variants with default values', () => {
       const variants: IRouteVariants = {

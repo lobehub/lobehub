@@ -20,8 +20,14 @@ type ReadOptions struct {
 	StartedAt time.Time
 	// Provider is the channel's own name, for the diagnostics of an empty answer.
 	Provider string
+	// Model is what people selected, for the same diagnostics. Without it they
+	// name the model of the request.
+	Model string
 	// Served is the channel that answered, when a gateway chose it.
 	Served *Channel
+	// Aliases are names that a gateway may put in an answer in place of the model
+	// that gave it.
+	Aliases []string
 	// Price replaces the one of the route, when a gateway said what it charges.
 	Price *Price
 	// Attempt and MaxAttempts are reported with an empty answer.
@@ -32,6 +38,10 @@ type ReadOptions struct {
 	// Heard is called for what arrives in a stream, also for an event that says
 	// nothing and for a comment.
 	Heard func()
+	// Continue asks for the part of an answer that follows a token, with the
+	// request that After makes, and closes the part before. It is nil when a
+	// gateway asks, which passes all parts on as one answer.
+	Continue func(token string) (*http.Response, error)
 }
 
 // Channel names a channel of a router.
@@ -65,6 +75,11 @@ type response struct {
 	header     http.Header
 	body       io.Reader
 	source     *byteSource
+}
+
+func responseOf(answer *http.Response, heard func()) *response {
+	_, reason, _ := strings.Cut(answer.Status, " ")
+	return &response{status: answer.StatusCode, statusText: reason, header: answer.Header, body: answer.Body, source: &byteSource{body: answer.Body, heard: heard}}
 }
 
 // text reads everything that is left.
@@ -102,8 +117,7 @@ func (r *Request) Read(ctx context.Context, answer *http.Response, options ReadO
 	if options.StartedAt.IsZero() {
 		options.StartedAt = options.now()
 	}
-	_, reason, _ := strings.Cut(answer.Status, " ")
-	body := &response{status: answer.StatusCode, statusText: reason, header: answer.Header, body: answer.Body, source: &byteSource{body: answer.Body, heard: options.Heard}}
+	body := responseOf(answer, options.Heard)
 	if ctx.Done() != nil {
 		// Reading blocks until the body is closed.
 		stop := context.AfterFunc(ctx, func() { _ = answer.Body.Close() })

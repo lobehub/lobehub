@@ -1,3 +1,4 @@
+import { AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE } from '@lobechat/device-control/agent-credentials';
 import { isHiddenBrainDevice } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
@@ -53,14 +54,24 @@ export const deviceProcedure = wsCompatProcedure.use(serverDatabase).use(async (
     },
   });
 
-  if (result.ok && isAuditedDeviceOperation(opts.path)) {
-    const record = deviceOperationRecordOf({
-      input: await opts.getRawInput(),
-      operation: opts.path,
-      userId: ctx.userId,
-      workspaceId: wsId,
-    });
-    if (record) afterUnscoped(() => recordDeviceOperation(record));
+  if (isAuditedDeviceOperation(opts.path)) {
+    const deniedCredential =
+      !result.ok && result.error.message.includes(AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE);
+    if (result.ok || deniedCredential) {
+      const record = deviceOperationRecordOf({
+        input: await opts.getRawInput(),
+        operation: opts.path,
+        userId: ctx.userId,
+        workspaceId: wsId,
+      });
+      if (record) {
+        afterUnscoped(() =>
+          recordDeviceOperation(
+            deniedCredential ? { ...record, outcome: 'denied_credential_access' } : record,
+          ),
+        );
+      }
+    }
   }
 
   return result;

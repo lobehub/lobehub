@@ -142,6 +142,14 @@ describe('executeDeviceRpc', () => {
         { ...makeDeps(), agentCredentialRootDir: protectedDir },
       ),
     ).rejects.toThrow();
+
+    await expect(
+      executeDeviceRpc(
+        'readFileForExport',
+        { approvedRoot: root, path: file, workingDirectory: root },
+        { ...makeDeps(), vaultFilesRootDir: protectedDir },
+      ),
+    ).rejects.toThrow();
   });
 
   it('routes Antigravity quota RPCs through the shared host sampler', async () => {
@@ -1031,7 +1039,6 @@ describe('deviceRpcClients', () => {
     'getCliUpdateState',
     'checkCliUpdate',
     'restartCli',
-    'runManagedCredentialCommand',
     'listVisitorDirectories',
     'removeVisitorDirectory',
     'endVisitorSessions',

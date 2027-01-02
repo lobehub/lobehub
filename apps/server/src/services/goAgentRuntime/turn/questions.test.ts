@@ -66,7 +66,7 @@ beforeEach(async () => {
       }),
     }),
   );
-  await keepQuestion(turn.store, dispatchId, question());
+  await keepQuestion(turn.stores.main, dispatchId, question());
 });
 afterAll(() => clean(db));
 
@@ -135,7 +135,7 @@ describe('an answer', () => {
     expect(await pending()).toEqual([]);
 
     // The call asks again before the first reply reached the user's window.
-    await keepQuestion(turn.store, dispatchId, question('And now?'));
+    await keepQuestion(turn.stores.main, dispatchId, question('And now?'));
     expect(await resolve(id)).toEqual({ state: 'resolved' });
     expect(turn.signal).toHaveBeenCalledTimes(1);
     const [next] = await pending();

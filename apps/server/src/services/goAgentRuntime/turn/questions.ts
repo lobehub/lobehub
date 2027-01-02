@@ -20,7 +20,7 @@ export const isTurnQuestion = (itemId: string) => isTurn(itemId.split(separator,
 
 /** The questions the turns of this branch wait for, as the previous engine lists them. */
 export async function listQuestions(
-  { db, store, view }: Pick<TurnServices, 'db' | 'store' | 'view'>,
+  { db, stores, view }: Pick<TurnServices, 'db' | 'stores' | 'view'>,
   { userId, workspaceId }: TurnCaller,
   { threadId, topicId }: { threadId?: string | null; topicId: string },
 ): Promise<PendingMcpElicitation[]> {
@@ -42,11 +42,12 @@ export async function listQuestions(
   const open = await Promise.all(
     turns
       .filter((turn) => !visitorOf(turn))
-      .map(async ({ id }) => {
-        const calls = (await readView(view, id))?.openCalls ?? [];
+      .map(async (turn) => {
+        const calls = (await readView(view, turn.id))?.openCalls ?? [];
+        const store = stores.storeOf(turn);
         return calls
           .filter(({ kind }) => kind === 'tool_input_required')
-          .map((call) => ({ ...call, turnId: id }));
+          .map((call) => ({ ...call, store, turnId: turn.id }));
       }),
   );
   const calls = open.flat();
@@ -72,7 +73,7 @@ export async function listQuestions(
       ),
     );
   const pending = await Promise.all(
-    calls.map(async ({ dispatchId, toolMessageId, turnId }) => {
+    calls.map(async ({ dispatchId, store, toolMessageId, turnId }) => {
       const row = rows.find(({ id }) => id === toolMessageId);
       const question = await keptQuestion(store, dispatchId);
       if (!row?.toolCallId || !row.assistantMessageId || !question) return [];
@@ -102,7 +103,7 @@ const answeredKey = (questionId: string): HostKey => `tool:answered-question:${q
 
 /** Hands the user's answer to the call. Repeating the same resolution changes nothing. */
 export async function answerQuestion(
-  { db, signal, store }: Pick<TurnServices, 'db' | 'signal' | 'store'>,
+  { db, signal, stores }: Pick<TurnServices, 'db' | 'signal' | 'stores'>,
   caller: TurnCaller,
   {
     itemId,
@@ -115,7 +116,7 @@ export async function answerQuestion(
   },
 ): Promise<{ state: 'resolved' }> {
   const [turnId, dispatchId, questionId] = itemId.split(separator);
-  await openOwnTurn(db, turnId, caller);
+  const store = stores.storeOf(await openOwnTurn(db, turnId, caller));
   // By now the call may have asked its next question.
   if ((await store.get(answeredKey(questionId))) === resolutionRequestId)
     return { state: 'resolved' };

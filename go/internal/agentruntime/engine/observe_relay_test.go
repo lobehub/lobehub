@@ -71,7 +71,7 @@ func TestACallTheHostLeftIsNoAttempt(t *testing.T) {
 	w.becomes(1, "lobehub_agent_runs_stopped_total", `status="done"`)
 	w.answered(1, -1, -1, 1)
 	var reasons []string
-	for _, line := range w.logged("a relayed model call goes out again") {
+	for _, line := range w.logged("a model call goes out again") {
 		reasons = append(reasons, line["error"].(string))
 	}
 	w.equal(reasons, []string{"unavailable", "no outcome", "unknown"})

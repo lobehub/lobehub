@@ -17,17 +17,9 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/access"
 	"github.com/lobehub/lobehub/go/pkg/mtls"
 	"github.com/lobehub/lobehub/go/pkg/mtls/mtlstest"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
+	"github.com/lobehub/lobehub/go/pkg/shutdown/shutdowntest"
 )
-
-func freeAddress(t *testing.T) string {
-	t.Helper()
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer free.Close()
-	return free.Addr().String()
-}
 
 type running struct {
 	ports
@@ -41,8 +33,8 @@ type running struct {
 // needs. The database is only connected to when a turn comes.
 func serve(t *testing.T, env map[string]string) *running {
 	t.Helper()
-	it := &running{main: freeAddress(t), probes: freeAddress(t), ended: make(chan error, 1)}
-	for _, name := range strings.Fields("GATEWAY_REQUEST_SECRET AGENT_RUNTIME_CONCURRENCY AGENT_RUNTIME_HOST_URL AGENT_RUNTIME_HOST_RPC_URL AGENT_RUNTIME_HOST_RPC_TOKEN AGENT_RUNTIME_SERVICE_TOKEN AGENT_RUNTIME_GATEWAY_INTERNAL_URL AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN AGENT_RUNTIME_S3_BUCKET INTERNAL_TLS_DIR INTERNAL_TLS_PORT") {
+	it := &running{main: shutdowntest.Address(t), probes: shutdowntest.Address(t), ended: make(chan error, 1)}
+	for _, name := range strings.Fields("GATEWAY_REQUEST_SECRET AGENT_RUNTIME_HOST_URL AGENT_RUNTIME_HOST_RPC_URL AGENT_RUNTIME_HOST_RPC_TOKEN AGENT_RUNTIME_SERVICE_TOKEN AGENT_RUNTIME_GATEWAY_INTERNAL_URL AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN AGENT_RUNTIME_S3_BUCKET INTERNAL_TLS_DIR INTERNAL_TLS_PORT") {
 		t.Setenv(name, "")
 	}
 	for name, value := range map[string]string{
@@ -57,7 +49,9 @@ func serve(t *testing.T, env map[string]string) *running {
 	ctx, cancel := context.WithCancel(t.Context())
 	it.stop = cancel
 	open := make(chan ports, 1)
-	go func() { it.ended <- run(ctx, observe.NewRegistry(observe.Info{}), func(at ports) { open <- at }) }()
+	go func() {
+		it.ended <- run(shutdown.New(ctx, shutdown.Plan{}), observe.NewRegistry(observe.Info{}), func(at ports) { open <- at })
+	}()
 	select {
 	case it.ports = <-open:
 	case err := <-it.ended:
@@ -116,7 +110,7 @@ func certificates(t *testing.T) (dir string, operator *mtls.Certificate, renew f
 // The settings of production: a certificate, three addresses and no token.
 func TestAWorkerWithACertificateOnly(t *testing.T) {
 	dir, operator, renew := certificates(t)
-	_, port, _ := net.SplitHostPort(freeAddress(t))
+	_, port, _ := net.SplitHostPort(shutdowntest.Address(t))
 	it := serve(t, map[string]string{
 		mtls.DirVariable: dir, mtls.PortVariable: port,
 		"AGENT_RUNTIME_HOST_RPC_URL": "https://rpc.test", "AGENT_RUNTIME_GATEWAY_INTERNAL_URL": "https://gate.test",
@@ -191,7 +185,7 @@ func TestThePortForTokens(t *testing.T) {
 	})
 	t.Run("next to the one for certificates", func(t *testing.T) {
 		dir, operator, _ := certificates(t)
-		_, port, _ := net.SplitHostPort(freeAddress(t))
+		_, port, _ := net.SplitHostPort(shutdowntest.Address(t))
 		env[mtls.DirVariable], env[mtls.PortVariable] = dir, port
 		it := serve(t, env)
 		if got := status(&http.Client{Transport: operator.Transport()}, "POST", "https://localhost:"+port+"/"+access.GetAccessTable, ""); got != 200 {
@@ -203,7 +197,7 @@ func TestThePortForTokens(t *testing.T) {
 
 func TestACertificateThatCannotBeReadEndsTheStart(t *testing.T) {
 	t.Setenv(mtls.DirVariable, t.TempDir())
-	if err := run(t.Context(), observe.NewRegistry(observe.Info{}), func(ports) { t.Error("listening") }); err == nil || !strings.Contains(err.Error(), mtls.DirVariable) {
+	if err := run(shutdown.New(t.Context(), shutdown.Plan{}), observe.NewRegistry(observe.Info{}), func(ports) { t.Error("listening") }); err == nil || !strings.Contains(err.Error(), mtls.DirVariable) {
 		t.Error(err)
 	}
 }
@@ -217,7 +211,7 @@ func TestAPortThatClosesIsTheReasonToLeave(t *testing.T) {
 	}).end(t)
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
-	err := run(ctx, observe.NewRegistry(observe.Info{}), func(at ports) {
+	err := run(shutdown.New(ctx, shutdown.Plan{}), observe.NewRegistry(observe.Info{}), func(at ports) {
 		at.main.Close()
 		time.Sleep(200 * time.Millisecond)
 		stop()

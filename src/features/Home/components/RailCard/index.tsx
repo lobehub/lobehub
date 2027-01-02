@@ -1,48 +1,56 @@
-import { createStaticStyles, cssVar, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
+import { Flexbox, Icon, Spin, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 
 import { useDensityTokens } from '@/styles/density';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import CountBadge from '../CountBadge';
 import { homeType } from '../homeType';
+import { railCardHeadingMarker } from './markers.stylex';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
+const COMPACT = ':is(html[data-density="compact"] *)';
+
+const styles = stylex.create({
   // Frosted, not opaque: the agent standing behind the first card reads through
   // the pane as a soft silhouette instead of being clipped away.
-  card: css`
-    padding-block: 14px;
-    padding-inline: ${densityVars.cardPadding};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 16px;
+  card: {
+    paddingBlock: { default: '14px', [COMPACT]: '10px' },
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: { default: '16px', [COMPACT]: '12px' },
 
-    background: color-mix(in srgb, ${cssVar.colorBgContainer} 72%, transparent);
-    backdrop-filter: saturate(150%) blur(12px);
-
-    html[data-density='compact'] & {
-      padding-block: 10px;
-      border-radius: 12px;
-    }
-  `,
+    backgroundColor: `color-mix(in srgb, ${cssVar.colorBgContainer} 72%, transparent)`,
+    backgroundImage: 'none',
+    backdropFilter: 'saturate(150%) blur(12px)',
+  },
+  chevron: {
+    color: {
+      default: null,
+      [stylex.when.ancestor(':hover', railCardHeadingMarker)]: cssVar.colorTextSecondary,
+    },
+  },
   // The whole heading is the hit target, not just the chevron — a 14px glyph is
   // a poor thing to ask someone to aim at, and the label is already there.
-  heading: css`
-    cursor: pointer;
+  heading: {
+    cursor: 'pointer',
 
-    min-width: 0;
-    padding: 0;
-    border: 0;
+    minWidth: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
 
-    text-align: start;
+    textAlign: 'start',
 
-    background: none;
-
-    &:hover .home-rail-card-chevron {
-      color: ${cssVar.colorTextSecondary};
-    }
-  `,
-}));
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+  },
+});
 
 interface RailCardProps {
   action?: ReactNode;
@@ -68,14 +76,14 @@ const RailCard = memo<RailCardProps>(
 
     const heading = (
       <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12, minWidth: 0 }}>
-        <Text ellipsis className={homeType.sectionLabel}>
+        <Text ellipsis className={stylex.props(homeType.sectionLabel).className}>
           {title}
         </Text>
         {count !== undefined && <CountBadge count={count} />}
         {loading && <Spin size="small" variant="network" />}
         {onCollapsedChange && (
           <Icon
-            className={'home-rail-card-chevron'}
+            className={stylex.props(styles.chevron).className}
             color={cssVar.colorTextQuaternary}
             icon={collapsed ? ChevronRightIcon : ChevronDownIcon}
           />
@@ -84,14 +92,18 @@ const RailCard = memo<RailCardProps>(
     );
 
     return (
-      <Flexbox className={styles.card} data-testid={'home-rail-card'} gap={contentGap}>
+      <Flexbox
+        className={stylex.props(styles.card).className}
+        data-testid={'home-rail-card'}
+        gap={contentGap}
+      >
         {title && (
           <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
             {onCollapsedChange ? (
               <button
                 aria-expanded={!collapsed}
-                className={styles.heading}
                 data-testid={'home-rail-card-toggle'}
+                {...stylex.props(styles.heading, railCardHeadingMarker)}
                 type={'button'}
                 onClick={() => onCollapsedChange(!collapsed)}
               >

@@ -8,8 +8,10 @@ const mocks = vi.hoisted(() => ({
   installFetchDataCache: vi.fn(),
   register: vi.fn(),
   createGoalNoticeSender: vi.fn((_deps: { getDB: () => Promise<unknown> }) => 'goal-notices'),
+  createTaskNoticeSender: vi.fn((_deps: { getDB: () => Promise<unknown> }) => 'task-notices'),
   registerDocumentBodySweeper: vi.fn(),
   registerGoalChangeListener: vi.fn(),
+  registerTaskChangeListener: vi.fn(),
   resume: vi.fn(async () => {}),
   sweep: vi.fn(async () => {}),
 }));
@@ -33,8 +35,14 @@ vi.mock('@/database/utils/documentBody', () => ({
 vi.mock('@/database/utils/goalChanges', () => ({
   registerGoalChangeListener: mocks.registerGoalChangeListener,
 }));
+vi.mock('@/database/utils/taskChanges', () => ({
+  registerTaskChangeListener: mocks.registerTaskChangeListener,
+}));
 vi.mock('@/server/services/realtime/goalNotices', () => ({
   createGoalNoticeSender: mocks.createGoalNoticeSender,
+}));
+vi.mock('@/server/services/realtime/taskNotices', () => ({
+  createTaskNoticeSender: mocks.createTaskNoticeSender,
 }));
 vi.mock('@/server/services/document/bodyStorage', () => ({
   sweepDeletedDocumentBodies: mocks.sweep,
@@ -80,11 +88,13 @@ describe('bootstrapServer', () => {
   it('registers no sweeper without a database', async () => {
     mocks.registerDocumentBodySweeper.mockClear();
     mocks.registerGoalChangeListener.mockClear();
+    mocks.registerTaskChangeListener.mockClear();
 
     await bootstrapServer({ NODE_ENV: 'production' });
 
     expect(mocks.registerDocumentBodySweeper).not.toHaveBeenCalled();
     expect(mocks.registerGoalChangeListener).not.toHaveBeenCalled();
+    expect(mocks.registerTaskChangeListener).not.toHaveBeenCalled();
   });
 
   it('announces goal changes written in the database package to the clients that show them', async () => {
@@ -94,6 +104,16 @@ describe('bootstrapServer', () => {
 
     expect(mocks.registerGoalChangeListener).toHaveBeenCalledWith('goal-notices');
     const [deps] = mocks.createGoalNoticeSender.mock.calls.at(-1)!;
+    await expect(deps.getDB()).resolves.toBe('db');
+  });
+
+  it('announces task status changes written in the database package to the clients that show them', async () => {
+    mocks.registerTaskChangeListener.mockClear();
+
+    await bootstrapServer({ DATABASE_URL: 'postgres://db', NODE_ENV: 'production' });
+
+    expect(mocks.registerTaskChangeListener).toHaveBeenCalledWith('task-notices');
+    const [deps] = mocks.createTaskNoticeSender.mock.calls.at(-1)!;
     await expect(deps.getDB()).resolves.toBe('db');
   });
 

@@ -41,6 +41,7 @@ publicHoistPattern:
 
 allowBuilds:
   esbuild: true
+  sharp: false
 
 # Standalone installs relink the SDK used by the server's shared MCP client.
 patchedDependencies:

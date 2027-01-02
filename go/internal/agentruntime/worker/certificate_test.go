@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -73,8 +74,8 @@ func TestWhoMayCallAWorker(t *testing.T) {
 // What the deployment sets, and what is wrong with less.
 func TestWhatACertificateReplaces(t *testing.T) {
 	good := Config{
-		Certificate: newPapers(t).of("agent-runtime"), Slots: 1,
-		RPCURL: "https://rpc.test", GatewayURL: "https://gate.test",
+		Certificate: newPapers(t).of("agent-runtime"),
+		RPCURL:      "https://rpc.test", GatewayURL: "https://gate.test",
 	}
 	ok(t, good.check())
 	tokens := func(c *Config) {
@@ -169,7 +170,7 @@ func turnWithCertificates(t *testing.T, l *lobehub) {
 	ok(t, err)
 	done := make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() { defer close(done); n.Run(ctx) }()
+	go func() { defer close(done); n.Run(ctx, func() {}) }()
 	t.Cleanup(func() { cancel(); <-done; ok(t, n.Close()) })
 	address := mtlstest.Serve(t, l.config.Certificate.Listener, n.Internal())
 	client := agentruntimev1connect.NewTurnServiceClient(&http.Client{Transport: main.Transport()}, address)
@@ -185,8 +186,12 @@ func turnWithCertificates(t *testing.T, l *lobehub) {
 	if seen := <-kinds; len(seen) == 0 || seen[len(seen)-1] != "agent_runtime_end" {
 		t.Errorf("the browser saw %v", seen)
 	}
-	if len(l.calls) != 1 || len(protocols) != 2 {
-		t.Errorf("%d tools, requests %v", len(l.calls), protocols)
+	tools := len(l.received().calls)
+	l.mu.Lock()
+	asked := slices.Clone(protocols)
+	l.mu.Unlock()
+	if tools != 1 || len(asked) != 2 {
+		t.Errorf("%d tools, requests %v", tools, asked)
 	}
 	if text := l.read(`SELECT content FROM messages WHERE role = 'assistant' AND content LIKE 'It is%'`); text != "It is 42." {
 		t.Error(text)

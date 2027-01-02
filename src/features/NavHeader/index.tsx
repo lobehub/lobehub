@@ -41,7 +41,9 @@ const NavHeader = memo<NavHeaderProps>(
     styles,
     ...rest
   }) => {
-    const expand = useGlobalStore(systemStatusSelectors.showLeftPanel);
+    const expand = useGlobalStore(
+      (s) => systemStatusSelectors.showLeftPanel(s) && !systemStatusSelectors.isNavPanelOverlay(s),
+    );
     const density = useDensityTokens();
     const mobile = isMobileSurface();
     const headerHeight = mobile ? DENSITY_TOKENS.loose.headerHeight : density.headerHeight;

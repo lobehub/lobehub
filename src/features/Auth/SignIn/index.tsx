@@ -78,6 +78,7 @@ const SignIn = () => {
         agreementChecked={agreementChecked}
         continueWithAgreement={continueWithAgreement}
         disableEmailPassword={disableEmailPassword}
+        email={email}
         form={form as any}
         isSocialOnly={isSocialOnly}
         lastAuthProvider={lastAuthProvider}

@@ -834,6 +834,134 @@ describe('createGatewayEventHandler — stream lifecycle events', () => {
     });
   });
 
+  describe('stream_retry', () => {
+    it('clears partial streamed content, reasoning, and tools so the retried attempt starts clean', async () => {
+      const store = createMockStore();
+      store.dbMessagesMap['session_agent-1_topic-1'] = [
+        { content: '', id: 'msg-initial', role: 'assistant' },
+      ];
+      // Mirror updateMessage writes into dbMessagesMap so stream_retry sees what landed.
+      store.internal_dispatchMessage.mockImplementation((action: any) => {
+        if (action.type !== 'updateMessage') return;
+        const msg = store.dbMessagesMap['session_agent-1_topic-1'].find(
+          (m: any) => m.id === action.id,
+        );
+        if (msg) Object.assign(msg, action.value);
+      });
+      const handler = createHandler(store);
+
+      handler(makeEvent('stream_chunk', { chunkType: 'reasoning', reasoning: 'half thought' }));
+      handler(makeEvent('stream_chunk', { chunkType: 'text', content: 'half text' }));
+      handler(
+        makeEvent('stream_chunk', {
+          chunkType: 'tools_calling',
+          toolsCalling: [{ id: 'tc-1' }],
+        }),
+      );
+      handler(
+        makeEvent('stream_retry', {
+          attempt: 2,
+          delayMs: 1000,
+          errorType: 'ProviderStreamInterrupted',
+          kind: 'retry',
+          maxAttempts: 4,
+        }),
+      );
+      await flush();
+
+      expect(store.completeOperation).toHaveBeenCalledWith('op-reasoning-1');
+      expect(store.internal_toggleToolCallingStreaming).toHaveBeenCalledWith(
+        'msg-initial',
+        undefined,
+      );
+      expect(store.internal_dispatchMessage).toHaveBeenCalledWith(
+        {
+          id: 'msg-initial',
+          type: 'updateMessage',
+          value: { content: '', reasoning: null, tools: [] },
+        },
+        { operationId: 'op-1' },
+      );
+      // Do not stamp heterogeneous-agent-only `streamRetry` metadata on native gateway runs.
+      expect(store.updateOperationMetadata).not.toHaveBeenCalledWith(
+        'op-1',
+        expect.objectContaining({ streamRetry: expect.anything() }),
+      );
+
+      // Next attempt (legacy TS does not re-emit stream_start) must not concatenate onto the partial.
+      handler(makeEvent('stream_chunk', { chunkType: 'text', content: 'fresh answer' }));
+      await flush();
+
+      expect(store.dbMessagesMap['session_agent-1_topic-1'][0].content).toBe('fresh answer');
+    });
+
+    it('skips resetting the stored message when stream_retry happens before any visible output', async () => {
+      const store = createMockStore();
+      store.dbMessagesMap['session_agent-1_topic-1'] = [
+        { content: '', id: 'msg-initial', role: 'assistant' },
+      ];
+      const handler = createHandler(store);
+
+      handler(
+        makeEvent('stream_retry', {
+          attempt: 2,
+          delayMs: 1000,
+          errorType: 'ProviderStreamInterrupted',
+          kind: 'retry',
+          maxAttempts: 4,
+        }),
+      );
+      await flush();
+
+      expect(store.internal_dispatchMessage).not.toHaveBeenCalled();
+    });
+
+    it('preserves live tool cards and content on external-agent reconnect notices', async () => {
+      const store = createMockStore();
+      store.dbMessagesMap['session_agent-1_topic-1'] = [
+        { content: '', id: 'msg-initial', role: 'assistant' },
+      ];
+      store.internal_dispatchMessage.mockImplementation((action: any) => {
+        if (action.type !== 'updateMessage') return;
+        const msg = store.dbMessagesMap['session_agent-1_topic-1'].find(
+          (m: any) => m.id === action.id,
+        );
+        if (msg) Object.assign(msg, action.value);
+      });
+      const handler = createHandler(store);
+
+      handler(makeEvent('stream_chunk', { chunkType: 'text', content: 'running command' }));
+      handler(
+        makeEvent('stream_chunk', {
+          chunkType: 'tools_calling',
+          toolsCalling: [{ id: 'tc-live' }],
+        }),
+      );
+      await flush();
+      store.internal_dispatchMessage.mockClear();
+      store.internal_toggleToolCallingStreaming.mockClear();
+
+      // Codex reconnect notice and Claude Code api_retry preserve the live turn and tools.
+      handler(makeEvent('stream_retry', { message: 'Reconnecting... 1/5' }));
+      handler(
+        makeEvent('stream_retry', {
+          agentType: 'claude-code',
+          attempt: 1,
+          delayMs: 1000,
+          maxAttempts: 3,
+        }),
+      );
+      await flush();
+
+      expect(store.internal_dispatchMessage).not.toHaveBeenCalled();
+      expect(store.internal_toggleToolCallingStreaming).not.toHaveBeenCalled();
+      expect(store.dbMessagesMap['session_agent-1_topic-1'][0]).toMatchObject({
+        content: 'running command',
+        tools: [{ id: 'tc-live' }],
+      });
+    });
+  });
+
   describe('stream_end', () => {
     it('keeps visible loading for a plain no-tool stream boundary', async () => {
       const store = createMockStore();

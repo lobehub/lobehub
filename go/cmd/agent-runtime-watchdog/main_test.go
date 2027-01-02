@@ -3,22 +3,18 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"net"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/lobehub/lobehub/go/internal/observe"
 	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
+	"github.com/lobehub/lobehub/go/pkg/shutdown/shutdowntest"
 )
 
 func TestTheProbesAreNextToTheMetrics(t *testing.T) {
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := free.Addr().String()
-	free.Close()
+	addr := shutdowntest.Address(t)
 	t.Setenv(observe.Addr, addr)
 	t.Setenv("AGENT_RUNTIME_REDIS_URL", testredis.URL(t))
 	t.Setenv("AGENT_RUNTIME_DEPLOYMENT_ID", rand.Text())
@@ -26,7 +22,7 @@ func TestTheProbesAreNextToTheMetrics(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	ended := make(chan error, 1)
-	go func() { ended <- run(ctx, observe.NewRegistry(observe.Info{})) }()
+	go func() { ended <- run(shutdown.New(ctx, shutdown.Plan{}), observe.NewRegistry(observe.Info{})) }()
 	status := func(path string) int {
 		reply, err := http.Get("http://" + addr + path)
 		if err != nil {

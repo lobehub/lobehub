@@ -210,7 +210,10 @@ export class ServerMessageTransport implements MessageTransport {
   }
 
   async update(id: string, params: Partial<UpdateMessageParams>): Promise<void> {
-    await this.messageModel.update(id, params);
+    const result = await this.messageModel.update(id, params);
+    if (result?.success === false) {
+      throw new Error('Failed to update message');
+    }
   }
 
   async updatePluginState(id: string, state: Record<string, any>): Promise<void> {

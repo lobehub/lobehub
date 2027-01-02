@@ -107,6 +107,7 @@ RUN pnpm exec esbuild scripts/elasticsearchCleanupIneligibleMessages/cli.ts --bu
 RUN pnpm exec esbuild scripts/pgSearchCleanup/index.ts --bundle --platform=node --format=cjs --outfile=/app/fts-search-pg-search-cleanup.cjs --external:pg
 RUN pnpm exec esbuild scripts/s3OrphanCleanup/index.ts --bundle --platform=node --format=cjs --outfile=/app/s3-orphan-cleanup.cjs --external:pg
 RUN pnpm exec esbuild scripts/evalEntry/index.ts --bundle --platform=node --format=cjs --outfile=/app/eval.cjs --external:pg
+RUN pnpm exec esbuild scripts/evalEntry/localSystemMain.ts --bundle --platform=node --format=cjs --outfile=/app/eval-local-system.cjs --external:@napi-rs/canvas
 
 # The server bundle inlines every JS dependency; only the native and binary packages listed in
 # apps/server/honoExternals.ts stay external. The migration and search scripts load pg and
@@ -154,6 +155,7 @@ COPY --from=builder /app/fts-search-ineligible-message-cleanup.cjs /app/fts-sear
 COPY --from=builder /app/fts-search-pg-search-cleanup.cjs /app/fts-search-pg-search-cleanup.cjs
 COPY --from=builder /app/s3-orphan-cleanup.cjs /app/s3-orphan-cleanup.cjs
 COPY --from=builder /app/eval.cjs /app/eval.cjs
+COPY --from=builder /app/eval-local-system.cjs /app/eval-local-system.cjs
 
 COPY --from=builder /deps/node_modules /app/node_modules
 

@@ -20,7 +20,9 @@ extension ControlMessage {
   /// viewer → publisher: open-window, close-window, focus-window; publisher → viewer: window-closed.
   public struct WindowRef: Codable, Equatable, Sendable {
     public var windowId: Int
-    public init(windowId: Int) { self.windowId = windowId }
+    /// open-window only. The viewer can composite a popup over its local desktop.
+    public var alpha: Bool?
+    public init(windowId: Int, alpha: Bool? = nil) { self.windowId = windowId; self.alpha = alpha }
   }
   /// viewer → publisher: the remote window takes this size in points.
   public struct ResizeWindow: Codable, Equatable, Sendable {
@@ -54,7 +56,10 @@ extension ControlMessage {
     public var ssrc: Int
     public var width: Int
     public var windowId: Int
-    public init(windowId: Int, ssrc: UInt32, codec: Selected.Codec, width: Int, height: Int) {
+    /// LZFSE compressed, row-major 8-bit alpha at video resolution. Absent means opaque.
+    public var alpha: Data?
+    public init(windowId: Int, ssrc: UInt32, codec: Selected.Codec, width: Int, height: Int, alpha: Data? = nil) {
+      self.alpha = alpha
       self.windowId = windowId; self.ssrc = Int(ssrc); self.codec = codec; self.width = width; self.height = height
     }
   }
@@ -80,12 +85,6 @@ extension ControlMessage {
     }
     public var mode: Mode
     public init(mode: Mode) { self.mode = mode }
-  }
-  /// publisher → viewer: someone is using the streamed Mac (`active`): windows are not raised or
-  /// focused for the viewer meanwhile; its input still goes through.
-  public struct PeerActivity: Codable, Equatable, Sendable {
-    public var active: Bool
-    public init(active: Bool) { self.active = active }
   }
   /// publisher → viewer: this audio SSRC carries that app's sound (its windows are streamed); its
   /// proxy app plays it.
@@ -138,12 +137,13 @@ extension ControlMessage {
     case let .appIconData(p): return bundleId(p.bundleId) && p.png.within(524_288)
     case let .windowStream(p):
       return windowId(p.windowId) && (0...Int(UInt32.max)).contains(p.ssrc) && p.width > 0 && p.height > 0
+        && (p.alpha.map { $0.count <= WindowAlpha.maxBytes && WindowAlpha.fits(p.width, p.height) } ?? true)
     case let .windowOpened(p): return p.window.isValid && p.frame.isValid && (p.parentId.map(windowId) ?? true) && (p.content?.isValid ?? true)
     case let .windowFrame(p):
       return windowId(p.windowId) && p.frame.isValid && (p.buttons?.isValid ?? true) && (p.badge?.isValid ?? true)
         && (p.buttonsBackground.map { $0.wholeMatch(of: /#[0-9a-f]{6}/) != nil } ?? true)
         && (p.cornerRadius.map { $0.isFinite && $0 >= 0 && $0 <= 100 } ?? true)
-    case .windowPlacement, .peerActivity: return true
+    case .windowPlacement: return true
     case let .appAudio(p): return bundleId(p.bundleId) && (0...Int(UInt32.max)).contains(p.ssrc)
     default: return nil
     }

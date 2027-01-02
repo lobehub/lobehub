@@ -136,6 +136,7 @@ export const useSettingsSearch = (
   } = scope;
   const { hideDocs, showAiImage } = useServerConfigStore(featureFlagsSelectors);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
+  const enableGoApi = useServerConfigStore(serverConfigSelectors.enableGoApi);
   const enableChannels = useChannelsEnabled();
   const enableComposio = useServerConfigStore(serverConfigSelectors.enableComposio);
   const enableNextMessageSuggestion = useServerConfigStore(
@@ -155,6 +156,7 @@ export const useSettingsSearch = (
     const ctx: SettingsSearchContext = {
       disableEmailPassword: !!disableEmailPassword,
       enableBusinessFeatures: !!enableBusinessFeatures,
+      enableGoApi,
       enableChannels,
       enableComposio: !!enableComposio,
       enableNextMessageSuggestion,
@@ -309,6 +311,7 @@ export const useSettingsSearch = (
     t,
     disableEmailPassword,
     enableBusinessFeatures,
+    enableGoApi,
     enableChannels,
     enableComposio,
     enableNextMessageSuggestion,

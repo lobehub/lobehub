@@ -33,10 +33,9 @@ const reconnect = vi.fn();
 const open = async (
   serverConfig: Record<string, unknown>,
   run: typeof legacyRun | typeof goRun,
-  agentShareId?: string,
 ) => {
   server.serverConfig = serverConfig;
-  renderHook(() => useGatewayReconnect('topic', run, 'agent', agentShareId), { wrapper });
+  renderHook(() => useGatewayReconnect('topic', run, 'agent'), { wrapper });
   await new Promise((resolve) => setTimeout(resolve, 10));
 };
 
@@ -59,13 +58,10 @@ describe('useGatewayReconnect', () => {
     expect(reconnect).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, 'share-1'])(
-    'leaves a run of Go alone where Go is not deployed (share: %s)',
-    async (agentShareId) => {
-      await open({ agentGatewayUrl }, goRun, agentShareId);
-      expect(reconnect).not.toHaveBeenCalled();
-    },
-  );
+  it('leaves a run of Go alone where Go is not deployed', async () => {
+    await open({ agentGatewayUrl }, goRun);
+    expect(reconnect).not.toHaveBeenCalled();
+  });
 
   it('follows a run of Go where it is', async () => {
     await open({ goAgentGatewayUrl }, goRun);

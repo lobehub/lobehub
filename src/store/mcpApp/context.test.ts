@@ -1,15 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { mcpAppContext } from './context';
 import { initialState, useMcpAppStore } from './store';
 
-const gate = vi.hoisted(() => ({ enabled: true }));
-vi.mock('@/store/serverConfig', () => ({
-  getServerConfigStoreState: () => ({}),
-  serverConfigSelectors: { enableMcpApps: () => gate.enabled },
-}));
 beforeEach(() => {
-  gate.enabled = true;
   useMcpAppStore.setState({
     ...initialState,
     views: {
@@ -56,13 +50,6 @@ describe('MCP App context snapshots', () => {
     expect(mcpAppContext.take('topic-a').selections[0].content).toBe('{"selected":2}');
     mcpAppContext.update('a', {});
     expect(useMcpAppStore.getState().contexts.a).toBeUndefined();
-  });
-  it('neither saves nor takes context while disabled', () => {
-    update('a', 'pending');
-    gate.enabled = false;
-    update('a', 'ignored');
-    expect(mcpAppContext.take('topic-a').selections).toEqual([]);
-    expect(useMcpAppStore.getState().contexts.a.content).toBe('pending');
   });
   it('rejects oversized and non-text updates without replacing the last valid context', () => {
     update('a', 'valid');

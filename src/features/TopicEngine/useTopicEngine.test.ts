@@ -7,7 +7,7 @@ import { useChatStore } from '@/store/chat';
 import { useUserStore } from '@/store/user';
 
 import { topicEngineStates } from './state';
-import { topicEngineNote, useTopicEngine, useTopicEngineChoice } from './useTopicEngine';
+import { useTopicEngine, useTopicEngineChoice } from './useTopicEngine';
 
 const server = vi.hoisted(() => ({ serverConfig: {} as Record<string, unknown> }));
 vi.mock('@/store/serverConfig', async (importOriginal) => ({
@@ -93,8 +93,7 @@ describe('useTopicEngine', () => {
     topicId: 't',
     waitingFor: [] as string[],
   };
-  const open = (isOpen = false) =>
-    renderHook(() => useTopicEngine({ agentId: 'a', isOpen, topicId: 't' })).result;
+  const open = () => renderHook(() => useTopicEngine({ agentId: 'a', topicId: 't' })).result;
 
   it('says that the next round uses the previous engine while the new one is paused', async () => {
     vi.spyOn(topicService, 'getTopicHarness').mockResolvedValue({ ...state, paused: true });
@@ -108,41 +107,14 @@ describe('useTopicEngine', () => {
     const read = vi.spyOn(topicService, 'getTopicHarness');
     server.serverConfig = {};
     setUp({ harness: 'go-v1' });
-    expect(open(true).current).toMatchObject({ engine: 'legacy', kept: 'not_deployed' });
+    expect(open().current).toMatchObject({ engine: 'legacy', kept: 'not_deployed' });
     expect(read).not.toHaveBeenCalled();
   });
 
-  it('names the rounds a topic waits for once somebody looks', async () => {
-    const read = vi
-      .spyOn(topicService, 'getTopicHarness')
-      .mockResolvedValue({ ...state, nextEngine: 'legacy', waitingFor: ['op'] });
+  it('asks nothing for a topic on the previous engine', () => {
+    const read = vi.spyOn(topicService, 'getTopicHarness');
     setUp(switchedBack);
-    expect(open().current).toMatchObject({ engine: 'legacy', waitingFor: [] });
+    expect(open().current).toEqual({ choice: 'legacy', engine: 'legacy', kept: undefined });
     expect(read).not.toHaveBeenCalled();
-    const engine = open(true);
-    await waitFor(() => expect(engine.current?.waitingFor).toEqual(['op']));
-  });
-});
-
-describe('topicEngineNote', () => {
-  const engine = { choice: 'go-v1', engine: 'go-v1', waitingFor: [] as string[] } as const;
-  it.each([
-    [undefined, {}],
-    [{ canStop: true, text: 'engine.waitingForPrevious' }, { waitingFor: ['op'] }],
-    [
-      { canStop: true, text: 'engine.waitingForNew' },
-      { choice: 'legacy' as const, engine: 'legacy' as const, waitingFor: ['op'] },
-    ],
-    // Stopping the round would not bring the engine back.
-    [
-      { canStop: false, text: 'engine.paused' },
-      { engine: 'legacy' as const, kept: 'paused' as const, waitingFor: ['op'] },
-    ],
-    [
-      { canStop: false, text: 'engine.notDeployed' },
-      { engine: 'legacy' as const, kept: 'not_deployed' as const },
-    ],
-  ])('is %j', (note, state) => {
-    expect(topicEngineNote({ ...engine, ...state })).toEqual(note);
   });
 });

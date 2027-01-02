@@ -709,13 +709,21 @@ export class AgentOperationModel {
   /**
    * Fail a run whose dispatch was never confirmed: nothing has touched the row
    * since `dispatchedAt`. The first `heteroIngest` refreshes `updatedAt`, so a run
-   * that did start wins the race and this returns false. Settles to `error` so the
-   * caller's completion lifecycle persists onto the same status.
+   * that did start wins the race and this returns false. Settles to `error` with
+   * a structured error payload so the row never lands with `error: NULL` even if
+   * the caller's follow-up lifecycle step fails or is skipped.
    */
-  async settleUnconfirmedRunning(operationId: string, dispatchedAt: Date): Promise<boolean> {
+  async settleUnconfirmedRunning(
+    operationId: string,
+    dispatchedAt: Date,
+    error: AgentOperationError = {
+      message: 'Operation dispatch was never confirmed before the confirmation window elapsed',
+      type: 'AgentRuntimeError',
+    },
+  ): Promise<boolean> {
     const [row] = await this.db
       .update(agentOperations)
-      .set({ completedAt: new Date(), completionReason: 'error', status: 'error' })
+      .set({ completedAt: new Date(), completionReason: 'error', error, status: 'error' })
       .where(
         and(
           eq(agentOperations.id, operationId),

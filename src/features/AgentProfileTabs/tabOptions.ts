@@ -89,7 +89,6 @@ export const getAgentProfileTab = (pathname: string): AgentProfileTab | undefine
  */
 export const buildAgentProfileTabOptions = ({
   active,
-  automationsSupported = false,
   canConfigure,
   deliveriesSupported = false,
   graphSupported = false,
@@ -101,11 +100,8 @@ export const buildAgentProfileTabOptions = ({
   selfLearningSupported,
   shareSupported,
   heterogeneous,
-  webhookSupported = false,
 }: {
   active: AgentProfileTab;
-  /** Inbound webhooks are switched on for this member (`webhook`). */
-  automationsSupported?: boolean;
   canConfigure: boolean;
   /** This deployment records the agent's deliveries and this surface lists them (`deliveries`). */
   deliveriesSupported?: boolean;
@@ -132,8 +128,6 @@ export const buildAgentProfileTabOptions = ({
    * skills and knowledge pages have nothing to configure for them.
    */
   heterogeneous: boolean;
-  /** Generic webhooks are switched on for this member (`webhook`). */
-  webhookSupported?: boolean;
 }): AgentProfileTabOption[] => {
   const showProfile = canConfigure || active === 'profile';
   const showCharacter = canConfigure || active === 'character';
@@ -157,11 +151,8 @@ export const buildAgentProfileTabOptions = ({
   const showMail = (canConfigure && mailSupported && !hosted) || active === 'mail';
   // Channels can dispatch to a bound device; cloud sandbox support is not required.
   const showChannel = (canConfigure && !hosted) || active === 'channel';
-  // What wakes this agent without the user, as in Settings → Automations: every member who can
-  // see the agent may look, and each row says whether they may check or delete it.
-  const showAutomations = automationsSupported || active === 'automations';
   // Creating a webhook lets outsiders wake the agent, so it needs the same edit access.
-  const showWebhook = (canConfigure && webhookSupported) || active === 'webhook';
+  const showWebhook = canConfigure || active === 'webhook';
   // Sharing hands visitors real execution on the owner's account, so the
   // segment follows the same configure gate as Profile / Channels on top of the
   // capability gate (personal, non-builtin agents on deployments that allow it).
@@ -188,7 +179,9 @@ export const buildAgentProfileTabOptions = ({
     showInbox ? { label: labels.inbox, value: 'inbox' as const } : null,
     showMail ? { label: labels.mail, value: 'mail' as const } : null,
     showChannel ? { label: labels.channel, value: 'channel' as const } : null,
-    showAutomations ? { label: labels.automations, value: 'automations' as const } : null,
+    // What wakes this agent without the user, as in Settings → Automations: every member who can
+    // see the agent may look, and each row says whether they may check or delete it.
+    { label: labels.automations, value: 'automations' as const },
     showWebhook ? { label: labels.webhook, value: 'webhook' as const } : null,
     showGraph ? { label: labels.graph, value: 'graph' as const } : null,
     showSelfLearning ? { label: labels['self-evolving'], value: 'self-evolving' as const } : null,
