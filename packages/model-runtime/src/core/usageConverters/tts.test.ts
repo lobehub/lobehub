@@ -12,7 +12,6 @@ import {
   countMiniMaxSpeechCharacters,
   countTextToSpeechCharacters,
   isFishAudioSpeechModel,
-  isFishAudioSpeechRoute,
   isMiniMaxSpeechModel,
   isTokenBilledTextToSpeech,
 } from './tts';
@@ -148,26 +147,5 @@ describe('isFishAudioSpeechModel', () => {
     expect(isFishAudioSpeechModel('s1-mini')).toBe(false);
     expect(isFishAudioSpeechModel('other/s1')).toBe(false);
     expect(isFishAudioSpeechModel(undefined)).toBe(false);
-  });
-});
-
-describe('isFishAudioSpeechRoute', () => {
-  it('recognizes bare Fish Audio catalog ids on fishaudio and lobehub providers', () => {
-    for (const id of ['s2.1-pro', 'drama-3', 's2-pro', 's1']) {
-      expect(isFishAudioSpeechRoute('fishaudio', id)).toBe(true);
-      expect(isFishAudioSpeechRoute('lobehub', id)).toBe(true);
-    }
-  });
-
-  it('recognizes gateway-prefixed ids on any provider', () => {
-    expect(isFishAudioSpeechRoute('openrouter', 's2.1-pro', 'fish-audio/s2.1-pro')).toBe(true);
-    expect(isFishAudioSpeechRoute('custom', 'fish-audio/s1')).toBe(true);
-  });
-
-  it('rejects bare ids on custom providers and non-Fish models on lobehub', () => {
-    expect(isFishAudioSpeechRoute('openai', 's1')).toBe(false);
-    expect(isFishAudioSpeechRoute('custom-provider', 's2.1-pro')).toBe(false);
-    expect(isFishAudioSpeechRoute('lobehub', 'speech-2.8-hd')).toBe(false);
-    expect(isFishAudioSpeechRoute('lobehub', 'tts-1')).toBe(false);
   });
 });
