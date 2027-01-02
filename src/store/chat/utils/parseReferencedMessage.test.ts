@@ -52,6 +52,17 @@ describe('splitReferencedMessage', () => {
     const content = 'hi <referenced_message sender="A">x</referenced_message>';
     expect(splitReferencedMessage(content)).toEqual({ body: content });
   });
+
+  it('unescapes double quotes in sender names', () => {
+    expect(
+      splitReferencedMessage(
+        '<referenced_message sender="Ops &quot;Core&quot; Alerts">Alert fired</referenced_message>\nwhy?',
+      ),
+    ).toEqual({
+      body: 'why?',
+      reference: { sender: 'Ops "Core" Alerts', text: 'Alert fired' },
+    });
+  });
 });
 
 describe('cleanBotPromptTags', () => {
