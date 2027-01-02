@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   deletePasskey: vi.fn(),
   openLegacyPasskeysNotice: vi.fn(),
   openLogin: vi.fn(),
+  removeRecovery: vi.fn(),
   saveToast: vi.fn(),
   toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() },
   updatePasskey: vi.fn(),
@@ -18,6 +19,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@lobehub/ui', () => ({ confirmModal: mocks.confirmModal, toast: mocks.toast }));
 vi.mock('./openLegacyPasskeysNotice', () => ({
   openLegacyPasskeysNotice: mocks.openLegacyPasskeysNotice,
+}));
+vi.mock('./usePasskeyRecovery', () => ({
+  usePasskeyRecovery: () => ({ has: () => false, remove: mocks.removeRecovery }),
 }));
 vi.mock('@/libs/better-auth/auth-client', () => ({
   passkey: {
@@ -148,5 +152,25 @@ describe('usePasskeys', () => {
 
     expect(mocks.saveToast).toHaveBeenCalledTimes(2);
     expect(mocks.toast.success).not.toHaveBeenCalled();
+  });
+
+  it('stops a passkey from recovering the master key before deleting it', async () => {
+    mocks.useListPasskeys.mockReturnValue({
+      data: [{ credentialID: 'credential of a', id: 'a' }],
+      error: null,
+      isPending: false,
+      refetch: vi.fn(),
+    });
+    mocks.deletePasskey.mockResolvedValue({ data: {}, error: null });
+    const { result } = renderHook(() => usePasskeys());
+
+    const error = new Error('unavailable');
+    mocks.removeRecovery.mockRejectedValueOnce(error);
+    await expect(result.current.deletePasskey('a')).rejects.toBe(error);
+    expect(mocks.deletePasskey).not.toHaveBeenCalled();
+
+    await act(() => result.current.deletePasskey('a'));
+    expect(mocks.removeRecovery).toHaveBeenLastCalledWith('credential of a');
+    expect(mocks.deletePasskey).toHaveBeenCalledWith({ id: 'a' });
   });
 });

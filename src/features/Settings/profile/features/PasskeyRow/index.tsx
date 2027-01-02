@@ -26,8 +26,17 @@ const styles = stylex.create({
 
 const PasskeyRow = () => {
   const { t } = useTranslation(['auth', 'common']);
-  const { addPasskey, adding, deletePasskey, error, isLoading, passkeys, refetch, renamePasskey } =
-    usePasskeys();
+  const {
+    addPasskey,
+    adding,
+    deletePasskey,
+    error,
+    isLoading,
+    isRecovery,
+    passkeys,
+    refetch,
+    renamePasskey,
+  } = usePasskeys();
 
   const getName = (item: PasskeyItem) => item.name || t('profile.passkey.unnamed');
 
@@ -53,7 +62,12 @@ const PasskeyRow = () => {
   const handleDelete = (item: PasskeyItem) =>
     confirmModal({
       cancelText: t('cancel', { ns: 'common' }),
-      content: t('profile.passkey.delete.description', { name: getName(item) }),
+      content: [
+        t('profile.passkey.delete.description', { name: getName(item) }),
+        isRecovery(item.credentialID) && t('profile.passkey.delete.recovery'),
+      ]
+        .filter(Boolean)
+        .join(' '),
       okButtonProps: { danger: true },
       okText: t('delete', { ns: 'common' }),
       onOk: () => deletePasskey(item.id),

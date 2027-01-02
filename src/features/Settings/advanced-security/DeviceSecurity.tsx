@@ -12,6 +12,7 @@ import { FORM_STYLE } from '@/const/layoutTokens';
 
 import LevelTag from './LevelTag';
 import MasterKey from './MasterKey';
+import MasterKeyRecovery from './MasterKeyRecovery';
 import QuantumResistantTag from './QuantumResistantTag';
 import RegisteredDevices from './RegisteredDevices';
 import { type ActionFailure, useDeviceSecurity } from './useDeviceSecurity';
@@ -71,7 +72,15 @@ const DeviceSecurity = () => {
       content: (
         <Flexbox gap={12}>
           <Text>{t('deviceSecurity.remove.confirm')}</Text>
-          {masterKey.solelyHere && <Text>{t('deviceSecurity.remove.confirmMasterKey')}</Text>}
+          {masterKey.solelyHere && (
+            <Text>
+              {t(
+                masterKey.recoverable
+                  ? 'deviceSecurity.remove.confirmRecoverable'
+                  : 'deviceSecurity.remove.confirmMasterKey',
+              )}
+            </Text>
+          )}
         </Flexbox>
       ),
       okButtonProps: { danger: true },
@@ -204,12 +213,15 @@ const DeviceSecurity = () => {
         {...FORM_STYLE}
       />
       {status.state === 'enrolled' && registered && (
-        <MasterKey
-          masterKey={masterKey}
-          publicKey={status.publicKey}
-          requesting={pending}
-          onRequest={register}
-        />
+        <>
+          <MasterKey
+            masterKey={masterKey}
+            publicKey={status.publicKey}
+            requesting={pending}
+            onRequest={register}
+          />
+          <MasterKeyRecovery own={masterKey.own} state={masterKey.state} />
+        </>
       )}
       <RegisteredDevices
         except={status.state === 'not-enrolled' ? undefined : status.publicKey}

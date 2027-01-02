@@ -171,12 +171,18 @@ func (s *Service) SetQuantumTagStyle(ctx context.Context, r *apiv1.SetQuantumTag
 	return &apiv1.SetQuantumTagStyleResponse{}, nil
 }
 
+var errName = invalid("name has to have 1 to 255 characters")
+
+func validName(name string) bool {
+	return name != "" && utf8.RuneCountInString(name) <= maxName && !strings.ContainsRune(name, 0)
+}
+
 // describe checks what the device says about itself, as far as that is possible.
 func describe(r *apiv1.RegisterDeviceKeyRequest) error {
 	name := strings.TrimSpace(r.Name)
 	switch {
-	case name == "" || utf8.RuneCountInString(name) > maxName || strings.ContainsRune(name, 0):
-		return invalid("name has to have 1 to 255 characters")
+	case !validName(name):
+		return errName
 	case !platform.MatchString(r.Platform):
 		return invalid("platform is not a name such as darwin")
 	case !levels[r.Level]:

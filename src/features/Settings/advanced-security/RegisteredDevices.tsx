@@ -40,12 +40,12 @@ const RegisteredDevices = ({
   const { t } = useTranslation('setting');
   const form = useForm();
   const { data, error, isValidating, mutate } = useRegisteredDevices();
-  const { data: shares } = useMasterKeyShares();
+  const { data: account } = useMasterKeyShares();
 
   /** Nothing when the account has no master key, or when that is not known. */
   const masterKeyOf = ({ encryptionKey, publicKey }: RegisteredDevice) => {
-    if (!shares?.length) return undefined;
-    if (shares.some((share) => share.publicKey === publicKey)) return 'has';
+    if (!account?.masterKeyId) return undefined;
+    if (account.shares.some((share) => share.publicKey === publicKey)) return 'has';
     return encryptionKey ? 'waits' : 'old';
   };
 

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file lobehub/api/v1/device_key.proto.
  */
 export const file_lobehub_api_v1_device_key: GenFile = /*@__PURE__*/
-  fileDesc("Ch9sb2JlaHViL2FwaS92MS9kZXZpY2Vfa2V5LnByb3RvEg5sb2JlaHViLmFwaS52MSIhCh9DcmVhdGVEZXZpY2VLZXlDaGFsbGVuZ2VSZXF1ZXN0IjUKIENyZWF0ZURldmljZUtleUNoYWxsZW5nZVJlc3BvbnNlEhEKCWNoYWxsZW5nZRgBIAEoCSLpAQoYUmVnaXN0ZXJEZXZpY2VLZXlSZXF1ZXN0EhEKCWNoYWxsZW5nZRgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgJEhEKCXNpZ25hdHVyZRgDIAEoCRIMCgRuYW1lGAQgASgJEhAKCHBsYXRmb3JtGAUgASgJEg0KBWxldmVsGAYgASgJEhcKD2RlZ3JhZGVkX3JlYXNvbhgHIAEoCRIRCglkZXZpY2VfaWQYCCABKAkSFgoOZW5jcnlwdGlvbl9rZXkYCSABKAkSIAoYZW5jcnlwdGlvbl9rZXlfc2lnbmF0dXJlGAogASgJIkMKGVJlZ2lzdGVyRGV2aWNlS2V5UmVzcG9uc2USJgoDa2V5GAEgASgLMhkubG9iZWh1Yi5hcGkudjEuRGV2aWNlS2V5IhcKFUxpc3REZXZpY2VLZXlzUmVxdWVzdCJBChZMaXN0RGV2aWNlS2V5c1Jlc3BvbnNlEicKBGtleXMYASADKAsyGS5sb2JlaHViLmFwaS52MS5EZXZpY2VLZXkiLAoWUmVtb3ZlRGV2aWNlS2V5UmVxdWVzdBISCgpwdWJsaWNfa2V5GAEgASgJIhkKF1JlbW92ZURldmljZUtleVJlc3BvbnNlIhsKGUdldFF1YW50dW1UYWdTdHlsZVJlcXVlc3QiKwoaR2V0UXVhbnR1bVRhZ1N0eWxlUmVzcG9uc2USDQoFc3R5bGUYASABKAkiKgoZU2V0UXVhbnR1bVRhZ1N0eWxlUmVxdWVzdBINCgVzdHlsZRgBIAEoCSIcChpTZXRRdWFudHVtVGFnU3R5bGVSZXNwb25zZSLnAQoJRGV2aWNlS2V5EhIKCnB1YmxpY19rZXkYASABKAkSDAoEbmFtZRgCIAEoCRIQCghwbGF0Zm9ybRgDIAEoCRINCgVsZXZlbBgEIAEoCRIXCg9kZWdyYWRlZF9yZWFzb24YBSABKAkSMQoNcmVnaXN0ZXJlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEQoJZGV2aWNlX2lkGAcgASgJEhYKDmVuY3J5cHRpb25fa2V5GAggASgJEiAKGGVuY3J5cHRpb25fa2V5X3NpZ25hdHVyZRgJIAEoCSIVChNHZXRNYXN0ZXJLZXlSZXF1ZXN0IkYKFEdldE1hc3RlcktleVJlc3BvbnNlEi4KBnNoYXJlcxgBIAMoCzIeLmxvYmVodWIuYXBpLnYxLk1hc3RlcktleVNoYXJlIkcKFkNyZWF0ZU1hc3RlcktleVJlcXVlc3QSLQoFc2hhcmUYASABKAsyHi5sb2JlaHViLmFwaS52MS5NYXN0ZXJLZXlTaGFyZSIZChdDcmVhdGVNYXN0ZXJLZXlSZXNwb25zZSJGChVTaGFyZU1hc3RlcktleVJlcXVlc3QSLQoFc2hhcmUYASABKAsyHi5sb2JlaHViLmFwaS52MS5NYXN0ZXJLZXlTaGFyZSIYChZTaGFyZU1hc3RlcktleVJlc3BvbnNlIi8KFlJlbW92ZU1hc3RlcktleVJlcXVlc3QSFQoNbWFzdGVyX2tleV9pZBgBIAEoCSIZChdSZW1vdmVNYXN0ZXJLZXlSZXNwb25zZSJxCg5NYXN0ZXJLZXlTaGFyZRIVCg1tYXN0ZXJfa2V5X2lkGAEgASgJEhIKCnB1YmxpY19rZXkYAiABKAkSDgoGc2VhbGVkGAMgASgJEhEKCXNlYWxlZF9ieRgEIAEoCRIRCglzaWduYXR1cmUYBSABKAkynggKEERldmljZUtleVNlcnZpY2USfQoYQ3JlYXRlRGV2aWNlS2V5Q2hhbGxlbmdlEi8ubG9iZWh1Yi5hcGkudjEuQ3JlYXRlRGV2aWNlS2V5Q2hhbGxlbmdlUmVxdWVzdBowLmxvYmVodWIuYXBpLnYxLkNyZWF0ZURldmljZUtleUNoYWxsZW5nZVJlc3BvbnNlEmgKEVJlZ2lzdGVyRGV2aWNlS2V5EigubG9iZWh1Yi5hcGkudjEuUmVnaXN0ZXJEZXZpY2VLZXlSZXF1ZXN0GikubG9iZWh1Yi5hcGkudjEuUmVnaXN0ZXJEZXZpY2VLZXlSZXNwb25zZRJfCg5MaXN0RGV2aWNlS2V5cxIlLmxvYmVodWIuYXBpLnYxLkxpc3REZXZpY2VLZXlzUmVxdWVzdBomLmxvYmVodWIuYXBpLnYxLkxpc3REZXZpY2VLZXlzUmVzcG9uc2USYgoPUmVtb3ZlRGV2aWNlS2V5EiYubG9iZWh1Yi5hcGkudjEuUmVtb3ZlRGV2aWNlS2V5UmVxdWVzdBonLmxvYmVodWIuYXBpLnYxLlJlbW92ZURldmljZUtleVJlc3BvbnNlElkKDEdldE1hc3RlcktleRIjLmxvYmVodWIuYXBpLnYxLkdldE1hc3RlcktleVJlcXVlc3QaJC5sb2JlaHViLmFwaS52MS5HZXRNYXN0ZXJLZXlSZXNwb25zZRJiCg9DcmVhdGVNYXN0ZXJLZXkSJi5sb2JlaHViLmFwaS52MS5DcmVhdGVNYXN0ZXJLZXlSZXF1ZXN0GicubG9iZWh1Yi5hcGkudjEuQ3JlYXRlTWFzdGVyS2V5UmVzcG9uc2USXwoOU2hhcmVNYXN0ZXJLZXkSJS5sb2JlaHViLmFwaS52MS5TaGFyZU1hc3RlcktleVJlcXVlc3QaJi5sb2JlaHViLmFwaS52MS5TaGFyZU1hc3RlcktleVJlc3BvbnNlEmIKD1JlbW92ZU1hc3RlcktleRImLmxvYmVodWIuYXBpLnYxLlJlbW92ZU1hc3RlcktleVJlcXVlc3QaJy5sb2JlaHViLmFwaS52MS5SZW1vdmVNYXN0ZXJLZXlSZXNwb25zZRJrChJHZXRRdWFudHVtVGFnU3R5bGUSKS5sb2JlaHViLmFwaS52MS5HZXRRdWFudHVtVGFnU3R5bGVSZXF1ZXN0GioubG9iZWh1Yi5hcGkudjEuR2V0UXVhbnR1bVRhZ1N0eWxlUmVzcG9uc2USawoSU2V0UXVhbnR1bVRhZ1N0eWxlEikubG9iZWh1Yi5hcGkudjEuU2V0UXVhbnR1bVRhZ1N0eWxlUmVxdWVzdBoqLmxvYmVodWIuYXBpLnYxLlNldFF1YW50dW1UYWdTdHlsZVJlc3BvbnNlQrYBChJjb20ubG9iZWh1Yi5hcGkudjFCDkRldmljZUtleVByb3RvUAFaNmdpdGh1Yi5jb20vbG9iZWh1Yi9sb2JlaHViL2dvL2dlbi9sb2JlaHViL2FwaS92MTthcGl2MaICA0xBWKoCDkxvYmVodWIuQXBpLlYxygIOTG9iZWh1YlxBcGlcVjHiAhpMb2JlaHViXEFwaVxWMVxHUEJNZXRhZGF0YeoCEExvYmVodWI6OkFwaTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Ch9sb2JlaHViL2FwaS92MS9kZXZpY2Vfa2V5LnByb3RvEg5sb2JlaHViLmFwaS52MSIhCh9DcmVhdGVEZXZpY2VLZXlDaGFsbGVuZ2VSZXF1ZXN0IjUKIENyZWF0ZURldmljZUtleUNoYWxsZW5nZVJlc3BvbnNlEhEKCWNoYWxsZW5nZRgBIAEoCSLpAQoYUmVnaXN0ZXJEZXZpY2VLZXlSZXF1ZXN0EhEKCWNoYWxsZW5nZRgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgJEhEKCXNpZ25hdHVyZRgDIAEoCRIMCgRuYW1lGAQgASgJEhAKCHBsYXRmb3JtGAUgASgJEg0KBWxldmVsGAYgASgJEhcKD2RlZ3JhZGVkX3JlYXNvbhgHIAEoCRIRCglkZXZpY2VfaWQYCCABKAkSFgoOZW5jcnlwdGlvbl9rZXkYCSABKAkSIAoYZW5jcnlwdGlvbl9rZXlfc2lnbmF0dXJlGAogASgJIkMKGVJlZ2lzdGVyRGV2aWNlS2V5UmVzcG9uc2USJgoDa2V5GAEgASgLMhkubG9iZWh1Yi5hcGkudjEuRGV2aWNlS2V5IhcKFUxpc3REZXZpY2VLZXlzUmVxdWVzdCJBChZMaXN0RGV2aWNlS2V5c1Jlc3BvbnNlEicKBGtleXMYASADKAsyGS5sb2JlaHViLmFwaS52MS5EZXZpY2VLZXkiLAoWUmVtb3ZlRGV2aWNlS2V5UmVxdWVzdBISCgpwdWJsaWNfa2V5GAEgASgJIhkKF1JlbW92ZURldmljZUtleVJlc3BvbnNlIhsKGUdldFF1YW50dW1UYWdTdHlsZVJlcXVlc3QiKwoaR2V0UXVhbnR1bVRhZ1N0eWxlUmVzcG9uc2USDQoFc3R5bGUYASABKAkiKgoZU2V0UXVhbnR1bVRhZ1N0eWxlUmVxdWVzdBINCgVzdHlsZRgBIAEoCSIcChpTZXRRdWFudHVtVGFnU3R5bGVSZXNwb25zZSLnAQoJRGV2aWNlS2V5EhIKCnB1YmxpY19rZXkYASABKAkSDAoEbmFtZRgCIAEoCRIQCghwbGF0Zm9ybRgDIAEoCRINCgVsZXZlbBgEIAEoCRIXCg9kZWdyYWRlZF9yZWFzb24YBSABKAkSMQoNcmVnaXN0ZXJlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEQoJZGV2aWNlX2lkGAcgASgJEhYKDmVuY3J5cHRpb25fa2V5GAggASgJEiAKGGVuY3J5cHRpb25fa2V5X3NpZ25hdHVyZRgJIAEoCSIVChNHZXRNYXN0ZXJLZXlSZXF1ZXN0IqABChRHZXRNYXN0ZXJLZXlSZXNwb25zZRIuCgZzaGFyZXMYASADKAsyHi5sb2JlaHViLmFwaS52MS5NYXN0ZXJLZXlTaGFyZRJBChByZWNvdmVyeV9tZXRob2RzGAIgAygLMicubG9iZWh1Yi5hcGkudjEuTWFzdGVyS2V5UmVjb3ZlcnlNZXRob2QSFQoNbWFzdGVyX2tleV9pZBgDIAEoCSJHChZDcmVhdGVNYXN0ZXJLZXlSZXF1ZXN0Ei0KBXNoYXJlGAEgASgLMh4ubG9iZWh1Yi5hcGkudjEuTWFzdGVyS2V5U2hhcmUiGQoXQ3JlYXRlTWFzdGVyS2V5UmVzcG9uc2UiRgoVU2hhcmVNYXN0ZXJLZXlSZXF1ZXN0Ei0KBXNoYXJlGAEgASgLMh4ubG9iZWh1Yi5hcGkudjEuTWFzdGVyS2V5U2hhcmUiGAoWU2hhcmVNYXN0ZXJLZXlSZXNwb25zZSIvChZSZW1vdmVNYXN0ZXJLZXlSZXF1ZXN0EhUKDW1hc3Rlcl9rZXlfaWQYASABKAkiGQoXUmVtb3ZlTWFzdGVyS2V5UmVzcG9uc2UicQoOTWFzdGVyS2V5U2hhcmUSFQoNbWFzdGVyX2tleV9pZBgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgJEg4KBnNlYWxlZBgDIAEoCRIRCglzZWFsZWRfYnkYBCABKAkSEQoJc2lnbmF0dXJlGAUgASgJIpsBChFNYXN0ZXJLZXlSZWNvdmVyeRIVCg1tYXN0ZXJfa2V5X2lkGAEgASgJEgwKBGtpbmQYAiABKAkSCgoCaWQYAyABKAkSEQoJYXV0aF9oYXNoGAQgASgJEg4KBnNlYWxlZBgFIAEoCRIRCglzZWFsZWRfYnkYBiABKAkSEQoJc2lnbmF0dXJlGAcgASgJEgwKBG5hbWUYCCABKAkicQoXTWFzdGVyS2V5UmVjb3ZlcnlNZXRob2QSDAoEa2luZBgBIAEoCRIKCgJpZBgCIAEoCRIuCgpjcmVhdGVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRuYW1lGAQgASgJIlIKG0FkZE1hc3RlcktleVJlY292ZXJ5UmVxdWVzdBIzCghyZWNvdmVyeRgBIAEoCzIhLmxvYmVodWIuYXBpLnYxLk1hc3RlcktleVJlY292ZXJ5Ih4KHEFkZE1hc3RlcktleVJlY292ZXJ5UmVzcG9uc2UiRgocT3Blbk1hc3RlcktleVJlY292ZXJ5UmVxdWVzdBIMCgRraW5kGAEgASgJEgoKAmlkGAIgASgJEgwKBGF1dGgYAyABKAkiRgodT3Blbk1hc3RlcktleVJlY292ZXJ5UmVzcG9uc2USFQoNbWFzdGVyX2tleV9pZBgBIAEoCRIOCgZzZWFsZWQYAiABKAkiOgoeUmVtb3ZlTWFzdGVyS2V5UmVjb3ZlcnlSZXF1ZXN0EgwKBGtpbmQYASABKAkSCgoCaWQYAiABKAkiIQofUmVtb3ZlTWFzdGVyS2V5UmVjb3ZlcnlSZXNwb25zZSJgChtDcmVhdGVQYXNza2V5UmVxdWVzdFJlcXVlc3QSFgoOZW5jcnlwdGlvbl9rZXkYASABKAkSCgoCaWQYAiABKAkSDwoHcHVycG9zZRgDIAEoCRIMCgRuYW1lGAQgASgJIh4KHENyZWF0ZVBhc3NrZXlSZXF1ZXN0UmVzcG9uc2UiJgoYR2V0UGFzc2tleVJlcXVlc3RSZXF1ZXN0EgoKAmlkGAEgASgJImIKGUdldFBhc3NrZXlSZXF1ZXN0UmVzcG9uc2USFgoOZW5jcnlwdGlvbl9rZXkYASABKAkSDwoHcHVycG9zZRgCIAEoCRIMCgRuYW1lGAMgASgJEg4KBmFuc3dlchgEIAEoCSI5ChtBbnN3ZXJQYXNza2V5UmVxdWVzdFJlcXVlc3QSCgoCaWQYASABKAkSDgoGYW5zd2VyGAIgASgJIh4KHEFuc3dlclBhc3NrZXlSZXF1ZXN0UmVzcG9uc2Uy0w0KEERldmljZUtleVNlcnZpY2USfQoYQ3JlYXRlRGV2aWNlS2V5Q2hhbGxlbmdlEi8ubG9iZWh1Yi5hcGkudjEuQ3JlYXRlRGV2aWNlS2V5Q2hhbGxlbmdlUmVxdWVzdBowLmxvYmVodWIuYXBpLnYxLkNyZWF0ZURldmljZUtleUNoYWxsZW5nZVJlc3BvbnNlEmgKEVJlZ2lzdGVyRGV2aWNlS2V5EigubG9iZWh1Yi5hcGkudjEuUmVnaXN0ZXJEZXZpY2VLZXlSZXF1ZXN0GikubG9iZWh1Yi5hcGkudjEuUmVnaXN0ZXJEZXZpY2VLZXlSZXNwb25zZRJfCg5MaXN0RGV2aWNlS2V5cxIlLmxvYmVodWIuYXBpLnYxLkxpc3REZXZpY2VLZXlzUmVxdWVzdBomLmxvYmVodWIuYXBpLnYxLkxpc3REZXZpY2VLZXlzUmVzcG9uc2USYgoPUmVtb3ZlRGV2aWNlS2V5EiYubG9iZWh1Yi5hcGkudjEuUmVtb3ZlRGV2aWNlS2V5UmVxdWVzdBonLmxvYmVodWIuYXBpLnYxLlJlbW92ZURldmljZUtleVJlc3BvbnNlElkKDEdldE1hc3RlcktleRIjLmxvYmVodWIuYXBpLnYxLkdldE1hc3RlcktleVJlcXVlc3QaJC5sb2JlaHViLmFwaS52MS5HZXRNYXN0ZXJLZXlSZXNwb25zZRJiCg9DcmVhdGVNYXN0ZXJLZXkSJi5sb2JlaHViLmFwaS52MS5DcmVhdGVNYXN0ZXJLZXlSZXF1ZXN0GicubG9iZWh1Yi5hcGkudjEuQ3JlYXRlTWFzdGVyS2V5UmVzcG9uc2USXwoOU2hhcmVNYXN0ZXJLZXkSJS5sb2JlaHViLmFwaS52MS5TaGFyZU1hc3RlcktleVJlcXVlc3QaJi5sb2JlaHViLmFwaS52MS5TaGFyZU1hc3RlcktleVJlc3BvbnNlEmIKD1JlbW92ZU1hc3RlcktleRImLmxvYmVodWIuYXBpLnYxLlJlbW92ZU1hc3RlcktleVJlcXVlc3QaJy5sb2JlaHViLmFwaS52MS5SZW1vdmVNYXN0ZXJLZXlSZXNwb25zZRJxChRBZGRNYXN0ZXJLZXlSZWNvdmVyeRIrLmxvYmVodWIuYXBpLnYxLkFkZE1hc3RlcktleVJlY292ZXJ5UmVxdWVzdBosLmxvYmVodWIuYXBpLnYxLkFkZE1hc3RlcktleVJlY292ZXJ5UmVzcG9uc2USdAoVT3Blbk1hc3RlcktleVJlY292ZXJ5EiwubG9iZWh1Yi5hcGkudjEuT3Blbk1hc3RlcktleVJlY292ZXJ5UmVxdWVzdBotLmxvYmVodWIuYXBpLnYxLk9wZW5NYXN0ZXJLZXlSZWNvdmVyeVJlc3BvbnNlEnoKF1JlbW92ZU1hc3RlcktleVJlY292ZXJ5Ei4ubG9iZWh1Yi5hcGkudjEuUmVtb3ZlTWFzdGVyS2V5UmVjb3ZlcnlSZXF1ZXN0Gi8ubG9iZWh1Yi5hcGkudjEuUmVtb3ZlTWFzdGVyS2V5UmVjb3ZlcnlSZXNwb25zZRJxChRDcmVhdGVQYXNza2V5UmVxdWVzdBIrLmxvYmVodWIuYXBpLnYxLkNyZWF0ZVBhc3NrZXlSZXF1ZXN0UmVxdWVzdBosLmxvYmVodWIuYXBpLnYxLkNyZWF0ZVBhc3NrZXlSZXF1ZXN0UmVzcG9uc2USaAoRR2V0UGFzc2tleVJlcXVlc3QSKC5sb2JlaHViLmFwaS52MS5HZXRQYXNza2V5UmVxdWVzdFJlcXVlc3QaKS5sb2JlaHViLmFwaS52MS5HZXRQYXNza2V5UmVxdWVzdFJlc3BvbnNlEnEKFEFuc3dlclBhc3NrZXlSZXF1ZXN0EisubG9iZWh1Yi5hcGkudjEuQW5zd2VyUGFzc2tleVJlcXVlc3RSZXF1ZXN0GiwubG9iZWh1Yi5hcGkudjEuQW5zd2VyUGFzc2tleVJlcXVlc3RSZXNwb25zZRJrChJHZXRRdWFudHVtVGFnU3R5bGUSKS5sb2JlaHViLmFwaS52MS5HZXRRdWFudHVtVGFnU3R5bGVSZXF1ZXN0GioubG9iZWh1Yi5hcGkudjEuR2V0UXVhbnR1bVRhZ1N0eWxlUmVzcG9uc2USawoSU2V0UXVhbnR1bVRhZ1N0eWxlEikubG9iZWh1Yi5hcGkudjEuU2V0UXVhbnR1bVRhZ1N0eWxlUmVxdWVzdBoqLmxvYmVodWIuYXBpLnYxLlNldFF1YW50dW1UYWdTdHlsZVJlc3BvbnNlQrYBChJjb20ubG9iZWh1Yi5hcGkudjFCDkRldmljZUtleVByb3RvUAFaNmdpdGh1Yi5jb20vbG9iZWh1Yi9sb2JlaHViL2dvL2dlbi9sb2JlaHViL2FwaS92MTthcGl2MaICA0xBWKoCDkxvYmVodWIuQXBpLlYxygIOTG9iZWh1YlxBcGlcVjHiAhpMb2JlaHViXEFwaVxWMVxHUEJNZXRhZGF0YeoCEExvYmVodWI6OkFwaTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message lobehub.api.v1.CreateDeviceKeyChallengeRequest
@@ -358,6 +358,20 @@ export type GetMasterKeyResponse = Message<"lobehub.api.v1.GetMasterKeyResponse"
    * @generated from field: repeated lobehub.api.v1.MasterKeyShare shares = 1;
    */
   shares: MasterKeyShare[];
+
+  /**
+   * The oldest first.
+   *
+   * @generated from field: repeated lobehub.api.v1.MasterKeyRecoveryMethod recovery_methods = 2;
+   */
+  recoveryMethods: MasterKeyRecoveryMethod[];
+
+  /**
+   * Also there when no device has a share any more.
+   *
+   * @generated from field: string master_key_id = 3;
+   */
+  masterKeyId: string;
 };
 
 /**
@@ -509,6 +523,368 @@ export const MasterKeyShareSchema: GenMessage<MasterKeyShare> = /*@__PURE__*/
   messageDesc(file_lobehub_api_v1_device_key, 21);
 
 /**
+ * MasterKeyRecovery is the master key, encrypted with a secret that a recovery code
+ * contains or a passkey derives. This service never has that secret, nor anything to
+ * derive it from. packages/device-key/src/recovery.ts describes it.
+ *
+ * @generated from message lobehub.api.v1.MasterKeyRecovery
+ */
+export type MasterKeyRecovery = Message<"lobehub.api.v1.MasterKeyRecovery"> & {
+  /**
+   * @generated from field: string master_key_id = 1;
+   */
+  masterKeyId: string;
+
+  /**
+   * code or passkey.
+   *
+   * @generated from field: string kind = 2;
+   */
+  kind: string;
+
+  /**
+   * The credential ID of the passkey, or "code": there is one recovery code at a
+   * time.
+   *
+   * @generated from field: string id = 3;
+   */
+  id: string;
+
+  /**
+   * The SHA-256 of what OpenMasterKeyRecovery asks for.
+   *
+   * @generated from field: string auth_hash = 4;
+   */
+  authHash: string;
+
+  /**
+   * @generated from field: string sealed = 5;
+   */
+  sealed: string;
+
+  /**
+   * The key of the device that made it.
+   *
+   * @generated from field: string sealed_by = 6;
+   */
+  sealedBy: string;
+
+  /**
+   * By sealed_by, for the purpose "master-key-recovery". masterKeyRecoveryPayload
+   * describes the payload.
+   *
+   * @generated from field: string signature = 7;
+   */
+  signature: string;
+
+  /**
+   * The name of the passkey, for the person. It is not signed.
+   *
+   * @generated from field: string name = 8;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message lobehub.api.v1.MasterKeyRecovery.
+ * Use `create(MasterKeyRecoverySchema)` to create a new message.
+ */
+export const MasterKeyRecoverySchema: GenMessage<MasterKeyRecovery> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 22);
+
+/**
+ * MasterKeyRecoveryMethod leaves out the ciphertext, which takes more to get.
+ *
+ * @generated from message lobehub.api.v1.MasterKeyRecoveryMethod
+ */
+export type MasterKeyRecoveryMethod = Message<"lobehub.api.v1.MasterKeyRecoveryMethod"> & {
+  /**
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string id = 2;
+   */
+  id: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_at = 3;
+   */
+  createdAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string name = 4;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message lobehub.api.v1.MasterKeyRecoveryMethod.
+ * Use `create(MasterKeyRecoveryMethodSchema)` to create a new message.
+ */
+export const MasterKeyRecoveryMethodSchema: GenMessage<MasterKeyRecoveryMethod> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 23);
+
+/**
+ * @generated from message lobehub.api.v1.AddMasterKeyRecoveryRequest
+ */
+export type AddMasterKeyRecoveryRequest = Message<"lobehub.api.v1.AddMasterKeyRecoveryRequest"> & {
+  /**
+   * @generated from field: lobehub.api.v1.MasterKeyRecovery recovery = 1;
+   */
+  recovery?: MasterKeyRecovery | undefined;
+};
+
+/**
+ * Describes the message lobehub.api.v1.AddMasterKeyRecoveryRequest.
+ * Use `create(AddMasterKeyRecoveryRequestSchema)` to create a new message.
+ */
+export const AddMasterKeyRecoveryRequestSchema: GenMessage<AddMasterKeyRecoveryRequest> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 24);
+
+/**
+ * @generated from message lobehub.api.v1.AddMasterKeyRecoveryResponse
+ */
+export type AddMasterKeyRecoveryResponse = Message<"lobehub.api.v1.AddMasterKeyRecoveryResponse"> & {
+};
+
+/**
+ * Describes the message lobehub.api.v1.AddMasterKeyRecoveryResponse.
+ * Use `create(AddMasterKeyRecoveryResponseSchema)` to create a new message.
+ */
+export const AddMasterKeyRecoveryResponseSchema: GenMessage<AddMasterKeyRecoveryResponse> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 25);
+
+/**
+ * @generated from message lobehub.api.v1.OpenMasterKeyRecoveryRequest
+ */
+export type OpenMasterKeyRecoveryRequest = Message<"lobehub.api.v1.OpenMasterKeyRecoveryRequest"> & {
+  /**
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string id = 2;
+   */
+  id: string;
+
+  /**
+   * The half of the recovery code that is for this service, or what is derived from
+   * the passkey for it.
+   *
+   * @generated from field: string auth = 3;
+   */
+  auth: string;
+};
+
+/**
+ * Describes the message lobehub.api.v1.OpenMasterKeyRecoveryRequest.
+ * Use `create(OpenMasterKeyRecoveryRequestSchema)` to create a new message.
+ */
+export const OpenMasterKeyRecoveryRequestSchema: GenMessage<OpenMasterKeyRecoveryRequest> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 26);
+
+/**
+ * @generated from message lobehub.api.v1.OpenMasterKeyRecoveryResponse
+ */
+export type OpenMasterKeyRecoveryResponse = Message<"lobehub.api.v1.OpenMasterKeyRecoveryResponse"> & {
+  /**
+   * @generated from field: string master_key_id = 1;
+   */
+  masterKeyId: string;
+
+  /**
+   * @generated from field: string sealed = 2;
+   */
+  sealed: string;
+};
+
+/**
+ * Describes the message lobehub.api.v1.OpenMasterKeyRecoveryResponse.
+ * Use `create(OpenMasterKeyRecoveryResponseSchema)` to create a new message.
+ */
+export const OpenMasterKeyRecoveryResponseSchema: GenMessage<OpenMasterKeyRecoveryResponse> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 27);
+
+/**
+ * @generated from message lobehub.api.v1.RemoveMasterKeyRecoveryRequest
+ */
+export type RemoveMasterKeyRecoveryRequest = Message<"lobehub.api.v1.RemoveMasterKeyRecoveryRequest"> & {
+  /**
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string id = 2;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message lobehub.api.v1.RemoveMasterKeyRecoveryRequest.
+ * Use `create(RemoveMasterKeyRecoveryRequestSchema)` to create a new message.
+ */
+export const RemoveMasterKeyRecoveryRequestSchema: GenMessage<RemoveMasterKeyRecoveryRequest> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 28);
+
+/**
+ * @generated from message lobehub.api.v1.RemoveMasterKeyRecoveryResponse
+ */
+export type RemoveMasterKeyRecoveryResponse = Message<"lobehub.api.v1.RemoveMasterKeyRecoveryResponse"> & {
+};
+
+/**
+ * Describes the message lobehub.api.v1.RemoveMasterKeyRecoveryResponse.
+ * Use `create(RemoveMasterKeyRecoveryResponseSchema)` to create a new message.
+ */
+export const RemoveMasterKeyRecoveryResponseSchema: GenMessage<RemoveMasterKeyRecoveryResponse> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 29);
+
+/**
+ * @generated from message lobehub.api.v1.CreatePasskeyRequestRequest
+ */
+export type CreatePasskeyRequestRequest = Message<"lobehub.api.v1.CreatePasskeyRequestRequest"> & {
+  /**
+   * What the page encrypts its answer to, in the form of a device's encryption key.
+   * The app makes one for each request. The ID of the request is a hash of it, see
+   * packages/device-key/src/passkey.ts.
+   *
+   * @generated from field: string encryption_key = 1;
+   */
+  encryptionKey: string;
+
+  /**
+   * @generated from field: string id = 2;
+   */
+  id: string;
+
+  /**
+   * add, to recover the master key with the passkey later, or recover.
+   *
+   * @generated from field: string purpose = 3;
+   */
+  purpose: string;
+
+  /**
+   * The name of the computer that asks, for the person. Nobody can check it.
+   *
+   * @generated from field: string name = 4;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message lobehub.api.v1.CreatePasskeyRequestRequest.
+ * Use `create(CreatePasskeyRequestRequestSchema)` to create a new message.
+ */
+export const CreatePasskeyRequestRequestSchema: GenMessage<CreatePasskeyRequestRequest> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 30);
+
+/**
+ * @generated from message lobehub.api.v1.CreatePasskeyRequestResponse
+ */
+export type CreatePasskeyRequestResponse = Message<"lobehub.api.v1.CreatePasskeyRequestResponse"> & {
+};
+
+/**
+ * Describes the message lobehub.api.v1.CreatePasskeyRequestResponse.
+ * Use `create(CreatePasskeyRequestResponseSchema)` to create a new message.
+ */
+export const CreatePasskeyRequestResponseSchema: GenMessage<CreatePasskeyRequestResponse> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 31);
+
+/**
+ * @generated from message lobehub.api.v1.GetPasskeyRequestRequest
+ */
+export type GetPasskeyRequestRequest = Message<"lobehub.api.v1.GetPasskeyRequestRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message lobehub.api.v1.GetPasskeyRequestRequest.
+ * Use `create(GetPasskeyRequestRequestSchema)` to create a new message.
+ */
+export const GetPasskeyRequestRequestSchema: GenMessage<GetPasskeyRequestRequest> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 32);
+
+/**
+ * @generated from message lobehub.api.v1.GetPasskeyRequestResponse
+ */
+export type GetPasskeyRequestResponse = Message<"lobehub.api.v1.GetPasskeyRequestResponse"> & {
+  /**
+   * The page checks that the ID is a hash of it.
+   *
+   * @generated from field: string encryption_key = 1;
+   */
+  encryptionKey: string;
+
+  /**
+   * @generated from field: string purpose = 2;
+   */
+  purpose: string;
+
+  /**
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * Empty until the page has answered. Only the app can decrypt it.
+   *
+   * @generated from field: string answer = 4;
+   */
+  answer: string;
+};
+
+/**
+ * Describes the message lobehub.api.v1.GetPasskeyRequestResponse.
+ * Use `create(GetPasskeyRequestResponseSchema)` to create a new message.
+ */
+export const GetPasskeyRequestResponseSchema: GenMessage<GetPasskeyRequestResponse> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 33);
+
+/**
+ * @generated from message lobehub.api.v1.AnswerPasskeyRequestRequest
+ */
+export type AnswerPasskeyRequestRequest = Message<"lobehub.api.v1.AnswerPasskeyRequestRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string answer = 2;
+   */
+  answer: string;
+};
+
+/**
+ * Describes the message lobehub.api.v1.AnswerPasskeyRequestRequest.
+ * Use `create(AnswerPasskeyRequestRequestSchema)` to create a new message.
+ */
+export const AnswerPasskeyRequestRequestSchema: GenMessage<AnswerPasskeyRequestRequest> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 34);
+
+/**
+ * @generated from message lobehub.api.v1.AnswerPasskeyRequestResponse
+ */
+export type AnswerPasskeyRequestResponse = Message<"lobehub.api.v1.AnswerPasskeyRequestResponse"> & {
+};
+
+/**
+ * Describes the message lobehub.api.v1.AnswerPasskeyRequestResponse.
+ * Use `create(AnswerPasskeyRequestResponseSchema)` to create a new message.
+ */
+export const AnswerPasskeyRequestResponseSchema: GenMessage<AnswerPasskeyRequestResponse> = /*@__PURE__*/
+  messageDesc(file_lobehub_api_v1_device_key, 35);
+
+/**
  * DeviceKeyService keeps the public keys of the devices that were added
  * for advanced security. Keys belong to the signed-in user, in every
  * workspace.
@@ -556,7 +932,7 @@ export const DeviceKeyService: GenService<{
   },
   /**
    * Removes a key, and what the device has of the master key. The master key is
-   * gone with the last device that has it. Succeeds too when there is no such key,
+   * gone with the last device that has it, unless there is a way to recover it. Succeeds too when there is no such key,
    * so it can be repeated.
    *
    * @generated from rpc lobehub.api.v1.DeviceKeyService.RemoveDeviceKey
@@ -567,8 +943,8 @@ export const DeviceKeyService: GenService<{
     output: typeof RemoveDeviceKeyResponseSchema;
   },
   /**
-   * Returns the master key of the user, encrypted for each device that has it.
-   * Empty when there is none.
+   * Returns the master key of the user, encrypted for each device that has it, and
+   * which ways there are to recover it. Both are empty when there is none.
    *
    * @generated from rpc lobehub.api.v1.DeviceKeyService.GetMasterKey
    */
@@ -600,7 +976,7 @@ export const DeviceKeyService: GenService<{
     output: typeof ShareMasterKeyResponseSchema;
   },
   /**
-   * Deletes the master key for every device. Succeeds too when it is gone, but
+   * Deletes the master key for every device, and the ways to recover it. Succeeds too when it is gone, but
    * leaves another one alone.
    *
    * @generated from rpc lobehub.api.v1.DeviceKeyService.RemoveMasterKey
@@ -609,6 +985,73 @@ export const DeviceKeyService: GenService<{
     methodKind: "unary";
     input: typeof RemoveMasterKeyRequestSchema;
     output: typeof RemoveMasterKeyResponseSchema;
+  },
+  /**
+   * Keeps the master key for a way to recover it, in place of what was kept for the
+   * same one. Fails with failed_precondition when the device that made it does not
+   * have the master key, or the user has another one by now.
+   *
+   * @generated from rpc lobehub.api.v1.DeviceKeyService.AddMasterKeyRecovery
+   */
+  addMasterKeyRecovery: {
+    methodKind: "unary";
+    input: typeof AddMasterKeyRecoveryRequestSchema;
+    output: typeof AddMasterKeyRecoveryResponseSchema;
+  },
+  /**
+   * Returns the encrypted master key to who proves to have the recovery code or the
+   * passkey. Fails with permission_denied when auth is wrong, and with not_found
+   * when there is no such way.
+   *
+   * @generated from rpc lobehub.api.v1.DeviceKeyService.OpenMasterKeyRecovery
+   */
+  openMasterKeyRecovery: {
+    methodKind: "unary";
+    input: typeof OpenMasterKeyRecoveryRequestSchema;
+    output: typeof OpenMasterKeyRecoveryResponseSchema;
+  },
+  /**
+   * Removes a way to recover the master key. Succeeds too when there is no such
+   * one.
+   *
+   * @generated from rpc lobehub.api.v1.DeviceKeyService.RemoveMasterKeyRecovery
+   */
+  removeMasterKeyRecovery: {
+    methodKind: "unary";
+    input: typeof RemoveMasterKeyRecoveryRequestSchema;
+    output: typeof RemoveMasterKeyRecoveryResponseSchema;
+  },
+  /**
+   * Keeps what an app, which cannot use passkeys, asks of a page in the browser. It
+   * replaces the one before, and is gone after a few minutes.
+   *
+   * @generated from rpc lobehub.api.v1.DeviceKeyService.CreatePasskeyRequest
+   */
+  createPasskeyRequest: {
+    methodKind: "unary";
+    input: typeof CreatePasskeyRequestRequestSchema;
+    output: typeof CreatePasskeyRequestResponseSchema;
+  },
+  /**
+   * Returns it, with the answer once there is one. Fails with not_found when it is
+   * gone, or is of another user.
+   *
+   * @generated from rpc lobehub.api.v1.DeviceKeyService.GetPasskeyRequest
+   */
+  getPasskeyRequest: {
+    methodKind: "unary";
+    input: typeof GetPasskeyRequestRequestSchema;
+    output: typeof GetPasskeyRequestResponseSchema;
+  },
+  /**
+   * Answers it. Fails with failed_precondition when it has an answer or is gone.
+   *
+   * @generated from rpc lobehub.api.v1.DeviceKeyService.AnswerPasskeyRequest
+   */
+  answerPasskeyRequest: {
+    methodKind: "unary";
+    input: typeof AnswerPasskeyRequestRequestSchema;
+    output: typeof AnswerPasskeyRequestResponseSchema;
   },
   /**
    * Returns how the user wants the tag of a quantum-resistant key to look.

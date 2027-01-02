@@ -17,11 +17,11 @@ import (
 var masterKeyName = regexp.MustCompile(`^[\w-]{22}$`)
 
 func (s *Service) GetMasterKey(ctx context.Context, _ *apiv1.GetMasterKeyRequest) (*apiv1.GetMasterKeyResponse, error) {
-	id, shares, err := s.store.masterKey(ctx, identity.Of(ctx).UserID)
+	id, shares, ways, err := s.store.masterKey(ctx, identity.Of(ctx).UserID)
 	if err != nil {
 		return nil, err
 	}
-	out := &apiv1.GetMasterKeyResponse{}
+	out := &apiv1.GetMasterKeyResponse{RecoveryMethods: methods(ways), MasterKeyId: id}
 	for publicKey, it := range shares {
 		out.Shares = append(out.Shares, &apiv1.MasterKeyShare{
 			MasterKeyId: id, PublicKey: publicKey, Sealed: it.Sealed, SealedBy: it.SealedBy, Signature: it.Signature,

@@ -15,7 +15,15 @@ import {
   toBase64Url,
   verifySignature,
 } from './protocol';
-import { seal } from './seal';
+import {
+  hashOfAuth,
+  MASTER_KEY_RECOVERY_CONTEXT,
+  type MasterKeyRecovery,
+  masterKeyRecoveryPayload,
+  type RecoverySecret,
+  type SealedRecovery,
+} from './recovery';
+import { seal, sealWithSecret, unsealWithSecret } from './seal';
 import type { DeviceKeyStore } from './store';
 
 const MASTER_KEY_LENGTH = 32;
@@ -43,6 +51,19 @@ const idOf = (masterKey: Uint8Array) => toBase64Url(deriveFromMasterKey(masterKe
 /** Binds the ciphertext to the account, the master key and the device. */
 const sealInfo = (userId: string, masterKeyId: string, publicKey: string) =>
   frame(...['master-key', userId, masterKeyId, publicKey].map((part) => encoder.encode(part)));
+
+const recoveryInfo = (userId: string, { id, kind, masterKeyId }: Omit<SealedRecovery, 'sealed'>) =>
+  frame(
+    ...['master-key-recovery', userId, masterKeyId, kind, id].map((part) => encoder.encode(part)),
+  );
+
+/** The recovery code or the passkey is not the one that the master key was kept for. */
+export class RecoveryMismatchError extends Error {
+  constructor() {
+    super('The secret does not open the master key');
+    this.name = 'RecoveryMismatchError';
+  }
+}
 
 /**
  * The account's master key, as this computer deals with it. The key is made here, is only in memory
@@ -107,6 +128,62 @@ export class MasterKeyVault {
     }
   }
 
+  /** Keep the master key for a way to recover it, which then needs no device. */
+  async keepForRecovery(
+    userId: string,
+    own: MasterKeyShare,
+    { id, kind }: Pick<SealedRecovery, 'id' | 'kind'>,
+    { auth, secret }: RecoverySecret,
+  ): Promise<MasterKeyRecovery> {
+    const { masterKeyId } = own;
+    const way = { id, kind, masterKeyId };
+    const masterKey = await this.open(userId, own);
+    try {
+      const sealed = toBase64Url(
+        await sealWithSecret(secret, recoveryInfo(userId, way), masterKey),
+      );
+      const recovery = { ...way, authHash: hashOfAuth(auth), sealed };
+      const { publicKey: sealedBy, signature } = await this.store.signAs(
+        MASTER_KEY_RECOVERY_CONTEXT,
+        masterKeyRecoveryPayload(userId, recovery),
+      );
+      return { ...recovery, sealedBy, signature };
+    } finally {
+      masterKey.fill(0);
+    }
+  }
+
+  /**
+   * Get the master key back, and make the share of it for this computer. What opens with the secret
+   * was made by somebody who had it, so this does not rely on the server.
+   */
+  async recover(
+    userId: string,
+    recovery: SealedRecovery,
+    { secret }: Pick<RecoverySecret, 'secret'>,
+  ): Promise<MasterKeyShare> {
+    const { encryptionKey, publicKey } = await this.store.encryptionKey();
+    let masterKey: Uint8Array;
+    try {
+      masterKey = await unsealWithSecret(
+        secret,
+        recoveryInfo(userId, recovery),
+        fromBase64Url(recovery.sealed),
+      );
+    } catch {
+      throw new RecoveryMismatchError();
+    }
+    try {
+      if (masterKey.length !== MASTER_KEY_LENGTH || idOf(masterKey) !== recovery.masterKeyId)
+        throw new RecoveryMismatchError();
+      const share = await this.seal(userId, masterKey, publicKey, encryptionKey);
+      (await this.open(userId, share)).fill(0);
+      return share;
+    } finally {
+      masterKey.fill(0);
+    }
+  }
+
   private async seal(
     userId: string,
     masterKey: Uint8Array,
@@ -115,7 +192,7 @@ export class MasterKeyVault {
   ): Promise<MasterKeyShare> {
     const masterKeyId = idOf(masterKey);
     const sealed = toBase64Url(
-      seal(fromBase64Url(encryptionKey), sealInfo(userId, masterKeyId, publicKey), masterKey),
+      await seal(fromBase64Url(encryptionKey), sealInfo(userId, masterKeyId, publicKey), masterKey),
     );
     const share = { masterKeyId, publicKey, sealed };
     const { publicKey: sealedBy, signature } = await this.store.signAs(

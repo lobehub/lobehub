@@ -4,10 +4,12 @@ import path from 'node:path';
 
 import {
   isEncryptionKeyOf,
+  parseRecoveryCode,
   REGISTER_CONTEXT,
   toBase64Url,
   verifySignature,
 } from '@lobechat/device-key';
+import { sealPasskeyAnswer } from '@lobechat/device-key/passkey';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { App } from '@/core/App';
@@ -154,6 +156,60 @@ describe('DeviceSecuritySrv', () => {
     mocks.locked = true;
     expect(await first.checkMasterKey('ada', own)).toEqual({ failure: 'locked' });
     expect(await first.createMasterKey('ada')).toEqual({ failure: 'locked' });
+  });
+
+  it('should get the master key back on a computer that never had it', async () => {
+    const first = createService();
+    await first.enroll();
+    const { share: own } = (await first.createMasterKey('ada')) as { share: any };
+    const passkey = { credentialId: 'key_1', derived: new Uint8Array(32).fill(7), name: 'Phone' };
+    const ask = async (service: DeviceSecuritySrv) => {
+      const { encryptionKey, id, name } = service.requestPasskey();
+      expect(name).toBe('desk');
+      return { answer: await sealPasskeyAnswer(encryptionKey, passkey), requestId: id };
+    };
+
+    const made = (await first.createRecoveryCode({ own, userId: 'ada' })) as any;
+    const added = (await first.addPasskeyRecovery({
+      ...(await ask(first)),
+      own,
+      userId: 'ada',
+    })) as any;
+    expect(added).toMatchObject({ name: 'Phone', recovery: { id: 'key_1', kind: 'passkey' } });
+    // The server gets one half of the code only when it is used, and never the other.
+    const sent = JSON.stringify(made.recovery);
+    for (const half of made.code.replaceAll('-', '').match(/.{25}/g))
+      expect(sent).not.toContain(half);
+
+    const firstHome = mocks.home;
+    mocks.home = await mkdtemp(path.join(tmpdir(), 'device-security-'));
+    try {
+      const second = createService();
+      await second.enroll();
+      const recover = (recovery: any, secret: any) =>
+        second.recoverMasterKey({ recovery, secret, userId: 'ada' });
+
+      const byCode = (await recover(made.recovery, { code: made.code })) as any;
+      expect(byCode.share.masterKeyId).toBe(own.masterKeyId);
+      expect(await second.checkMasterKey('ada', byCode.share)).toEqual({});
+
+      const answer = await ask(second);
+      expect(await second.readPasskeyAuth(answer)).toEqual({
+        auth: expect.any(String),
+        credentialId: 'key_1',
+      });
+      const byPasskey = (await recover(added.recovery, answer)) as any;
+      expect(await second.checkMasterKey('ada', byPasskey.share)).toEqual({});
+
+      // The answer is for one request only.
+      expect(await recover(added.recovery, answer)).toEqual({ failure: 'failed' });
+      expect(await recover(added.recovery, { code: made.code })).toEqual({ failure: 'mismatch' });
+      expect(await recover(made.recovery, { code: 'x' })).toEqual({ failure: 'mismatch' });
+      expect(parseRecoveryCode(made.code)).toBeDefined();
+    } finally {
+      await rm(mocks.home, { recursive: true });
+      mocks.home = firstHome;
+    }
   });
 
   it('should not open the keyring because the app started', async () => {

@@ -3,18 +3,23 @@
 import { isDesktop } from '@lobechat/const';
 import { Alert, Flexbox } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
-import { Navigate } from 'react-router';
+import { Navigate, useSearchParams } from 'react-router';
 
 import { AdvancedSecurityFormSkeleton } from '@/components/Skeleton/Settings/tabs/AdvancedSecurity';
 import SettingHeader from '@/features/Settings/features/SettingHeader';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
+import { PASSKEY_REQUEST_PARAM } from './const';
 import DeviceSecurity from './DeviceSecurity';
+import MasterKeyRecovery from './MasterKeyRecovery';
+import PasskeyRequest from './PasskeyRequest';
 import RegisteredDevices from './RegisteredDevices';
 import { useAdvancedSecurityFeature } from './useAdvancedSecurityFeature';
 
 const Page = ({ showSettingHeader = true }: { showSettingHeader?: boolean }) => {
   const { t } = useTranslation('setting');
+  const [searchParams] = useSearchParams();
+  const passkeyRequest = isDesktop ? null : searchParams.get(PASSKEY_REQUEST_PARAM);
   const { enabled, ready } = useAdvancedSecurityFeature();
   // Keys are registered with the API service in Go, whichever API is chosen in Labs.
   const available = useServerConfigStore(serverConfigSelectors.enableGoApi);
@@ -25,6 +30,8 @@ const Page = ({ showSettingHeader = true }: { showSettingHeader?: boolean }) => 
 
   const content = isDesktop ? (
     <DeviceSecurity />
+  ) : passkeyRequest ? (
+    <PasskeyRequest id={passkeyRequest} key={passkeyRequest} />
   ) : (
     <>
       <Alert
@@ -34,6 +41,7 @@ const Page = ({ showSettingHeader = true }: { showSettingHeader?: boolean }) => 
         type={'secondary'}
         variant={'filled'}
       />
+      <MasterKeyRecovery />
       <RegisteredDevices />
     </>
   );

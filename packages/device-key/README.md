@@ -35,9 +35,33 @@ master key is never written to disk in plain text and is overwritten after use.
 Giving it to another device needs a person, who compares that device's security code. The code belongs to
 the device key, which vouches for the encryption key, so a server cannot put in a key of its own.
 
+## Recovery
+
+For when no device has the master key any more. Each way to recover keeps one more ciphertext of the master
+key. None of them is the master key, and a device that has it makes them, signed (`master-key-recovery`).
+
+Every way has two secrets. `auth` shows the server who asks: it keeps the SHA-256 of it and hands out the
+ciphertext only for the real one. `secret` decrypts and never leaves the computer. Neither tells anything
+about the other. The ciphertext is symmetric (AES-256-GCM, the key from HKDF with the account, the way and
+the master key's ID), so a server cannot make one for a master key of its own.
+
+| Way           | Rating   | Where the two secrets come from                                                 |
+| ------------- | -------- | ------------------------------------------------------------------------------- |
+| Passkey       | Standard | The PRF extension of WebAuthn, for a fixed input; HKDF makes two secrets of it  |
+| Recovery code | Low      | 50 random Base32 characters: the first half is `auth`, the second half `secret` |
+
+- The passkeys are those that sign in to the website, so an app cannot use them. It makes a key pair for one
+  request (`src/passkeyRequests.ts`) and opens the website with the hash of the public key. The page has the
+  passkey derive its secret and seals that for the app (`src/passkey.ts`). Both show a code made from the
+  public key. The page never has the master key, but it does see what the passkey derives: the website has to
+  be trusted while that happens.
+- Not every place that keeps passkeys supports PRF. It is tried for real before a passkey is added.
+- The low rating: whoever has the code and can sign in to the account gets the master key.
+- A passkey deleted outside the website, in a password manager for example, stays listed here and recovers
+  nothing.
+
 What this does not do yet, and has to before real credentials depend on it:
 
-- No recovery. When no device can open its share any more, the only way is a new master key.
 - No check of the person (Touch ID, Windows Hello) when the master key is used.
 - A device trusts a share signed by any key. A malicious server could make up a device and hand out a
   master key it knows, so the page shows who gave it and the code of that device. Signed trust between

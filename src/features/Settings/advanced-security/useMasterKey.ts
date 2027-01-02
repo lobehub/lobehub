@@ -20,7 +20,7 @@ export type MasterKeyState =
   /** The account has no master key. */
   | 'none'
   | 'ready'
-  /** Other devices have the master key, this computer does not. */
+  /** There is a master key, on other devices or only kept for recovery, but not on this computer. */
   | 'waiting';
 
 /**
@@ -30,7 +30,7 @@ export type MasterKeyState =
 export const useMasterKey = (publicKey?: string) => {
   const userId = useUserStore(userProfileSelectors.userId);
   const account = useMasterKeyShares();
-  const shares = account.data;
+  const shares = account.data?.shares;
   const own = shares?.find((share) => share.publicKey === publicKey);
   const check = useSWR(
     userId && own ? ['desktop-master-key-check', userId, own.sealed] : null,
@@ -41,8 +41,8 @@ export const useMasterKey = (publicKey?: string) => {
   const [failure, setFailure] = useState<MasterKeyFailure>();
 
   const stateOf = (): MasterKeyState => {
-    if (!shares) return account.error ? 'load-failed' : 'loading';
-    if (shares.length === 0) return 'none';
+    if (!account.data) return account.error ? 'load-failed' : 'loading';
+    if (!account.data.masterKeyId) return 'none';
     if (!own) return 'waiting';
     if (check.error || check.data?.failure) return 'broken';
     return check.data ? 'ready' : 'loading';
@@ -80,7 +80,13 @@ export const useMasterKey = (publicKey?: string) => {
     create: () =>
       run(() => deviceSecurityService.createMasterKey(userId!), deviceKeyService.createMasterKey),
     failure,
+    /** Whether any device can give this computer the master key. */
+    onDevices: !!shares?.length,
+    /** This computer's share. */
+    own,
     pending,
+    /** Whether the master key can be had back without a device. */
+    recoverable: !!account.data?.recoveryMethods.length,
     refresh: async () => {
       await Promise.all([account.mutate(), check.mutate()]);
     },
@@ -90,7 +96,8 @@ export const useMasterKey = (publicKey?: string) => {
         // The new one is made before the old one goes.
         () => deviceSecurityService.createMasterKey(userId!),
         async (share) => {
-          if (shares?.[0]) await deviceKeyService.removeMasterKey(shares[0].masterKeyId);
+          const masterKeyId = account.data?.masterKeyId;
+          if (masterKeyId) await deviceKeyService.removeMasterKey(masterKeyId);
           await deviceKeyService.createMasterKey(share);
         },
       ),
@@ -107,7 +114,7 @@ export const useMasterKey = (publicKey?: string) => {
           }),
         deviceKeyService.shareMasterKey,
       ),
-    /** Whether removing this computer deletes the master key. */
+    /** Whether no other device has the master key. Without `recoverable`, removing this one deletes it. */
     solelyHere: !!own && shares?.length === 1,
     state: stateOf(),
   };

@@ -2,19 +2,37 @@ import { homedir, hostname } from 'node:os';
 import path from 'node:path';
 
 import {
+  createRecoveryCode,
   type DeviceEncryptionKey,
   type DeviceKeyStatus,
   fromBase64Url,
   type MasterKeyShare,
+  parseRecoveryCode,
+  RECOVERY_CODE_ID,
   REGISTER_CONTEXT,
 } from '@lobechat/device-key';
-import { DeviceKeyError, DeviceKeyStore, MasterKeyVault } from '@lobechat/device-key/node';
+import {
+  DeviceKeyError,
+  DeviceKeyStore,
+  MasterKeyVault,
+  PasskeyRequests,
+  RecoveryMismatchError,
+} from '@lobechat/device-key/node';
 import type {
+  AddPasskeyRecoveryParams,
+  CreateRecoveryCodeParams,
   DeviceSecurityFailure,
   DeviceSecurityProofResult,
   DeviceSecurityResult,
   MasterKeyCheckResult,
   MasterKeyShareResult,
+  PasskeyAnswerParams,
+  PasskeyAuthResult,
+  PasskeyRecoveryResult,
+  PasskeyRequestInfo,
+  RecoverMasterKeyParams,
+  RecoverMasterKeyResult,
+  RecoveryCodeResult,
 } from '@lobechat/electron-client-ipc';
 import { native } from '@lobechat/electron-device-key';
 
@@ -53,6 +71,8 @@ export default class DeviceSecuritySrv extends ServiceModule {
   });
 
   private readonly vault = new MasterKeyVault(this.store);
+
+  private readonly passkeyRequests = new PasskeyRequests();
 
   getStatus(): Promise<DeviceKeyStatus> {
     return this.store.status();
@@ -128,6 +148,77 @@ export default class DeviceSecuritySrv extends ServiceModule {
     }
   }
 
+  /**
+   * Make a recovery code and encrypt the master key with it. The code goes to the page for the person
+   * to keep, and nowhere else.
+   */
+  createRecoveryCode({ own, userId }: CreateRecoveryCodeParams): Promise<RecoveryCodeResult> {
+    return this.attemptRecovery('Making a recovery code', async () => {
+      const code = createRecoveryCode();
+      const recovery = await this.vault.keepForRecovery(
+        userId,
+        own,
+        { id: RECOVERY_CODE_ID, kind: 'code' },
+        parseRecoveryCode(code)!,
+      );
+      return { code, recovery };
+    });
+  }
+
+  /** Ask for a passkey in the browser. It replaces the request before. */
+  requestPasskey(): PasskeyRequestInfo {
+    return { ...this.passkeyRequests.create(), name: hostname() };
+  }
+
+  /** Encrypt the master key with what the passkey derived. */
+  addPasskeyRecovery({
+    answer,
+    own,
+    requestId,
+    userId,
+  }: AddPasskeyRecoveryParams): Promise<PasskeyRecoveryResult> {
+    return this.attemptRecovery('Keeping the master key for a passkey', async () => {
+      const { credentialId, name, ...secret } = await this.passkeyRequests.read(requestId, answer);
+      const recovery = await this.vault.keepForRecovery(
+        userId,
+        own,
+        { id: credentialId, kind: 'passkey' },
+        secret,
+      );
+      this.passkeyRequests.clear();
+      return { name, recovery };
+    });
+  }
+
+  /** What the server asks for before it returns what was kept for the passkey. */
+  readPasskeyAuth({ answer, requestId }: PasskeyAnswerParams): Promise<PasskeyAuthResult> {
+    return this.attemptRecovery('Reading the answer of a passkey', async () => {
+      const { auth, credentialId } = await this.passkeyRequests.read(requestId, answer);
+      return { auth, credentialId };
+    });
+  }
+
+  /** Get the master key back. Returns it encrypted for this computer. */
+  async recoverMasterKey({
+    recovery,
+    secret,
+    userId,
+  }: RecoverMasterKeyParams): Promise<RecoverMasterKeyResult> {
+    try {
+      const half =
+        'code' in secret
+          ? parseRecoveryCode(secret.code)
+          : await this.passkeyRequests.read(secret.requestId, secret.answer);
+      if (!half) return { failure: 'mismatch' };
+      const share = await this.vault.recover(userId, recovery, half);
+      this.passkeyRequests.clear();
+      return { share };
+    } catch (error) {
+      logger.error('Recovering the master key failed:', error);
+      return { failure: error instanceof RecoveryMismatchError ? 'mismatch' : failureOf(error) };
+    }
+  }
+
   /** Put a key that stopped working in the log early; Settings checks again when it opens. */
   async checkAtStartup() {
     try {
@@ -150,6 +241,18 @@ export default class DeviceSecuritySrv extends ServiceModule {
       return { share: await run() };
     } catch (error) {
       logger.error(`${action} the master key failed:`, error);
+      return { failure: failureOf(error) };
+    }
+  }
+
+  private async attemptRecovery<T>(
+    action: string,
+    run: () => Promise<T>,
+  ): Promise<T | { failure: DeviceSecurityFailure }> {
+    try {
+      return await run();
+    } catch (error) {
+      logger.error(`${action} failed:`, error);
       return { failure: failureOf(error) };
     }
   }

@@ -1,14 +1,15 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { deviceSecurityService } from './deviceSecurity';
 
 describe('deviceSecurityService', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  // One for the whole file: the client keeps the bridge it found first.
+  const invoke = vi.fn(async () => ({}));
+  beforeAll(() => vi.stubGlobal('electronAPI', { invoke }));
+  afterAll(() => vi.unstubAllGlobals());
 
   // The bridge forwards only the first argument of a call.
   it('should reach the main process with everything the master key calls need', async () => {
-    const invoke = vi.fn(async () => ({}));
-    vi.stubGlobal('electronAPI', { invoke });
     const share = { masterKeyId: 'id' } as any;
     const device = { publicKey: 'laptop' } as any;
 
@@ -21,6 +22,29 @@ describe('deviceSecurityService', () => {
     expect(invoke).toHaveBeenLastCalledWith('deviceSecurity.shareMasterKey', {
       device,
       own: share,
+      userId: 'ada',
+    });
+  });
+
+  it('should reach the main process with everything recovery needs', async () => {
+    const own = { masterKeyId: 'id' } as any;
+    const answer = { answer: 'sealed', requestId: 'request' };
+
+    await deviceSecurityService.createRecoveryCode({ own, userId: 'ada' });
+    expect(invoke).toHaveBeenLastCalledWith('deviceSecurity.createRecoveryCode', {
+      own,
+      userId: 'ada',
+    });
+    await deviceSecurityService.addPasskeyRecovery({ ...answer, own, userId: 'ada' });
+    expect(invoke).toHaveBeenLastCalledWith('deviceSecurity.addPasskeyRecovery', {
+      ...answer,
+      own,
+      userId: 'ada',
+    });
+    await deviceSecurityService.recoverMasterKey({ recovery: own, secret: answer, userId: 'ada' });
+    expect(invoke).toHaveBeenLastCalledWith('deviceSecurity.recoverMasterKey', {
+      recovery: own,
+      secret: answer,
       userId: 'ada',
     });
   });

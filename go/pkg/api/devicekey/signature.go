@@ -26,6 +26,8 @@ const (
 	encrypting = "encryption-key"
 	// sharing vouches for a share of the master key.
 	sharing = "master-key-share"
+	// recovering vouches for the master key as it is kept for a way to recover it.
+	recovering = "master-key-recovery"
 
 	// A point on P-256, then an ML-KEM-768 key.
 	pointSize         = 65
@@ -33,6 +35,8 @@ const (
 	// What seal in packages/device-key/src/seal.ts makes of a master key: a point, a
 	// ciphertext of ML-KEM-768, and 32 bytes with a tag of 16.
 	sealedSize = pointSize + mlkem.CiphertextSize768 + 32 + 16
+	// What sealWithSecret there makes of it: a salt of 32 bytes, and the same.
+	sealedWithSecretSize = 32 + 32 + 16
 )
 
 // encoding refuses a second way to write the same bytes, so that a key is stored
@@ -89,17 +93,21 @@ func frame(parts ...[]byte) []byte {
 
 // encryptionKeyOf tells whether it is an encryption key that the device vouches for.
 func encryptionKeyOf(device publicKey, encryptionKey, signature string) bool {
-	raw, err := encoding.DecodeString(encryptionKey)
+	raw, ok := parseEncryptionKey(encryptionKey)
+	return ok && signed(device, encrypting, raw, signature)
+}
+
+// parseEncryptionKey tells whether it has the form of an encryption key.
+func parseEncryptionKey(encoded string) ([]byte, bool) {
+	raw, err := encoding.DecodeString(encoded)
 	if err != nil || len(raw) != encryptionKeySize {
-		return false
+		return nil, false
 	}
 	if _, err := ecdh.P256().NewPublicKey(raw[:pointSize]); err != nil {
-		return false
+		return nil, false
 	}
-	if _, err := mlkem.NewEncapsulationKey768(raw[pointSize:]); err != nil {
-		return false
-	}
-	return signed(device, encrypting, raw, signature)
+	_, err = mlkem.NewEncapsulationKey768(raw[pointSize:])
+	return raw, err == nil
 }
 
 // signed tells whether the key made the signature.

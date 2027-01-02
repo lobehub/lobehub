@@ -158,7 +158,7 @@ export class EncryptionKeyStore {
       };
       // Some chips make a key and then fail to use it.
       const text = randomBytes(32);
-      const sealed = seal(fromBase64Url(record.publicKey), SELF_CHECK, text);
+      const sealed = await seal(fromBase64Url(record.publicKey), SELF_CHECK, text);
       if (!text.equals(await this.unsealWith(record, SELF_CHECK, sealed)))
         throw new DeviceKeyError('FAILED', 'The encryption key does not work');
       return record;
@@ -182,7 +182,7 @@ export class EncryptionKeyStore {
     }
     const seed = new Uint8Array(randomBytes(SEED_LENGTH));
     const { publicKey, secretKey } = ml_kem768.keygen(seed);
-    const sealedSeed = toBase64Url(sealLocally(point, SEED_LABEL, seed));
+    const sealedSeed = toBase64Url(await sealLocally(point, SEED_LABEL, seed));
     seed.fill(0);
     secretKey.fill(0);
     return { mlKem: { sealedSeed }, publicKey };
