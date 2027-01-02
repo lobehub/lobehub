@@ -135,6 +135,42 @@ describe('OpenAI audio models', () => {
   });
 });
 
+describe('StepFun models', () => {
+  it('publishes the enabled Step 5 card with its token limits, capabilities, and pricing', () => {
+    const model = LOBE_DEFAULT_MODEL_LIST.find(
+      (model) => model.providerId === ModelProvider.Stepfun && model.id === 'step-5',
+    );
+
+    expect(model).toMatchObject({
+      abilities: {
+        functionCall: true,
+        reasoning: true,
+        structuredOutput: true,
+        video: true,
+        vision: true,
+      },
+      contextWindowTokens: 1_048_576,
+      displayName: 'Step 5',
+      enabled: true,
+      isOfficial: true,
+      maxOutput: 65_536,
+      pricing: {
+        currency: 'CNY',
+        units: [
+          { name: 'textInput_cacheRead', rate: 0.7, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'textInput', rate: 7, strategy: 'fixed', unit: 'millionTokens' },
+          { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
+        ],
+      },
+      releasedAt: '2026-12-01',
+      settings: {
+        reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      },
+      type: 'chat',
+    });
+  });
+});
+
 describe('OpenCode Go models', () => {
   it('registers the Muse Spark Contributor series', () => {
     const models = LOBE_DEFAULT_MODEL_LIST.filter(
