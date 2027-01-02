@@ -405,8 +405,10 @@ credentials. The query of an address is removed.
 
 ## Who judges the sources
 
-Before each request a turn asks which sources of its context were closed or
-deleted since. `TurnContext.source_check` says who answers, for the whole turn:
+While it builds a request, a turn asks which sources of its context were closed
+or deleted since, and leaves out what came from them. It does not ask again when
+it sends the request, or sends it once more: what is lost meanwhile is missing in
+the next request. `TurnContext.source_check` says who answers, for the whole turn:
 
 | `by`               | Who answers                                                                                                                                                                                             |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

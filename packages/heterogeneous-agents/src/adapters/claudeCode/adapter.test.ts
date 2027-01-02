@@ -522,6 +522,31 @@ describe('ClaudeCodeAdapter', () => {
       });
     });
 
+    it("classifies a 429 'exceed your account's rate limit' without rate_limit_event as rate_limit, not overloaded", () => {
+      const adapter = new ClaudeCodeAdapter();
+      const rawError =
+        "API Error: Request rejected (429) · This request would exceed your account's rate limit. Please try again later.";
+
+      adapter.adapt({ subtype: 'init', type: 'system' });
+
+      const events = adapter.adapt({
+        api_error_status: 429,
+        is_error: true,
+        result: rawError,
+        type: 'result',
+      });
+
+      expect(events.map((e) => e.type)).toEqual(['stream_end', 'visible_output_end', 'error']);
+      expect(events[2].data).toMatchObject({
+        agentType: 'claude-code',
+        clearEchoedContent: true,
+        code: 'rate_limit',
+        details: { kind: 'usage_limit' },
+        message: rawError,
+        stderr: rawError,
+      });
+    });
+
     it('does not treat an allowed rate_limit_event window as a quota limit on a later network error', () => {
       const adapter = new ClaudeCodeAdapter();
       // CC stamps a rate_limit_info onto an *allowed* request — it carries the

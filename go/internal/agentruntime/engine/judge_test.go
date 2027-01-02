@@ -144,7 +144,7 @@ func asksAbout(questions []any) string {
 }
 
 func TestWhoJudgesTheSources(t *testing.T) {
-	const both = document + " " + library + " tool:files"
+	const both = document + " " + library
 	for name, test := range map[string]struct {
 		by     agentruntimev1.SourceCheck_By
 		judges *judges

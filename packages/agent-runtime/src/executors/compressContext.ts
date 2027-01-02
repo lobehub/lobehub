@@ -131,7 +131,6 @@ async function* summaryAttempts({
           provider: prefix.provider,
           state,
         });
-        await context.beforeDispatch?.();
 
         return streamWithContext(
           {

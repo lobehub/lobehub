@@ -227,6 +227,7 @@ export default {
     "Streaming couldn't start on {{name}}. Restart LobeHub there and try again.",
   'streaming.ended.publishing_unavailable':
     "{{name}} can't be viewed yet. If it's a Windows PC, turn on remote control there: LobeHub › Settings › Devices › This computer.",
+  'streaming.ended.reconnect': 'Reconnect',
   'streaming.ended.rejected': '{{name}} turned the session down',
   'streaming.ended.relay_unavailable':
     "These two devices can't connect directly, and this month's relayed connections are used up. Put both on the same network, or upgrade your plan for more.",
@@ -307,6 +308,18 @@ export default {
   'streaming.files.reveal': 'Show in Finder',
   'streaming.files.revealPc': 'Show in File Explorer',
   'streaming.files.title': 'File transfer',
+  'streaming.hint.later': 'Not Now',
+  'streaming.hint.openQuality': 'Open Picture Quality',
+  'streaming.hint.quality':
+    'Pixel density is set to Sharp (2×), which sends every pixel of the screen and stalls first on a slow network. Automatic sends no more than this window shows.',
+  'streaming.hint.qualityAuto': 'Use Automatic',
+  'streaming.hint.qualityAutoDone': 'Pixel density is back to Automatic.',
+  'streaming.hint.rdpSwitching': 'Reconnecting high-performance mode over UDP…',
+  'streaming.hint.rdpUdp':
+    'High-performance mode runs over TCP now, so the picture can stall. UDP is smoother; reconnecting takes about 2 seconds.',
+  'streaming.hint.rdpUdpOn': 'Now over UDP',
+  'streaming.hint.slowTitle': 'The network is slow',
+  'streaming.hint.switchUdp': 'Switch to UDP',
   'streaming.home.cancel': 'Cancel',
   'streaming.home.noPicture': 'A picture shows here after the first session',
   'streaming.home.pair': 'Pair…',
@@ -331,6 +344,7 @@ export default {
     "Install LobeHub on another Mac or Windows PC and sign in with the same account. It shows up here once it's online.",
   'streaming.home.apps': 'Apps',
   'streaming.home.appsOffline': "Offline · its apps open when it's back",
+  'streaming.home.allApps': 'All Apps',
   'streaming.home.computers': 'Computers',
   'streaming.home.connecting': 'Connecting to LobeHub…',
   'streaming.home.copyDownloadLink': 'Copy Download Link',
@@ -342,6 +356,8 @@ export default {
   'streaming.home.lastConnection': 'Last time: {{route}} · {{ms}} ms',
   'streaming.home.lastConnectionRoute': 'Last time: {{route}}',
   'streaming.home.lastSeen': 'Offline · {{time}}',
+  'streaming.home.lastFrame': 'Last frame · {{time}}',
+  'streaming.home.library': 'Library',
   'streaming.home.loading': 'Loading your computers…',
   'streaming.home.noAppsYet':
     'No apps yet. Pop a window out of a computer and its app shows up here.',
@@ -363,6 +379,7 @@ export default {
   'streaming.home.route.direct': 'Direct',
   'streaming.home.route.lan': 'Local network',
   'streaming.home.route.relay': 'Relay',
+  'streaming.home.routeLatency': '{{route}} · {{ms}} ms',
   'streaming.home.search': 'Search',
   'streaming.home.signedOutNote':
     "LobeHub Remote shows the computers on your LobeHub account. Sign in there and they'll appear here.",
@@ -591,6 +608,7 @@ export default {
   'streaming.status.reconnecting': 'Connection interrupted. Reconnecting…',
   'streaming.status.remoteControlAsking':
     'Waiting for someone at {{name}} to turn on remote control…',
+  'streaming.status.waitingNetwork': 'This Mac is offline. Reconnecting when it is back…',
   'streaming.status.waitingPicture': 'Waiting for the picture…',
   'streaming.systemKeys.allow': 'Allow',
   'streaming.systemKeys.desc':

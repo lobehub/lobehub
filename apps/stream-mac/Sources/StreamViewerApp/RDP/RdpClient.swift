@@ -14,7 +14,7 @@ struct RdpLogin {
   let folder: URL?
   let clipboard: Bool
   /// RDP-UDP when the PC opens the track (RdpUdpPreference).
-  let udp: Bool
+  var udp: Bool
   var layout: RdpLayout
 
   var credentials: (domain: String, user: String) {

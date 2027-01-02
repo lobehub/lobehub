@@ -32,6 +32,13 @@ public final class ViewerLinkClient: @unchecked Sendable {
   public var onSystemKeys: ((Bool, String?) -> Void)?
   /// A Dock swipe the helper took from this Mac while the window is in full screen.
   public var onDockGesture: ((InputMessage.Gesture) -> Void)?
+  /// The Mac's login password saved in Vault (nil: none), and whether one sent to be saved was taken.
+  public var onVaultPassword: ((String?) -> Void)?
+  public var onVaultSaved: ((Bool) -> Void)?
+  public func readVault() { socket.send(ViewerLinkMessage(type: "unlock-vault-read").frame()) }
+  public func saveToVault(name: String, password: String) {
+    socket.send(ViewerLinkMessage(type: "unlock-vault-save", name: name, password: password).frame())
+  }
   public var onClose: (() -> Void)?
   /// The home page's list of computers (subscribeHome); nil devices with reason "unavailable" when unread.
   public var onDevices: ((_ devices: [HomeDevice]?, _ signedIn: Bool, _ reason: String?) -> Void)?
@@ -122,6 +129,8 @@ public final class ViewerLinkClient: @unchecked Sendable {
           onPairState?(deviceId, sessionId, stage, message.pairingCode, message.reason)
         }
       case "system-keys": onSystemKeys?(message.taken ?? false, message.missing)
+      case "unlock-vault": onVaultPassword?(message.password)
+      case "unlock-vault-saved": onVaultSaved?(message.saved ?? false)
       case "dock-gesture":
         if let data = message.message?.data, let gesture = try? JSONDecoder().decode(InputMessage.Gesture.self, from: data) {
           onDockGesture?(gesture)

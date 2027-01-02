@@ -1,13 +1,23 @@
 import AppKit
 import StreamLink
 
-/// The sidebar: the person's computers as large pictures, the one shown on stage ringed.
+/// What the home window shows on the right: a computer on stage, or one of the Library pages.
+enum HomeSection: Equatable {
+  case computer
+  case recent
+  case apps
+}
+
+/// The sidebar: the person's computers as compact rows, then the Library (Recent, All Apps), then Add Computer.
 final class HomeSidebar: NSViewController {
   var onSelect: ((String) -> Void)?
+  var onLibrary: ((HomeSection) -> Void)?
   var onAddComputer: (() -> Void)?
 
   private let stack = NSStackView()
-  private var tiles: [String: ComputerTile] = [:]
+  private var rows: [String: ComputerRow] = [:]
+  private var recentRow: LibraryRow?
+  private var appsRow: LibraryRow?
 
   override func loadView() {
     let root = NSView()
@@ -20,13 +30,14 @@ final class HomeSidebar: NSViewController {
     document.translatesAutoresizingMaskIntoConstraints = false
     stack.orientation = .vertical
     stack.alignment = .leading
-    stack.spacing = 6
-    stack.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 12, right: 12)
+    stack.spacing = 2
+    stack.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 12, right: 10)
     stack.translatesAutoresizingMaskIntoConstraints = false
     document.addSubview(stack)
     scroll.documentView = document
 
-    let add = NSButton(title: T("streaming.home.addComputer"), image: NSImage(systemSymbolName: "plus", accessibilityDescription: T("streaming.home.addComputer"))!,
+    let add = NSButton(title: T("streaming.home.addComputer"),
+                       image: NSImage(systemSymbolName: "plus.circle", accessibilityDescription: T("streaming.home.addComputer"))!,
                        target: self, action: #selector(addComputer))
     add.isBordered = false
     add.imagePosition = .imageLeading
@@ -38,8 +49,7 @@ final class HomeSidebar: NSViewController {
       scroll.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
       scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
       scroll.bottomAnchor.constraint(equalTo: add.topAnchor, constant: -8),
-      // One edge for the whole sidebar: the tiles' pictures (stack 12 + tile 6).
-      add.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
+      add.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
       add.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
       document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
       document.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
@@ -50,81 +60,68 @@ final class HomeSidebar: NSViewController {
     view = root
   }
 
-  func show(_ computers: [HomeComputer], selected: String?) {
+  func show(_ computers: [HomeComputer], recents: Int, apps: Int, section: HomeSection, selected: String?) {
     stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    tiles = [:]
-    let label = HomeStyle.label(T("streaming.home.computers"), size: 11, weight: .semibold, color: .tertiaryLabelColor)
-    let header = NSView()
-    header.translatesAutoresizingMaskIntoConstraints = false
-    header.addSubview(label)
-    NSLayoutConstraint.activate([
-      label.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 6), label.trailingAnchor.constraint(lessThanOrEqualTo: header.trailingAnchor),
-      label.topAnchor.constraint(equalTo: header.topAnchor), label.bottomAnchor.constraint(equalTo: header.bottomAnchor),
-    ])
-    stack.addArrangedSubview(header)
-    stack.setCustomSpacing(8, after: header)
+    rows = [:]
+    addHeader(T("streaming.home.computers"), first: true)
     for computer in computers {
-      let tile = ComputerTile(computer)
-      tile.selected = computer.device.id == selected
-      tile.onClick = { [weak self] in self?.onSelect?(computer.device.id) }
-      stack.addArrangedSubview(tile)
-      tile.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24).isActive = true
-      tiles[computer.device.id] = tile
+      let row = ComputerRow(computer)
+      row.onClick = { [weak self] in self?.onSelect?(computer.device.id) }
+      fullWidth(row)
+      rows[computer.device.id] = row
     }
+    addHeader(T("streaming.home.library"), first: false)
+    let recent = LibraryRow(symbol: "clock", title: T("streaming.home.recent"), count: recents)
+    recent.onClick = { [weak self] in self?.onLibrary?(.recent) }
+    let all = LibraryRow(symbol: "square.grid.2x2", title: T("streaming.home.allApps"), count: apps)
+    all.onClick = { [weak self] in self?.onLibrary?(.apps) }
+    fullWidth(recent)
+    fullWidth(all)
+    recentRow = recent
+    appsRow = all
+    select(section, computer: selected)
   }
 
-  func select(_ id: String?) {
-    for (key, tile) in tiles { tile.selected = key == id }
+  func select(_ section: HomeSection, computer: String?) {
+    for (key, row) in rows { row.selected = section == .computer && key == computer }
+    recentRow?.selected = section == .recent
+    appsRow?.selected = section == .apps
+  }
+
+  private func addHeader(_ title: String, first: Bool) {
+    let header = HomeStyle.label(title, size: 11, weight: .semibold, color: .tertiaryLabelColor)
+    let box = NSView()
+    box.translatesAutoresizingMaskIntoConstraints = false
+    box.addSubview(header)
+    NSLayoutConstraint.activate([
+      header.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 10),
+      header.topAnchor.constraint(equalTo: box.topAnchor, constant: first ? 4 : 16),
+      header.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -6),
+    ])
+    fullWidth(box)
+  }
+
+  private func fullWidth(_ view: NSView) {
+    stack.addArrangedSubview(view)
+    view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -20).isActive = true
   }
 
   @objc private func addComputer() { onAddComputer?() }
 }
 
-/// One computer in the sidebar: its picture, a dot and its name, how it is.
-final class ComputerTile: NSView {
+/// A sidebar row that highlights when it is the one shown on the right.
+class SidebarRow: NSView {
   var onClick: (() -> Void)?
   var selected = false { didSet { refresh() } }
-  private let picture = PictureView(cornerRadius: 8)
 
-  init(_ computer: HomeComputer) {
-    super.init(frame: .zero)
+  override init(frame: NSRect) {
+    super.init(frame: frame)
     wantsLayer = true
-    layer?.cornerRadius = 12
+    layer?.cornerRadius = 8
     layer?.cornerCurve = .continuous
     translatesAutoresizingMaskIntoConstraints = false
-    picture.image = HomeStyle.picture(computer.thumbnail, platform: computer.device.platform, name: computer.device.name)
-    picture.placeholder(symbol: HomeStyle.symbol(platform: computer.device.platform, name: computer.device.name), pointSize: 30)
-    picture.dimmed = !computer.device.canStream
-    picture.layer?.borderWidth = 0.5
-    picture.layer?.borderColor = NSColor.separatorColor.cgColor
-    let name = HomeStyle.label(computer.device.name, weight: .semibold)
-    let status = HomeStyle.label(HomeStyle.status(computer.device), size: 11, color: .secondaryLabelColor)
-    status.lineBreakMode = .byTruncatingTail
-    status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    // How the last session went (route, latency) is there on hover, not printed on every row.
-    status.toolTip = HomeStyle.status(computer.device, connection: computer.lastConnection)
-    // The dot leads the status line, so the name and the status start on the picture's edge.
-    let statusRow = NSStackView(views: [HomeStyle.dot(online: computer.device.online), status])
-    statusRow.spacing = 5
-    statusRow.alignment = .centerY
-    statusRow.translatesAutoresizingMaskIntoConstraints = false
-    for view in [picture, name, statusRow] { addSubview(view) }
-    NSLayoutConstraint.activate([
-      picture.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-      picture.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-      picture.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-      picture.heightAnchor.constraint(equalTo: picture.widthAnchor, multiplier: 10.0 / 16.0),
-      name.topAnchor.constraint(equalTo: picture.bottomAnchor, constant: 8),
-      name.leadingAnchor.constraint(equalTo: picture.leadingAnchor),
-      name.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
-      statusRow.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 2),
-      statusRow.leadingAnchor.constraint(equalTo: picture.leadingAnchor),
-      statusRow.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
-      statusRow.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
-    ])
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
-    setAccessibilityLabel("\(computer.device.name), \(HomeStyle.status(computer.device))")
   }
 
   required init?(coder: NSCoder) { fatalError() }
@@ -143,13 +140,73 @@ final class ComputerTile: NSView {
     refresh()
   }
 
-  private func refresh() {
+  func refresh() {
     effectiveAppearance.performAsCurrentDrawingAppearance {
-      // One mark for the selection: the tile's fill.
       layer?.backgroundColor = selected ? NSColor.quaternaryLabelColor.cgColor : NSColor.clear.cgColor
-      picture.layer?.borderColor = NSColor.separatorColor.cgColor
     }
   }
+}
+
+/// One computer in the sidebar: a small picture, its name, and how it is ("Local network · 1 ms", "Offline · 51 min ago").
+final class ComputerRow: SidebarRow {
+  init(_ computer: HomeComputer) {
+    super.init(frame: .zero)
+    let device = computer.device
+    let picture = PictureView(cornerRadius: 5)
+    picture.image = HomeStyle.picture(computer.thumbnail, platform: device.platform, name: device.name)
+    picture.placeholder(symbol: HomeStyle.symbol(platform: device.platform, name: device.name), pointSize: 14)
+    picture.dimmed = !device.canStream
+    picture.layer?.borderWidth = 0.5
+    picture.layer?.borderColor = NSColor.separatorColor.cgColor
+    let name = HomeStyle.label(device.name, weight: .semibold)
+    name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    let dot = HomeStyle.dot(online: device.online)
+    let status = HomeStyle.label(HomeStyle.brief(device, connection: computer.lastConnection), size: 11, color: .secondaryLabelColor)
+    status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    status.toolTip = HomeStyle.status(device, connection: computer.lastConnection)
+    for view in [picture, name, dot, status] { addSubview(view) }
+    NSLayoutConstraint.activate([
+      heightAnchor.constraint(equalToConstant: 48),
+      picture.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6), picture.centerYAnchor.constraint(equalTo: centerYAnchor),
+      picture.widthAnchor.constraint(equalToConstant: 56), picture.heightAnchor.constraint(equalToConstant: 35),
+      name.leadingAnchor.constraint(equalTo: picture.trailingAnchor, constant: 10),
+      name.bottomAnchor.constraint(equalTo: centerYAnchor, constant: 0),
+      name.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
+      dot.leadingAnchor.constraint(equalTo: name.leadingAnchor), dot.centerYAnchor.constraint(equalTo: status.centerYAnchor),
+      status.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 5),
+      status.topAnchor.constraint(equalTo: centerYAnchor, constant: 1),
+      status.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
+    ])
+    setAccessibilityLabel("\(device.name), \(HomeStyle.status(device))")
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+}
+
+/// Recent or All Apps in the sidebar's Library: an accent symbol, the name, and how many.
+final class LibraryRow: SidebarRow {
+  init(symbol: String, title: String, count: Int) {
+    super.init(frame: .zero)
+    let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil)!)
+    icon.symbolConfiguration = .init(pointSize: 14, weight: .regular)
+    icon.contentTintColor = .controlAccentColor
+    icon.translatesAutoresizingMaskIntoConstraints = false
+    let name = HomeStyle.label(title)
+    let number = HomeStyle.label(String(count), size: 12, color: .tertiaryLabelColor)
+    number.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    for view in [icon, name, number] { addSubview(view) }
+    NSLayoutConstraint.activate([
+      heightAnchor.constraint(equalToConstant: 30),
+      icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+      icon.widthAnchor.constraint(equalToConstant: 18),
+      name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8), name.centerYAnchor.constraint(equalTo: centerYAnchor),
+      name.trailingAnchor.constraint(lessThanOrEqualTo: number.leadingAnchor, constant: -8),
+      number.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10), number.centerYAnchor.constraint(equalTo: centerYAnchor),
+    ])
+    setAccessibilityLabel("\(title), \(count)")
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
 }
 
 final class FlippedView: NSView {

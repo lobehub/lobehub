@@ -837,11 +837,18 @@ public final class DesktopPublisher: @unchecked Sendable {
 
   /// The password is the desktop's key: typed only for a viewer already shown the desktop.
   private func unlockScreen(_ password: String) {
-    guard desktopAllowed, active != nil, SystemInput.hasAccessibilityAccess else {
+    guard Self.mayUnlock(desktopAllowed: desktopAllowed, showing: active?.source, stoppedByLock: stoppedByLock,
+                         accessibility: SystemInput.hasAccessibilityAccess) else {
       session.sendControl(.unlockResult(.init(outcome: .notAllowed)))
       return
     }
     screenLock.unlock(password)
+  }
+
+  /// macOS 27 stops the display's capture at the lock (`captureStopped` closes it and keeps `stoppedByLock`),
+  /// so the desktop the viewer was shown counts until the unlock opens it again.
+  static func mayUnlock(desktopAllowed: Bool, showing: StreamSource?, stoppedByLock: StreamSource?, accessibility: Bool) -> Bool {
+    desktopAllowed && (showing != nil || stoppedByLock != nil) && accessibility
   }
 
   func sendError(_ code: String, _ message: String) {

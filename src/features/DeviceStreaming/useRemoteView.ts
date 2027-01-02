@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { electronStreamingService } from '@/services/electron/streaming';
 import { useChatStore } from '@/store/chat';
 import { useElectronStore } from '@/store/electron';
+import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
 
@@ -27,7 +28,8 @@ export const useRemoteView = (device: DeviceListItem | undefined) => {
   useFetchDeviceInfo();
 
   const labEnabled = useUserStore(labPreferSelectors.enableDeviceStreaming);
-  const mode = remoteViewMode({ currentDeviceId, device, isDesktop, labEnabled });
+  const cloud = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
+  const mode = remoteViewMode({ cloud, currentDeviceId, device, isDesktop, labEnabled });
   const visible = mode !== undefined;
 
   const open = useCallback(async () => {
