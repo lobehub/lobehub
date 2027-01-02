@@ -4,23 +4,61 @@ import { formatSandboxStoragePromptVariables } from './workspace';
 
 describe('formatSandboxStoragePromptVariables', () => {
   it('tells a temporary run it is discarded after use, and what it suits', () => {
-    // The ordinary sandbox is every free run and every topic that never asked
-    // for persistence; it keeps its original lines and adds what it is for.
-    expect(formatSandboxStoragePromptVariables()).toEqual({
-      sandbox_session_files: '- Files from previous sessions may not persist',
-      sandbox_workspace: [
-        '- Files created here are temporary and session-specific',
-        '- Each conversation topic has its own isolated session',
-        '- Sessions may expire after inactivity; files will be recreated if needed',
-        '- The sandbox has its own isolated file system starting at the root directory',
-        '- This is a temporary sandbox, discarded after use: results and intermediate files are not kept once it is gone. It suits coding on a repository and one-off data processing, where nothing along the way needs keeping. Anything the user wants to keep has to leave the sandbox — export finished files with `exportFile`.',
-      ].join('\n'),
-    });
+    const { sandbox_session_files, sandbox_workspace } = formatSandboxStoragePromptVariables();
+
+    expect(sandbox_session_files).toBe('- Files from previous sessions may not persist');
+    expect(sandbox_workspace).toContain('This is a temporary sandbox, discarded after use');
+    expect(sandbox_workspace).toContain('It suits coding on a repository');
     // A deployment without persistence must not be pointed at a drive.
-    expect(formatSandboxStoragePromptVariables().sandbox_workspace).not.toMatch(/drive/i);
+    expect(sandbox_workspace).not.toMatch(/drive/i);
     expect(formatSandboxStoragePromptVariables({ mode: 'ephemeral' })).toEqual(
       formatSandboxStoragePromptVariables(),
     );
+  });
+
+  // Only uploads are synced again after a recycle. A prompt that promised files
+  // back let a draft live in `/tmp` until a later turn found it gone.
+  it('names the places a temporary sandbox loses and promises nothing back', () => {
+    const { sandbox_workspace: prompt } = formatSandboxStoragePromptVariables();
+
+    expect(prompt).not.toContain('files will be recreated');
+    for (const place of ['working directory', '`/tmp`', '`/root`']) expect(prompt).toContain(place);
+    expect(prompt).toContain('nothing you wrote is restored');
+    expect(prompt).toContain('Only files the user uploaded in this conversation are synced again');
+    expect(prompt).not.toContain('cloned again');
+  });
+
+  it('says a recycled checkout comes back without uncommitted changes', () => {
+    const { sandbox_workspace: prompt } = formatSandboxStoragePromptVariables({
+      repositories: [{ repository: 'lobehub/lobehub' }],
+    });
+
+    expect(prompt).toContain('cloned again without your uncommitted changes');
+  });
+
+  it('sends unfinished drafts to a document, or an export, before the turn ends', () => {
+    const { sandbox_workspace: prompt } = formatSandboxStoragePromptVariables();
+
+    expect(prompt).toContain('before you end your turn, finished or not');
+    expect(prompt).toContain('`createDocument`');
+    expect(prompt).toContain('`scope: "currentTopic"`');
+    expect(prompt).toContain('`exportFile`');
+  });
+
+  it('has a later turn continue from the saved copy before redoing the work', () => {
+    const { sandbox_workspace: prompt } = formatSandboxStoragePromptVariables();
+
+    expect(prompt).toContain('continue from the saved document or the Download URL');
+    expect(prompt).toContain('tell the user before regenerating it');
+  });
+
+  it('keeps the temporary-sandbox rules out of a persistent run', () => {
+    for (const mode of ['drive', 'persistent'] as const) {
+      const { sandbox_workspace: prompt } = formatSandboxStoragePromptVariables({ mode });
+
+      expect(prompt).not.toContain('before you end your turn, finished or not');
+      expect(prompt).not.toContain('nothing you wrote is restored');
+    }
   });
 
   it('tells a persistent run to work where it starts rather than in scratch space', () => {

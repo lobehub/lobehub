@@ -25,4 +25,23 @@ describe('cloud sandbox systemRole prompt', () => {
     expect(systemPrompt).not.toContain('STSong.ttf');
     expect(systemPrompt).toContain('/usr/share/fonts/truetype/wqy/wqy-microhei.ttc');
   });
+
+  // The export rules skipped anything not finalized, which is exactly what a
+  // draft the user comes back to is.
+  it('exempts drafts in a temporary sandbox from the "not finalized" export exclusion', () => {
+    const between = (start: string, end: string) =>
+      systemPrompt.slice(systemPrompt.indexOf(start), systemPrompt.indexOf(end));
+
+    expect(between('**When to Export:**', '**Interpret intent')).toContain('unfinished draft');
+    const exclusion = between('**When NOT to Export:**', '**Execution Pattern:**')
+      .split('\n')
+      .find((line) => line.includes("hasn't finalized"));
+    expect(exclusion).toContain('draft');
+  });
+
+  // The idle sweep drops the session record, so a sandbox started after it is
+  // new rather than recreated, and carries no flag.
+  it('does not treat the recreation flag as the only sign of a recycled session', () => {
+    expect(systemPrompt).toMatch(/sessionExpiredAndRecreated flag.*not always set/);
+  });
 });
