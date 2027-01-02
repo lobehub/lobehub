@@ -181,10 +181,22 @@ describe('the model list magpie serves', () => {
     expect(cards[0].reasoning).toBe(false);
   });
 
-  it('reads tool calls from model-bank, which is the only one that says', async () => {
+  it('reads tool calls from model-bank when the model is known there', async () => {
     const cards = await load([model({ context_length: 1_000_000, id: 'moonshot/kimi-k3' })]);
 
     expect(cards[0].functionCall).toBe(true);
+  });
+
+  it('takes tool calls from magpie for a user-named routing group that never matches model-bank', async () => {
+    // Magpie sets tool_call / supported_parameters on every chat model so a
+    // group named by the user still offers tools and the runtime selector.
+    const byFlag = await load([model({ id: 'group/my-fastest', tool_call: true })]);
+    expect(byFlag[0].functionCall).toBe(true);
+
+    const byParams = await load([
+      model({ id: 'group/my-fastest', supported_parameters: ['tools', 'tool_choice'] }),
+    ]);
+    expect(byParams[0].functionCall).toBe(true);
   });
 
   it('takes the effort spec from model-bank, which is what makes a level selectable', async () => {
@@ -246,9 +258,10 @@ describe('the model list magpie serves', () => {
     expect(cards[0].settings?.reasoningEffort?.default).toBe('max');
   });
 
-  it('finds no model-bank entry for a group of the user’s own, leaving the settings empty', async () => {
-    const cards = await load([model({ id: 'group/my-fastest' })]);
+  it('finds no model-bank settings for a group of the user’s own, even when magpie says it takes tools', async () => {
+    const cards = await load([model({ id: 'group/my-fastest', tool_call: true })]);
 
+    expect(cards[0].functionCall).toBe(true);
     expect(cards[0].settings).toBeUndefined();
   });
 
