@@ -67,6 +67,7 @@ export enum ModelProvider {
   Search1API = 'search1api',
   SenseNova = 'sensenova',
   SiliconCloud = 'siliconcloud',
+  SinoGate = 'sinogate',
   Spark = 'spark',
   Stepfun = 'stepfun',
   Straico = 'straico',
