@@ -2115,7 +2115,9 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
     this.hasUnhandledUserInput = false;
 
     const shouldEmitVisibleOutputEnd =
-      this.options.runtimeEndStrategy === 'on-result' || !this.taskSignals.hasActiveTasks;
+      this.options.runtimeEndStrategy === 'on-result' ||
+      finalEvent?.type === 'error' ||
+      !this.taskSignals.hasActiveTasks;
 
     return [
       ...events,

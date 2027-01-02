@@ -545,7 +545,7 @@ export class Cases {
       activities: () => this.some(2, () => ({ id: this.pick(['mem_1', undefined]), narrative: this.words(3) })),
       contexts: () => this.some(2, () => this.opt(0.7, { id: () => 'mem_2', title: () => this.words(2), description: () => this.words(3) })),
       identities: () => this.some(3, () => this.opt(0.6, { id: () => 'mem_3', description: () => this.words(3), role: () => 'dev', type: () => 'work', capturedAt: () => this.pick<unknown>([this.date(), 'bad']) })),
-      persona: () => this.opt(0.7, { narrative: () => this.words(4), tagline: () => this.words(2) }),
+      persona: () => this.opt(0.7, { id: () => 'persona_1', narrative: () => this.words(4), tagline: () => this.words(2) }),
       preferences: () => this.some(2, () => this.opt(0.7, { id: () => 'mem_4', conclusionDirectives: () => this.words(3) })),
     });
 

@@ -1,4 +1,7 @@
-import { redeemOwnRunCredentials } from '@lobechat/device-control/run-credentials';
+import {
+  redeemOwnCredentialCommand,
+  redeemOwnRunCredentials,
+} from '@lobechat/device-control/run-credentials';
 
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
@@ -7,7 +10,7 @@ import { setDesktopUserAgentHeader } from '@/utils/user-agent';
  * behalf, over the desktop's own OIDC token (the device has no tRPC client).
  */
 
-interface ServerAuth {
+export interface ServerAuth {
   serverUrl: string;
   token: string;
 }
@@ -49,6 +52,13 @@ export const postAgentNotify = async (
     headers: authedHeaders(token, workspaceId),
     method: 'POST',
   });
+};
+
+/** One approved credential command for the signed-in person on this computer. */
+export const redeemCredentialCommand = (ticket: string, { serverUrl, token }: ServerAuth) => {
+  const headers: Record<string, string> = {};
+  setDesktopUserAgentHeader(headers);
+  return redeemOwnCredentialCommand({ headers, serverUrl, ticket, token });
 };
 
 /** The saved keys the signed-in person allowed a run on this computer to use. */

@@ -15,6 +15,8 @@ const commandSchema = z.strictObject({
   credentialId: z.number().int().positive(),
   cwd: z.string().optional(),
   deviceId: z.string().min(1).max(64),
+  /** Device pool scope when distinct from the run's workspace (e.g. personal device in a workspace run). */
+  deviceScope: z.enum(['personal', 'workspace']).optional(),
   key: z.string().min(1),
   operationId: id,
   sandbox: z.boolean(),
@@ -28,6 +30,12 @@ export type ManagedCredentialCommandInput = z.infer<typeof commandSchema>;
 export const managedCredentialCommand = createManagedDeviceTicket(
   commandSchema,
   RedisKeys.agentRun.managedCredentialCommand,
+);
+
+/** The same on a computer the run's requester connected themselves, redeemed with their login. */
+export const ownCredentialCommand = createUserTicket(
+  commandSchema,
+  RedisKeys.agentRun.ownCredentialCommand,
 );
 
 const runSchema = z.strictObject({

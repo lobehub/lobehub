@@ -29,6 +29,7 @@ import {
   classifyHeteroProcessFailure,
   createCodexAgentHandle,
   createFileStoreImageUploader,
+  createTerminalErrorStopGuard,
   isHeteroStatusGuideErrorData,
   resolveDshSpawnCommand,
   spawnAgent,
@@ -49,7 +50,7 @@ import { createOperationTokenRenewal } from '../../utils/OperationTokenRenewal';
 import { createLocalTraceStore } from '../../utils/traceStore';
 import { createServerIngester, errorTail, TrpcIngestSink } from '../../utils/TrpcIngestSink';
 import type { HeteroCliArgumentOptions } from './buildExtraArgs';
-import { buildExtraArgs } from './buildExtraArgs';
+import { buildAgentProcessEnv, buildExtraArgs } from './buildExtraArgs';
 import { callerToolSpawnArgs, callerToolSpawnEnv, resolveBrainScratchCwd } from './callerTools';
 import { dispatchedModeSpawnOptions } from './dispatchedModes';
 import { registerHeteroInspectSubcommands } from './inspect';
@@ -65,33 +66,7 @@ export const SUPPORTED_AGENT_TYPES = new Set<string>([
   ...LOCAL_HETEROGENEOUS_AGENT_TYPES,
   DSH_AGENT_TYPE,
 ]);
-
-/**
- * Extra env for the spawned agent process.
- *
- * In server-ingest mode the run's operation and conversation arrive as CLI
- * arguments, not env, so the agent's own shell could not name them. Commands it
- * runs on behalf of this conversation — `lh goal create --conversation` for
- * `/goal`, evidence ingests — read `LOBEHUB_OPERATION_ID` / `LOBEHUB_TOPIC_ID`,
- * so they are echoed into the child. A standalone run has no server identity
- * and passes none.
- */
-export const buildAgentProcessEnv = ({
-  operationId,
-  pathEnv,
-  topicId,
-}: {
-  operationId?: string;
-  pathEnv?: string;
-  topicId?: string;
-}): Record<string, string> | undefined => {
-  const env: Record<string, string> = {
-    ...(pathEnv ? { PATH: pathEnv } : {}),
-    ...(operationId ? { LOBEHUB_OPERATION_ID: operationId } : {}),
-    ...(topicId ? { LOBEHUB_TOPIC_ID: topicId } : {}),
-  };
-  return Object.keys(env).length > 0 ? env : undefined;
-};
+export { buildAgentProcessEnv } from './buildExtraArgs';
 const SUPPORTED_AGENT_TITLES = [
   ...HETEROGENEOUS_AGENT_CONFIGS.map(({ title }) => title),
   'DeepSeek Harness',
@@ -774,6 +749,20 @@ const exec = async (options: ExecOptions): Promise<void> => {
       dumpAttempt?.writeStderr(chunk);
     });
     handle.stderr.pipe(process.stderr);
+    let drained = false;
+    const terminalErrorStop = createTerminalErrorStopGuard({
+      isDone: () => drained || interrupted,
+      onSignal: (sig, graceMs) => {
+        if (sig === 'SIGTERM') {
+          log.info(`Agent did not exit within ${graceMs}ms after terminal error; sending SIGTERM`);
+        } else {
+          log.warn(`Agent did not exit within ${graceMs}ms after SIGTERM; escalating to SIGKILL`);
+        }
+      },
+      // Bypass `ownsSignalDelivery()` and keep `interrupted` false so inherited
+      // process groups still signal the child and `heteroFinish` records `error`.
+      signal: (sig) => handle?.kill(sig),
+    });
     const exit = handle.exit.catch((err) => {
       const message = err instanceof Error ? err.message : String(err);
       if (stderrContent.length < STDERR_CAP) {
@@ -827,6 +816,8 @@ const exec = async (options: ExecOptions): Promise<void> => {
           // Keep the adapter's classified status-guide payload (overloaded / rate_limit carry
           // `agentType` + `code`): the finish leg's classifier only knows cli/auth failures.
           terminalErrorData = isHeteroStatusGuideErrorData(data) ? data : undefined;
+          operationHeartbeat?.stop();
+          terminalErrorStop.schedule();
         }
         if (emitJsonl) process.stdout.write(`${JSON.stringify(event)}\n`);
         operationHeartbeat?.observe(event);
@@ -874,6 +865,8 @@ const exec = async (options: ExecOptions): Promise<void> => {
           // best-effort
         }
       }
+      drained = true;
+      terminalErrorStop.clear();
       await dumpAttempt?.close();
       try {
         await drainCancellation();
@@ -885,6 +878,8 @@ const exec = async (options: ExecOptions): Promise<void> => {
 
     const { code, signal } = await exit;
     await stderrEnded;
+    drained = true;
+    terminalErrorStop.clear();
     await dumpAttempt?.close();
     try {
       await drainCancellation();
@@ -1126,6 +1121,11 @@ const exec = async (options: ExecOptions): Promise<void> => {
       (!result.cancelled && result.sawTerminalError);
     process.exit(hasRunError ? 1 : selfInterrupted ? 0 : code);
   }
+  // When the wrapper terminated a lingering child after a terminal error,
+  // `heteroFinish` already settled the run as `error`. Exit 1 instead of
+  // 143/137 so `device/agentRun` does not mistake it for an external
+  // SIGTERM/SIGKILL that left the operation unsettled.
+  if (!result.cancelled && result.sawTerminalError) process.exit(1);
   if (signal === 'SIGINT') process.exit(130);
   if (signal === 'SIGTERM') process.exit(143);
   if (signal === 'SIGKILL') process.exit(137);

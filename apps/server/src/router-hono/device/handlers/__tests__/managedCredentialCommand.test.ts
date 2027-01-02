@@ -435,10 +435,11 @@ describe('managed credential command exchange', () => {
       .set({ status: 'running' })
       .where(eq(agentOperations.id, input.operationId));
 
-    // Only a computer that really is not managed is called self-connected.
+    // Only a computer that really cannot receive credentials (another member's
+    // self-connected device) is called self-connected.
     await db
       .update(devices)
-      .set({ identitySource: 'machine-id' })
+      .set({ identitySource: 'machine-id', userId: enroller })
       .where(eq(devices.deviceId, deviceId));
     expect(await check()).toMatch(selfConnected);
     expect(mock.lookup).not.toHaveBeenCalled();

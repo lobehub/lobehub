@@ -128,3 +128,111 @@ it('does not re-inject a stale current retrieval after live memory validation re
   });
   expect(JSON.stringify(result.messages)).not.toContain('STALE MEMORY');
 });
+
+it('tracks user persona by id so updates preserve history while deletion withholds it', async () => {
+  const validated: string[][] = [];
+  const first = await run('a1', [user('u1')], {
+    userMemory: {
+      enabled: true,
+      memories: {
+        contexts: [],
+        persona: { id: 'persona_1', narrative: 'ORIGINAL PERSONA', tagline: 'v1' },
+        preferences: [],
+      },
+    },
+    contextReplay: {
+      invocationId: 'a1',
+      validateSources: async (sources) => {
+        validated.push(sources);
+        return [];
+      },
+    },
+  });
+  expect(validated.at(-1)).toContain('memory-persona:persona_1');
+  expect(first.metadata.contextReplaySnapshot?.sourceIds).toContain('memory-persona:persona_1');
+  expect(JSON.stringify(first.messages)).toContain('ORIGINAL PERSONA');
+
+  // On the next turn after a persona update, the id is unchanged: the earlier snapshot stays
+  // intact (preserving prompt cache) and the updated persona is appended as a new delta.
+  const updated = await run(
+    'a2',
+    [user('u1'), reply('a1', first.metadata.contextReplaySnapshot!), user('u2')],
+    {
+      userMemory: {
+        enabled: true,
+        memories: {
+          contexts: [],
+          persona: { id: 'persona_1', narrative: 'UPDATED PERSONA', tagline: 'v2' },
+          preferences: [],
+        },
+      },
+      contextReplay: {
+        invocationId: 'a2',
+        validateSources: async () => [],
+      },
+    },
+  );
+  const updatedText = JSON.stringify(updated.messages);
+  expect(updatedText).toContain('ORIGINAL PERSONA');
+  expect(updatedText).toContain('UPDATED PERSONA');
+  expect(updatedText.indexOf('ORIGINAL PERSONA')).toBeLessThan(
+    updatedText.indexOf('UPDATED PERSONA'),
+  );
+
+  // When the persona is deleted (revoked by id), both historical and stale in-run copies vanish
+  // without dropping the conversation history.
+  const afterDelete = await run(
+    'a3',
+    [user('u1'), reply('a1', first.metadata.contextReplaySnapshot!), user('u2')],
+    {
+      userMemory: {
+        enabled: true,
+        memories: {
+          contexts: [],
+          persona: { id: 'persona_1', narrative: 'ORIGINAL PERSONA', tagline: 'v1' },
+          preferences: [],
+        },
+      },
+      contextReplay: {
+        invocationId: 'a3',
+        validateSources: async (sources) =>
+          sources.filter((source) => source === 'memory-persona:persona_1'),
+      },
+    },
+  );
+  expect(JSON.stringify(afterDelete.messages)).not.toContain('ORIGINAL PERSONA');
+  expect(JSON.stringify(afterDelete.messages)).toContain('visible answer');
+});
+
+it('treats a persona without an id (such as an eval fixture) as local unverified memory', async () => {
+  const validated: string[][] = [];
+  const evalPersona = { narrative: 'EVAL FIXTURE PERSONA', tagline: 'eval' };
+  const first = await run('a1', [user('u1')], {
+    userMemory: {
+      enabled: true,
+      memories: { contexts: [], persona: evalPersona, preferences: [] },
+    },
+    contextReplay: {
+      invocationId: 'a1',
+      validateSources: async (sources) => {
+        validated.push(sources);
+        return sources;
+      },
+    },
+  });
+  expect(validated.at(-1)).toEqual([]);
+  expect(first.metadata.contextReplaySnapshot?.sourceIds).toEqual([
+    expect.stringMatching(/^unverified-memory:/),
+  ]);
+  expect(JSON.stringify(first.messages)).toContain('EVAL FIXTURE PERSONA');
+
+  const disabled = await run(
+    'a2',
+    [user('u1'), reply('a1', first.metadata.contextReplaySnapshot!), user('u2')],
+    {
+      userMemory: { enabled: false },
+      contextReplay: { invocationId: 'a2', validateSources: async () => [] },
+    },
+  );
+  expect(JSON.stringify(disabled.messages)).not.toContain('EVAL FIXTURE PERSONA');
+});

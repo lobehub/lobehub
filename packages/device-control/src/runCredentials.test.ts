@@ -7,6 +7,7 @@ import {
   MASKED_ENV,
   redeemManagedHandExecEnv,
   redeemManagedRunCredentials,
+  redeemOwnCredentialCommand,
   redeemOwnHandExecEnv,
   redeemOwnRunCredentials,
   runCredentialSpawnEnv,
@@ -133,5 +134,68 @@ describe('Brain-Hand exec env redemption & spawn helpers', () => {
       GIT_CONFIG_KEY_1: 'credential.https://github.com.helper',
       [MASKED_ENV]: 'ANTHROPIC_API_KEY,GITHUB_TOKEN',
     });
+  });
+});
+
+describe('redeemOwnCredentialCommand', () => {
+  it('redeems env and file credential commands with OIDC auth and rejects invalid payloads', async () => {
+    const filePayload = {
+      command: 'cat "$GOOGLE_APPLICATION_CREDENTIALS"',
+      env: {},
+      files: [
+        {
+          contentBase64: Buffer.from('{"key":"val"}').toString('base64'),
+          envName: 'GOOGLE_APPLICATION_CREDENTIALS',
+          fileName: 'sa.json',
+          key: 'gcp-sa',
+        },
+      ],
+      operationId: 'op_1',
+      sandbox: false,
+      sandboxNetwork: false,
+    };
+    const fetchMock = vi.fn(async () => Response.json({ result: { data: { json: filePayload } } }));
+    expect(
+      await redeemOwnCredentialCommand({
+        fetch: fetchMock,
+        serverUrl: 'https://app.lobehub.com',
+        ticket: 'ticket-file',
+        token: 'oidc-jwt',
+      }),
+    ).toEqual(filePayload);
+
+    // Refuses non-HTTPS non-loopback origin without fetching.
+    fetchMock.mockClear();
+    expect(
+      await redeemOwnCredentialCommand({
+        fetch: fetchMock,
+        serverUrl: 'http://evil.example',
+        ticket: 'ticket-file',
+        token: 'oidc-jwt',
+      }),
+    ).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Refuses traversal filename in wire payload.
+    const badFetch = vi.fn(async () =>
+      Response.json({
+        result: {
+          data: {
+            json: {
+              ...filePayload,
+              files: [{ ...filePayload.files[0], fileName: '../escape.json' }],
+            },
+          },
+        },
+      }),
+    );
+    expect(
+      await redeemOwnCredentialCommand({
+        fetch: badFetch,
+        serverUrl: 'https://app.lobehub.com',
+        ticket: 'ticket-bad',
+        token: 'oidc-jwt',
+      }),
+    ).toBeUndefined();
   });
 });

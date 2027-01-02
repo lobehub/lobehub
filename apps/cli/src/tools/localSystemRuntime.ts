@@ -1,3 +1,10 @@
+import {
+  AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE,
+  assertOutsideProtectedRoots,
+  defaultAgentCredentialRootDir,
+  localSystemToolGuardedPaths,
+} from '@lobechat/device-control/agent-credentials';
+import { defaultVaultFilesRootDir } from '@lobechat/device-control/vault-files';
 import type {
   BaseFileSearch,
   GlobFilesParams,
@@ -107,6 +114,22 @@ export async function runLocalSystemTool(
   args: Record<string, any>,
   { uploadImage }: LocalSystemToolContext = {},
 ): Promise<LocalSystemToolOutput | null> {
+  const guardedPaths = localSystemToolGuardedPaths(apiName, args);
+  if (guardedPaths.length > 0) {
+    try {
+      await assertOutsideProtectedRoots(guardedPaths, [
+        defaultAgentCredentialRootDir(),
+        defaultVaultFilesRootDir(),
+      ]);
+    } catch {
+      return {
+        content: AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE,
+        error: AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE,
+        success: false,
+      };
+    }
+  }
+
   // The uploader carries per-call credentials, so it gets its own runtime.
   const runtime = uploadImage ? createRuntime(uploadImage) : defaultRuntime;
 

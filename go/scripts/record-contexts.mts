@@ -348,7 +348,7 @@ const conversation = async (cases: Cases, name: string) => {
       input = { ...input, [key]: cases.chance(0.25) ? undefined : parts[key]() };
     }
     if (cases.chance(0.06)) input = { ...input, ...cases.pick([{ model: 'other-model', provider: 'openai' }, { provider: 'anthropic' }, { forceFinish: true }]) };
-    if (cases.chance(0.1)) revoked.add(cases.pick(['doc_1', 'doc_2'].flatMap((id) => [`document:${id}`, `document-read:${id}`]).concat([`document:${DOCS[3]}`, 'document:docs_3c', 'file:file_1', 'file:file_2', 'knowledgeBase:kb_1', 'memory:contexts:mem_2', 'topic:tpc_1', 'project:p1', 'task:t1', 'goal:goal_1', 'document-read:file_1', 'tool:lobe-message'])));
+    if (cases.chance(0.1)) revoked.add(cases.pick(['doc_1', 'doc_2'].flatMap((id) => [`document:${id}`, `document-read:${id}`]).concat([`document:${DOCS[3]}`, 'document:docs_3c', 'file:file_1', 'file:file_2', 'knowledgeBase:kb_1', 'memory:contexts:mem_2', 'memory-persona:persona_1', 'topic:tpc_1', 'project:p1', 'task:t1', 'goal:goal_1', 'document-read:file_1', 'tool:lobe-message'])));
     if (library && cases.chance(0.6)) {
       const lost = `knowledgeBase:${cases.pick(['kb_1', 'kb_1', 'kb_2'])}`;
       revoked.add(lost);

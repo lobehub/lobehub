@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useGlobalStore } from '@/store/global';
 
-import { useShowLeftPanel } from './useShowLeftPanel';
+import { useIsLeftPanelDocked, useIsNavPanelOverlay, useShowLeftPanel } from './useShowLeftPanel';
 
 let pathname = '/';
 
@@ -15,8 +15,12 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
   useActiveWorkspaceSlug: () => 'lobe-team',
 }));
 
-const setShowLeftPanel = (showLeftPanel: boolean) =>
-  useGlobalStore.setState((s) => ({ status: { ...s.status, showLeftPanel } }));
+const setShowLeftPanel = (showLeftPanel: boolean, navPanelOverride?: boolean) =>
+  useGlobalStore.setState((s) => ({
+    navPanelFoldOwners: [],
+    navPanelOverride,
+    status: { ...s.status, showLeftPanel },
+  }));
 
 describe('useShowLeftPanel', () => {
   beforeEach(() => {
@@ -44,4 +48,17 @@ describe('useShowLeftPanel', () => {
       expect(useGlobalStore.getState().status.showLeftPanel).toBe(true);
     },
   );
+
+  it('treats a manually reopened portal-folded panel as an overlay rather than docked', () => {
+    pathname = '/lobe-team/topic/tpc_1';
+    setShowLeftPanel(true, true);
+
+    const { result } = renderHook(() => ({
+      docked: useIsLeftPanelDocked(),
+      overlay: useIsNavPanelOverlay(),
+      shown: useShowLeftPanel(),
+    }));
+
+    expect(result.current).toEqual({ docked: false, overlay: true, shown: true });
+  });
 });

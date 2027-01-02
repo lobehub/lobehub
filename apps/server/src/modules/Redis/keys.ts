@@ -252,6 +252,7 @@ export const RedisKeys = {
     managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
     managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
     managedHandExecEnv: (digest: string): string => `managed_hand_exec_env:v1:${digest}`,
+    ownCredentialCommand: (digest: string): string => `own_credential_command:v1:${digest}`,
     ownCredentialRun: (digest: string): string => `own_credential_run:v1:${digest}`,
     ownHandExecEnv: (digest: string): string => `own_hand_exec_env:v1:${digest}`,
     /**

@@ -79,7 +79,12 @@ vi.mock('@/store/chat/selectors', () => ({
 
 vi.mock('@/store/global', () => {
   // The assignee picker reads persisted UI status (folded groups, recents).
-  const state = { status: {}, toggleLeftPanel: vi.fn(), updateSystemStatus: vi.fn() };
+  const state = {
+    setNavPanelFolded: vi.fn(),
+    status: {},
+    toggleLeftPanel: vi.fn(),
+    updateSystemStatus: vi.fn(),
+  };
   return {
     useGlobalStore: Object.assign((selector: (s: any) => unknown) => selector(state), {
       getState: () => state,
@@ -88,7 +93,7 @@ vi.mock('@/store/global', () => {
 });
 
 vi.mock('@/store/global/selectors', () => ({
-  systemStatusSelectors: { showLeftPanel: () => false },
+  systemStatusSelectors: { isNavPanelOverlay: () => false, showLeftPanel: () => false },
 }));
 
 // The main-agent picker follows a handover to the new agent's route.

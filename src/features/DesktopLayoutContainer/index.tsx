@@ -3,7 +3,7 @@ import * as stylex from '@stylexjs/stylex';
 import { type FC, type PropsWithChildren } from 'react';
 import { useEffect, useMemo, useRef } from 'react';
 
-import { useShowLeftPanel } from '@/features/NavPanel/useShowLeftPanel';
+import { useIsLeftPanelDocked } from '@/features/NavPanel/useShowLeftPanel';
 import { useIsDark } from '@/hooks/useIsDark';
 
 import { getInnerCssVariables, getOuterCssVariables } from './cssVariables';
@@ -13,7 +13,7 @@ import { outerContainerBackground, styles } from './style';
 const DesktopLayoutContainer: FC<PropsWithChildren> = ({ children }) => {
   const innerContainerRef = useRef<HTMLDivElement>(null);
   const isDarkMode = useIsDark();
-  const expand = useShowLeftPanel();
+  const expand = useIsLeftPanelDocked();
 
   const outerCssVariables = useMemo(() => getOuterCssVariables({ expand }), [expand]);
 

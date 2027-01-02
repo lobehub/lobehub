@@ -212,7 +212,7 @@ export class CredsExecutionRuntime {
     if (this.context.sandboxReachable === false) {
       return {
         content:
-          'Cannot inject credentials into the cloud sandbox: this run executes commands on a device. On a managed cloud computer, use checkDeviceCredential, then authorizeDeviceCredential, then runCommand with credentialKey; checkDeviceCredential says if this device cannot receive saved credentials.',
+          "Cannot inject credentials into the cloud sandbox: this run executes commands on a device. On a managed cloud computer or the user's own connected remote device, use checkDeviceCredential, then authorizeDeviceCredential, then runCommand with credentialKey; checkDeviceCredential says if this device cannot receive saved credentials.",
         error: {
           message: 'The cloud sandbox is not reachable in this run',
           type: 'SandboxUnreachable',
