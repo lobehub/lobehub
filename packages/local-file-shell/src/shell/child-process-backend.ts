@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { spawn as spawnChildProcess } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import treeKill from 'tree-kill';
@@ -13,6 +14,58 @@ import type {
 } from './backend';
 
 const KILL_SIGNAL: NodeJS.Signals = 'SIGKILL';
+
+/**
+ * Walk `/proc` on Linux to find descendant PIDs of `rootPid` without spawning
+ * `ps` (which is often absent in minimal Linux containers and causes `tree-kill`
+ * to throw an uncaught `Error: spawn ps ENOENT`). Returns descendants in
+ * bottom-up order so children are signalled before parents; empty on non-Linux
+ * or if `/proc` is unavailable.
+ */
+function listLinuxDescendants(rootPid: number): number[] {
+  if (process.platform !== 'linux') return [];
+  const childrenByParent = new Map<number, number[]>();
+  try {
+    for (const entry of readdirSync('/proc')) {
+      if (!/^\d+$/.test(entry)) continue;
+      const pid = Number(entry);
+      try {
+        const stat = readFileSync(`/proc/${entry}/stat`, 'utf8');
+        // Format: "<pid> (<comm>) <state> <ppid> ..." — comm may contain spaces or parens.
+        const closeParen = stat.lastIndexOf(')');
+        if (closeParen === -1) continue;
+        const fields = stat.slice(closeParen + 2).split(' ');
+        const ppid = Number(fields[1]);
+        if (!Number.isFinite(ppid)) continue;
+        const list = childrenByParent.get(ppid);
+        if (list) list.push(pid);
+        else childrenByParent.set(ppid, [pid]);
+      } catch {
+        // Process exited while scanning /proc
+      }
+    }
+  } catch {
+    return [];
+  }
+  const descendants: number[] = [];
+  const visit = (pid: number) => {
+    for (const child of childrenByParent.get(pid) ?? []) {
+      visit(child);
+      descendants.push(child);
+    }
+  };
+  visit(rootPid);
+  return descendants;
+}
+
+function signalProcess(pid: number, signal: NodeJS.Signals): 'ok' | 'esrch' | 'error' {
+  try {
+    process.kill(pid, signal);
+    return 'ok';
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH' ? 'esrch' : 'error';
+  }
+}
 
 /**
  * Non-interactive backend: a plain `child_process` with stdin bound to the
@@ -82,8 +135,24 @@ export class ChildProcessBackend implements ShellBackend {
     if (!childProcess) throw new Error(`Shell ID ${shellId} not found`);
 
     if (childProcess.pid) {
-      treeKill(childProcess.pid, KILL_SIGNAL);
-      return;
+      if (process.platform === 'win32') {
+        treeKill(childProcess.pid, KILL_SIGNAL, () => {});
+        return;
+      }
+      // On POSIX, spawn() uses `detached: true`, so the child leads its own
+      // process group (PGID === pid). Collect any Linux /proc descendants first
+      // (covers grandchildren that called setsid()), then signal `-pid` directly
+      // via the kernel without spawning `ps` (which is absent in minimal Linux
+      // containers and causes `tree-kill` to crash the daemon with ENOENT).
+      const descendants = listLinuxDescendants(childProcess.pid);
+      const groupResult = signalProcess(-childProcess.pid, KILL_SIGNAL);
+      for (const descendant of descendants) signalProcess(descendant, KILL_SIGNAL);
+      if (groupResult === 'ok') return;
+      if (groupResult === 'esrch') {
+        // Fallback if the process was not a process-group leader.
+        signalProcess(childProcess.pid, KILL_SIGNAL);
+        return;
+      }
     }
 
     childProcess.kill(KILL_SIGNAL);
