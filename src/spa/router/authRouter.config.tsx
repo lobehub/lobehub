@@ -7,6 +7,7 @@ import { Outlet, useRouteError } from 'react-router';
 import Loading from '@/components/Loading/BrandTextLoading';
 import AuthShell from '@/features/AuthShell';
 import { isChunkLoadError, notifyChunkError } from '@/utils/chunkError';
+import { createPreloadableComponent } from '@/utils/preloadableLazy';
 
 // Local helper on purpose: @/utils/router's dynamicElement would pull SPAGlobalProvider/global store into the auth bundle
 const lazyElement = (importFn: () => Promise<{ default: ComponentType }>): ReactElement => {
@@ -15,36 +16,22 @@ const lazyElement = (importFn: () => Promise<{ default: ComponentType }>): React
   return <LazyComponent />;
 };
 
-/**
- * Keeps heavy route dependencies (FormKit, better-auth) out of the auth SPA's
- * static entry chunk while allowing `entry.auth.tsx` to resolve the active
- * `/signin` or `/signup` module before the first paint (zero fallback CLS).
- */
 const createPreloadableElement = (importFn: () => Promise<{ default: ComponentType }>) => {
-  let Resolved: ComponentType | undefined;
-  let promise: Promise<{ default: ComponentType }> | undefined;
+  const { Component, preload } = createPreloadableComponent(importFn);
 
-  const preload = () => {
-    promise ??= importFn()
-      .then((mod) => {
-        Resolved = mod.default;
-        return mod;
-      })
-      .catch((error) => {
-        promise = undefined;
-        throw error;
-      });
-    return promise;
-  };
-
-  const LazyComponent = lazy(preload);
-  const PreloadableRoute = () => (Resolved ? <Resolved /> : <LazyComponent />);
-
-  return { element: <PreloadableRoute />, preload };
+  return { element: <Component />, preload };
 };
 
 const signInRoute = createPreloadableElement(() => import('@/routes/auth/signin'));
 const signUpRoute = createPreloadableElement(() => import('@/routes/auth/signup'));
+
+/**
+ * Cap how long `entry.auth.tsx` waits for the initial `/signin` or `/signup`
+ * chunk before mounting React: fast networks resolve directly with zero
+ * fallback flash (0 CLS), while slow networks render `<AuthShell>` plus the
+ * compact placeholder instead of staying blank indefinitely.
+ */
+export const INITIAL_AUTH_PRELOAD_TIMEOUT_MS = 150;
 
 export const preloadInitialAuthRoute = (): Promise<unknown> | undefined => {
   if (typeof window === 'undefined') return undefined;
@@ -52,6 +39,29 @@ export const preloadInitialAuthRoute = (): Promise<unknown> | undefined => {
   if (pathname === '/signin') return signInRoute.preload();
   if (pathname === '/signup') return signUpRoute.preload();
   return undefined;
+};
+
+export const scheduleInitialAuthRender = (
+  render: () => void,
+  preloadPromise: Promise<unknown> | undefined,
+  timeoutMs = INITIAL_AUTH_PRELOAD_TIMEOUT_MS,
+) => {
+  if (!preloadPromise) {
+    render();
+    return;
+  }
+
+  let rendered = false;
+
+  const commit = () => {
+    if (rendered) return;
+    rendered = true;
+    clearTimeout(timerId);
+    render();
+  };
+
+  const timerId = setTimeout(commit, timeoutMs);
+  void preloadPromise.then(commit, commit);
 };
 
 const buttonStyle: CSSProperties = {

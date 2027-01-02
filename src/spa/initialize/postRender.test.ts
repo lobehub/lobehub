@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   ensureBuiltinToolSurfaces: vi.fn().mockResolvedValue(undefined),
   isOnboardingPathname: vi.fn().mockReturnValue(false),
+  notifyRoutePreloadLocationChange: vi.fn(),
   purgeLegacySWRCache: vi.fn().mockResolvedValue(undefined),
   registerBuiltinToolExecutors: vi.fn(),
   setPostRenderReady: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock('./purgeLegacySWRCache', () => ({
 
 vi.mock('./routePreload', () => ({
   isOnboardingPathname: mocks.isOnboardingPathname,
+  notifyRoutePreloadLocationChange: mocks.notifyRoutePreloadLocationChange,
   shouldSkipRoutePreload: mocks.shouldSkipRoutePreload,
   startRoutePreload: mocks.startRoutePreload,
 }));
@@ -115,14 +117,26 @@ describe('startPostRenderInitialization', () => {
     expect(mocks.startRoutePreload).toHaveBeenCalledTimes(1);
   });
 
-  it('does not preload builtin tool surfaces on onboarding routes', async () => {
-    mocks.isOnboardingPathname.mockReturnValue(true);
-    const { startPostRenderInitialization } = await import('./postRender');
+  it('does not preload builtin tool surfaces on onboarding routes and resumes once leaving onboarding', async () => {
+    mocks.isOnboardingPathname.mockImplementation(
+      (pathname: string) => pathname === '/onboarding' || pathname.startsWith('/onboarding/'),
+    );
+    window.history.replaceState({}, '', '/onboarding');
+    const { notifyPostRenderLocationChange, startPostRenderInitialization } =
+      await import('./postRender');
 
     startPostRenderInitialization();
     await vi.runAllTimersAsync();
 
     expect(mocks.ensureBuiltinToolSurfaces).not.toHaveBeenCalled();
     expect(mocks.setPostRenderReady).toHaveBeenCalledWith(true);
+
+    notifyPostRenderLocationChange('/');
+    expect(mocks.notifyRoutePreloadLocationChange).toHaveBeenCalledWith('/');
+    expect(mocks.ensureBuiltinToolSurfaces).toHaveBeenCalledTimes(1);
+
+    // Subsequent navigations do not re-trigger builtin tool surface warmup
+    notifyPostRenderLocationChange('/agent');
+    expect(mocks.ensureBuiltinToolSurfaces).toHaveBeenCalledTimes(1);
   });
 });

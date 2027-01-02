@@ -153,7 +153,43 @@ describe('createRoutePreloadScheduler', () => {
     },
   );
 
-  it('resumes idle route preloads after leaving /onboarding', async () => {
+  it('resumes idle route preloads after leaving /onboarding via router PUSH or REPLACE without popstate', async () => {
+    const { createMemoryRouter } = await import('react-router');
+    window.history.replaceState({}, '', '/onboarding');
+    const task = createTask('agent', { priority: 'high' });
+
+    const scheduler = createRoutePreloadScheduler([task]);
+    const router = createMemoryRouter(
+      [
+        { element: null, path: '/onboarding' },
+        { element: null, path: '/' },
+      ],
+      { initialEntries: ['/onboarding'] },
+    );
+
+    const popstateSpy = vi.fn();
+    window.addEventListener('popstate', popstateSpy);
+    const unsubscribe = router.subscribe((state) => {
+      scheduler.resume(state.location.pathname);
+    });
+
+    try {
+      scheduler.start();
+      await vi.runAllTimersAsync();
+      expect(task.load).not.toHaveBeenCalled();
+
+      await router.navigate('/', { replace: true });
+      await vi.runAllTimersAsync();
+
+      expect(popstateSpy).not.toHaveBeenCalled();
+      expect(task.load).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+      window.removeEventListener('popstate', popstateSpy);
+    }
+  });
+
+  it('resumes idle route preloads after leaving /onboarding via popstate', async () => {
     window.history.replaceState({}, '', '/onboarding');
     const task = createTask('agent', { priority: 'high' });
 
