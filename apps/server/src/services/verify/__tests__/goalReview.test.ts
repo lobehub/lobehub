@@ -275,8 +275,76 @@ describe('Goal automatic Acceptance review', () => {
     });
 
     expect(await reviewGoalDelivery(db, 'u1', 't1', 'op1')).toMatchObject({
+      feedback: '',
+      predictionIds: [],
+      status: 'passed',
+    });
+    expect(mocks.predict).not.toHaveBeenCalled();
+  });
+
+  it('passes without invoking a reviewer model when every planned check is optional', async () => {
+    mocks.rounds.mockResolvedValue({
+      runs: [{ id: 'r1', roundIndex: 1, plan: [{ ...check, required: false }] }],
+      results: [{ ...result, required: false }],
+    });
+    mocks.reviewModel.mockResolvedValue(undefined);
+
+    expect(await reviewGoalDelivery(db, 'u1', 't1', 'op1')).toMatchObject({
+      feedback: '',
+      predictionIds: [],
+      status: 'passed',
+    });
+    expect(mocks.reviewModel).not.toHaveBeenCalled();
+    expect(mocks.predict).not.toHaveBeenCalled();
+  });
+
+  it('passes when a plan-less Goal Acceptance has only optional results', async () => {
+    mocks.rounds.mockResolvedValue({
+      runs: [{ id: 'r1', roundIndex: 1, plan: [] }],
+      results: [{ ...result, required: false }],
+    });
+    mocks.reviewModel.mockResolvedValue(undefined);
+
+    expect(await reviewGoalDelivery(db, 'u1', 't1', 'op1')).toMatchObject({
+      feedback: '',
+      predictionIds: [],
+      status: 'passed',
+    });
+    expect(mocks.reviewModel).not.toHaveBeenCalled();
+    expect(mocks.predict).not.toHaveBeenCalled();
+  });
+
+  it('errors when the Goal Acceptance has no checks at all', async () => {
+    mocks.rounds.mockResolvedValue({
+      runs: [{ id: 'r1', roundIndex: 1, plan: [] }],
+      results: [],
+    });
+
+    expect(await reviewGoalDelivery(db, 'u1', 't1', 'op1')).toMatchObject({
+      feedback: expect.stringContaining('Goal Acceptance has no checks'),
       status: 'errored',
-      feedback: expect.stringContaining('Goal Acceptance has no required checks'),
+    });
+    expect(mocks.predict).not.toHaveBeenCalled();
+  });
+
+  it('errors when only unconfirmed drafts exist in the Goal Acceptance', async () => {
+    mocks.rounds.mockResolvedValue({
+      runs: [
+        {
+          id: 'draft',
+          plan: [check],
+          planConfirmedAt: null,
+          roundIndex: 1,
+          status: 'planned',
+          userDecision: null,
+        },
+      ],
+      results: [],
+    });
+
+    expect(await reviewGoalDelivery(db, 'u1', 't1', 'op1')).toMatchObject({
+      feedback: expect.stringContaining('Goal Acceptance has no checks'),
+      status: 'errored',
     });
     expect(mocks.predict).not.toHaveBeenCalled();
   });

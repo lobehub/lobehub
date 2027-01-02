@@ -25,7 +25,7 @@ import {
 const REVIEW_BLOCKERS = {
   acceptanceMissing: 'Goal Acceptance was not found',
   noAcceptance: 'Goal delivery has no Acceptance',
-  noRequiredChecks: 'Goal Acceptance has no required checks',
+  noChecks: 'Goal Acceptance has no checks',
 } as const;
 
 const namedBlocker = (error: unknown): string | undefined => {
@@ -83,7 +83,7 @@ export const reviewGoalDelivery = async (
     // rows by `sourceCriterionId`, which an off-plan id could otherwise collide
     // with. Only a plan-less Acceptance is judged on its results alone.
     const hasPlan = confirmed.some((round) => (round.plan ?? []).length > 0);
-    const checks = buildAcceptanceCheckUnion(
+    const allChecks = buildAcceptanceCheckUnion(
       confirmed.map((round) => {
         const roundResults = results.filter((result) => result.verifyRunId === round.id);
         if (!hasPlan) return { results: roundResults, run: round };
@@ -93,8 +93,14 @@ export const reviewGoalDelivery = async (
           run: round,
         };
       }),
-    ).filter((check) => check.required);
-    if (!checks.length) throw new Error(REVIEW_BLOCKERS.noRequiredChecks);
+    );
+    if (!allChecks.length) throw new Error(REVIEW_BLOCKERS.noChecks);
+
+    // An Acceptance whose checks are all explicitly optional (advisory-only)
+    // has no gating checks to audit here, so let the review pass without
+    // invoking a reviewer model. AI-generated plans still enforce at least one
+    // required check upstream via `ensureRequiredChecks`.
+    const checks = allChecks.filter((check) => check.required);
 
     const evidenceModel = new VerifyEvidenceModel(db, userId, workspaceId);
     const evidence = await Promise.all(
