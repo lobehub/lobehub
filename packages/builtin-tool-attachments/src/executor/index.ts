@@ -8,18 +8,21 @@ import { AttachmentsApiName, AttachmentsIdentifier } from '../types';
 export class AttachmentsExecutor extends BaseExecutor<typeof AttachmentsApiName> {
   readonly identifier = AttachmentsIdentifier;
   protected readonly apiEnum = AttachmentsApiName;
-  private runtime: AttachmentsExecutionRuntime;
+  private readonly getRuntime: (ctx: BuiltinToolContext) => AttachmentsExecutionRuntime;
 
-  constructor(runtime: AttachmentsExecutionRuntime) {
+  constructor(
+    runtime:
+      AttachmentsExecutionRuntime | ((ctx: BuiltinToolContext) => AttachmentsExecutionRuntime),
+  ) {
     super();
-    this.runtime = runtime;
+    this.getRuntime = typeof runtime === 'function' ? runtime : () => runtime;
   }
 
   readAttachment = async (
     params: ReadAttachmentArgs,
     ctx: BuiltinToolContext,
   ): Promise<BuiltinToolResult> => {
-    const { content, error, state, success } = await this.runtime.readAttachment(params, {
+    const { content, error, state, success } = await this.getRuntime(ctx).readAttachment(params, {
       signal: ctx.signal,
     });
     if (success) return { content, state, success };

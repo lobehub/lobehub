@@ -1205,6 +1205,7 @@ export class DocumentService {
   async parseFile(
     fileId: string,
     accessScope: FileAccessScope = ordinaryFileAccessScope,
+    options: { automatic?: boolean } = {},
   ): Promise<LobeDocument> {
     // Idempotent: return existing document if already parsed
     const existingDoc = await this.documentModel.findByFileId(fileId, accessScope);
@@ -1213,7 +1214,7 @@ export class DocumentService {
     const { filePath, file, cleanup } = await this.fileService.downloadFileToLocal(
       fileId,
       accessScope,
-      { maxBytes: MAX_FILE_PARSE_SIZE },
+      { ...options, maxBytes: MAX_FILE_PARSE_SIZE },
     );
 
     const logPrefix = `[${file.name}]`;
@@ -1278,6 +1279,7 @@ export class DocumentService {
           title,
           totalCharCount: fileDocument.totalCharCount,
           totalLineCount: fileDocument.totalLineCount,
+          visibility: options.automatic && file.visibility === 'private' ? 'private' : undefined,
         });
       });
 

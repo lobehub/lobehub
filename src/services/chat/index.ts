@@ -240,6 +240,11 @@ class ChatService {
       ? messages
       : stripAssistantReasoningForReplay(messages);
 
+    const knowledgeFileErrors = await getAgentStoreState().ensureAgentFileContents(
+      targetAgentId,
+      options?.signal,
+    );
+
     // Apply context engineering with preprocessing configuration
     // Note: agentConfig.systemRole is already resolved by resolveAgentConfig for builtin agents
     const contextResult = await contextEngineeringDetailed({
@@ -279,6 +284,7 @@ class ChatService {
       inputTemplate: chatConfig.inputTemplate,
       discoveryExcludedToolIds,
       discoveryManifests,
+      knowledgeFileErrors,
       manifests: enabledManifests,
       messages: messagesForContext,
       model: payload.model,

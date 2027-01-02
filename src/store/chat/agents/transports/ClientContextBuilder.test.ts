@@ -50,9 +50,11 @@ describe('ClientContextBuilder', () => {
       plugins: [],
       tools: [],
     };
+    const abortController = new AbortController();
     const store = {
       operations: {
         'operation-1': {
+          abortController,
           context: { agentId: 'agent-1', topicId: 'topic-1' },
           metadata: { traceId: 'trace-1' },
         },
@@ -135,7 +137,9 @@ describe('ClientContextBuilder', () => {
         }),
         additionalContexts,
       }),
-      expect.any(Object),
+      // Context assembly can await a knowledge file parse, so the operation's
+      // abort signal has to reach it and not just the model call after it.
+      expect.objectContaining({ signal: abortController.signal }),
     );
     expect(result.resolvedTools).toMatchObject({
       enabledToolIds: ['dynamic-search'],
@@ -192,7 +196,13 @@ describe('ClientContextBuilder', () => {
       tools: [tool('runCommand')],
     };
     const store = {
-      operations: { 'operation-1': { context: { agentId: 'agent-1' }, metadata: {} } },
+      operations: {
+        'operation-1': {
+          abortController: new AbortController(),
+          context: { agentId: 'agent-1' },
+          metadata: {},
+        },
+      },
     } as unknown as ChatStore;
     const prepareContext = vi
       .spyOn(chatService, 'buildAssistantMessageContext')

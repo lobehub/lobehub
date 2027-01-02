@@ -6,6 +6,9 @@ class RAGService {
     return lambdaClient.document.parseFileContent.mutate({ id, skipExist });
   };
 
+  parseKnowledgeFile = async (id: string) =>
+    lambdaClient.document.parseFileContent.mutate({ automatic: true, id });
+
   createParseFileTask = async (id: string, skipExist?: boolean) => {
     return lambdaClient.chunk.createParseFileTask.mutate({ id, skipExist });
   };
