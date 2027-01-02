@@ -66,8 +66,6 @@ export interface AgentLobePetChatConfig {
   lobePet?: {
     /** Optional desktop display name override (defaults to the agent's own name). */
     displayName?: string;
-    /** Whether desktop companion display is enabled for this agent. */
-    enabled?: boolean;
     /** Optional short greeting or note shown in LobePet. */
     greeting?: string;
   };
@@ -315,7 +313,6 @@ export const LobePetChatConfigSchema = z.object({
   lobePet: z
     .object({
       displayName: z.string().max(LOBE_PET_DISPLAY_NAME_MAX_LENGTH).optional(),
-      enabled: z.boolean().optional(),
       greeting: z.string().max(LOBE_PET_GREETING_MAX_LENGTH).optional(),
     })
     .optional(),

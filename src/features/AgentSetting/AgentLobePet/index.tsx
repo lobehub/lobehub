@@ -11,7 +11,6 @@ import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import CopyableLabel from '@/components/CopyableLabel';
-import InstantSwitch from '@/components/InstantSwitch';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import { useAgentStore } from '@/store/agent';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
@@ -85,7 +84,6 @@ const AgentLobePet = memo(() => {
   const updateAgentChatConfigById = useAgentStore((s) => s.updateAgentChatConfigById);
 
   const petConfig = config?.chatConfig?.lobePet;
-  const enabled = petConfig?.enabled === true;
   const fallbackName = meta?.name?.trim() || meta?.title?.trim() || '';
 
   const [displayName, setDisplayName] = useState(petConfig?.displayName ?? '');
@@ -124,78 +122,54 @@ const AgentLobePet = memo(() => {
     children: [
       {
         children: (
-          <InstantSwitch
-            disabled={disabled}
-            enabled={enabled}
-            key={`${agentId}:${enabled}`}
-            onChange={(checked) => saveLobePet({ enabled: checked })}
-          />
+          <div {...stylex.props(styles.inputControl)}>
+            <Input
+              allowClear
+              disabled={disabled}
+              maxLength={LOBE_PET_DISPLAY_NAME_MAX_LENGTH}
+              placeholder={fallbackName || t('settingAgent.lobePet.displayName.placeholder')}
+              value={displayName}
+              onBlur={commitDisplayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              onPressEnter={commitDisplayName}
+            />
+          </div>
         ),
-        desc: t('settingAgent.lobePet.enable.desc'),
-        label: t('settingAgent.lobePet.enable.label'),
+        desc: t('settingAgent.lobePet.displayName.desc'),
+        label: t('settingAgent.lobePet.displayName.label'),
         minWidth: undefined,
       },
-      ...(enabled
-        ? [
-            {
-              children: (
-                <div {...stylex.props(styles.inputControl)}>
-                  <Input
-                    allowClear
-                    disabled={disabled}
-                    maxLength={LOBE_PET_DISPLAY_NAME_MAX_LENGTH}
-                    placeholder={fallbackName || t('settingAgent.lobePet.displayName.placeholder')}
-                    value={displayName}
-                    onBlur={commitDisplayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    onPressEnter={commitDisplayName}
-                  />
-                </div>
-              ),
-              desc: t('settingAgent.lobePet.displayName.desc'),
-              label: t('settingAgent.lobePet.displayName.label'),
-              minWidth: undefined,
-            },
-            {
-              children: (
-                <div {...stylex.props(styles.inputControl)}>
-                  <Input
-                    allowClear
-                    disabled={disabled}
-                    maxLength={LOBE_PET_GREETING_MAX_LENGTH}
-                    placeholder={t('settingAgent.lobePet.greeting.placeholder')}
-                    value={greeting}
-                    onBlur={commitGreeting}
-                    onChange={(e) => setGreeting(e.target.value)}
-                    onPressEnter={commitGreeting}
-                  />
-                </div>
-              ),
-              desc: t('settingAgent.lobePet.greeting.desc'),
-              label: t('settingAgent.lobePet.greeting.label'),
-              minWidth: undefined,
-            },
-            {
-              children: (
-                <div {...stylex.props(styles.code)}>
-                  <CopyableLabel value={agentId} />
-                </div>
-              ),
-              desc: t('settingAgent.lobePet.agentIdDesc'),
-              label: t('settingAgent.lobePet.agentId'),
-              minWidth: undefined,
-            },
-          ]
-        : []),
+      {
+        children: (
+          <div {...stylex.props(styles.inputControl)}>
+            <Input
+              allowClear
+              disabled={disabled}
+              maxLength={LOBE_PET_GREETING_MAX_LENGTH}
+              placeholder={t('settingAgent.lobePet.greeting.placeholder')}
+              value={greeting}
+              onBlur={commitGreeting}
+              onChange={(e) => setGreeting(e.target.value)}
+              onPressEnter={commitGreeting}
+            />
+          </div>
+        ),
+        desc: t('settingAgent.lobePet.greeting.desc'),
+        label: t('settingAgent.lobePet.greeting.label'),
+        minWidth: undefined,
+      },
+      {
+        children: (
+          <div {...stylex.props(styles.code)}>
+            <CopyableLabel value={agentId} />
+          </div>
+        ),
+        desc: t('settingAgent.lobePet.agentIdDesc'),
+        label: t('settingAgent.lobePet.agentId'),
+        minWidth: undefined,
+      },
     ],
     collapsible: false,
-    extra: (
-      <Tag color={enabled ? 'success' : undefined} size={'small'}>
-        {enabled
-          ? t('settingAgent.lobePet.status.enabled')
-          : t('settingAgent.lobePet.status.disabled')}
-      </Tag>
-    ),
     icon: SparklesIcon,
     key: 'settings',
     title: t('settingAgent.lobePet.title'),

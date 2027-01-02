@@ -1865,8 +1865,6 @@ export default {
   'settingAgent.lobePet.agentId': 'Agent ID',
   'settingAgent.lobePet.agentIdDesc':
     'Use this ID to match the right agent when binding inside LobePet.',
-  'settingAgent.lobePet.desc':
-    'Show this agent on your desktop with LobePet while keeping its persona, model, and memory untouched.',
   'settingAgent.lobePet.displayName.desc':
     'Overrides how this agent is named on your desktop. Leave empty to use its profile name.',
   'settingAgent.lobePet.displayName.label': 'Desktop display name',
@@ -1881,15 +1879,10 @@ export default {
   'settingAgent.lobePet.download.step3':
     'Pick this agent to chat on your desktop without altering its persona or history',
   'settingAgent.lobePet.download.title': 'Use this agent in LobePet',
-  'settingAgent.lobePet.enable.desc':
-    'Allow this agent to carry LobePet desktop display preferences.',
-  'settingAgent.lobePet.enable.label': 'Enable desktop companion display',
   'settingAgent.lobePet.greeting.desc':
     'Short note shown in LobePet profile & greeting. Does not change this agent’s system prompt.',
   'settingAgent.lobePet.greeting.label': 'Desktop greeting',
   'settingAgent.lobePet.greeting.placeholder': 'Optional short line shown in LobePet',
-  'settingAgent.lobePet.status.disabled': 'Off',
-  'settingAgent.lobePet.status.enabled': 'Enabled',
   'settingAgent.lobePet.title': 'LobePet Desktop Companion',
   'settingAgent.profile.activity.title': 'Token activity',
   'settingAgent.profile.activity.tooltip': '{{count}} tokens on {{date}}',

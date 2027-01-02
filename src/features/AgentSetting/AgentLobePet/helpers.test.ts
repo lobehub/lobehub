@@ -22,13 +22,9 @@ describe('AgentLobePet helpers', () => {
   });
 
   it('merges patches without losing sibling fields', () => {
-    const merged = mergeLobePetConfig(
-      { displayName: '哈基米', enabled: true },
-      { greeting: '随时陪你写代码' },
-    );
+    const merged = mergeLobePetConfig({ displayName: '哈基米' }, { greeting: '随时陪你写代码' });
     expect(merged).toEqual({
       displayName: '哈基米',
-      enabled: true,
       greeting: '随时陪你写代码',
     });
   });
