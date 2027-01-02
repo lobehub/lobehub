@@ -47,6 +47,62 @@ const viewOf = (provider: HeterogeneousProviderConfig) =>
 const dimensionKeys = (provider: HeterogeneousProviderConfig) =>
   viewOf(provider).dimensions.map((dimension) => dimension.key);
 
+describe('named defaults', () => {
+  const tn = ((key: string, options?: { name?: string }) =>
+    options?.name ? `${key}:${options.name}` : key) as unknown as TFunction<'chat'>;
+  const catalog = [
+    {
+      defaultEffort: 'medium' as const,
+      effortLevels: ['low', 'medium', 'max'] as const,
+      id: 'gpt-6.3-astra',
+      isDefault: true,
+      label: 'GPT-6.3 Astra',
+      modelId: 'gpt-6.3-astra',
+      providerId: 'codex',
+    },
+    {
+      defaultEffort: 'low' as const,
+      id: 'gpt-6.1-sol',
+      label: 'GPT-6.1 Sol',
+      modelId: 'gpt-6.1-sol',
+      providerId: 'codex',
+    },
+  ];
+  const view = (provider: HeterogeneousProviderConfig) =>
+    buildSelectorView({
+      capability: selectorCapabilityOf('codex'),
+      models: catalog,
+      provider,
+      t: tn,
+    });
+
+  it('names the model and level that Default routes to', () => {
+    const v = view({ type: 'codex' });
+    const reasoning = v.dimensions.find((dimension) => dimension.key === 'reasoning');
+
+    expect(v.defaultModelOption).toEqual({
+      desc: 'heteroAgent.modelSelector.default',
+      label: 'GPT-6.3 Astra',
+      routed: true,
+      value: 'default',
+    });
+    expect(reasoning?.options[0]).toMatchObject({
+      label: 'heteroAgent.modelSelector.reasoning.medium',
+      routed: true,
+    });
+    expect(v.triggerLabel).toEqual({
+      secondaryText: 'heteroAgent.modelSelector.reasoning.medium',
+      text: 'GPT-6.3 Astra',
+    });
+  });
+
+  it('names the default level of the picked model, not of the default one', () => {
+    const v = view({ args: ['--model', 'gpt-6.1-sol'], type: 'codex' });
+
+    expect(v.triggerLabel.secondaryText).toBe('heteroAgent.modelSelector.reasoning.light');
+  });
+});
+
 describe('resolveSelectorShape', () => {
   it('renders nothing for providers with no selector', () => {
     expect(resolveSelectorShape({ type: 'openclaw' }, true).kind).toBe('none');
@@ -486,6 +542,14 @@ describe('resolveModelSwitchSelection', () => {
       resolveModelSwitchSelection({
         capability: capabilityOf('codex'),
         effort: 'ultra',
+        models: [
+          {
+            effortLevels: ['low', 'medium', 'high', 'xhigh'],
+            id: 'gpt-5.4',
+            modelId: 'gpt-5.4',
+            providerId: 'codex',
+          },
+        ],
         speed: 'default',
         value: 'gpt-5.4',
       }),

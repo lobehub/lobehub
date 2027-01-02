@@ -1842,6 +1842,7 @@
   "heteroAgent.modelSelector.reasoning.max": "最高",
   "heteroAgent.modelSelector.reasoning.medium": "中",
   "heteroAgent.modelSelector.reasoning.none": "关闭",
+  "heteroAgent.modelSelector.reasoning.persistent": "持续",
   "heteroAgent.modelSelector.reasoning.ultra": "极致",
   "heteroAgent.modelSelector.reasoning.xhigh": "超高",
   "heteroAgent.modelSelector.source.agent": "Agent 默认",
