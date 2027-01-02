@@ -127,6 +127,8 @@ export interface CompressionBudget {
   keepRecentTokens?: number;
   maxWindowToken?: number;
   minCompressibleTokens?: number;
+  /** The model-bank card's own compression ratio; `thresholdRatio` overrides it. */
+  modelThresholdRatio?: number;
   thresholdRatio?: number;
 }
 

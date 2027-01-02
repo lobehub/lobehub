@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { ModelProvider } from '../../const/modelProvider';
+import { CompressionThresholdRatioSchema } from '../../types/aiModel';
 import { resolveReasoningEffortSettings } from '../../types/reasoningEffort';
 import { loadModels, LOBE_DEFAULT_MODEL_LIST } from '../index';
 
@@ -670,5 +671,17 @@ describe('GPT-5.6 Sol official tiered pricing', () => {
       (entry) => entry.providerId === providerId && entry.id === id,
     );
     expect(model?.pricing?.units).toEqual(expectedTieredUnits);
+  });
+});
+
+describe('compressionThresholdRatio', () => {
+  it('keeps every builtin card ratio within (0, 1]', () => {
+    const invalid = LOBE_DEFAULT_MODEL_LIST.filter(
+      (model) =>
+        model.compressionThresholdRatio !== undefined &&
+        !CompressionThresholdRatioSchema.safeParse(model.compressionThresholdRatio).success,
+    ).map((model) => `${model.providerId}/${model.id}`);
+
+    expect(invalid).toEqual([]);
   });
 });

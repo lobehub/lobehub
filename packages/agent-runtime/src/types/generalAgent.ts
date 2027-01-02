@@ -138,6 +138,8 @@ export interface GeneralAgentConfig {
     keepRecentTokens?: number;
     /** Model's max context window token count (default: 1M) */
     maxWindowToken?: number;
+    /** The model card's compression ratio from model-bank; `thresholdRatio` overrides it. */
+    modelThresholdRatio?: number;
     /** Explicit threshold after a compression summary exists; default 0.65 reserves prompt headroom. */
     recompressionThresholdRatio?: number;
     /** Threshold ratio for triggering compression (default: 0.5) */

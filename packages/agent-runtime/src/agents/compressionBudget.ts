@@ -1,5 +1,9 @@
 import type { CompressionBudget, GeneralAgentConfig } from '../types';
-import { getCompressionThreshold, getKeepRecentTokens } from '../utils/tokenCounter';
+import {
+  getCompressionThreshold,
+  getKeepRecentTokens,
+  isUsableCompressionRatio,
+} from '../utils/tokenCounter';
 
 type CompressionConfig = GeneralAgentConfig['compressionConfig'];
 
@@ -44,7 +48,10 @@ export const getCompressionThresholdRatio = (
   config: CompressionConfig,
   messages: any[],
 ): number | undefined => {
-  const initialRatio = config?.thresholdRatio;
+  const modelRatio = config?.modelThresholdRatio;
+  // An out-of-range model ratio counts as unset, as it does in getCompressionThreshold.
+  const initialRatio =
+    config?.thresholdRatio ?? (isUsableCompressionRatio(modelRatio) ? modelRatio : undefined);
   if (!findExistingSummary(messages)) return initialRatio;
 
   const configuredRecompressionRatio = config?.recompressionThresholdRatio;
@@ -57,6 +64,7 @@ export const getCompressionThresholdRatio = (
 export const getCompressionThresholdFor = (config: CompressionConfig, messages: any[]): number =>
   getCompressionThreshold({
     maxWindowToken: config?.maxWindowToken,
+    modelThresholdRatio: config?.modelThresholdRatio,
     thresholdRatio: getCompressionThresholdRatio(config, messages),
   });
 
@@ -83,6 +91,9 @@ export const getCompressionBudgetPayload = (
     ...(existingSummary !== undefined && { existingSummary }),
     ...(keepRecentTokens > 0 && { keepRecentTokens }),
     ...(config?.maxWindowToken !== undefined && { maxWindowToken: config.maxWindowToken }),
+    ...(config?.modelThresholdRatio !== undefined && {
+      modelThresholdRatio: config.modelThresholdRatio,
+    }),
     ...(thresholdRatio !== undefined && { thresholdRatio }),
   };
 };

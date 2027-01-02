@@ -25,7 +25,10 @@ export interface TokenCountOptions {
    * Default 0 (no kept tail).
    */
   keepRecentTokens?: number;
-  /** Model's max context window token count */
+  /**
+   * The model's real context window. Callers resolve it, including a window the
+   * user set on a custom or edited model; this module never reads the database.
+   */
   maxWindowToken?: number;
   /**
    * Minimum adjusted tokens of genuinely compressible history required before
@@ -34,7 +37,9 @@ export interface TokenCountOptions {
    * already sits above the compression threshold.
    */
   minCompressibleTokens?: number;
-  /** Threshold ratio for triggering compression, default 0.5 */
+  /** The model card's own compression ratio (model-bank `compressionThresholdRatio`). */
+  modelThresholdRatio?: number;
+  /** Caller override for the ratio; wins over {@link modelThresholdRatio}. */
   thresholdRatio?: number;
   /**
    * Optional top-level tool definitions for the upcoming LLM call. When
@@ -66,17 +71,29 @@ export const DEFAULT_KEEP_RECENT_TOKENS = 8_000;
 /** The kept tail never exceeds this share of the compression threshold. */
 export const MAX_KEEP_RECENT_RATIO = 0.15;
 
+/** A compression ratio in (0, 1]; anything else counts as unset. */
+export const isUsableCompressionRatio = (ratio: number | undefined): ratio is number =>
+  typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0 && ratio <= 1;
+
+const isUsableWindow = (window: number | undefined): window is number =>
+  typeof window === 'number' && Number.isFinite(window) && window > 0;
+
 /**
- * Calculate the compression threshold based on max context window
+ * Calculate the compression threshold.
+ *
+ * Window: the caller's real window, else {@link DEFAULT_MAX_CONTEXT}.
+ * Ratio: caller override, else the model's own ratio, else
+ * {@link DEFAULT_THRESHOLD_RATIO}. Out-of-range values fall through to the next.
  */
 export function getCompressionThreshold(options: TokenCountOptions = {}): number {
   // A model row may store 0 for "not set"; that must not become a 0 threshold.
-  const maxContext =
-    options.maxWindowToken && options.maxWindowToken > 0
-      ? options.maxWindowToken
-      : DEFAULT_MAX_CONTEXT;
-  const ratio = options.thresholdRatio ?? DEFAULT_THRESHOLD_RATIO;
-  return Math.floor(maxContext * ratio);
+  const maxContext = isUsableWindow(options.maxWindowToken)
+    ? options.maxWindowToken
+    : DEFAULT_MAX_CONTEXT;
+  const ratio = [options.thresholdRatio, options.modelThresholdRatio].find(
+    isUsableCompressionRatio,
+  );
+  return Math.floor(maxContext * (ratio ?? DEFAULT_THRESHOLD_RATIO));
 }
 
 /**
