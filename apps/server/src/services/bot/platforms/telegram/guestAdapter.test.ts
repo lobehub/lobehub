@@ -324,3 +324,170 @@ describe('LobeTelegramAdapter Guest Mode', () => {
     expect(mentions).toEqual([]);
   });
 });
+
+describe('LobeTelegramAdapter direct reply to bot', () => {
+  it('routes a direct group reply to the bot message as an explicit mention without @username', async () => {
+    mockGetMe();
+    const adapter = createGuestAdapter('999');
+    const mentions: Array<{ id: string; isMention?: boolean; text: string; threadId: string }> = [];
+    const bot = new Chat({
+      adapters: { telegram: adapter },
+      state: createMemoryState() as never,
+      userName: 'mybot',
+    });
+    bot.onNewMention(async (thread, message) => {
+      mentions.push({
+        id: message.id,
+        isMention: message.isMention,
+        text: message.text,
+        threadId: thread.id,
+      });
+    });
+    await bot.initialize();
+
+    processUpdate(adapter, {
+      message: {
+        chat: { id: -100123, title: 'Room', type: 'supergroup' },
+        date: 1,
+        from: { first_name: 'Cat', id: 7, is_bot: false, username: 'cat' },
+        message_id: 21,
+        reply_to_message: {
+          chat: { id: -100123, title: 'Room', type: 'supergroup' },
+          date: 1,
+          from: { first_name: 'Bot', id: 999, is_bot: true, username: 'mybot' },
+          message_id: 20,
+          text: 'Report is up as a canvas card above',
+        },
+        text: '用中文',
+      },
+      update_id: 21,
+    });
+
+    await vi.waitFor(() => {
+      expect(mentions).toHaveLength(1);
+    });
+
+    expect(mentions[0]).toMatchObject({
+      id: '-100123:21',
+      isMention: true,
+      text: '用中文',
+      threadId: 'telegram:-100123',
+    });
+  });
+
+  it('wakes on media-only direct replies to the bot message with no text', async () => {
+    mockGetMe();
+    const adapter = createGuestAdapter('999');
+    const mentions: Array<{ attachments: number; isMention?: boolean }> = [];
+    const bot = new Chat({
+      adapters: { telegram: adapter },
+      state: createMemoryState() as never,
+      userName: 'mybot',
+    });
+    bot.onNewMention(async (_thread, message) => {
+      mentions.push({
+        attachments: message.attachments.length,
+        isMention: message.isMention,
+      });
+    });
+    await bot.initialize();
+
+    processUpdate(adapter, {
+      message: {
+        chat: { id: -100123, title: 'Room', type: 'supergroup' },
+        date: 1,
+        from: { first_name: 'Cat', id: 7, is_bot: false },
+        message_id: 22,
+        photo: [{ file_id: 'photo-1', file_unique_id: 'u-1', height: 100, width: 100 }],
+        reply_to_message: {
+          chat: { id: -100123, title: 'Room', type: 'supergroup' },
+          date: 1,
+          from: { first_name: 'Bot', id: 999, is_bot: true, username: 'mybot' },
+          message_id: 20,
+          text: 'Send me the screenshot',
+        },
+      },
+      update_id: 22,
+    });
+
+    await vi.waitFor(() => {
+      expect(mentions).toHaveLength(1);
+    });
+    expect(mentions[0]).toEqual({ attachments: 1, isMention: true });
+  });
+
+  it('does not treat a forum topic root anchor or reply to another user as a bot mention', async () => {
+    mockGetMe();
+    const adapter = createGuestAdapter('999');
+    const mentions: string[] = [];
+    const bot = new Chat({
+      adapters: { telegram: adapter },
+      state: createMemoryState() as never,
+      userName: 'mybot',
+    });
+    bot.onNewMention(async (_thread, message) => {
+      mentions.push(message.id);
+    });
+    await bot.initialize();
+
+    processUpdate(adapter, {
+      message: {
+        chat: { id: -100123, title: 'Room', type: 'supergroup' },
+        date: 1,
+        from: { first_name: 'Cat', id: 7, is_bot: false },
+        is_topic_message: true,
+        message_id: 43,
+        message_thread_id: 42,
+        reply_to_message: {
+          chat: { id: -100123, title: 'Room', type: 'supergroup' },
+          date: 1,
+          forum_topic_created: { name: 'Topic' },
+          from: { first_name: 'Bot', id: 999, is_bot: true, username: 'mybot' },
+          message_id: 42,
+        },
+        text: 'regular chatter inside bot-created topic',
+      },
+      update_id: 23,
+    });
+
+    processUpdate(adapter, {
+      message: {
+        chat: { id: -100123, title: 'Room', type: 'supergroup' },
+        date: 1,
+        from: { first_name: 'Cat', id: 7, is_bot: false },
+        message_id: 44,
+        reply_to_message: {
+          chat: { id: -100123, title: 'Room', type: 'supergroup' },
+          date: 1,
+          from: { first_name: 'Bob', id: 8, is_bot: false, username: 'bob' },
+          message_id: 41,
+          text: 'hello',
+        },
+        text: 'replying to bob',
+      },
+      update_id: 24,
+    });
+
+    processUpdate(adapter, {
+      message: {
+        chat: { id: -100123, title: 'Room', type: 'supergroup' },
+        date: 1,
+        entities: [{ length: 16, offset: 0, type: 'bot_command' }],
+        from: { first_name: 'Cat', id: 7, is_bot: false },
+        message_id: 45,
+        reply_to_message: {
+          chat: { id: -100123, title: 'Room', type: 'supergroup' },
+          date: 1,
+          from: { first_name: 'Bot', id: 999, is_bot: true, username: 'mybot' },
+          message_id: 20,
+          text: 'bot message',
+        },
+        text: '/status@otherbot',
+      },
+      update_id: 25,
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mentions).toEqual([]);
+  });
+});
