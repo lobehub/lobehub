@@ -275,6 +275,8 @@ describe('renamed builtin tool identifiers', () => {
     expect(normalizeBuiltinToolIdentifier('builtin-user-interaction')).toBe(
       'lobe-user-interaction',
     );
+    expect(normalizeBuiltinToolIdentifier('lobe-creds')).toBe('lobe-creds');
+    expect(normalizeBuiltinToolIdentifier('builtin-vaults')).toBe('lobe-creds');
     expect(normalizeBuiltinToolIdentifier('constructor')).toBe('constructor');
   });
 

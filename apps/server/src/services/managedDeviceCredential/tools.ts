@@ -1,4 +1,4 @@
-import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
+import { isCredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { formatCommandResult } from '@lobechat/prompts/fileSystem';
 import { z } from 'zod';
 
@@ -57,7 +57,7 @@ const target = async (ctx: ToolExecutionContext) => {
   const unavailable = (reason: TargetUnavailableReason) => ({ reason }) as const;
   if (ctx.agentShareVisitor) return unavailable('visitor');
   if (!db || !userId || !topicId || !operationId) return unavailable('run');
-  if (!ctx.enabledToolIds?.includes(CredsIdentifier)) return unavailable('disabled');
+  if (!ctx.enabledToolIds?.some(isCredsIdentifier)) return unavailable('disabled');
   if (
     !deviceId ||
     plan?.target !== 'device' ||

@@ -26,7 +26,12 @@ export {
   NO_LOCAL_FALLBACK_INSTRUCTION,
   resolveEnvVarsByKey,
 } from './injectResult';
-export { CredsIdentifier, CredsManifest } from './manifest';
+export {
+  CredsIdentifier,
+  CredsManifest,
+  isCredsIdentifier,
+  UpcomingVaultsIdentifier,
+} from './manifest';
 export { resolveCredsRestrictedManifest } from './resolveRestrictedManifest';
 export { buildCredsSystemPrompt, type CredsCollectionMode, systemPrompt } from './systemRole';
 export {

@@ -90,7 +90,8 @@ export const isHeteroInteractionIdentifier = (identifier: string) =>
  * drops the submit payload and approves; skip becomes reject-and-continue.
  */
 export const isApprovalBackedInteraction = (identifier: string, apiName?: string) =>
-  (identifier === CredsIdentifier && apiName === CredsApiName.requestCredsInput) ||
+  (normalizeBuiltinToolIdentifier(identifier) === CredsIdentifier &&
+    apiName === CredsApiName.requestCredsInput) ||
   isDeclaredFormIntervention(identifier, apiName);
 
 type InteractionAction =

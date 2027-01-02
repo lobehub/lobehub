@@ -78,6 +78,12 @@ describe('coveredByApprovalPolicy', () => {
     ) => covered({ userInterventionConfig }, null);
     expect(await chat({ approvalMode: 'auto-run' })).toBe(true);
     expect(await chat({ allowList: [TOOL_KEY], approvalMode: 'allow-list' })).toBe(true);
+    expect(
+      await chat({
+        allowList: ['builtin-vaults/authorizeDeviceCredential'],
+        approvalMode: 'allow-list',
+      }),
+    ).toBe(true);
     expect(await chat({ allowList: [TOOL_KEY], approvalMode: 'manual' })).toBe(true);
     expect(await chat({ approvalMode: 'manual' })).toBe(false);
     expect(await chat({ allowList: ['other/tool'], approvalMode: 'allow-list' })).toBe(false);

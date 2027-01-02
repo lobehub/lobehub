@@ -1,7 +1,7 @@
 import { CredsApiName, CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { TaskContext, TaskRunTrigger, UserInterventionConfig } from '@lobechat/types';
-import { readChannelRun } from '@lobechat/types';
+import { normalizeBuiltinToolKey, readChannelRun } from '@lobechat/types';
 
 import { TaskModel } from '@/database/models/task';
 import { TopicModel } from '@/database/models/topic';
@@ -57,7 +57,8 @@ export const credentialScope = (
 
 /** The owner's own choice: auto approve, or this tool on their allow list. */
 const ownerOptedIn = (config?: UserInterventionConfig) =>
-  config?.approvalMode === 'auto-run' || config?.allowList?.includes(AUTHORIZE_TOOL_KEY) === true;
+  config?.approvalMode === 'auto-run' ||
+  config?.allowList?.some((key) => normalizeBuiltinToolKey(key) === AUTHORIZE_TOOL_KEY) === true;
 
 /** Triggers nobody can attach a prompt to: the Task runs exactly as it was written. */
 const AUTOMATION_TRIGGERS = new Set<TaskRunTrigger>(['heartbeat', 'schedule']);

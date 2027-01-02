@@ -1,4 +1,4 @@
-import { CredsApiName, CredsIdentifier } from '@lobechat/builtin-tool-creds';
+import { CredsApiName, isCredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { GroupManagementIdentifier } from '@lobechat/builtin-tool-group-management';
 import { LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
 import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
@@ -52,7 +52,7 @@ export const stepChangedCredentials = (nextContext?: {
 
   return calls.some(
     (call) =>
-      (call?.identifier === CredsIdentifier && MUTATING_API_NAMES.has(call?.apiName ?? '')) ||
+      (isCredsIdentifier(call?.identifier) && MUTATING_API_NAMES.has(call?.apiName ?? '')) ||
       NESTED_RUN_IDENTIFIERS.has(normalizeBuiltinToolIdentifier(call?.identifier ?? '')),
   );
 };

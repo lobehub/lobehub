@@ -34,23 +34,29 @@ describe('classifyToolInterventionPresentation', () => {
     },
   );
 
-  it('keeps the secure credential form an approval that only its card can resolve', () => {
-    expect(classifyToolInterventionPresentation('lobe-creds', 'requestCredsInput')).toEqual({
-      interactionKind: 'tool_approval',
-      surface: 'form',
-    });
-    expect(classifyToolInterventionPresentation('lobe-creds', 'injectCredsToSandbox')).toEqual({
-      interactionKind: 'tool_approval',
-      surface: 'binary',
-    });
-  });
-
-  it('requires opening the device credential consent card instead of approving a batch or notification', () => {
-    expect(classifyToolInterventionPresentation('lobe-creds', 'authorizeDeviceCredential')).toEqual(
-      {
+  it.each(['lobe-creds', 'builtin-vaults'])(
+    'keeps the %s secure credential form an approval that only its card can resolve',
+    (identifier) => {
+      expect(classifyToolInterventionPresentation(identifier, 'requestCredsInput')).toEqual({
         interactionKind: 'tool_approval',
         surface: 'form',
-      },
-    );
-  });
+      });
+      expect(classifyToolInterventionPresentation(identifier, 'injectCredsToSandbox')).toEqual({
+        interactionKind: 'tool_approval',
+        surface: 'binary',
+      });
+    },
+  );
+
+  it.each(['lobe-creds', 'builtin-vaults'])(
+    'requires opening the %s device credential consent card instead of approving a batch or notification',
+    (identifier) => {
+      expect(classifyToolInterventionPresentation(identifier, 'authorizeDeviceCredential')).toEqual(
+        {
+          interactionKind: 'tool_approval',
+          surface: 'form',
+        },
+      );
+    },
+  );
 });

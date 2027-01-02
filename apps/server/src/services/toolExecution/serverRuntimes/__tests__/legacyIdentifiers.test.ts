@@ -1,3 +1,4 @@
+import { CredsIdentifier, UpcomingVaultsIdentifier } from '@lobechat/builtin-tool-creds';
 import { DashboardIdentifier, LegacyDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { GoalIdentifier, LegacyGoalIdentifier } from '@lobechat/builtin-tool-goal';
 import { LegacyMemoryIdentifier, MemoryIdentifier } from '@lobechat/builtin-tool-memory';
@@ -11,6 +12,7 @@ describe('renamed builtin tools', () => {
   it.each([
     [GoalIdentifier, LegacyGoalIdentifier],
     [DashboardIdentifier, LegacyDashboardIdentifier],
+    [CredsIdentifier, UpcomingVaultsIdentifier],
     [SkillsIdentifier, LegacySkillsIdentifier],
     [MemoryIdentifier, LegacyMemoryIdentifier],
     ['builtin-acceptance-evidence', 'lobe-acceptance-evidence'],

@@ -50,15 +50,11 @@ describe('customInteractionHandlers', () => {
     },
   );
 
-  describe('approval-backed forms (lobe-creds requestCredsInput)', () => {
-    it('renders as a custom form', () => {
-      expect(isApprovalBackedInteraction(CredsIdentifier, CredsApiName.requestCredsInput)).toBe(
-        true,
-      );
-      expect(isCustomInteractionIdentifier(CredsIdentifier, CredsApiName.requestCredsInput)).toBe(
-        true,
-      );
-      expect(isApprovalBackedInteraction(CredsIdentifier, CredsApiName.injectCredsToSandbox)).toBe(
+  describe('approval-backed forms (lobe-creds / builtin-vaults requestCredsInput)', () => {
+    it.each([CredsIdentifier, 'builtin-vaults'])('renders %s as a custom form', (identifier) => {
+      expect(isApprovalBackedInteraction(identifier, CredsApiName.requestCredsInput)).toBe(true);
+      expect(isCustomInteractionIdentifier(identifier, CredsApiName.requestCredsInput)).toBe(true);
+      expect(isApprovalBackedInteraction(identifier, CredsApiName.injectCredsToSandbox)).toBe(
         false,
       );
     });

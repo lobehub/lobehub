@@ -1,4 +1,4 @@
-import { CredsApiName, CredsIdentifier } from '@lobechat/builtin-tool-creds';
+import { CredsApiName, isCredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import { isSkillsIdentifier } from '@lobechat/builtin-tool-skills';
 import { getUserDisabledToolIds } from '@lobechat/builtin-tools';
@@ -76,7 +76,7 @@ export const getToolCredentialKeys = (
   payload: Pick<ChatToolPayload, 'identifier' | 'apiName' | 'arguments'>,
 ) => {
   const { identifier, apiName } = payload;
-  if (identifier === CredsIdentifier) {
+  if (isCredsIdentifier(identifier)) {
     const args = safeParseJSON<{ key?: unknown; keys?: unknown }>(payload.arguments);
     if (apiName === CredsApiName.injectCredsToSandbox)
       return Array.isArray(args?.keys)

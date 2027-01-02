@@ -56,9 +56,16 @@ func TestCredentialInjectionGuard(t *testing.T) {
 		}
 	}
 
-	// Recovery calls remain allowed.
+	// Recovery calls remain allowed (both current and upcoming identifiers).
 	if CredentialInjectionBlock(failed, injectCall) != nil {
 		t.Fatalf("expected retry injectCredsToSandbox to remain allowed")
+	}
+	upcomingCall := js.Obj("apiName", "injectCredsToSandbox", "arguments", `{"keys":["DC_CLI_TOKEN"]}`, "id", "call-upcoming", "identifier", "builtin-vaults")
+	if !IsCredentialInjectionCall(upcomingCall) {
+		t.Fatalf("expected upcoming builtin-vaults/injectCredsToSandbox to be recognized as credential injection")
+	}
+	if CredentialInjectionBlock(failed, upcomingCall) != nil {
+		t.Fatalf("expected upcoming builtin-vaults recovery call to remain allowed")
 	}
 
 	// Retry succeeding for DC_CLI_TOKEN + SHEAF_TOKEN clears the block.

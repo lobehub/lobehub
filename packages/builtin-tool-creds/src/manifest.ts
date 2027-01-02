@@ -6,6 +6,17 @@ import { CredsApiName, LOBEHUB_OAUTH_PROVIDER_IDS, LOBEHUB_OAUTH_PROVIDER_LIST }
 
 export const CredsIdentifier = 'lobe-creds';
 
+/**
+ * The upcoming identifier for the credentials tool. Released clients learn it
+ * before the server starts emitting it so form-backed interventions do not fall
+ * back to generic approve / reject controls.
+ */
+export const UpcomingVaultsIdentifier = 'builtin-vaults';
+
+/** Whether a tool identifier names the credentials tool, under its current or upcoming id. */
+export const isCredsIdentifier = (identifier: unknown): boolean =>
+  identifier === CredsIdentifier || identifier === UpcomingVaultsIdentifier;
+
 export const CredsManifest: BuiltinToolManifest = {
   api: [
     {
