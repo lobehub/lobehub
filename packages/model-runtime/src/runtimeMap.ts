@@ -49,6 +49,7 @@ import { LobeModelScopeAI } from './providers/modelscope';
 import { LobeMoonshotAI } from './providers/moonshot';
 import { LobeNebiusAI } from './providers/nebius';
 import { LobeNewAPIAI } from './providers/newapi';
+import { LobeNexRouteAI } from './providers/nexroute';
 import { LobeNovitaAI } from './providers/novita';
 import { LobeNvidiaAI } from './providers/nvidia';
 import { LobeOllamaAI } from './providers/ollama';
@@ -142,6 +143,7 @@ export const providerRuntimeMap = {
   moonshot: LobeMoonshotAI,
   nebius: LobeNebiusAI,
   newapi: LobeNewAPIAI,
+  nexroute: LobeNexRouteAI,
   novita: LobeNovitaAI,
   nvidia: LobeNvidiaAI,
   ollama: LobeOllamaAI,
