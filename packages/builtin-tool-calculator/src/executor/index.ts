@@ -18,6 +18,8 @@ import {
   type SortParams,
 } from '../types';
 
+import { parseSortNumber } from './parseSortNumber';
+
 // Create a mathjs instance with all functions
 const math = create(all);
 
@@ -210,13 +212,7 @@ class CalculatorExecutor
       }
 
       // Convert all numbers to actual numbers for comparison
-      const parsedNumbers = numbers.map((num) => {
-        const parsed = typeof num === 'string' ? parseFloat(num) : num;
-        if (isNaN(parsed)) {
-          throw new Error(`Invalid number: ${num}`);
-        }
-        return parsed;
-      });
+      const parsedNumbers = numbers.map((num) => parseSortNumber(num));
 
       // Sort numbers (ascending by default, reverse if specified)
       const sortedParsed = [...parsedNumbers].sort((a, b) => (reverse ? b - a : a - b));
