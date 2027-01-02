@@ -38,7 +38,6 @@ const CLI_ONLY_RPC_METHODS: ReadonlySet<string> = new Set<DeviceRpcMethod>([
   'getCliUpdateState',
   'checkCliUpdate',
   'restartCli',
-  'runManagedCredentialCommand',
   'endVisitorSessions',
   'listVisitorDirectories',
   'removeVisitorDirectory',

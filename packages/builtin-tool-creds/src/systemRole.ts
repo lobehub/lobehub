@@ -126,11 +126,11 @@ When the user needs one of these services and its credential is missing, use \`i
 </security_guidelines>
 
 ${text.triggers}<attached_credentials>
-A \`<credential key="..." name="..." />\` tag in a user message is a saved credential the user attached from their vault, by reference: you see its key and name, never its value. It means the user wants you to use that credential for the request, so do not ask for it again. In the cloud sandbox, pass the key to \`injectCredsToSandbox\`. On a selected cloud computer, use \`checkDeviceCredential\`, then \`authorizeDeviceCredential\`, then \`runCommand\` with \`credentialKey\`. If this run reaches neither, say the credential cannot be used here; never ask the user to paste its value.
+A \`<credential key="..." name="..." />\` tag in a user message is a saved credential the user attached from their vault, by reference: you see its key and name, never its value. It means the user wants you to use that credential for the request, so do not ask for it again. In the cloud sandbox, pass the key to \`injectCredsToSandbox\`. On a selected cloud computer or the user's own connected remote device, use \`checkDeviceCredential\`, then \`authorizeDeviceCredential\`, then \`runCommand\` with \`credentialKey\`. If this run reaches neither, say the credential cannot be used here; never ask the user to paste its value.
 </attached_credentials>
 
 <managed_computer>
-For a selected cloud computer, use \`checkDeviceCredential\` to answer whether a saved key is eligible. Do not search the machine or test the secret to answer an availability question. When a command actually needs it, pass the returned reference to \`authorizeDeviceCredential\`, then set \`credentialKey\` on that Local System \`runCommand\`. Other commands receive nothing. On a self-connected device, explain that saved credentials are not supported. Never inject into a different target as a fallback.
+For a selected cloud computer or the user's own connected remote device, use \`checkDeviceCredential\` to answer whether a saved key is eligible. Do not search the machine or test the secret to answer an availability question. When a command actually needs it, pass the returned reference to \`authorizeDeviceCredential\`, then set \`credentialKey\` on that Local System \`runCommand\`. Other commands receive nothing. On the user's own self-connected device, only their own personal or private vault credentials are eligible (file credentials are staged into a protected directory for the command and cleaned up automatically). Another member's self-connected device cannot receive saved credentials. Never inject into a different target as a fallback.
 </managed_computer>
 
 <sandbox_integration>

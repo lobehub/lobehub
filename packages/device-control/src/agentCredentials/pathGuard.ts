@@ -1,4 +1,4 @@
-import { realpath } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -34,12 +34,12 @@ const expandHomePath = (target: string): string => {
  * deepest existing ancestor is resolved and the missing tail appended, so a
  * write through a linked parent directory is caught before it creates a file.
  */
-const realpathOrAncestor = async (target: string): Promise<string> => {
+const realpathOrAncestor = (target: string): string => {
   let current = target;
   const tail: string[] = [];
   for (;;) {
     try {
-      return path.join(await realpath(current), ...tail);
+      return path.join(realpathSync(current), ...tail);
     } catch {
       const parent = path.dirname(current);
       if (parent === current) return target;
@@ -63,7 +63,8 @@ const ANTIGRAVITY_TOKEN_FILES = [
 const homeDirForCredentialRoot = (resolvedRoot: string, homeDir?: string): string => {
   if (homeDir) return path.resolve(homeDir);
   if (
-    path.basename(resolvedRoot) === 'agent-credentials' &&
+    (path.basename(resolvedRoot) === 'agent-credentials' ||
+      path.basename(resolvedRoot) === 'vault-files') &&
     path.basename(path.dirname(resolvedRoot)) === '.lobehub'
   ) {
     return path.dirname(path.dirname(resolvedRoot));
@@ -103,15 +104,13 @@ export const isPathInsideAgentCredentialRoot = async (
 ): Promise<boolean> => {
   const resolvedRoot = path.resolve(rootDir);
   const protectedPaths = [resolvedRoot, ...extraAgentCredentialFiles(resolvedRoot, homeDir)];
-  const protectedPairs = await Promise.all(
-    protectedPaths.map(async (item) => ({
-      real: await realpathOrAncestor(item),
-      resolved: item,
-    })),
-  );
+  const protectedPairs = protectedPaths.map((item) => ({
+    real: realpathOrAncestor(item),
+    resolved: item,
+  }));
   const expanded = expandHomePath(target);
   const resolved = baseDir ? path.resolve(baseDir, expanded) : path.resolve(expanded);
-  const real = await realpathOrAncestor(resolved);
+  const real = realpathOrAncestor(resolved);
   return [resolved, real].some((candidate) =>
     protectedPairs.some(
       ({ real: realProtected, resolved: resolvedProtected }) =>
@@ -135,25 +134,112 @@ export interface GuardedPath {
 }
 
 /**
+ * Throw the generic access error when any of `targets` lies inside any
+ * protected credential root (`~/.lobehub/agent-credentials`,
+ * `~/.lobehub/vault-files`). The error never names the path or the store.
+ */
+export const assertOutsideProtectedRoots = async (
+  targets: GuardedPath[],
+  rootDirs: readonly string[],
+): Promise<void> => {
+  if (targets.length === 0 || rootDirs.length === 0) return;
+  const checks = targets.flatMap((target) =>
+    rootDirs.map((rootDir) =>
+      isPathInsideAgentCredentialRoot(target.path, rootDir, target.baseDir, target.subtree),
+    ),
+  );
+  if ((await Promise.all(checks)).some(Boolean)) {
+    throw new Error(AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE);
+  }
+};
+
+/**
  * Throw the generic access error when any of `targets` lies inside the
  * credential store. The error never names the path or the store.
  */
 export const assertOutsideAgentCredentialRoot = async (
   targets: GuardedPath[],
   rootDir: string,
-): Promise<void> => {
-  const inside = await Promise.all(
-    targets.map((target) =>
-      isPathInsideAgentCredentialRoot(target.path, rootDir, target.baseDir, target.subtree),
-    ),
-  );
-  if (inside.some(Boolean)) throw new Error(AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE);
-};
+): Promise<void> => assertOutsideProtectedRoots(targets, [rootDir]);
 
 const str = (value: unknown): string | undefined =>
   typeof value === 'string' && value ? value : undefined;
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+/**
+ * The filesystem paths an LLM-facing `lobe-local-system` file tool reads, lists
+ * or writes, so CLI and Desktop runtimes refuse any touch inside protected
+ * credential roots (`~/.lobehub/agent-credentials` and `~/.lobehub/vault-files`).
+ */
+export const localSystemToolGuardedPaths = (apiName: string, args: unknown): GuardedPath[] => {
+  const p = (args ?? {}) as Record<string, unknown>;
+  const cwd = str(p.cwd);
+  const at = (value: unknown, baseDir?: string, subtree = false): GuardedPath[] => {
+    const target = str(value);
+    return target ? [{ baseDir, path: target, ...(subtree && { subtree }) }] : [];
+  };
+
+  switch (apiName) {
+    case 'readFile':
+    case 'readLocalFile':
+    case 'listFiles':
+    case 'listLocalFiles':
+    case 'writeFile':
+    case 'writeLocalFile': {
+      return at(p.path, cwd);
+    }
+    case 'readFiles':
+    case 'readLocalFiles': {
+      return list(p.paths).flatMap((target) => at(target, cwd));
+    }
+    case 'editFile':
+    case 'editLocalFile': {
+      return at(p.file_path ?? p.path, cwd);
+    }
+    case 'moveFiles':
+    case 'moveLocalFiles': {
+      return list(p.items).flatMap((item) => {
+        const entry = (item ?? {}) as Record<string, unknown>;
+        return [...at(entry.oldPath, cwd, true), ...at(entry.newPath, cwd)];
+      });
+    }
+    case 'renameFile':
+    case 'renameLocalFile': {
+      const file = str(p.path);
+      const newName = str(p.newName);
+      if (!file) return [];
+      return [
+        { baseDir: cwd, path: file, subtree: true },
+        ...(newName ? [{ baseDir: cwd, path: path.join(path.dirname(file), newName) }] : []),
+      ];
+    }
+    case 'searchFiles':
+    case 'searchLocalFiles': {
+      const explicit = [
+        ...at(p.directory, cwd, true),
+        ...at(p.scope, cwd, true),
+        ...at(p.path, cwd, true),
+      ];
+      return explicit.length > 0 ? explicit : at(cwd, undefined, true);
+    }
+    case 'globFiles':
+    case 'globLocalFiles':
+    case 'grepContent': {
+      const explicit = [
+        ...at(p.path, cwd, true),
+        ...at(p.scope, cwd, true),
+        ...at(p.directory, cwd, true),
+      ];
+      return explicit.length > 0
+        ? [...explicit, ...at(cwd, undefined, true)]
+        : at(cwd, undefined, true);
+    }
+    default: {
+      return [];
+    }
+  }
+};
 
 /**
  * The filesystem paths a device-control file RPC reads, lists or writes, so

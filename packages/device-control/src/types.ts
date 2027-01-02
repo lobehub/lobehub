@@ -590,6 +590,12 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
    * state. Optional, mirroring {@link DeviceControlDeps.enrollWorkspace}.
    */
   unenrollWorkspace?: (params: UnenrollWorkspaceParams) => Promise<{ success: boolean }>;
+  /**
+   * The staged vault-files store (`~/.lobehub/vault-files`) file RPCs must
+   * never enter. Defaults to the OS home's store; the desktop passes the one
+   * under Electron's home path.
+   */
+  vaultFilesRootDir?: string;
   writeTerminal?: (params: WriteTerminalParams) => Promise<void>;
 }
 

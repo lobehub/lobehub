@@ -1,6 +1,8 @@
 import { isManagedCredentialEnv } from '@lobechat/local-file-shell/managed-credential-env';
 import { readBlobWithLimit } from '@lobechat/utils/readBlobWithLimit';
 
+import { isVaultFileWireEntry, type VaultFileWireEntry } from './vaultFiles/store';
+
 /** Names of the env variables whose values must not leave the device, comma separated. */
 export const MASKED_ENV = 'LOBEHUB_MASKED_ENV';
 
@@ -32,6 +34,7 @@ const post = async (
   path: string,
   headers: Record<string, string>,
   body: unknown,
+  maxBytes = 512 * 1024,
 ): Promise<unknown> => {
   const response = await send(new URL(path, `${serverUrl}/`), {
     body: JSON.stringify(body),
@@ -41,8 +44,8 @@ const post = async (
     redirect: 'error',
     signal: AbortSignal.timeout(REDEEM_TIMEOUT_MS),
   });
-  if (!response.ok) return;
-  const blob = await readBlobWithLimit(response, 512 * 1024);
+  if (!response.ok || response.redirected) return;
+  const blob = await readBlobWithLimit(response, maxBytes);
   return JSON.parse(await blob.text());
 };
 
@@ -133,6 +136,107 @@ export const redeemOwnHandExecEnv = async (
     return validHandExecEnv(answer?.result?.data?.json);
   } catch {
     // As above: never attach a cause or log.
+  }
+};
+
+export interface RedeemedOwnCredentialCommand {
+  command: string;
+  cwd?: string;
+  env: Record<string, string>;
+  files?: VaultFileWireEntry[];
+  operationId?: string;
+  sandbox: boolean;
+  sandboxNetwork: boolean;
+}
+
+const isPlainEmptyObject = (value: unknown): value is Record<string, string> => {
+  if (!value || typeof value !== 'object') return false;
+  const proto = Object.getPrototypeOf(value);
+  return (proto === null || proto === Object.prototype) && Object.keys(value).length === 0;
+};
+
+const validOwnCredentialCommand = (raw: unknown): RedeemedOwnCredentialCommand | undefined => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const proto = Object.getPrototypeOf(raw);
+  if (proto !== null && proto !== Object.prototype) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const allowedKeys = new Set([
+    'command',
+    'cwd',
+    'env',
+    'files',
+    'operationId',
+    'sandbox',
+    'sandboxNetwork',
+  ]);
+  if (Object.keys(obj).some((key) => !allowedKeys.has(key))) return undefined;
+  if (typeof obj.command !== 'string' || obj.command.length === 0 || obj.command.length > 32_768)
+    return undefined;
+  if (
+    obj.cwd !== undefined &&
+    (typeof obj.cwd !== 'string' || obj.cwd.length === 0 || obj.cwd.length > 4096)
+  )
+    return undefined;
+  if (typeof obj.sandbox !== 'boolean' || typeof obj.sandboxNetwork !== 'boolean') return undefined;
+  if (
+    obj.operationId !== undefined &&
+    (typeof obj.operationId !== 'string' ||
+      obj.operationId.length === 0 ||
+      obj.operationId.length > 128)
+  )
+    return undefined;
+
+  let files: VaultFileWireEntry[] | undefined;
+  if (obj.files !== undefined) {
+    if (!Array.isArray(obj.files) || obj.files.length === 0 || obj.files.length > 16)
+      return undefined;
+    if (!obj.files.every(isVaultFileWireEntry)) return undefined;
+    files = obj.files;
+  }
+
+  const env = isManagedCredentialEnv(obj.env)
+    ? obj.env
+    : files && isPlainEmptyObject(obj.env)
+      ? {}
+      : undefined;
+  if (!env) return undefined;
+
+  return {
+    command: obj.command,
+    ...(obj.cwd ? { cwd: obj.cwd } : {}),
+    env,
+    ...(files ? { files } : {}),
+    ...(obj.operationId ? { operationId: obj.operationId } : {}),
+    sandbox: obj.sandbox,
+    sandboxNetwork: obj.sandboxNetwork,
+  };
+};
+
+/**
+ * Redeems one approved credential command on a remote computer the requester
+ * connected themselves, presenting the requester's own OIDC login token.
+ */
+export const redeemOwnCredentialCommand = async (
+  request: RedeemRequest,
+): Promise<RedeemedOwnCredentialCommand | undefined> => {
+  const origin = URL.parse(request.serverUrl);
+  if (!origin || origin.username || origin.password) return;
+  if (
+    origin.protocol !== 'https:' &&
+    !(origin.protocol === 'http:' && LOOPBACK_HOSTS.has(origin.hostname))
+  )
+    return;
+  try {
+    const answer = (await post(
+      request,
+      'trpc/lambda/device.redeemCredentialCommand',
+      { ...request.headers, 'Oidc-Auth': request.token },
+      { json: { ticket: request.ticket } },
+      2 * 1024 * 1024,
+    )) as { result?: { data?: { json?: unknown } } } | undefined;
+    return validOwnCredentialCommand(answer?.result?.data?.json);
+  } catch {
+    // Fetch and JSON diagnostics may carry plaintext; never attach a cause or log.
   }
 };
 
