@@ -128,8 +128,9 @@ Result Agree(const std::string &backend, const std::string &keyId, const Bytes &
   BCryptBufferDesc parameters{BCRYPTBUFFER_VERSION, 1, &hash};
   Bytes derived(32);
   DWORD size = 0;
+  // This call refuses the silent flag; the secret came without a prompt already.
   status = NCryptDeriveKey(secret.get(), BCRYPT_KDF_HASH, &parameters, derived.data(),
-                           static_cast<DWORD>(derived.size()), &size, NCRYPT_SILENT_FLAG);
+                           static_cast<DWORD>(derived.size()), &size, 0);
   if (status != ERROR_SUCCESS) return FromStatus("Deriving the key", status);
   if (size != derived.size()) return Result::Error("FAILED", "Unexpected secret size");
   return Result::Ok(std::move(derived));
