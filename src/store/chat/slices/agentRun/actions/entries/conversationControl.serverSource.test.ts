@@ -102,7 +102,10 @@ beforeEach(() => {
       success: true,
     } as never);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const actions = {
   approve: () => useChatStore.getState().approveToolCalling(toolMessageId, '', context),
@@ -252,6 +255,26 @@ describe('server-origin intervention with client-configured agent after reload',
       expect(store.optimisticCreateMessage).not.toHaveBeenCalled();
       expect(store.optimisticUpdateMessagePlugin).not.toHaveBeenCalled();
       expect(store.optimisticUpdateMessageContent).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['answer', 'skip'] as const)(
+    'routes %s through the source on an insecure origin without crypto.randomUUID',
+    async (action) => {
+      seed();
+      // Browsers expose crypto.randomUUID only in secure contexts (HTTPS or localhost).
+      const { getRandomValues } = globalThis.crypto;
+      vi.stubGlobal('crypto', { getRandomValues: getRandomValues.bind(globalThis.crypto) });
+
+      await actions[action]();
+
+      expect(sourceMutation()).toHaveBeenCalledWith(
+        expect.objectContaining({
+          resolutionRequestId: expect.stringMatching(
+            /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/,
+          ),
+        }),
+      );
     },
   );
 
