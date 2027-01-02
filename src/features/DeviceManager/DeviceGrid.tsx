@@ -5,19 +5,16 @@ import { densityTokens } from '@/styles/density.stylex';
 
 const styles = stylex.create({
   // Cards carry their own frame, so the grid sits bare in its host. Columns
-  // step by the host's own width — one on a phone, then two, three and four —
-  // keeping every card at least ~270px wide. The settings Devices tab spans the
-  // pane, so wide windows reach four columns.
+  // cap at two on desktop so each card has breathing room for badges, hostnames
+  // and load meters without clipping, stepping down to one on narrow panes.
   grid: {
     display: 'grid',
     gridTemplateColumns: {
       'default': 'minmax(0, 1fr)',
-      '@container device-grid (min-width: 560px)': 'repeat(2, minmax(0, 1fr))',
-      '@container device-grid (min-width: 880px)': 'repeat(3, minmax(0, 1fr))',
-      '@container device-grid (min-width: 1200px)': 'repeat(4, minmax(0, 1fr))',
+      '@container device-grid (min-width: 600px)': 'repeat(2, minmax(0, 1fr))',
     },
     gap: densityTokens['--lobe-density-section-gap'],
-    alignItems: 'start',
+    alignItems: 'stretch',
     minWidth: '0',
   },
   // Query container for the grid's column steps (a grid can't query itself).

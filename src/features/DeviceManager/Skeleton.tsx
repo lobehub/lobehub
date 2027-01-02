@@ -10,7 +10,8 @@ import SkeletonBar from '@/components/Skeleton/Bar';
 import { densityTokens } from '@/styles/density.stylex';
 
 import DeviceGrid from './DeviceGrid';
-import { skeletonDetailRowMarker } from './markers.stylex';
+import DeviceList from './DeviceList';
+import { deviceListRowMarker, skeletonDetailRowMarker } from './markers.stylex';
 
 const CARD_PADDING = densityTokens['--lobe-density-card-padding'];
 
@@ -89,22 +90,49 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorFillQuaternary,
     backgroundImage: 'none',
   },
-  // Always two rows of cards, whatever the column count the grid steps to: cards 3–4
-  // show from two columns, 5–6 from three, 7–8 from four. Only the grid skeleton
-  // renders cards, so their position in the grid is their position here.
+  // Always two rows of cards: 2 cards in the single-column narrow layout, 4 in
+  // the two-column desktop grid.
   cardInTwoRows: {
     display: {
       'default': 'flex',
       ':nth-child(n + 3)': 'none',
-      '@container device-grid (min-width: 560px) and (not (min-width: 880px))': {
-        'default': 'flex',
-        ':nth-child(n + 5)': 'none',
-      },
-      '@container device-grid (min-width: 880px) and (not (min-width: 1200px))': {
-        'default': 'flex',
-        ':nth-child(n + 7)': 'none',
-      },
-      '@container device-grid (min-width: 1200px)': 'flex',
+      '@container device-grid (min-width: 600px)': 'flex',
+    },
+  },
+  listRow: {
+    display: 'grid',
+    gridTemplateColumns: {
+      'default': 'minmax(0, 1fr) auto',
+      '@container device-list (min-width: 720px)': 'minmax(0, 1fr) 168px 140px 32px',
+    },
+    columnGap: '16px',
+    alignItems: 'center',
+    minHeight: '60px',
+    paddingBlock: '12px',
+    paddingInline: '16px',
+    borderBlockStartWidth: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', deviceListRowMarker)]: '1px',
+    },
+    borderBlockStartStyle: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', deviceListRowMarker)]: 'solid',
+    },
+    borderBlockStartColor: {
+      default: null,
+      [stylex.when.siblingBefore(':is(*)', deviceListRowMarker)]: cssVar.colorBorderSecondary,
+    },
+  },
+  listRowWithEnroller: {
+    gridTemplateColumns: {
+      'default': 'minmax(0, 1fr) auto',
+      '@container device-list (min-width: 720px)': 'minmax(0, 1fr) 168px 140px 64px',
+    },
+  },
+  listRowDesktopCol: {
+    display: {
+      'default': 'none',
+      '@container device-list (min-width: 720px)': 'flex',
     },
   },
 });
@@ -148,13 +176,57 @@ const CardSkeleton = () => (
  */
 export const DeviceGridSkeleton = memo(() => (
   <DeviceGrid>
-    {Array.from({ length: 8 }, (_, index) => (
+    {Array.from({ length: 4 }, (_, index) => (
       <CardSkeleton key={index} />
     ))}
   </DeviceGrid>
 ));
 
 DeviceGridSkeleton.displayName = 'DeviceGridSkeleton';
+
+export const DeviceListSkeleton = memo<{ showEnroller?: boolean }>(({ showEnroller = false }) => (
+  <DeviceList showEnroller={showEnroller}>
+    {Array.from({ length: 4 }, (_, index) => (
+      <div
+        {...stylex.props(
+          deviceListRowMarker,
+          styles.listRow,
+          showEnroller && styles.listRowWithEnroller,
+        )}
+        key={index}
+      >
+        <Flexbox horizontal align={'center'} gap={12} style={{ minWidth: 0 }}>
+          <SkeletonBar height={36} radius={10} width={36} />
+          <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
+            <Line barHeight={14} height={20} width={'48%'} />
+            <Line barHeight={11} height={16} width={'32%'} />
+          </Flexbox>
+        </Flexbox>
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.listRowDesktopCol).className}
+          gap={8}
+        >
+          <SkeletonBar height={8} radius={'50%'} width={8} />
+          <Line barHeight={12} height={18} width={72} />
+        </Flexbox>
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.listRowDesktopCol).className}
+        >
+          <Line barHeight={12} height={18} width={84} />
+        </Flexbox>
+        <Flexbox horizontal justify={'flex-end'}>
+          <SkeletonBar height={20} radius={6} width={20} />
+        </Flexbox>
+      </div>
+    ))}
+  </DeviceList>
+));
+
+DeviceListSkeleton.displayName = 'DeviceListSkeleton';
 
 /**
  * The devices list as `DeviceManager` lays it out: the toolbar (leading slot —
