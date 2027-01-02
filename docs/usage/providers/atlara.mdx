@@ -1,0 +1,47 @@
+---
+title: Using Atlara in LobeHub
+description: Learn how to configure and use Atlara's open-weight models in LobeHub
+tags:
+  - Atlara
+  - Open-weight Models
+  - Provider Configuration
+---
+
+# Using Atlara in LobeHub
+
+[Atlara](https://atlara.ai) serves open-weight models such as GLM, DeepSeek, Qwen, Nemotron, Gemma and Llama through one OpenAI-compatible API, with streaming and tool calling. This guide shows how to use them in LobeHub.
+
+## Get an API Key
+
+1. Sign in to the [Atlara dashboard](https://cloud.atlara.ai).
+2. Open **API Keys** in the sidebar and create a key.
+3. Copy the key and keep it somewhere safe.
+
+## Configure Atlara in LobeHub
+
+1. Open **App Settings → AI Providers** and select **Atlara**.
+2. Paste your API key and turn on the provider's switch.
+3. Click **Check** to verify the connection. It sends a short request to `DeepSeek-V4.1-Flash`.
+
+For a self-hosted deployment, you can set the key on the server instead:
+
+```bash
+ATLARA_API_KEY=your-atlara-api-key
+```
+
+See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#atlara) for `ATLARA_PROXY_URL` and `ATLARA_MODEL_LIST`.
+
+## Models
+
+LobeHub ships a curated list of open models with tool calling: GLM 5.3, DeepSeek V4.1 Flash, DeepSeek V4 Pro, Nemotron 3 Ultra, Kimi K3.1 Pro, Qwen3.5 122B, Gemma 4 26B and Llama 4 Maverick.
+
+Click **Fetch models** to load every chat model enabled for your Atlara workspace. Atlara's model list also includes image, audio and embedding models; LobeHub keeps only the chat models, using Atlara's public [model catalogue](https://api.atlara.ai/v1/model-catalogue) to tell them apart. The catalogue needs no key and lists each model's context window, capabilities and prices.
+
+## Pricing
+
+Atlara bills per token in USD. Current prices are listed in the [model catalogue](https://api.atlara.ai/v1/model-catalogue) and in the dashboard.
+
+## Learn More
+
+- [Atlara API documentation](https://cloud.atlara.ai/docs)
+- [Model catalogue](https://api.atlara.ai/v1/model-catalogue)
