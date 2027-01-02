@@ -43,6 +43,7 @@ import { setPtyModulePath } from '../utils/pty';
 import { runWithSignalAbort } from '../utils/signals';
 import { registerDeviceFsCommands } from './deviceFs';
 import { registerDeviceGrantCommands } from './deviceGrant';
+import { registerDeviceManagedCommands } from './deviceManaged';
 import { registerDeviceSecretCommand } from './deviceSecret';
 import { registerDeviceWakeCommand } from './deviceWake';
 import {
@@ -383,6 +384,7 @@ export function registerDeviceCommand(program: Command) {
   registerDeviceSecretCommand(device);
   registerDeviceWakeCommand(device);
   registerDeviceGrantCommands(device);
+  registerDeviceManagedCommands(device);
 
   // ── use ───────────────────────────────────────────────
 

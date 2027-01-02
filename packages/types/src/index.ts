@@ -82,6 +82,7 @@ export * from './linear';
 export * from './liveSurface';
 export * from './llm';
 export * from './managedDevice';
+export * from './managedDeviceCli';
 export * from './mcpElicitation';
 export * from './meeting';
 export * from './message';
