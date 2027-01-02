@@ -365,6 +365,8 @@ func TestComparingEachQuestion(t *testing.T) {
 		"deleted":                   {"deleted", []string{library}, js.Obj("deleted", []any{library}), &judges{gone: []string{library}}, "same []"},
 		"deleted only here":         {"deleted", []string{library}, js.Obj("deleted", []any{}), &judges{gone: []string{library}}, "different [{knowledgeBase " + library + " exists deleted}]"},
 		"no answer of the host":     {"deleted", []string{library}, nil, &judges{}, "unanswered []"},
+		"only what nobody looks up": {"revoked", []string{"memory-persona:a", "tool:files", "skill:a"}, js.Obj("revoked", []any{}), &judges{unknown: []string{"memory-persona:a"}}, "nothing []"},
+		"a file beside a tool":      {"revoked", []string{"file:a", "tool:files"}, js.Obj("revoked", []any{}), &judges{}, "same []"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := answer(test.question, test.state)
