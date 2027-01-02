@@ -103,6 +103,7 @@ export function printWebhookDetails(item: InboundWebhookItem, source: GenericWeb
   line('Identifier', `${item.identifier} ${pc.dim('(how the agent knows it; fixed)')}`);
   line('Status', statusText(item.status));
   line('Agent', item.agent ? `${item.agent.title || '-'} (${item.agent.id})` : '-');
+  if (source.model && source.provider) line('Model', `${source.provider}/${source.model}`);
   line('Topic mode', source.topicMode === 'new' ? 'New topic per call' : 'One shared topic');
   if (source.topicMode === 'reuse')
     line('Shared topic', item.topic?.title || source.topicId || '(made on the first call)');

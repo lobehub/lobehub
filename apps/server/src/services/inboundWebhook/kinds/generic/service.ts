@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
+import { isHeterogeneousAgentModelId } from '@lobechat/const';
 import type {
   GenericWebhookTopicMode,
   InboundWebhookBranch,
@@ -15,6 +16,7 @@ import {
   genericWebhookIdentifierFromName,
   genericWebhookIdentifierOf,
   INBOUND_WEBHOOK_DIRECT_CHANNEL,
+  isHeterogeneousRuntimeProvider,
   isInboundWebhookOfKind,
   LEGACY_DELIVERY_ROUTE_ID,
   MAX_INBOUND_WEBHOOK_BRANCH_TARGETS,
@@ -31,7 +33,7 @@ import { getInboundWebhookLimits } from '@/business/server/inboundWebhookLimits'
 import type { InboundWebhookView, InboundWebhookViewOf } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { TopicModel } from '@/database/models/topic';
-import { inboundWebhooks } from '@/database/schemas';
+import { agents, inboundWebhooks } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
@@ -45,7 +47,11 @@ export interface GenericWebhookSettings {
   branches?: InboundWebhookBranchInput[];
   delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
+  /** Optional model override for LobeHub-harness agents; pass null to follow the agent default. */
+  model?: string | null;
   name?: string | null;
+  /** Provider for `model`; must be supplied whenever `model` is set. */
+  provider?: string | null;
   /** `reuse` only: an existing Topic of the agent to continue; null clears it. */
   topicId?: string | null;
   topicMode?: GenericWebhookTopicMode;
@@ -53,7 +59,13 @@ export interface GenericWebhookSettings {
 
 export class GenericWebhookError extends Error {
   constructor(
-    readonly code: 'invalid_route' | 'invalid_topic' | 'not_generic' | 'not_found' | 'route_limit',
+    readonly code:
+      | 'invalid_model'
+      | 'invalid_route'
+      | 'invalid_topic'
+      | 'not_generic'
+      | 'not_found'
+      | 'route_limit',
     message: string,
   ) {
     super(message);
@@ -62,6 +74,58 @@ export class GenericWebhookError extends Error {
 }
 
 const clean = (value: string | null | undefined) => value?.trim() || null;
+
+/**
+ * Resolve an optional per-webhook model override. Only agents running on the built-in LobeHub
+ * harness support independent webhook models; clearing (`null`) is always allowed so stale
+ * overrides can be removed even after an agent switches harnesses.
+ */
+const resolveGenericWebhookModel = async (
+  db: LobeChatDatabase,
+  agentId: string,
+  input: Pick<GenericWebhookSettings, 'model' | 'provider'>,
+  current?: { model?: string; provider?: string },
+): Promise<{ model?: string; provider?: string }> => {
+  if (input.model === undefined && input.provider === undefined) {
+    return current?.model && current?.provider
+      ? { model: current.model, provider: current.provider }
+      : {};
+  }
+
+  const nextModel = clean(input.model);
+  const nextProvider = clean(input.provider);
+
+  if (!nextModel && !nextProvider) return {};
+  if (!nextModel || !nextProvider) {
+    throw new GenericWebhookError(
+      'invalid_model',
+      'Both model and provider are required to set a webhook model.',
+    );
+  }
+  if (isHeterogeneousRuntimeProvider(nextProvider) || isHeterogeneousAgentModelId(nextModel)) {
+    throw new GenericWebhookError(
+      'invalid_model',
+      'External runtime models cannot be selected on a webhook.',
+    );
+  }
+
+  const [agent] = await db
+    .select({ agencyConfig: agents.agencyConfig, model: agents.model })
+    .from(agents)
+    .where(eq(agents.id, agentId))
+    .limit(1);
+  if (
+    agent?.agencyConfig?.heterogeneousProvider ||
+    (agent?.model && isHeterogeneousAgentModelId(agent.model))
+  ) {
+    throw new GenericWebhookError(
+      'invalid_model',
+      'Independent model selection is only available for agents using the LobeHub harness.',
+    );
+  }
+
+  return { model: nextModel, provider: nextProvider };
+};
 
 /**
  * The Topic a `reuse` webhook continues, checked against the agent and the creator: runs go out
@@ -303,6 +367,7 @@ export async function createGenericWebhook(
   const topicMode = input.topicMode ?? 'new';
   const topicId = await pinnedTopic(db, scope, input.agentId, topicMode, input.topicId);
   const autoApprove = input.autoApprove ?? false;
+  const modelOverride = await resolveGenericWebhookModel(db, input.agentId, input);
   const branches = await buildInitialBranches(db, scope, input.agentId, input);
   const row = await model.createWithLimits(
     {
@@ -313,6 +378,7 @@ export async function createGenericWebhook(
         // Fixed from here on: renaming the webhook for people leaves what the Agent knows it as.
         // Made unique under the creation locks, below.
         identifier: genericWebhookIdentifierFromName(input.name),
+        ...modelOverride,
         topicMode,
         ...(topicId && { topicId }),
       },
@@ -368,6 +434,8 @@ export async function updateGenericWebhook(
   if (
     input.autoApprove !== undefined ||
     input.delivery !== undefined ||
+    input.model !== undefined ||
+    input.provider !== undefined ||
     input.topicMode !== undefined ||
     input.topicId !== undefined
   ) {
@@ -381,6 +449,10 @@ export async function updateGenericWebhook(
       input.topicId === undefined ? row.config.topicId : input.topicId,
     );
     const autoApprove = input.autoApprove ?? row.config.autoApprove;
+    const modelOverride = await resolveGenericWebhookModel(db, row.agentId, input, {
+      model: row.config.model,
+      provider: row.config.provider,
+    });
     let branches = row.config.branches;
     let routes = row.config.routes;
     let delivery = row.config.delivery;
@@ -448,6 +520,7 @@ export async function updateGenericWebhook(
       ...(branches?.length ? { branches } : {}),
       ...(delivery && { delivery }),
       ...(row.config.identifier && { identifier: row.config.identifier }),
+      ...modelOverride,
       ...(routes?.length ? { routes } : {}),
       topicMode,
       ...(topicId && { topicId }),

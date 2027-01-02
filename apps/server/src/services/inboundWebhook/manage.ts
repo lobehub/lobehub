@@ -80,7 +80,9 @@ export interface GenericWebhookChanges {
   /** Single-target shortcut; null clears all Channel targets to Topic-only. */
   delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
+  model?: string | null;
   name?: string | null;
+  provider?: string | null;
   topicId?: string | null;
   topicMode?: GenericWebhookTopicMode;
 }
@@ -248,6 +250,7 @@ export class InboundWebhookManager {
       const allTargets = row.config.branches?.flatMap((b) => b.targets) ?? [];
       await this.audit('webhook.created', row, {
         autoApprove: row.config.autoApprove,
+        ...(row.config.model && { model: row.config.model, provider: row.config.provider }),
         ...(allTargets[0] && { channelId: allTargets[0].channelId }),
         ...(allTargets.length ? { targetCount: allTargets.length } : {}),
       });
@@ -275,6 +278,10 @@ export class InboundWebhookManager {
       const allTargets = updated.config.branches?.flatMap((b) => b.targets) ?? [];
       await this.audit('webhook.updated', updated, {
         ...(input.autoApprove !== undefined && { autoApprove: input.autoApprove }),
+        ...((input.model !== undefined || input.provider !== undefined) && {
+          model: updated.config.model ?? null,
+          provider: updated.config.provider ?? null,
+        }),
         ...(input.delivery !== undefined && {
           channelId:
             input.delivery === null

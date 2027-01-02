@@ -77,6 +77,9 @@ export const genericKind: InboundWebhookKindHandler<'generic'> = {
           provider: 'webhook',
           resourceId: row.id,
         },
+        ...(row.config.model && row.config.provider
+          ? { model: row.config.model, provider: row.config.provider }
+          : {}),
         prompt: buildGenericWebhookPrompt({ row, signals: batch, threadKey }),
         ...(topic
           ? { topicId: topic.id }

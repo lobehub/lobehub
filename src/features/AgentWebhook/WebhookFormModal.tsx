@@ -41,8 +41,26 @@ import { planLimitTitle, readPlanLimit } from './planLimit';
 import RouteList from './RouteList';
 import { defaultDraftBranches } from './routeTarget';
 import type { WebhookTopicOption } from './useWebhookTopics';
+import WebhookModelSelect, {
+  useWebhookSupportsModelOverride,
+  type WebhookModelValue,
+} from './WebhookModelSelect';
+
+const NARROW = '@container (max-width: 520px)';
 
 const styles = stylex.create({
+  basicsContainer: {
+    containerType: 'inline-size',
+  },
+  basicsGrid: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: 'repeat(2, minmax(0, 1fr))',
+      [NARROW]: 'minmax(0, 1fr)',
+    },
+    alignItems: 'start',
+    gap: '16px',
+  },
   successIcon: { color: cssVar.colorSuccess },
 });
 
@@ -62,8 +80,10 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
   );
   const [name, setName] = useState('');
   const [instructions, setInstructions] = useState('');
+  const [modelOverride, setModelOverride] = useState<WebhookModelValue | null>(null);
   const [topicMode, setTopicMode] = useState<GenericWebhookTopicMode>('new');
   const [autoApprove, setAutoApprove] = useState(false);
+  const supportsModelOverride = useWebhookSupportsModelOverride(agentId);
   const { channelsEnabled, targets } = useWebhookDeliveryTargets(agentId);
 
   const draftBranches = editedDraftBranches ?? defaultDraftBranches(targets.data);
@@ -102,6 +122,9 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
         autoApprove,
         ...(initialBranches !== undefined && { branches: initialBranches }),
         instructions,
+        ...(supportsModelOverride && modelOverride
+          ? { model: modelOverride.model, provider: modelOverride.provider }
+          : {}),
         name,
         topicId: topicMode === 'reuse' ? (topic?.id ?? null) : null,
         topicMode,
@@ -135,16 +158,28 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
     );
   }
 
+  const waitingTargets = channelsEnabled && !targets.data && editedDraftBranches === null;
+  const topicOnlySelected = editedDraftBranches !== null && editedDraftBranches.length === 0;
+
   return (
     <Flexbox gap={20}>
-      <FormField label={t('webhook.form.name.label')}>
-        <Input
-          maxLength={100}
-          placeholder={t('webhook.form.name.placeholder')}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </FormField>
+      <div {...stylex.props(styles.basicsContainer)}>
+        <div {...stylex.props(supportsModelOverride && styles.basicsGrid)}>
+          <FormField label={t('webhook.form.name.label')}>
+            <Input
+              maxLength={100}
+              placeholder={t('webhook.form.name.placeholder')}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </FormField>
+          {supportsModelOverride && (
+            <FormField hint={t('webhook.form.model.hint')} label={t('webhook.form.model.label')}>
+              <WebhookModelSelect value={modelOverride} onChange={setModelOverride} />
+            </FormField>
+          )}
+        </div>
+      </div>
       <FormField
         hint={t('webhook.form.instructions.unifiedHint')}
         label={t('webhook.form.instructions.label')}
@@ -169,9 +204,10 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
               }}
             />
             <Button
-              disabled={editedDraftBranches !== null && editedDraftBranches.length === 0}
+              disabled={topicOnlySelected}
               size={'small'}
-              variant={'ghost'}
+              title={topicOnlySelected ? t('webhook.delivery.topic') : undefined}
+              variant={'outline'}
               onClick={() => setEditedDraftBranches([])}
             >
               {t('webhook.delivery.topic')}
@@ -210,8 +246,9 @@ const WebhookForm = ({ agentId, onRefused, onSaved }: WebhookFormProps) => {
       )}
       <Button
         block
-        disabled={channelsEnabled && !targets.data && editedDraftBranches === null}
+        disabled={waitingTargets}
         loading={saving}
+        title={waitingTargets ? t('webhook.form.loadingTargets') : undefined}
         variant={'primary'}
         onClick={submit}
       >

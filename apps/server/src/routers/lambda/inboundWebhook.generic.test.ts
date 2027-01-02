@@ -954,4 +954,81 @@ describe('Channel delivery without channels', () => {
     expect(cleared).toMatchObject({ channel: null });
     expect(cleared.source).not.toHaveProperty('delivery');
   });
+
+  it('supports independent model selection for LobeHub-harness agents and rejects heterogeneous harnesses', async () => {
+    const heteroAgentId = `${agentId}-hetero`;
+    await db.insert(agents).values({
+      agencyConfig: { heterogeneousProvider: { type: 'claude-code' } },
+      id: heteroAgentId,
+      userId: creator,
+    });
+
+    // Create with model override on LobeHub-harness agent
+    const { item } = await caller().create({
+      agentId,
+      model: 'gpt-5.4-mini',
+      name: 'Model override webhook',
+      provider: 'openai',
+    });
+    expect(item.agent?.isHeterogeneous).toBeUndefined();
+    expect(item.source).toMatchObject({
+      kind: 'generic',
+      model: 'gpt-5.4-mini',
+      provider: 'openai',
+    });
+
+    // Updating unrelated settings preserves the configured model override
+    const toggled = await caller().update({ autoApprove: true, id: item.id });
+    expect(toggled.source).toMatchObject({
+      autoApprove: true,
+      model: 'gpt-5.4-mini',
+      provider: 'openai',
+    });
+
+    // Updating to another model replaces it
+    const switched = await caller().update({
+      id: item.id,
+      model: 'claude-sonnet-4-5',
+      provider: 'anthropic',
+    });
+    expect(switched.source).toMatchObject({
+      model: 'claude-sonnet-4-5',
+      provider: 'anthropic',
+    });
+
+    // Rejects partial model/provider pair or external runtime provider
+    await expect(
+      caller().update({ id: item.id, model: 'gpt-5.4', provider: null }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(
+      caller().update({ id: item.id, model: 'opus', provider: 'claude-code' }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+    // Clearing returns to following the agent's default model
+    const cleared = await caller().update({ id: item.id, model: null, provider: null });
+    expect(cleared.source).not.toHaveProperty('model');
+    expect(cleared.source).not.toHaveProperty('provider');
+
+    // Heterogeneous-harness agents cannot configure an independent webhook model
+    await expect(
+      caller().create({
+        agentId: heteroAgentId,
+        model: 'gpt-5.4-mini',
+        provider: 'openai',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+    const { item: heteroItem } = await caller().create({
+      agentId: heteroAgentId,
+      name: 'Hetero webhook',
+    });
+    expect(heteroItem.agent?.isHeterogeneous).toBe(true);
+    await expect(
+      caller().update({
+        id: heteroItem.id,
+        model: 'gpt-5.4-mini',
+        provider: 'openai',
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
 });

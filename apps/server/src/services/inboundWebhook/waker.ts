@@ -1,5 +1,6 @@
 import { A2uiApiName, A2uiIdentifier } from '@lobechat/builtin-tool-a2ui';
 import { WebhookDeliveryApiName, WebhookDeliveryIdentifier } from '@lobechat/builtin-tool-webhook';
+import { isHeterogeneousAgentModelId } from '@lobechat/const';
 import type {
   InboundWebhookBranch,
   InboundWebhookBranchTarget,
@@ -20,7 +21,7 @@ import type { InboundWebhookView } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
-import { signalDecisions, signals } from '@/database/schemas';
+import { agents, signalDecisions, signals } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
@@ -275,6 +276,14 @@ export async function wakeInboundWebhook(
     await ignoreWaiting(db, id, 'target_removed');
     return { outcome: 'gone' };
   }
+  const [agentHarnessRow] = await db
+    .select({ agencyConfig: agents.agencyConfig, model: agents.model })
+    .from(agents)
+    .where(eq(agents.id, row.agentId))
+    .limit(1);
+  const isHeteroAgent =
+    Boolean(agentHarnessRow?.agencyConfig?.heterogeneousProvider) ||
+    (Boolean(agentHarnessRow?.model) && isHeterogeneousAgentModelId(agentHarnessRow!.model!));
   // Kept, not deleted: access can come back, a task can be restored, and the owner or an admin
   // decides about the row.
   const held = !(await webhookOwnerMayRun(db, row))
@@ -311,7 +320,7 @@ export async function wakeInboundWebhook(
   const blocked = new Set<string>(full);
   let deferred = false;
   for (let attempt = 0; attempt < attempts; attempt++) {
-    const next = await wakeOnce(db, kind, row, model, deps, blocked, target.group);
+    const next = await wakeOnce(db, kind, row, model, deps, blocked, isHeteroAgent, target.group);
     if (next.outcome === 'empty') return { outcome: deferred ? 'deferred' : outcome };
     outcome = next.outcome;
     // One run per wake: the rest, if any, is the next wake's.
@@ -343,6 +352,7 @@ async function wakeOnce(
   model: InboundWebhookModel,
   deps: WebhookWakeDeps,
   blocked: ReadonlySet<string>,
+  isHeteroAgent: boolean,
   only?: string,
 ): Promise<BatchResult> {
   let heldElsewhere = false;
@@ -368,7 +378,7 @@ async function wakeOnce(
   });
   // The group's own wake must not pass over it: nothing else would come back for it soon.
   if (!claim) return { outcome: heldElsewhere ? 'deferred' : 'empty' };
-  const result = await runClaim(db, kind, row, model, deps, claim);
+  const result = await runClaim(db, kind, row, model, deps, claim, isHeteroAgent);
   return { ...result, groupKey: kind.groupKey(row, claim.batch[0]), overflow };
 }
 
@@ -380,6 +390,7 @@ async function runClaim(
   model: InboundWebhookModel,
   deps: WebhookWakeDeps,
   claim: WebhookSignalClaim,
+  isHeteroAgent: boolean,
 ): Promise<WebhookWakeResult> {
   const { id } = row;
   const { batch } = claim;
@@ -570,6 +581,9 @@ async function runClaim(
         ...(additionalPluginIds && { additionalPluginIds }),
         ...(reportHook && { hooks: [reportHook] }),
         ...(deliveryInstructions && { instructions: deliveryInstructions }),
+        ...(!isHeteroAgent && run.model && run.provider
+          ? { model: run.model, provider: run.provider }
+          : {}),
         prompt: run.prompt,
         ...(run.title !== undefined ? { title: run.title } : {}),
         trigger: kind.trigger,

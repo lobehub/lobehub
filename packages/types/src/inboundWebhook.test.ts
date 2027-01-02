@@ -688,4 +688,31 @@ describe('Layer 2 webhook routes schema and helpers', () => {
       }),
     ).toBe('routes_fallback');
   });
+
+  it('requires webhook model and provider to be paired in GenericWebhookConfigSchema', () => {
+    expect(
+      GenericWebhookConfigSchema.safeParse({
+        autoApprove: false,
+        model: 'gpt-5.4-mini',
+        provider: 'openai',
+        topicMode: 'new',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      GenericWebhookConfigSchema.safeParse({
+        autoApprove: false,
+        model: 'gpt-5.4-mini',
+        topicMode: 'new',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      GenericWebhookConfigSchema.safeParse({
+        autoApprove: false,
+        provider: 'openai',
+        topicMode: 'new',
+      }).success,
+    ).toBe(false);
+  });
 });

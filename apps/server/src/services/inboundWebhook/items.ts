@@ -1,3 +1,4 @@
+import { isHeterogeneousAgentModelId } from '@lobechat/const';
 import type {
   InboundWebhookBranchItem,
   InboundWebhookBranchTargetItem,
@@ -136,9 +137,11 @@ export async function inboundWebhookItems(
       ),
     db
       .select({
+        agencyConfig: agents.agencyConfig,
         avatar: agents.avatar,
         backgroundColor: agents.backgroundColor,
         id: agents.id,
+        model: agents.model,
         slug: agents.slug,
         title: agents.title,
       })
@@ -180,8 +183,15 @@ export async function inboundWebhookItems(
   // The default agent is stored without a title or avatar. Resolve it the way
   // every other agent read path does, so the list shows the same name and
   // avatar as the sidebar; the slug only serves that lookup.
-  const toAgentItem = ({ slug, ...agent }: (typeof agentRows)[number]) =>
-    normalizeInboxAgentMeta(agent, { slug });
+  const toAgentItem = ({ agencyConfig, model, slug, ...agent }: (typeof agentRows)[number]) => {
+    const isHeterogeneous =
+      Boolean(agencyConfig?.heterogeneousProvider) ||
+      (Boolean(model) && isHeterogeneousAgentModelId(model!));
+    return {
+      ...normalizeInboxAgentMeta(agent, { slug }),
+      ...(isHeterogeneous ? { isHeterogeneous: true } : {}),
+    };
+  };
 
   return rows
     .filter((r) => ['active', 'error', 'terminated', 'paused'].includes(r.status))

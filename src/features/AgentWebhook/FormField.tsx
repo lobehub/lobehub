@@ -18,8 +18,10 @@ interface FormFieldProps {
 
 /** One labelled field of the webhook forms: its label, its control, and one line under it. */
 const FormField = ({ children, error, hint, label }: FormFieldProps) => (
-  <Flexbox gap={6}>
-    <Text weight={500}>{label}</Text>
+  <Flexbox gap={8}>
+    <Text style={{ fontSize: 14 }} weight={500}>
+      {label}
+    </Text>
     {children}
     {/* What is wrong replaces the hint: one line under a field, not two competing ones. */}
     {error ? (

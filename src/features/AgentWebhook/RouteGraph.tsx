@@ -9,33 +9,32 @@ import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
-import { ICON_SIZE } from '@/const/iconSize';
 
-const NARROW = '@container (max-width: 580px)';
+const NARROW = '@container (max-width: 560px)';
 const flow = stylex.keyframes({ to: { strokeDashoffset: -8 } });
 
 const styles = stylex.create({
   agent: {
     display: 'flex',
     alignItems: 'center',
-    gap: '6px',
+    gap: '8px',
     maxInlineSize: '100%',
   },
   branch: {
     minInlineSize: 0,
-    paddingBlock: '8px',
+    paddingBlock: '12px',
     paddingInline: '12px',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: cssVar.colorFill,
-    borderRadius: cssVar.borderRadiusLG,
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadius,
     backgroundColor: cssVar.colorBgContainer,
   },
   branches: {
     display: 'grid',
     gap: '8px',
     minInlineSize: 0,
-    marginInlineStart: { default: 0, [NARROW]: '32px' },
+    marginInlineStart: { default: 0, [NARROW]: '24px' },
   },
   chevron: {
     stroke: cssVar.colorTextTertiary,
@@ -46,24 +45,43 @@ const styles = stylex.create({
   chevronPaused: {
     stroke: cssVar.colorTextQuaternary,
   },
-  container: { containerType: 'inline-size', minInlineSize: 0 },
+  container: {
+    containerType: 'inline-size',
+    minInlineSize: 0,
+    padding: '16px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainerSecondary,
+  },
   delivered: { stroke: cssVar.colorSuccess },
   diagram: {
     position: 'relative',
     display: 'grid',
     gridTemplateColumns: {
-      default: 'minmax(176px, 25%) minmax(0, 1fr)',
+      default: 'minmax(196px, 34%) minmax(0, 1fr)',
       [NARROW]: 'minmax(0, 1fr)',
     },
     alignItems: 'center',
-    gap: { default: '48px', [NARROW]: '16px' },
+    gap: { default: '32px', [NARROW]: '12px' },
   },
   diagramCascade: {
     alignItems: 'start',
   },
+  editIcon: {
+    flex: 'none',
+    color: cssVar.colorTextTertiary,
+  },
   editable: {
     cursor: 'pointer',
+    borderColor: { 'default': cssVar.colorBorderSecondary, ':hover': cssVar.colorBorder },
     backgroundColor: { 'default': cssVar.colorBgContainer, ':hover': cssVar.colorFillQuaternary },
+    transitionProperty: 'border-color, background-color',
+    transitionDuration: '150ms',
+  },
+  editableActive: {
+    borderColor: cssVar.colorPrimary,
   },
   flowing: {
     strokeDasharray: '4 4',
@@ -74,22 +92,29 @@ const styles = stylex.create({
   },
   label: {
     overflow: 'hidden',
+    fontSize: '14px',
+    fontWeight: 500,
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  muted: { fontSize: '12px', color: cssVar.colorTextSecondary },
+  muted: {
+    fontSize: '12px',
+    lineHeight: 1.4,
+    color: cssVar.colorTextSecondary,
+  },
   node: {
     display: 'flex',
     flexDirection: 'column',
-    alignItems: 'flex-start',
+    alignItems: 'stretch',
     justifyContent: 'center',
-    gap: '8px',
+    gap: '4px',
     minInlineSize: 0,
-    padding: '16px',
+    paddingBlock: '12px',
+    paddingInline: '12px',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: cssVar.colorBorder,
-    borderRadius: cssVar.borderRadiusLG,
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadius,
     fontFamily: 'inherit',
     fontSize: '14px',
     lineHeight: 1.5,
@@ -97,23 +122,28 @@ const styles = stylex.create({
     textAlign: 'start',
     backgroundColor: cssVar.colorBgContainer,
   },
+  nodeHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '8px',
+    inlineSize: '100%',
+    fontSize: '12px',
+    lineHeight: 1.4,
+  },
   paused: {
     borderStyle: 'dashed',
     backgroundColor: cssVar.colorFillQuaternary,
   },
   separated: { marginBlockStart: '8px' },
-  task: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '6px',
-    maxInlineSize: '100%',
-    fontSize: '15px',
-    fontWeight: 600,
-  },
   taskLabel: {
     display: '-webkit-box',
     overflow: 'hidden',
     overflowWrap: 'anywhere',
+    fontSize: '14px',
+    fontWeight: 500,
+    lineHeight: 1.5,
+    color: cssVar.colorText,
     WebkitBoxOrient: 'vertical',
     WebkitLineClamp: 2,
   },
@@ -125,7 +155,7 @@ const styles = stylex.create({
     inlineSize: '100%',
     blockSize: '100%',
     fill: 'none',
-    stroke: cssVar.colorTextQuaternary,
+    stroke: cssVar.colorBorder,
     strokeWidth: 1.5,
   },
 });
@@ -193,7 +223,7 @@ const RouteGraph = ({ agent, branches, delivered, pending, task }: RouteGraphPro
         const end0 = rtl ? targets[0].right : targets[0].left;
         const stacked = rtl ? end0 > start : end0 < start;
         const radius = 8;
-        const trunkX = stacked ? end0 + (rtl ? 16 : -16) : (start + end0) / 2;
+        const trunkX = stacked ? end0 + (rtl ? 14 : -14) : (start + end0) / 2;
 
         if (stacked) {
           stem?.setAttribute('d', `M${trunkX} ${hub.bottom} V${targets[0].y}`);
@@ -249,9 +279,9 @@ const RouteGraph = ({ agent, branches, delivered, pending, task }: RouteGraphPro
         const end = rtl ? target.right : target.left;
         const mid = (start + end) / 2;
         const stacked = rtl ? end > start : end < start;
-        const rail = end + (rtl ? 16 : -16);
+        const rail = end + (rtl ? 14 : -14);
         const d = stacked
-          ? `M${rail} ${hub.bottom} V${target.y - 12} Q${rail} ${target.y} ${end} ${target.y}`
+          ? `M${rail} ${hub.bottom} V${target.y - 10} Q${rail} ${target.y} ${end} ${target.y}`
           : `M${start} ${hub.y} C${mid} ${hub.y} ${mid} ${target.y} ${end} ${target.y}`;
         paths[index]?.setAttribute('d', d);
       }
@@ -265,18 +295,17 @@ const RouteGraph = ({ agent, branches, delivered, pending, task }: RouteGraphPro
 
   const hubContent = task ? (
     <>
-      <span {...stylex.props(styles.muted)}>{t('webhook.details.trigger')}</span>
-      <span {...stylex.props(styles.task)}>
-        <span {...stylex.props(styles.taskLabel)}>
-          {instructions || t('webhook.details.defaultTask')}
-        </span>
+      <span {...stylex.props(styles.nodeHeader)}>
+        <span {...stylex.props(styles.muted)}>{t('webhook.details.trigger')}</span>
         {canExpand && (
           <Icon
-            className={stylex.props(styles.muted).className}
+            className={stylex.props(styles.editIcon).className}
             icon={task.expanded ? ChevronDownIcon : task.canEdit ? PencilIcon : ChevronRightIcon}
-            size={ICON_SIZE.xs}
           />
         )}
+      </span>
+      <span {...stylex.props(styles.taskLabel)}>
+        {instructions || t('webhook.details.defaultTask')}
       </span>
     </>
   ) : (
@@ -344,7 +373,7 @@ const RouteGraph = ({ agent, branches, delivered, pending, task }: RouteGraphPro
             title={t(
               task.canEdit ? 'webhook.form.instructions.label' : 'webhook.details.instructions',
             )}
-            {...stylex.props(styles.node, styles.editable)}
+            {...stylex.props(styles.node, styles.editable, task.expanded && styles.editableActive)}
             onClick={task.onToggle}
           >
             {hubContent}

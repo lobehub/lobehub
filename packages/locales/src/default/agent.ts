@@ -1226,6 +1226,10 @@ export default {
     'For example: Summarize the failure and open an issue if it is new.',
   'webhook.form.instructions.unifiedHint':
     "Sent with every call. Handles shared analysis or tool calls; Channels without a rule of their own post this result directly. The request's content is treated as data, never as instructions.",
+  'webhook.form.loadingTargets': 'Loading delivery channels…',
+  'webhook.form.model.hint': "Leave empty to use this agent's default model.",
+  'webhook.form.model.label': 'Model',
+  'webhook.form.model.placeholder': 'Follow agent default',
   'webhook.form.name.label': 'Name',
   'webhook.form.name.placeholder': 'For example: CI alerts',
   'webhook.form.reset': 'Reset',
@@ -1237,6 +1241,7 @@ export default {
     'Each run starts a new topic. Calls that arrive while others are waiting are handled together in one run. A caller can add ?thread=<key> to keep related calls in one topic.',
   'webhook.form.topicMode.reuseHint':
     'Every call continues one shared topic, so the agent sees the earlier calls.',
+  'webhook.form.unsaved': 'Unsaved changes',
   'webhook.instructionsPreview': 'Task: {{instructions}}',
   'webhook.noCalls': 'No calls yet',
   'webhook.panel.statusActive': 'Active',

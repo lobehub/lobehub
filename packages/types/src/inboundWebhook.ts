@@ -578,6 +578,13 @@ export interface GenericWebhookConfig {
    */
   identifier?: string;
   /**
+   * Optional model override for LobeHub-harness agents (`model` and `provider` are always set
+   * together). Absent: runs use the agent's own configured model. Ignored if the agent runs on an
+   * external (heterogeneous) harness.
+   */
+  model?: string;
+  provider?: string;
+  /**
    * Legacy Channel delivery targets (normalized into `branches` at runtime).
    */
   routes?: InboundWebhookChannelRoute[];
@@ -641,6 +648,8 @@ export interface InboundWebhookItem {
     avatar: string | null;
     backgroundColor: string | null;
     id: string;
+    /** Present and true when the agent runs on an external (heterogeneous) harness rather than the LobeHub harness. */
+    isHeterogeneous?: boolean;
     title: string | null;
   } | null;
   /**
@@ -863,11 +872,16 @@ export const GenericWebhookConfigSchema = z
       .optional(),
     delivery: InboundWebhookChannelDeliverySchema.optional(),
     identifier: z.string().regex(GENERIC_WEBHOOK_IDENTIFIER_PATTERN).optional(),
+    model: z.string().min(1).max(200).optional(),
+    provider: z.string().min(1).max(100).optional(),
     routes: z.array(InboundWebhookChannelRouteSchema).max(MAX_INBOUND_WEBHOOK_ROUTES).optional(),
     topicMode: z.enum(GENERIC_WEBHOOK_TOPIC_MODES),
     topicId: z.string().min(1).optional(),
   })
-  .strict();
+  .strict()
+  .refine((config) => Boolean(config.model) === Boolean(config.provider), {
+    message: 'Webhook model and provider must be set together.',
+  });
 
 export const GenericWebhookStateSchema = z.object({}).strict();
 
