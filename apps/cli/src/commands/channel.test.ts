@@ -1,6 +1,7 @@
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 
 import { TRPCClientError } from '@trpc/client';
 import { Command } from 'commander';
@@ -453,6 +454,111 @@ describe('Channel CLI', () => {
     await expect(run(['channel', 'post', '--needs-action', '-c', 'Hi'])).rejects.toThrow(
       '--needs-action goes with --progress',
     );
+    await expect(run(['channel', 'post', '--progress'])).rejects.toThrow(
+      'Specify -c/--content, --card <file>, or --surface-id <id>',
+    );
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
+  it('posts inline A2UI cards from files or stdin, with or without text, and controls run cards', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'lh-post-card-'));
+    const cardA = [{ createSurface: { surfaceId: 'summary' }, version: '1.0' }];
+    const cardB = [{ createSurface: { surfaceId: 'trend' }, version: '1.0' }];
+    const fileA = path.join(dir, 'a.json');
+    const fileB = path.join(dir, 'b.json');
+    await writeFile(fileA, JSON.stringify(cardA));
+    await writeFile(fileB, JSON.stringify({ operations: cardB }));
+    postMessage.mockResolvedValue({
+      cards: 2,
+      channelId: 'chn-2',
+      messageId: 'msg-card',
+      surfaceIds: ['summary', 'trend'],
+      threadId: null,
+    });
+
+    await run([
+      'channel',
+      'post',
+      '--channel',
+      'chn-2',
+      '--card',
+      fileA,
+      '--card',
+      fileB,
+      '--request-key',
+      'cards-1',
+    ]);
+    expect(postMessage).toHaveBeenLastCalledWith({
+      cards: [cardA, cardB],
+      channelId: 'chn-2',
+      requestKey: 'cards-1',
+      threadId: undefined,
+      userId: undefined,
+    });
+
+    const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
+    Object.defineProperty(process, 'stdin', {
+      configurable: true,
+      value: Readable.from([Buffer.from(JSON.stringify({ operations: cardA }))]),
+    });
+    try {
+      await run(['channel', 'post', '--user', 'owner', '--card', '-', '-c', 'Daily']);
+    } finally {
+      Object.defineProperty(process, 'stdin', stdin);
+    }
+    expect(postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        cards: [cardA],
+        content: 'Daily',
+        userId: 'owner',
+      }),
+    );
+
+    await run([
+      'channel',
+      'post',
+      '--channel',
+      'chn-2',
+      '--surface-id',
+      'weekly',
+      '--surface-id',
+      'trend',
+    ]);
+    expect(postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        channelId: 'chn-2',
+        surfaceIds: ['weekly', 'trend'],
+      }),
+    );
+
+    await run(['channel', 'post', '--channel', 'chn-2', '-c', 'Text only', '--no-cards']);
+    expect(postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        channelId: 'chn-2',
+        content: 'Text only',
+        includeCards: false,
+      }),
+    );
+
+    // Inside a run, omitting -c and --card lets the server post unposted cards drawn earlier.
+    await run(['channel', 'post', '--channel', 'chn-2']);
+    expect(postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        channelId: 'chn-2',
+      }),
+    );
+    expect(postMessage.mock.calls.at(-1)![0]).not.toHaveProperty('content');
+
+    postMessage.mockClear();
+    await expect(
+      run(['channel', 'post', '--channel', 'chn-2', '--card', '-', '--card', '-']),
+    ).rejects.toThrow('Only one --card can read from stdin');
+    await expect(
+      run(['channel', 'post', '--channel', 'chn-2', '--no-cards', '--surface-id', 'weekly']),
+    ).rejects.toThrow('Cannot combine --no-cards with --surface-id');
+    await expect(run(['channel', 'post', '--channel', 'chn-2', '--no-cards'])).rejects.toThrow(
+      'Specify -c/--content, --card <file>, or --surface-id <id>',
+    );
     expect(postMessage).not.toHaveBeenCalled();
   });
 
@@ -518,6 +624,11 @@ describe('Channel CLI', () => {
     });
 
     it('posts to a person or Thread with the explicit login-owned Agent', async () => {
+      const dir = await mkdtemp(path.join(tmpdir(), 'lh-post-login-card-'));
+      const cardOps = [{ createSurface: { surfaceId: 'daily' }, version: '1.0' }];
+      const cardFile = path.join(dir, 'daily.json');
+      await writeFile(cardFile, JSON.stringify(cardOps));
+
       await run([
         'channel',
         'post',
@@ -542,6 +653,18 @@ describe('Channel CLI', () => {
         '-c',
         'Hi',
       ]);
+      await run([
+        'channel',
+        'post',
+        '--agent-id',
+        'a',
+        '--channel',
+        'c',
+        '--card',
+        cardFile,
+        '--request-key',
+        'card-only',
+      ]);
       expect(postAsAgent.mock.calls[0][0]).toMatchObject({
         agentId: 'a',
         userId: 'u',
@@ -552,6 +675,23 @@ describe('Channel CLI', () => {
         channelId: 'c',
         threadId: 't',
       });
+      expect(postAsAgent.mock.calls[2][0]).toMatchObject({
+        agentId: 'a',
+        cards: [cardOps],
+        channelId: 'c',
+        requestKey: 'card-only',
+      });
+      expect(postAsAgent.mock.calls[2][0]).not.toHaveProperty('content');
+
+      await expect(run(['channel', 'post', '--agent-id', 'a', '--channel', 'c'])).rejects.toThrow(
+        'Specify -c/--content or --card <file>',
+      );
+      await expect(
+        run(['channel', 'post', '--agent-id', 'a', '--channel', 'c', '--surface-id', 'daily']),
+      ).rejects.toThrow('--surface-id requires a running Agent conversation');
+      await expect(
+        run(['channel', 'post', '--agent-id', 'a', '--channel', 'c', '-c', 'Hi', '--no-cards']),
+      ).rejects.toThrow('--no-cards requires a running Agent conversation');
       expect(postMessage).not.toHaveBeenCalled();
     });
 

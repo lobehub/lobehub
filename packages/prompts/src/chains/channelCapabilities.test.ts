@@ -146,6 +146,12 @@ describe('channel capabilities', () => {
     expect(cliGuide).toContain('find them with `lh channel list` by their name');
   });
 
+  it('teaches the CLI guide how to attach A2UI cards to channel posts', () => {
+    expect(cliGuide).toContain('--card <card.json>');
+    expect(cliGuide).toContain('--surface-id <id>');
+    expect(cliGuide).toContain('--no-cards');
+  });
+
   it('teaches the CLI guide how to request and type one-time device passwords without leaking into the native guide', () => {
     expect(cliGuide).toContain('lh device secret ask');
     expect(cliGuide).toContain('lh device secret type <handle>');
