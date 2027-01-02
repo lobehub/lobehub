@@ -63,6 +63,16 @@ export const FINANCE_SERVERS: OfficialMcpServerType[] = [
   },
   {
     auth: 'oauth',
+    author: 'Equibles',
+    category: 'finance',
+    description: 'Research stocks, filings, earnings calls and ownership data with Equibles',
+    icon: favicon('equibles.com'),
+    identifier: 'equibles',
+    label: 'Equibles',
+    url: 'https://mcp.equibles.com/mcp',
+  },
+  {
+    auth: 'oauth',
     author: 'Era',
     category: 'finance',
     description: 'Review personal finances in Era',
