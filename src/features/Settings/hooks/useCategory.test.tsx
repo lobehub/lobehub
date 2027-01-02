@@ -117,6 +117,7 @@ describe('settings useCategory', () => {
       SettingsTabs.Stats,
       SettingsTabs.Storage,
       SettingsTabs.Trash,
+      SettingsTabs.APIKey,
       SettingsTabs.OAuthApps,
     ]);
 
@@ -196,34 +197,17 @@ describe('settings useCategory', () => {
     expect(keys).not.toContain(SettingsTabs.Provider);
   });
 
-  const renderWithApiKeyFlag = (showApiKeyManage: boolean) =>
-    renderHook(() => useCategory(), {
-      wrapper: ({ children }: { children: ReactNode }) => (
-        <Provider
-          createStore={() =>
-            initServerConfigStore({
-              featureFlags: { ...mapFeatureFlagsEnvToState({}), showApiKeyManage },
-              serverConfig: { aiProvider: {}, telemetry: {} },
-            })
-          }
-        >
-          {children}
-        </Provider>
-      ),
-    }).result.current.flatMap((group) => group.items.map((item) => item.key));
+  it('always lists API Key once in the space Data group', () => {
+    const { result } = renderHook(() => useCategory(), {
+      wrapper: createWrapper(true),
+    });
 
-  it('lists API Key once when the deployment enables it', () => {
-    expect(renderWithApiKeyFlag(true).filter((key) => key === SettingsTabs.APIKey)).toHaveLength(1);
-  });
+    const allKeys = result.current.flatMap((group) => group.items.map((item) => item.key));
+    const dataGroup = result.current.find((group) => group.key === SettingsGroupKey.Data);
 
-  // The retired Advanced Tools switch used to reveal API Key past the
-  // deployment flag; a value still stored for it must not.
-  it('hides API Key when the deployment disables it, even with the retired switch stored', () => {
-    useUserStore.setState({
-      settings: { general: { isDevMode: true } },
-    } as unknown as Parameters<typeof useUserStore.setState>[0]);
-
-    expect(renderWithApiKeyFlag(false)).not.toContain(SettingsTabs.APIKey);
+    expect(allKeys.filter((key) => key === SettingsTabs.APIKey)).toHaveLength(1);
+    expect(dataGroup?.scope).toBe('space');
+    expect(dataGroup?.items.map((item) => item.key)).toContain(SettingsTabs.APIKey);
   });
 
   // Diagnostics (route key `advanced`) holds only desktop rows; the global

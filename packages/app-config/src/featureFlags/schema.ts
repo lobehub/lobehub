@@ -16,7 +16,6 @@ export const FeatureFlagsSchema = z.object({
   openai_proxy_url: FeatureFlagValue.optional(),
 
   // profile
-  api_key_manage: FeatureFlagValue.optional(),
   edit_agent: FeatureFlagValue.optional(),
 
   ai_image: FeatureFlagValue.optional(),
@@ -211,7 +210,6 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   openai_api_key: true,
   openai_proxy_url: true,
 
-  api_key_manage: false,
   edit_agent: true,
 
   ai_image: true,
@@ -329,8 +327,6 @@ export const mapFeatureFlagsEnvToState = (
 
     showOpenAIApiKey: evaluateFeatureFlag(config.openai_api_key, userId, 'openai_api_key'),
     showOpenAIProxyUrl: evaluateFeatureFlag(config.openai_proxy_url, userId, 'openai_proxy_url'),
-
-    showApiKeyManage: evaluateFeatureFlag(config.api_key_manage, userId, 'api_key_manage'),
 
     showAiImage: evaluateFeatureFlag(config.ai_image, userId, 'ai_image'),
     showChangelog: evaluateFeatureFlag(config.changelog, userId, 'changelog'),

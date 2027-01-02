@@ -91,14 +91,16 @@ describe('mobile settings useCategory', () => {
     expect(keys).not.toContain(SettingsTabs.Provider);
   });
 
-  it('always shows OAuth Apps', () => {
+  it('always shows API Key and OAuth Apps', () => {
     const { result } = renderHook(() => useCategory(), {
       wrapper: createWrapper(true),
     });
 
     const systemGroup = result.current.find((group) => group.key === SettingsGroupKey.System);
+    const systemKeys = systemGroup?.items.map((item) => item.key);
 
-    expect(systemGroup?.items.map((item) => item.key)).toContain(SettingsTabs.OAuthApps);
+    expect(systemKeys).toContain(SettingsTabs.APIKey);
+    expect(systemKeys).toContain(SettingsTabs.OAuthApps);
   });
 
   it('lists Coding Plans right after Plans, only where the slot supplies it', () => {
