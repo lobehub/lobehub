@@ -48,7 +48,7 @@ export const LocalSystemManifest: BuiltinToolManifest = {
     {
       defaultTimeoutMs: 60_000,
       description:
-        'Search for files within the workspace based on a query string and optional filter options. Input should include the search query and any filter options. Output is a JSON array of matching file paths.',
+        'Find files by name with the native search of the computer, when you do not know the path.',
       humanIntervention: {
         dynamic: {
           default: 'never',
@@ -89,7 +89,8 @@ export const LocalSystemManifest: BuiltinToolManifest = {
             type: 'array',
           },
           keywords: {
-            description: 'The search keywords string (can include partial names or keywords)',
+            description:
+              'Words of the file name, split on spaces. A file matches when its name contains every word (any order, case ignored), so pass only the words that tell it apart.',
             type: 'string',
           },
           scope: {
@@ -131,47 +132,8 @@ export const LocalSystemManifest: BuiltinToolManifest = {
       },
     },
     {
-      defaultTimeoutMs: 60_000,
-      description:
-        'Moves or renames multiple files/directories. Input is an array of objects, each containing an oldPath and a newPath.',
-      humanIntervention: {
-        dynamic: {
-          default: 'never',
-          policy: 'required',
-          type: 'pathScopeAudit',
-        },
-      },
-      name: LocalSystemApiName.moveFiles,
-      parameters: {
-        properties: {
-          items: {
-            description: 'A list of move/rename operations to perform.',
-            items: {
-              properties: {
-                newPath: {
-                  description:
-                    'The target absolute path for the file/directory (can include a new name).',
-                  type: 'string',
-                },
-                oldPath: {
-                  description: 'The current absolute path of the file/directory to move or rename.',
-                  type: 'string',
-                },
-              },
-              required: ['oldPath', 'newPath'],
-              type: 'object',
-            },
-            type: 'array',
-          },
-        },
-        required: ['items'],
-        type: 'object',
-      },
-    },
-    {
       defaultTimeoutMs: 30_000,
-      description:
-        'Write content to a specific file. Input should be the file path and content. Overwrites existing file or creates a new one.',
+      description: 'Create a text file, or replace everything in an existing one.',
       humanIntervention: {
         dynamic: {
           default: 'never',
@@ -201,7 +163,7 @@ export const LocalSystemManifest: BuiltinToolManifest = {
     {
       defaultTimeoutMs: 30_000,
       description:
-        'Perform exact string replacements in files. Must read the file first before editing. old_string must match exactly once unless replace_all is set.',
+        'Replace exact text in a file. Know the current text before you edit. Leave out the line numbers that readFile puts before each line.',
       humanIntervention: {
         dynamic: {
           default: 'never',
@@ -234,39 +196,6 @@ export const LocalSystemManifest: BuiltinToolManifest = {
         type: 'object',
       },
       serializeBy: 'file_path',
-    },
-    {
-      defaultTimeoutMs: 60_000,
-      description:
-        "Run a short Python (default) or JavaScript snippet on this computer and return what it prints. Use it for calculations, parsing and data work that is clearer as code than as a shell pipeline; for anything that belongs in the project, write a file and run it with runCommand. Each call is a fresh process on the user's own machine, NOT a sandbox and NOT a notebook session: nothing carries over between calls, so repeat the imports and recompute the values each time, and write results to a file if a later call needs them. Only what the code prints comes back. The interpreter has to be installed already — if it is not, the result says so and running the same code again will not change that.",
-      humanIntervention: 'required',
-      name: LocalSystemApiName.executeCode,
-      parameters: {
-        properties: {
-          code: {
-            description:
-              'The code to run, up to 16000 characters (about 8000 on Windows). Print what you need to see: the return value of the last expression is not reported.',
-            type: 'string',
-          },
-          description: {
-            description:
-              'Clear description of what this code does (5-10 words, in active voice). Use the same language as the user input.',
-            type: 'string',
-          },
-          language: {
-            description: 'python (default) or javascript. JavaScript runs on Node.',
-            enum: ['python', 'javascript'],
-            type: 'string',
-          },
-          timeout: {
-            description:
-              'How long to wait for the code, in milliseconds (default 60000, max 600000).',
-            type: 'number',
-          },
-        },
-        required: ['description', 'code'],
-        type: 'object',
-      },
     },
     {
       defaultTimeoutMs: 60_000,
@@ -355,7 +284,7 @@ export const LocalSystemManifest: BuiltinToolManifest = {
     {
       defaultTimeoutMs: 60_000,
       description:
-        'Search for content within files using regex patterns. Supports various output modes and filtering options.',
+        'Search the content of files with a regular expression. Line numbers start at 1, while `loc` of readFile starts at 0.',
       humanIntervention: {
         dynamic: {
           default: 'never',
@@ -418,40 +347,6 @@ export const LocalSystemManifest: BuiltinToolManifest = {
           },
           'type': {
             description: 'File type to search (e.g. "js", "py", "rust")',
-            type: 'string',
-          },
-        },
-        required: ['pattern'],
-        type: 'object',
-      },
-    },
-    {
-      defaultTimeoutMs: 60_000,
-      description:
-        'Find files matching glob patterns. Supports standard glob syntax like "**/*.js" or "src/**/*.ts".',
-      humanIntervention: {
-        dynamic: {
-          default: 'never',
-          policy: 'required',
-          type: 'pathScopeAudit',
-        },
-      },
-      name: LocalSystemApiName.globFiles,
-      parameters: {
-        properties: {
-          limit: {
-            description:
-              'Maximum number of matches to collect during execution. When omitted, the runtime applies a conservative default limit.',
-            type: 'number',
-          },
-          pattern: {
-            description:
-              'The glob pattern to match files against (e.g. "**/*.js", "src/**/*.ts"). Relative patterns are resolved against the scope.',
-            type: 'string',
-          },
-          scope: {
-            description:
-              "Working directory scope. When `pattern` is relative, it is joined with this scope. Omit to default to the user's workspace directory. Use a specific path when the user names one explicitly.",
             type: 'string',
           },
         },

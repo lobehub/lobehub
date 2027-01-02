@@ -9,6 +9,7 @@ import { createLogger } from '../logger';
 import type { ToolDetector } from '../toolDetector';
 import type { GrepContentParams, GrepContentResult } from '../types';
 import { filterGitIgnored } from './gitIgnore';
+import { toGrepIncludes } from './grepIncludes';
 
 const logger = createLogger('contentSearch:base');
 
@@ -203,7 +204,8 @@ export abstract class BaseContentSearch {
         if (params['-A']) args.push('-A', String(params['-A']));
         if (params['-B']) args.push('-B', String(params['-B']));
         if (params['-C']) args.push('-C', String(params['-C']));
-        if (params.glob) args.push('--include', params.glob);
+        for (const name of (params.glob && toGrepIncludes(params.glob)) || [])
+          args.push('--include', name);
         if (params.type) args.push('--include', `*.${params.type}`);
 
         switch (output_mode) {

@@ -31,6 +31,18 @@ export const LocalSystemApiName = {
   writeFile: 'writeFile',
 } as const;
 
+/**
+ * Calls that models are no longer offered: the shell does the same, and each
+ * declaration costs tokens in every request. They still run, for the tools that
+ * external agents get from LobeHub, for skills that list their files, and for a
+ * run that was offered them before an update.
+ */
+export const RETIRED_LOCAL_SYSTEM_APIS = [
+  LocalSystemApiName.executeCode,
+  LocalSystemApiName.globFiles,
+  LocalSystemApiName.moveFiles,
+] as const;
+
 export interface FileResult {
   contentType?: string;
   createdTime: Date;

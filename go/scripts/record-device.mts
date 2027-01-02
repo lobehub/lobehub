@@ -31,7 +31,10 @@ const { resolveRunAgentFiles } = load('apps/server/src/modules/AgentRuntime/exec
 const { describeGatewayResponseFailure } = load('packages/device-gateway-client/src/deviceTransportError.ts');
 const { extractCommandFileTargets } = load('packages/tool-runtime/src/commandFileTargets.ts');
 const { checkToolArguments } = load('packages/utils/src/checkToolArguments.ts');
-const { LocalSystemManifest } = load('packages/builtin-tool-local-system/src/index.ts');
+const { LocalSystemManifest: offered, RETIRED_LOCAL_SYSTEM_APIS } = load('packages/builtin-tool-local-system/src/index.ts');
+// A run from before an update may still hold the calls that are no longer offered.
+const REQUIRED: Record<string, string[]> = { executeCode: ['description', 'code'], globFiles: ['pattern'], moveFiles: ['items'] };
+const LocalSystemManifest = { ...offered, api: [...offered.api, ...RETIRED_LOCAL_SYSTEM_APIS.map((name: string) => ({ name, parameters: { required: REQUIRED[name] } }))] };
 const { BrowserManifest } = load('packages/builtin-tool-browser/src/index.ts');
 const { AuvManifest } = load('packages/builtin-tool-auv/src/index.ts');
 const { withRepeatSignalState } = load('packages/types/src/tool/repeatSignal.ts');

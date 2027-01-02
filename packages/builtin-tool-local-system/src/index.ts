@@ -15,5 +15,6 @@ export {
   type LocalRenameFileState,
   LocalSystemApiName,
   LocalSystemIdentifier,
+  RETIRED_LOCAL_SYSTEM_APIS,
   type RunCommandState,
 } from './types';
