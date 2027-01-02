@@ -67,6 +67,9 @@ type step struct {
 	RereadAt float64  `json:"rereadAt,omitempty"`
 	// Cards are the calls that wait for a person.
 	Cards []*card `json:"cards,omitempty"`
+	// Again counts how often calls of this answer were asked about before, each
+	// time without the ones that were decided.
+	Again int `json:"again,omitempty"`
 	// Approved marks calls that a person allowed, and Together that they
 	// decided about several at once.
 	Approved bool `json:"approved,omitempty"`

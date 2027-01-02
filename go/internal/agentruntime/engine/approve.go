@@ -21,9 +21,12 @@ type card struct {
 // askPeople shows calls that need an answer.
 func (t *turn) askPeople(s *step) {
 	index := t.Step - 1
-	// A decision starts the count of Step again, and calls that stay open are
-	// asked about once more for the same answer. Steps goes on.
-	batch := fmt.Sprintf("%s:%d:%s", t.id, t.Steps-1, t.Round.Answer)
+	batch := fmt.Sprintf("%s:%d:%s", t.id, index, t.Round.Answer)
+	if s.Again > 0 {
+		// The previous engine asked again in another operation. Here only this
+		// tells the batch from the ones before it: a decision resets Step.
+		batch = fmt.Sprintf("%s:%d", batch, s.Again)
+	}
 	if s.Cards == nil {
 		var rows []store.NewTool
 		for i, call := range s.Calls {
@@ -103,7 +106,7 @@ func (t *turn) decide(ctx context.Context, at int) (bool, error) {
 			break
 		}
 	}
-	run, ask := step{Kind: agentruntime.StepRun, Approved: true}, step{Kind: agentruntime.StepAsk}
+	run, ask := step{Kind: agentruntime.StepRun, Approved: true}, step{Kind: agentruntime.StepAsk, Again: s.Again + 1}
 	// The next answer hangs on the first card that was decided. After calls that
 	// were allowed together it hangs on the answer that made them.
 	t.Round.Next = order[0].Row
