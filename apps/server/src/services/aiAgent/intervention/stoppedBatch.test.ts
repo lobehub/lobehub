@@ -7,13 +7,7 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, messagePlugins, topics } from '@/database/schemas';
 import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
-import {
-  clean,
-  cleanOnceBeforeCases,
-  ids,
-  seed,
-  toolRow,
-} from '@/server/services/goAgentRuntime/host/host.testHelper';
+import { clean, ids, seed, toolRow } from '@/server/services/goAgentRuntime/host/host.testHelper';
 import { dispatchTurnResolution } from '@/server/services/goAgentRuntime/turn/decide';
 import {
   answer,
@@ -101,7 +95,6 @@ const stop = (operationId: string, values: Partial<Stop> = {}) =>
   });
 
 useGoDeployment();
-cleanOnceBeforeCases(db);
 beforeEach(() => {
   vi.clearAllMocks();
   go.signal.mockResolvedValue(answer());
