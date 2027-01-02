@@ -1,0 +1,51 @@
+---
+title: Configure API429 as a custom provider in LobeHub
+description: >-
+  Set the OpenAI request format and proxy URL for API429, choose a chat model your key can access, and check the connection.
+tags:
+  - API429
+  - Custom Provider
+  - OpenAI
+---
+
+# Configure API429 as a custom provider in LobeHub
+
+Use a separate custom provider to keep your API429 key and model list independent of your existing OpenAI settings. Requests for models under this provider go to API429. Check your workspace's data policy before sending conversations.
+
+## Set up the provider
+
+1. Create a dedicated key in the [API429 dashboard](https://client.api429.com/). Keep it private.
+2. Open the provider settings in LobeHub and choose **Add custom provider**. If the option is missing, ask your workspace administrator who can manage provider keys.
+3. Fill in the fields below and save. If the provider ID already exists, check the existing entry before creating another one.
+
+| Field | Value |
+| --- | --- |
+| Provider ID | `api429` |
+| Provider name | `API429` |
+| Request format | `OpenAI` |
+| Proxy URL | `https://gateway.api429.com/v1` |
+| API key | Paste the key alone, without the `Bearer` prefix. |
+
+The same settings in JSON are useful for reviewing the configuration with a teammate. This example omits the secret and serves as a reference for the form. Enter the fields manually.
+
+```json
+{
+  "id": "api429",
+  "name": "API429",
+  "settings": { "sdkType": "openai" },
+  "keyVaults": { "baseURL": "https://gateway.api429.com/v1" }
+}
+```
+
+## Check a chat model
+
+1. Open the new provider's model list. Use the [API429 quick start](https://api429.com/en/docs/api-reference/quick-start) to list the models available to the same key with `GET /v1/models`.
+2. Enable a text chat model. If you add it manually, copy the exact `id` from the response, including any version suffix. A display name can differ from the ID.
+3. Select that model for the connection check. The check sends a real request and may incur [usage charges](https://api429.com/en/pricing). For a first chat, select the model under **API429** and send a short, non-sensitive prompt.
+
+## Troubleshooting
+
+- **401 Unauthorized** — Check that the saved key came from API429, has no surrounding quotes and is still active.
+- **404 on the request path** — The proxy URL ends in `/v1`. Remove a second `/v1` or a manually appended `/chat/completions`. LobeHub adds the request path.
+- **Model not found** — Compare the ID with the list for this key. Verify which provider you selected if the same model appears twice.
+- **The list loads but the connection check fails** — Select a chat model for the check. An image or transcription model in the list does not establish chat support.
