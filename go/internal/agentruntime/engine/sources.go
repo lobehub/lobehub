@@ -288,7 +288,7 @@ func (c *comparison) run(ctx context.Context, ids []string, answer <-chan object
 			// What is known agrees.
 			return "unanswered", nil
 		}
-		if len(own) == 0 {
+		if !slices.ContainsFunc(ids, func(id string) bool { return own[id] != "" && !everReadable(id) }) {
 			return "nothing", nil
 		}
 		return "same", nil
@@ -296,13 +296,14 @@ func (c *comparison) run(ctx context.Context, ids []string, answer <-chan object
 	// Something may have changed between both. They are asked again at one time.
 	slices.Sort(differing)
 	differing = slices.Compact(differing)
-	again := make(chan verdicts, 1)
+	again := make(chan error, 1)
 	go func() {
-		mine, _ := c.own(ctx, differing)
-		again <- mine
+		var err error
+		own, err = c.own(ctx, differing)
+		again <- err
 	}()
 	state, err := c.askAgain(ctx, differing)
-	own = <-again
+	ownErr = <-again
 	if err != nil || state == nil || own == nil {
 		return "unanswered", nil
 	}
@@ -317,9 +318,19 @@ func (c *comparison) run(ctx context.Context, ids []string, answer <-chan object
 		}
 	}
 	if len(out) == 0 {
+		if ownErr != nil {
+			// What the database did not tell now may still differ.
+			return "unanswered", nil
+		}
 		return "settled", nil
 	}
 	return "different", out
+}
+
+// everReadable are the sources that neither side looks up, so agreeing about them
+// says nothing.
+func everReadable(id string) bool {
+	return strings.HasPrefix(id, "tool:") || strings.HasPrefix(id, "skill:")
 }
 
 // own are the answers of this engine. The error says that some are missing

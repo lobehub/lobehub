@@ -22,8 +22,10 @@ type judges struct {
 	// unknown are left to the host, as all of them when it failed.
 	unknown []string
 	failed  bool
-	held    map[string][]string
-	gone    []string
+	// partly are those whose table did not answer.
+	partly []string
+	held   map[string][]string
+	gone   []string
 	// before runs before each answer.
 	before func(asked int)
 	asked  []string
@@ -55,7 +57,11 @@ func (j *judges) JudgeSources(_ context.Context, by store.Reader, sources []stri
 	among := func(ids []string) []string {
 		return slices.DeleteFunc(slices.Clone(sources), func(id string) bool { return !slices.Contains(ids, id) })
 	}
-	return store.Judgement{Lost: among(j.lost), Unknown: among(j.unknown)}
+	missing := among(j.partly)
+	return store.Judgement{
+		Lost:    slices.DeleteFunc(among(j.lost), func(id string) bool { return slices.Contains(missing, id) }),
+		Unknown: append(among(j.unknown), missing...), Failed: len(missing) > 0,
+	}
 }
 
 func (j *judges) HeldDocuments(_ context.Context, by store.Reader, ids []string) (map[string][]string, error) {
@@ -247,7 +253,7 @@ func TestTheAnswersAreCompared(t *testing.T) {
 		// The host is to answer what the engine does not know.
 		"unknown":    {&judges{unknown: []string{library}}, "same", nil},
 		"unanswered": {&judges{failed: true}, "unanswered", nil},
-		"nothing":    {&judges{unknown: []string{library, document, "tool:files"}}, "nothing", nil},
+		"nothing":    {&judges{unknown: []string{library, document}}, "nothing", nil},
 		"settled":    {&judges{lost: []string{library}}, "settled", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -366,6 +372,35 @@ func TestComparingEachQuestion(t *testing.T) {
 			told := make(chan object, 1)
 			told <- test.state
 			outcome, differences := c.run(t.Context(), test.ids, told)
+			if got := fmt.Sprint(outcome, " ", differences); got != test.want {
+				t.Errorf("got  %s\nwant %s", got, test.want)
+			}
+		})
+	}
+}
+
+// A difference that the database does not confirm is none that went away.
+func TestComparingAgainWithoutADatabase(t *testing.T) {
+	for name, test := range map[string]struct {
+		during func(*judges)
+		want   string
+	}{
+		"it does not answer":    {func(j *judges) { j.failed = true }, "unanswered []"},
+		"it tells about one":    {func(j *judges) { j.partly = []string{"file:a"} }, "different [{file file:b readable lost}]"},
+		"it agrees with others": {func(j *judges) { j.partly, j.lost = []string{"file:a"}, nil }, "unanswered []"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			own := &judges{lost: []string{"file:a", "file:b"}}
+			own.before = func(asked int) {
+				if asked == 2 {
+					test.during(own)
+				}
+			}
+			agreed := js.Obj("revoked", []any{})
+			c := comparison{question: "revoked", sources: own, host: answering{state: agreed}, newID: func() string { return "id" }, now: time.Now, request: &agentruntimev1.ExecuteToolRequest{}}
+			told := make(chan object, 1)
+			told <- agreed
+			outcome, differences := c.run(t.Context(), []string{"file:a", "file:b"}, told)
 			if got := fmt.Sprint(outcome, " ", differences); got != test.want {
 				t.Errorf("got  %s\nwant %s", got, test.want)
 			}

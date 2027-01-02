@@ -417,8 +417,10 @@ const librarySource = "knowledgeBase:"
 // libraries are. It follows `deletedContextSources`.
 func (s *Store) DeletedSources(ctx context.Context, sources []string) ([]string, error) {
 	var ids []string
+	named := map[string]bool{}
 	for _, source := range sources {
-		if id, ok := strings.CutPrefix(source, librarySource); ok && id != "" && !slices.Contains(ids, id) {
+		if id, ok := strings.CutPrefix(source, librarySource); ok && id != "" && !named[id] {
+			named[id] = true
 			ids = append(ids, id)
 		}
 	}
