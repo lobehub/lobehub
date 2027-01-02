@@ -75,6 +75,7 @@ import { LobeTaichuAI } from './providers/taichu';
 import { LobeTencentCloudAI } from './providers/tencentcloud';
 import { LobeTogetherAI } from './providers/togetherai';
 import { LobeTypeSafeAI } from './providers/typesafe';
+import { LobeUncensoredLabsAI } from './providers/uncensoredlabs';
 import { LobeUnslothAI } from './providers/unsloth';
 import { LobeUpstageAI } from './providers/upstage';
 import { LobeV0AI } from './providers/v0';
@@ -169,6 +170,7 @@ export const providerRuntimeMap = {
   tencentcloud: LobeTencentCloudAI,
   togetherai: LobeTogetherAI,
   typesafe: LobeTypeSafeAI,
+  uncensoredlabs: LobeUncensoredLabsAI,
   unsloth: LobeUnslothAI,
   upstage: LobeUpstageAI,
   v0: LobeV0AI,

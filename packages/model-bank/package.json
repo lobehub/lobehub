@@ -89,6 +89,7 @@
     "./tencentcloud": "./src/aiModels/tencentcloud.ts",
     "./togetherai": "./src/aiModels/togetherai.ts",
     "./typesafe": "./src/aiModels/typesafe.ts",
+    "./uncensoredlabs": "./src/aiModels/uncensoredlabs.ts",
     "./unsloth": "./src/aiModels/unsloth.ts",
     "./upstage": "./src/aiModels/upstage.ts",
     "./v0": "./src/aiModels/v0.ts",
