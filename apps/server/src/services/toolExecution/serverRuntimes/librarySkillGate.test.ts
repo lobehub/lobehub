@@ -1,3 +1,4 @@
+import { VentGuideIdentifier } from '@lobechat/builtin-skills/manifests';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -60,6 +61,12 @@ describe('createLibrarySkillGate', () => {
 
     expect(isEnabled('pinned')).toBe(true);
     expect(isEnabled('auto')).toBe(true);
+  });
+
+  it('opens the always-available vent guidance even when the agent never turned it on', () => {
+    const isEnabled = createLibrarySkillGate(['lobe-web-browsing'], []);
+
+    expect(isEnabled(VentGuideIdentifier)).toBe(true);
   });
 
   it('refuses a library skill the agent disabled', () => {

@@ -49,6 +49,7 @@ const ventSection = `
 \`vent\` is a private side channel to report genuine platform friction (missing tool, schema mismatch, doc conflict, platform bug, or env limit) that actually blocked you or forced a costly workaround.
 - Be reluctant, not eager. Not shown to the user and fixes nothing; continue the task normally after venting. Never include secrets or sensitive user data.
 - Emit at most one vent per run for the single worst blocker — do not vent about your own mistakes, hard user requests, normal model limitations, or things you chose not to do.
+- Before calling \`vent\`, load the vent guidance skill with \`activateSkill\` (\`name: "vent-guidance"\`) and follow it — it lists the blockers that are not platform problems (device offline, sandbox limits, onboarding) and how to help the user instead.
 - \`vent\` is never a control action: it does not stop a tool loop or end your turn (to stop, reply in plain text). When a vent returns "not recorded", do not call it again.
 </vent>
 `;
