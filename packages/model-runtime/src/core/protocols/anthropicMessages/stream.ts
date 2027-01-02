@@ -18,6 +18,7 @@ import {
   convertIterableToStream,
   FIRST_CHUNK_ERROR_KEY,
   firstErrorStage,
+  resolveMidStreamErrorType,
   tokenSpeedStage,
 } from '../../streams/protocol';
 import { recordProviderReportedCost } from '../../streams/providerReportedCost';
@@ -81,10 +82,11 @@ export const transformAnthropicStream = (
    */
   if (raw.type === 'error') {
     const error = (raw.error ?? {}) as { message?: string; type?: string };
+    const message = error.message || error.type || 'The provider reported an error mid-stream.';
     const errorData = {
       body: raw,
-      message: error.message || error.type || 'The provider reported an error mid-stream.',
-      type: AgentRuntimeErrorType.ProviderBizError,
+      message,
+      type: resolveMidStreamErrorType(error, message, payload?.provider),
     } satisfies ChatMessageError;
     return { data: errorData, id: context.id, type: 'error' };
   }

@@ -220,8 +220,12 @@ export const PROVIDER_WORDING_PATTERNS: ErrorPattern[] = [
   ...wordings(AgentRuntimeErrorType.UpstreamMalformedResponse, [
     'returned an invalid stream response',
   ]),
+  ...wordings(AgentRuntimeErrorType.RequestBodyTooLarge, [
+    /the provided file exceeds the maximum supported size limit/i,
+  ]),
   ...wordings(AgentRuntimeErrorType.ProviderStreamInterrupted, [
     'stream was interrupted by a temporary service issue',
+    'The request failed before the response finished',
   ]),
   ...wordings(AgentRuntimeErrorType.ProviderContentPolicyViolation, [
     // LobeHub Cloud's own wording for a refused prompt and for the pause that follows.

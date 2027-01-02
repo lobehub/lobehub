@@ -235,8 +235,109 @@ func (s *modelStream) toolID(name any, index any) string {
 var (
 	jsonPosition = regexp.MustCompile(`(?i)JSON at position`)
 	position     = regexp.MustCompile(`(?i)position` + jsSpace + `+(\d+)`)
-	disconnected = regexp.MustCompile(`(?i)ECONNRESET|EPIPE|socket hang up|other side closed`)
+	disconnected = regexp.MustCompile(`(?i)ECONNRESET|EPIPE|ETIMEDOUT|socket hang up|other side closed|premature close|UND_ERR_SOCKET|UND_ERR_BODY_TIMEOUT`)
 )
+
+func matchesDisconnectText(value any) bool {
+	text, ok := value.(string)
+	return ok && (text == "terminated" || disconnected.MatchString(text))
+}
+
+func isUpstreamStreamDisconnect(e *ModelError) bool {
+	if e == nil {
+		return false
+	}
+	if matchesDisconnectText(e.Message) || matchesDisconnectText(e.code) {
+		return true
+	}
+	if e.Cause != nil {
+		if matchesDisconnectText(e.Cause.Message) || matchesDisconnectText(e.Cause.code) {
+			return true
+		}
+	}
+	return false
+}
+
+func isUpstreamStreamDisconnectValue(raw any) bool {
+	obj := js.AsObject(raw)
+	if obj == nil {
+		return false
+	}
+	if matchesDisconnectText(obj.Get("message")) ||
+		matchesDisconnectText(obj.Get("code")) ||
+		matchesDisconnectText(obj.Get("causeMessage")) {
+		return true
+	}
+	if cause := js.AsObject(obj.Get("cause")); cause != nil {
+		if matchesDisconnectText(cause.Get("message")) || matchesDisconnectText(cause.Get("code")) {
+			return true
+		}
+	}
+	return false
+}
+
+// midStreamUpstreamInterruptionMessages mirrors MID_STREAM_UPSTREAM_INTERRUPTION_MESSAGES
+// in packages/model-runtime/src/core/streams/protocol.ts. Keeping these scoped to
+// mid-stream paths avoids reclassifying pre-stream ProviderBizError residuals.
+var midStreamUpstreamInterruptionMessages = []string{
+	"The request failed before the response finished",
+	"Upstream request failed",
+}
+
+func isMidStreamUpstreamInterruptionMessage(message string) bool {
+	for _, pattern := range midStreamUpstreamInterruptionMessages {
+		if strings.Contains(message, pattern) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClassifyMidStreamError mirrors the fallback classification in
+// RouterRuntime/chatAttempt.ts (`classifiedStreamErrorType`): disconnect
+// detection, non-fallback error pattern matching, and mid-stream upstream
+// failure wordings. Returns "" when no specific code applies.
+func ClassifyMidStreamError(raw any, message, provider string) string {
+	if isUpstreamStreamDisconnectValue(raw) || matchesDisconnectText(message) {
+		return "ProviderStreamInterrupted"
+	}
+	if message != "" {
+		if matched := matchError("", message, provider, ""); matched != "" {
+			if !errorCodes().fallbackCodes[matched] {
+				return matched
+			}
+		}
+		if isMidStreamUpstreamInterruptionMessage(message) {
+			return "ProviderStreamInterrupted"
+		}
+	}
+	return ""
+}
+
+// midStreamErrorType mirrors resolveMidStreamErrorType in
+// packages/model-runtime/src/core/streams/protocol.ts.
+func midStreamErrorType(e *ModelError, message, provider string) string {
+	if isUpstreamStreamDisconnect(e) {
+		return "ProviderStreamInterrupted"
+	}
+	if message == "" && e != nil {
+		message = e.Message
+	}
+	if message != "" {
+		if matched := matchError("", message, provider, ""); matched != "" {
+			if matched == "ProviderStreamInterrupted" {
+				return "ProviderStreamInterrupted"
+			}
+			if !errorCodes().fallbackCodes[matched] {
+				return "ProviderBizError"
+			}
+		}
+		if isMidStreamUpstreamInterruptionMessage(message) {
+			return "ProviderStreamInterrupted"
+		}
+	}
+	return "ProviderBizError"
+}
 
 func (e *ModelError) parsePosition() any {
 	if e == nil || e.Name != "SyntaxError" && !jsonPosition.MatchString(e.Message) {
@@ -251,8 +352,7 @@ func (e *ModelError) parsePosition() any {
 // upstreamDisconnect is isUpstreamDisconnect: the connection was lost while the
 // response was read.
 func (e *ModelError) upstreamDisconnect() bool {
-	return e.Message == "terminated" || disconnected.MatchString(e.Message) ||
-		e.Cause != nil && disconnected.MatchString(e.Cause.Message)
+	return isUpstreamStreamDisconnect(e)
 }
 
 // streamFailure is buildStreamErrorPayload and firstErrorStage: the chunk that
@@ -286,10 +386,7 @@ func (s *modelStream) streamFailure(e *ModelError, classify func(*js.Object) str
 		kind = classify(data)
 	}
 	if kind == "" {
-		kind = "ProviderBizError"
-		if e.upstreamDisconnect() {
-			kind = "ProviderStreamInterrupted"
-		}
+		kind = midStreamErrorType(e, e.Message, s.provider)
 	}
 	return data.Set("errorType", kind)
 }

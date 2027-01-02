@@ -23,7 +23,10 @@ describe('Fish Audio cloneVoice', () => {
       ),
     );
 
-    const runtime = new LobeFishAudioAI({ apiKey: 'fish-key', baseURL: 'https://api.fish.audio/v1' });
+    const runtime = new LobeFishAudioAI({
+      apiKey: 'fish-key',
+      baseURL: 'https://api.fish.audio/v1',
+    });
     const res = await runtime.cloneVoice({
       audio: sampleAudio,
       description: 'Soft voice',
@@ -58,9 +61,7 @@ describe('Fish Audio cloneVoice', () => {
     );
 
     const runtime = new LobeFishAudioAI({ apiKey: 'fish-key' });
-    await expect(
-      runtime.cloneVoice({ audio: sampleAudio, name: 'Test' }),
-    ).rejects.toMatchObject({
+    await expect(runtime.cloneVoice({ audio: sampleAudio, name: 'Test' })).rejects.toMatchObject({
       errorType: AgentRuntimeErrorType.InsufficientQuota,
       provider: 'fishaudio',
     });

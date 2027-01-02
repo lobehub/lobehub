@@ -35,7 +35,9 @@ vi.mock('@/server/services/tts', async () => {
           ? { model: model.slice('lobehub/'.length), provider: 'lobehub' }
           : { model, provider: 'openai' },
     resolveVoiceCloneTarget: (provider?: string, model?: string) =>
-      provider ? { ...(model ? { model } : {}), provider } : { ...(model ? { model } : {}), provider: 'minimax' },
+      provider
+        ? { ...(model ? { model } : {}), provider }
+        : { ...(model ? { model } : {}), provider: 'minimax' },
     TTSProviderError,
     TTSRequestError,
     TTSService: class {
@@ -273,7 +275,10 @@ describe('AudioController.handleVoiceClone', () => {
     form.append('name', 'Character Voice');
     form.append('provider', 'fishaudio');
     form.append('text', '你好');
-    form.append('file', new File([new Uint8Array([1, 2, 3])], 'sample.mp3', { type: 'audio/mpeg' }));
+    form.append(
+      'file',
+      new File([new Uint8Array([1, 2, 3])], 'sample.mp3', { type: 'audio/mpeg' }),
+    );
 
     const res = await app.request('/voices/clone', { body: form, method: 'POST' });
 
@@ -307,12 +312,18 @@ describe('AudioController.handleVoiceClone', () => {
 
   it('returns 501 when the provider does not support voice cloning', async () => {
     cloneVoiceMock.mockRejectedValueOnce(
-      new TTSRequestError('Provider "openai" does not support voice cloning.', 'unsupported_provider'),
+      new TTSRequestError(
+        'Provider "openai" does not support voice cloning.',
+        'unsupported_provider',
+      ),
     );
     const form = new FormData();
     form.append('name', 'Unsupported');
     form.append('provider', 'openai');
-    form.append('file', new File([new Uint8Array([1, 2, 3])], 'sample.mp3', { type: 'audio/mpeg' }));
+    form.append(
+      'file',
+      new File([new Uint8Array([1, 2, 3])], 'sample.mp3', { type: 'audio/mpeg' }),
+    );
 
     const res = await app.request('/voices/clone', { body: form, method: 'POST' });
 

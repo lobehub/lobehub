@@ -101,14 +101,12 @@ const isWatchedProvider = (provider: string) => provider !== BRANDING_PROVIDER;
 
 const NETWORK_EMPTY_COMPLETION_MAX_RETRIES = 3;
 const NETWORK_EMPTY_COMPLETION_MAX_ATTEMPTS = NETWORK_EMPTY_COMPLETION_MAX_RETRIES + 1;
-const PROVIDER_STREAM_INTERRUPTED_MAX_RETRIES = 2;
+const STREAM_INTERRUPTED_MAX_RETRIES = 1;
 
 /**
- * Once a first-party (`lobehub`) stream emits its first visible chunk,
- * RouterRuntime commits the HTTP SSE response and can no longer silently fall
- * back inside the single call. Give the step boundary a small retry budget for
- * `ProviderStreamInterrupted` so a transient upstream disconnect retries the
- * step cleanly instead of failing the turn on attempt 1.
+ * A reply that broke off mid-stream runs again once on every provider, even
+ * after output or billing: finishing the turn is worth more than the cost of a
+ * second request. The partial output is discarded when the retry starts.
  */
 const isProviderStreamInterrupted = (error: unknown) => {
   if (!error || typeof error !== 'object') return false;
@@ -193,9 +191,7 @@ class ServerLLMRetryPolicy implements LLMRetryPolicy {
     if (isRetryableNetworkEmptyCompletion(error)) return NETWORK_EMPTY_COMPLETION_MAX_RETRIES;
     const relayBudget = resolveLlmRelayRetryBudget(error);
     if (relayBudget !== undefined) return relayBudget;
-    if (provider === BRANDING_PROVIDER && isProviderStreamInterrupted(error)) {
-      return PROVIDER_STREAM_INTERRUPTED_MAX_RETRIES;
-    }
+    if (isProviderStreamInterrupted(error)) return STREAM_INTERRUPTED_MAX_RETRIES;
     return resolveLLMRetryBudget(provider, SERVER_LLM_RETRY_POLICY);
   }
 

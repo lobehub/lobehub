@@ -90,7 +90,20 @@
         }
       },
       "output": {
-        "waits": [1000, 2000]
+        "waits": [1000]
+      }
+    },
+    {
+      "name": "a stream that broke mid-flight is tried again once on a provider of one's own",
+      "input": {
+        "provider": "openai",
+        "error": {
+          "errorType": "ProviderStreamInterrupted",
+          "message": "terminated"
+        }
+      },
+      "output": {
+        "waits": [1000]
       }
     }
   ],

@@ -3,18 +3,28 @@ import { VerifyToolIdentifier } from '@lobechat/builtin-tool-verify';
 import { RequestTrigger, type VerifyCheckItem } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createVerifierAgentRunner } from '../agentVerifier';
+import {
+  createVerifierAgentRunner,
+  MAX_VERIFIER_ATTACHMENT_BYTES,
+  MAX_VERIFIER_TOTAL_ATTACHMENT_BYTES,
+} from '../agentVerifier';
 
 // AgentModel exposes its methods as arrow-function class fields
 // (instance props, not on the prototype), so they can't be spied via the
 // prototype — mock the modules instead. Hoisted so the factories can close over them.
-const { existsByIdMock, getBuiltinAgentMock, execAgentMock, settleVerifierCheckFromTerminalMock } =
-  vi.hoisted(() => ({
-    execAgentMock: vi.fn(async (_params: any) => ({ operationId: 'verifier-op-1' })),
-    existsByIdMock: vi.fn(),
-    getBuiltinAgentMock: vi.fn(),
-    settleVerifierCheckFromTerminalMock: vi.fn(),
-  }));
+const {
+  existsByIdMock,
+  fileFindByIdsMock,
+  getBuiltinAgentMock,
+  execAgentMock,
+  settleVerifierCheckFromTerminalMock,
+} = vi.hoisted(() => ({
+  execAgentMock: vi.fn(async (_params: any) => ({ operationId: 'verifier-op-1' })),
+  existsByIdMock: vi.fn(),
+  fileFindByIdsMock: vi.fn(async (_ids: string[]) => [] as any[]),
+  getBuiltinAgentMock: vi.fn(),
+  settleVerifierCheckFromTerminalMock: vi.fn(),
+}));
 
 /** The single execAgent param object, asserted to exist. */
 const execParams = (): any => {
@@ -28,6 +38,13 @@ vi.mock('@/database/models/agent', () => ({
     return {
       existsById: existsByIdMock,
       getBuiltinAgent: getBuiltinAgentMock,
+    };
+  }),
+}));
+vi.mock('@/database/models/file', () => ({
+  FileModel: vi.fn().mockImplementation(function () {
+    return {
+      findByIds: fileFindByIdsMock,
     };
   }),
 }));
@@ -68,6 +85,7 @@ describe('createVerifierAgentRunner', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     execAgentMock.mockResolvedValue({ operationId: 'verifier-op-1' });
+    fileFindByIdsMock.mockResolvedValue([]);
   });
 
   it('returns undefined without a topicId (no thread to host the verifier)', () => {
@@ -241,5 +259,101 @@ describe('createVerifierAgentRunner', () => {
     await runner({ ...runnerArgs, evidence: [{ content: 'text', type: 'text' }] });
 
     expect(execParams().fileIds).toBeUndefined();
+    expect(fileFindByIdsMock).not.toHaveBeenCalled();
+  });
+
+  it('skips oversized file attachments and records file metadata in the prompt', async () => {
+    getBuiltinAgentMock.mockResolvedValue({ id: 'builtin-verify' });
+    fileFindByIdsMock.mockResolvedValue([
+      { fileType: 'image/png', id: 'file-shot-1', name: 'toolbar.png', size: 2 * 1024 * 1024 },
+      {
+        fileType: 'video/mp4',
+        id: 'file-vid-big',
+        name: 'recording.mp4',
+        size: MAX_VERIFIER_ATTACHMENT_BYTES + 5 * 1024 * 1024,
+      },
+    ]);
+
+    const runner = createVerifierAgentRunner({ ...baseParams })!;
+    await runner({
+      ...runnerArgs,
+      evidence: [
+        { description: 'toolbar', fileId: 'file-shot-1', type: 'screenshot' },
+        { description: 'full walkthrough video', fileId: 'file-vid-big', type: 'video' },
+      ],
+    });
+
+    expect(execParams().fileIds).toEqual(['file-shot-1']);
+    const prompt: string = execParams().prompt;
+    expect(prompt).toContain('direct attachment skipped');
+    expect(prompt).toContain('name="recording.mp4"');
+    expect(prompt).toContain('type="video/mp4"');
+    expect(prompt).toContain('fileId="file-vid-big"');
+  });
+
+  it('omits fileIds when every file-backed artifact exceeds the attachment limit', async () => {
+    getBuiltinAgentMock.mockResolvedValue({ id: 'builtin-verify' });
+    fileFindByIdsMock.mockResolvedValue([
+      {
+        fileType: 'video/mp4',
+        id: 'file-vid-big',
+        name: 'huge.mp4',
+        size: MAX_VERIFIER_ATTACHMENT_BYTES + 1,
+      },
+    ]);
+
+    const runner = createVerifierAgentRunner({ ...baseParams })!;
+    await runner({
+      ...runnerArgs,
+      evidence: [{ description: 'recording', fileId: 'file-vid-big', type: 'video' }],
+    });
+
+    expect(execParams().fileIds).toBeUndefined();
+    expect(execParams().prompt).toContain('direct attachment skipped');
+    expect(execParams().prompt).toContain('name="huge.mp4"');
+  });
+
+  it('skips subsequent files once the combined attachment budget is exceeded', async () => {
+    getBuiltinAgentMock.mockResolvedValue({ id: 'builtin-verify' });
+    const halfPlusOne = Math.floor(MAX_VERIFIER_TOTAL_ATTACHMENT_BYTES / 2) + 1024 * 1024;
+    fileFindByIdsMock.mockResolvedValue([
+      { fileType: 'video/mp4', id: 'file-vid-1', name: 'part1.mp4', size: halfPlusOne },
+      { fileType: 'video/mp4', id: 'file-vid-2', name: 'part2.mp4', size: halfPlusOne },
+    ]);
+
+    const runner = createVerifierAgentRunner({ ...baseParams })!;
+    await runner({
+      ...runnerArgs,
+      evidence: [
+        { description: 'part 1', fileId: 'file-vid-1', type: 'video' },
+        { description: 'part 2', fileId: 'file-vid-2', type: 'video' },
+      ],
+    });
+
+    expect(execParams().fileIds).toEqual(['file-vid-1']);
+    expect(execParams().prompt).toContain('combined model attachment budget');
+    expect(execParams().prompt).toContain('name="part2.mp4"');
+  });
+
+  it('counts each unique evidence file only once toward the combined byte budget', async () => {
+    getBuiltinAgentMock.mockResolvedValue({ id: 'builtin-verify' });
+    fileFindByIdsMock.mockResolvedValue([
+      { fileType: 'image/png', id: 'file-dup', name: 'shared.png', size: 6 * 1024 * 1024 },
+      { fileType: 'video/mp4', id: 'file-next', name: 'next.mp4', size: 10 * 1024 * 1024 },
+    ]);
+
+    const runner = createVerifierAgentRunner({ ...baseParams })!;
+    await runner({
+      ...runnerArgs,
+      evidence: [
+        { description: 'first ref', fileId: 'file-dup', type: 'screenshot' },
+        { description: 'second ref', fileId: 'file-dup', type: 'screenshot' },
+        { description: 'follow-up', fileId: 'file-next', type: 'video' },
+      ],
+    });
+
+    // 6 MiB + 10 MiB = 16 MiB <= 20 MiB budget; duplicate references must not double-count.
+    expect(execParams().fileIds).toEqual(['file-dup', 'file-next']);
+    expect(execParams().prompt).not.toContain('direct attachment skipped');
   });
 });

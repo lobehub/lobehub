@@ -161,12 +161,25 @@ app.post(
           schema: {
             properties: {
               description: { description: 'Optional description of the voice.', type: 'string' },
-              file: { description: 'Reference audio clip (mp3, wav, m4a, ogg).', format: 'binary', type: 'string' },
-              model: { description: 'Optional target TTS model, e.g. `speech-2.8-turbo`.', type: 'string' },
+              file: {
+                description: 'Reference audio clip (mp3, wav, m4a, ogg).',
+                format: 'binary',
+                type: 'string',
+              },
+              model: {
+                description: 'Optional target TTS model, e.g. `speech-2.8-turbo`.',
+                type: 'string',
+              },
               name: { description: 'Display name for the cloned voice.', type: 'string' },
-              provider: { description: 'TTS provider id, e.g. `minimax`, `fishaudio`, `elevenlabs`.', type: 'string' },
+              provider: {
+                description: 'TTS provider id, e.g. `minimax`, `fishaudio`, `elevenlabs`.',
+                type: 'string',
+              },
               text: { description: 'Optional transcript or preview text.', type: 'string' },
-              voice_id: { description: 'Optional custom voice id (for providers that accept one).', type: 'string' },
+              voice_id: {
+                description: 'Optional custom voice id (for providers that accept one).',
+                type: 'string',
+              },
             },
             required: ['file', 'name'],
             type: 'object',

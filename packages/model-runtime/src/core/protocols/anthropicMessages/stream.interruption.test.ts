@@ -126,7 +126,79 @@ describe('AnthropicStream interruptions', () => {
       ]);
 
       expect(chunks.some((c) => c.includes('event: error'))).toBe(true);
-      expect(completion.error).toMatchObject({ message: 'Overloaded' });
+      expect(completion.error).toMatchObject({ message: 'Overloaded', type: 'ProviderBizError' });
+    });
+
+    it('classifies inline mid-stream Upstream request failed as ProviderStreamInterrupted', async () => {
+      const { completion } = await collect([
+        {
+          message: { id: 'msg_1', usage: { input_tokens: 100, output_tokens: 1 } },
+          type: 'message_start',
+        },
+        {
+          delta: { text: 'partial', type: 'text_delta' },
+          index: 0,
+          type: 'content_block_delta',
+        },
+        { error: { message: 'Upstream request failed', type: 'api_error' }, type: 'error' },
+      ]);
+
+      expect(completion.error).toMatchObject({
+        message: 'Upstream request failed',
+        type: 'ProviderStreamInterrupted',
+      });
+    });
+
+    it('classifies SDK-thrown mid-stream Upstream request failed as ProviderStreamInterrupted', async () => {
+      // @ts-ignore
+      const mockAnthropicStream: Stream = {
+        [Symbol.asyncIterator]() {
+          let count = 0;
+          return {
+            next: async () => {
+              if (count === 0) {
+                count++;
+                return {
+                  done: false,
+                  value: { type: 'message_start', message: { id: 'msg_1', usage: {} } },
+                };
+              }
+              if (count === 1) {
+                count++;
+                return {
+                  done: false,
+                  value: {
+                    delta: { text: 'partial', type: 'text_delta' },
+                    index: 0,
+                    type: 'content_block_delta',
+                  },
+                };
+              }
+              throw new Error(
+                '{"type":"error","error":{"type":"api_error","message":"Upstream request failed"}}',
+              );
+            },
+          };
+        },
+      };
+
+      const onError = vi.fn();
+      const protocolStream = AnthropicStream(mockAnthropicStream, {
+        callbacks: { onError },
+        payload: { apiMode: 'messages', model: 'claude-sonnet-4-6', provider: 'anthropic' },
+      });
+
+      const reader = protocolStream.getReader();
+      for (;;) {
+        const { done } = await reader.read();
+        if (done) break;
+      }
+
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'ProviderStreamInterrupted',
+        }),
+      );
     });
 
     it('names an OpenAI-format answer on an Anthropic endpoint as a malformed response', async () => {

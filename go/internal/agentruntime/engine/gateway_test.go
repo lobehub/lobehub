@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
+	"github.com/lobehub/lobehub/go/pkg/agentruntime"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -142,17 +145,77 @@ func TestAGatewayThatComesAndGoes(t *testing.T) {
 }
 
 func TestTheGatewaysOwnWordIsFinal(t *testing.T) {
-	for _, kind := range []string{"ProviderNetworkError", "InsufficientBudgetForModel"} {
-		t.Run(kind, func(t *testing.T) {
+	cases := []struct {
+		name       string
+		kind       string
+		completion *completion
+		wantCalls  int
+	}{
+		// An interrupted stream runs again once, whatever it gave or cost before.
+		{name: "ProviderStreamInterrupted/no_output", kind: "ProviderStreamInterrupted", wantCalls: 2},
+		{name: "ProviderStreamInterrupted/partial_output", kind: "ProviderStreamInterrupted", completion: &completion{Content: "half"}, wantCalls: 2},
+		{name: "ProviderStreamInterrupted/provider_reported_cost", kind: "ProviderStreamInterrupted", completion: &completion{ReportedCost: 0.0012}, wantCalls: 2},
+		{name: "ProviderNetworkError", kind: "ProviderNetworkError", wantCalls: 1},
+		{name: "InsufficientBudgetForModel", kind: "InsufficientBudgetForModel", wantCalls: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
 			w.quick = true
 			w.replies = []reply{func(context.Context, *Request) (*completion, error) {
-				return nil, &modelruntime.Failure{Type: kind, Message: "no", Detail: js.Obj("errorType", kind, "provider", "lobehub")}
+				return tc.completion, &modelruntime.Failure{Type: tc.kind, Message: "no", Detail: js.Obj("errorType", tc.kind, "provider", "lobehub")}
 			}}
 			w.start(w.billed())
 			w.engine()
 			w.finished("error", "error")
-			w.equal(len(w.requests), 1)
+			w.equal(len(w.requests), tc.wantCalls)
+		})
+	}
+}
+
+func TestAnthropicMidStreamUpstreamFailureRunsAgainOnce(t *testing.T) {
+	req, err := modelruntime.Convert(&modelruntime.Call{
+		Version: "1",
+		Env:     func(string) (*string, bool) { return nil, true },
+		Route:   modelruntime.Route{Provider: "anthropic", APIType: "anthropic", APIKey: "k"},
+		Payload: js.Obj(
+			"messages", []any{js.Obj("content", "hi", "role", "user")},
+			"model", "claude-sonnet-4-6",
+			"stream", true,
+		),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	start := `data: {"type":"message_start","message":{"id":"msg_1","model":"claude-sonnet-4-6","usage":{"input_tokens":10,"output_tokens":0}}}`
+	billed := `data: {"type":"message_start","message":{"id":"msg_1","model":"claude-sonnet-4-6","usage":{"input_tokens":10,"output_tokens":0,"cost":0.0012}}}`
+	text := `data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}`
+	broken := `data: {"type":"error","error":{"type":"api_error","message":"Upstream request failed"}}`
+	for name, frames := range map[string][]string{
+		"before any output":  {start, broken},
+		"after partial text": {start, text, broken},
+		"after billing":      {billed, broken},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp := &http.Response{
+				StatusCode: 200,
+				Status:     "200 OK",
+				Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+				Body:       io.NopCloser(strings.NewReader(strings.Join(frames, "\n\n") + "\n\n")),
+			}
+			_, readErr := req.Read(t.Context(), resp, modelruntime.ReadOptions{}, func(modelruntime.Event) error { return nil })
+			var failed *modelruntime.Failure
+			if !errors.As(readErr, &failed) || failed.Type != "ProviderStreamInterrupted" {
+				t.Fatalf("expected ProviderStreamInterrupted, got %v", readErr)
+			}
+			value := agentruntime.FailureValue(failed, true)
+			if _, ok := agentruntime.ModelRetryDelay("anthropic", value, 1); !ok {
+				t.Fatal("expected a retry")
+			}
+			if _, ok := agentruntime.ModelRetryDelay("anthropic", value, 2); ok {
+				t.Fatal("expected one retry only")
+			}
 		})
 	}
 }

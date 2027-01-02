@@ -3,6 +3,7 @@ import OpenAI from 'openai';
 import type { ILobeAgentRuntimeErrorType } from '../types/error';
 import { AgentRuntimeErrorType } from '../types/error';
 import { isErrorCausedByContentFilter } from './isErrorCausedByContentFilter';
+import { unwrapOpenRouterRawError } from './openrouterError';
 
 export const handleOpenAIError = (
   error: any,
@@ -25,10 +26,12 @@ export const handleOpenAIError = (
       errorResult = { headers: error.headers, status: error.status };
     }
 
+    const unwrapped = unwrapOpenRouterRawError(errorResult, error.message);
+
     return {
-      errorResult,
-      message: error.message,
-      RuntimeError: isErrorCausedByContentFilter(errorResult)
+      errorResult: unwrapped.errorResult,
+      message: unwrapped.message,
+      RuntimeError: isErrorCausedByContentFilter(unwrapped.errorResult)
         ? AgentRuntimeErrorType.ProviderContentPolicyViolation
         : undefined,
     };

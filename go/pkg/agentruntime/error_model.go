@@ -227,8 +227,10 @@ func ModelRetryDelay(provider string, err any, attempt int) (delay int, ok bool)
 		budget = 1
 	case kind == "ClientLlmTimeout", kind == "ClientLlmExecutorUnavailable":
 		budget = 0
-	case provider == ownProvider && or(kind, get(f, "type")) == "ProviderStreamInterrupted":
-		budget = 2
+	case or(kind, get(f, "type")) == "ProviderStreamInterrupted":
+		// On every provider, even after output or billing: finishing the turn is
+		// worth a second request.
+		budget = 1
 	case provider == ownProvider:
 		budget = 0
 	}

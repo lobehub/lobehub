@@ -2,11 +2,7 @@ import { AgentRuntimeErrorType } from '@lobechat/types';
 import createDebug from 'debug';
 
 import type { ILobeAgentRuntimeErrorType } from '../../types/error';
-import type {
-  CloneVoiceOptions,
-  CloneVoicePayload,
-  CloneVoiceResponse,
-} from '../../types/tts';
+import type { CloneVoiceOptions, CloneVoicePayload, CloneVoiceResponse } from '../../types/tts';
 import { toCloneVoiceAudioBlob } from '../../types/tts';
 import type { ChatCompletionErrorPayload } from '../../types/type';
 import { AgentRuntimeError } from '../../utils/createError';
@@ -111,7 +107,12 @@ export async function cloneFishAudioVoice(
     const description = payload.description?.trim();
     if (description) form.append('description', description);
 
-    log('creating Fish Audio voice model: title=%s fileName=%s bytes=%d', title, fileName, blob.size);
+    log(
+      'creating Fish Audio voice model: title=%s fileName=%s bytes=%d',
+      title,
+      fileName,
+      blob.size,
+    );
 
     const response = await fetch(`${baseURL}/model`, {
       body: form,

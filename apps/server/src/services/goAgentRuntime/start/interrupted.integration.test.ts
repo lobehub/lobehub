@@ -108,13 +108,12 @@ describe.skipIf(!redisUrl)('answers of Gemini that break off', { timeout: 180_00
           userInterventionConfig: { approvalMode: 'headless' },
         });
       },
-      replies: [broken, broken, { text: 'I can write.' }, { text: 'Nothing.' }],
+      replies: [broken, { text: 'I can write.' }, { text: 'Nothing.' }],
     });
 
-    expect(bodies).toHaveLength(4);
+    expect(bodies).toHaveLength(3);
     expect(bodies[1]).toBe(bodies[0]);
-    expect(bodies[2]).toBe(bodies[0]);
-    expect(bodies[3]).toContain('I can write.');
+    expect(bodies[2]).toContain('I can write.');
     expect(JSON.stringify([bodies, stored])).not.toMatch(/Broken-off|c2lnbmVk/);
     expect(stored.messages.map(({ content }) => content)).toEqual([
       'What can you do?',
@@ -124,13 +123,13 @@ describe.skipIf(!redisUrl)('answers of Gemini that break off', { timeout: 180_00
     ]);
   });
 
-  it('ends with the interruption once it was asked three times', async () => {
+  it('ends with the interruption once it was asked twice', async () => {
     const { bodies, stored } = await play({
       end: 'error',
-      replies: [broken, broken, broken, { text: 'Nobody asks for this.' }],
+      replies: [broken, broken, { text: 'Nobody asks for this.' }],
     });
 
-    expect(bodies).toEqual([bodies[0], bodies[0], bodies[0]]);
+    expect(bodies).toEqual([bodies[0], bodies[0]]);
     expect(stored.runs).toEqual([
       expect.objectContaining({
         error: expect.objectContaining({

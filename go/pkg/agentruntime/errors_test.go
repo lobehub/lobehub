@@ -67,3 +67,36 @@ func TestErrors(t *testing.T) {
 		},
 	})
 }
+
+func TestAnInterruptedStreamRunsAgainOnce(t *testing.T) {
+	err := js.Obj("errorType", "ProviderStreamInterrupted", "message", "terminated")
+	for _, provider := range []string{"lobehub", "google", "openai"} {
+		if _, ok := ModelRetryDelay(provider, err, 1); !ok {
+			t.Fatalf("expected a retry for provider=%s", provider)
+		}
+		if _, ok := ModelRetryDelay(provider, err, 2); ok {
+			t.Fatalf("expected one retry only for provider=%s", provider)
+		}
+	}
+}
+
+func TestStoredErrorUnwrapsOpenRouterRawMetadata(t *testing.T) {
+	stored := StoredError(js.Obj(
+		"errorType", "ProviderBizError",
+		"message", "[400 ]Provider returned error",
+		"error", js.Obj(
+			"code", float64(400),
+			"message", "Provider returned error",
+			"metadata", js.Obj(
+				"raw", `{"error":{"message":"The provided file exceeds the maximum supported size limit."}}`,
+			),
+		),
+	), "lobehub")
+
+	if got := js.AsString(stored.Get("type")); got != "RequestBodyTooLarge" {
+		t.Fatalf("expected RequestBodyTooLarge, got %q", got)
+	}
+	if got := js.AsString(stored.Get("message")); got != "The provided file exceeds the maximum supported size limit." {
+		t.Fatalf("expected unwrapped message, got %q", got)
+	}
+}

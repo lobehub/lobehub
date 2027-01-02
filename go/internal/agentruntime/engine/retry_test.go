@@ -8,7 +8,7 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
 
-func TestOwnProviderRetriesStreamInterrupted(t *testing.T) {
+func TestOwnProviderRetriesStreamInterruptedOnce(t *testing.T) {
 	interrupted := func(context.Context, *Request) (*modelruntime.Completion, error) {
 		return &modelruntime.Completion{Thinking: "half thought"}, &modelruntime.Failure{
 			Type:    "ProviderStreamInterrupted",
@@ -32,15 +32,15 @@ func TestOwnProviderRetriesStreamInterrupted(t *testing.T) {
 		w.is(`2`, `SELECT to_jsonb(llm_calls) FROM agent_operations WHERE id = 'op'`)
 	})
 
-	t.Run("stops after two retries when every attempt disconnects", func(t *testing.T) {
+	t.Run("stops after one retry when every attempt disconnects", func(t *testing.T) {
 		w := newWorld(t)
 		w.quick = true
 		r := w.request()
 		r.Route.Provider = "lobehub"
-		w.replies = []reply{interrupted, interrupted, interrupted, says("unreachable")}
+		w.replies = []reply{interrupted, interrupted, says("unreachable")}
 		w.start(r)
 		w.engine()
 		w.finished("error", "error")
-		w.equal(len(w.requests), 3)
+		w.equal(len(w.requests), 2)
 	})
 }

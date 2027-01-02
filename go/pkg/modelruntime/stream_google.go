@@ -238,10 +238,6 @@ func (s *modelStream) googleStreamError(e *ModelError, seen bool) *js.Object {
 			"message", e.Message, "name", "AbortError", "type", "StreamChunkError")
 	}
 	parsed, kind := parseGoogleError(e.Message)
-	// An ApiError is what the vendor reported, whatever its text says of a connection.
-	if kind == "ProviderBizError" && e.Name != "ApiError" && e.upstreamDisconnect() {
-		kind = "ProviderStreamInterrupted"
-	}
 	body := js.Obj()
 	if list, ok := js.AsArray(parsed); ok {
 		for i, item := range list {
@@ -251,6 +247,10 @@ func (s *modelStream) googleStreamError(e *ModelError, seen bool) *js.Object {
 		body = js.AsObject(parsed).Clone()
 	}
 	message := js.Or(js.Or(maybe(parsed, "message"), e.Message), "Stream parsing error")
+	// An ApiError is what the vendor reported, whatever its text says of a connection.
+	if kind == "ProviderBizError" && e.Name != "ApiError" {
+		kind = midStreamErrorType(e, js.AsString(message), s.provider)
+	}
 	return js.Obj("body", body.Set("provider", s.provider), "message", message, "name", "Stream parsing error", "type", kind)
 }
 

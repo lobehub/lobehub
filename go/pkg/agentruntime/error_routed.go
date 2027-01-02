@@ -46,7 +46,7 @@ func RoutedFailure(f *modelruntime.Failure, seen bool) *modelruntime.Failure {
 		}
 		return &modelruntime.Failure{Type: f.Type, Name: f.Name, Message: message, Detail: detail, Thrown: true}
 	}
-	kind := specificType(raw)
+	kind := specificType(raw, message)
 	return &modelruntime.Failure{Type: kind, Name: streamChunkError, Message: message, Thrown: true, Detail: js.Obj(
 		"message", message, "name", streamChunkError,
 		"error", js.Obj("cause", raw, "message", message, "name", streamChunkError),
@@ -54,14 +54,22 @@ func RoutedFailure(f *modelruntime.Failure, seen bool) *modelruntime.Failure {
 	)}
 }
 
-// specificType is the type an error has, if that says what went wrong.
-func specificType(raw any) string {
+// specificType mirrors classifiedStreamErrorType in RouterRuntime/chatAttempt.ts:
+// the type an error has, if that says what went wrong.
+func specificType(raw any, message string) string {
 	kind, ok := get(raw, "errorType").(string)
 	if !ok {
 		kind = js.AsString(get(raw, "type"))
 	}
-	if name, spec := loadErrorCodes().spec(kind); spec != nil && spec.Get("isFallback") != true {
-		return name
+	if kind != "" && kind != streamChunkError {
+		if name, spec := loadErrorCodes().spec(kind); spec != nil && spec.Get("isFallback") != true {
+			return name
+		}
+	}
+	if matched := modelruntime.ClassifyMidStreamError(raw, message, ownProvider); matched != "" {
+		if name, spec := loadErrorCodes().spec(matched); spec != nil && spec.Get("isFallback") != true {
+			return name
+		}
 	}
 	return streamChunkError
 }

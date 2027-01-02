@@ -424,6 +424,26 @@ describe('observeChatAttempt', () => {
       },
       errorType: 'ProviderStreamInterrupted',
     },
+    // LobeBase sanitized mid-stream failure and Anthropic mid-stream upstream failure
+    // stay ProviderStreamInterrupted rather than harness-attributed StreamChunkError.
+    {
+      error: {
+        message: 'The request failed before the response finished',
+        type: 'ProviderBizError',
+      },
+      errorType: 'ProviderStreamInterrupted',
+    },
+    {
+      error: {
+        message: 'Upstream request failed',
+        type: 'api_error',
+      },
+      errorType: 'ProviderStreamInterrupted',
+    },
+    {
+      error: new TypeError('terminated'),
+      errorType: 'ProviderStreamInterrupted',
+    },
     // Fallback buckets carry no classification of their own, so they stay StreamChunkError.
     { error: { message: 'boom', type: 'ProviderBizError' }, errorType: 'StreamChunkError' },
     { error: { message: 'Internal error encountered.' }, errorType: 'StreamChunkError' },

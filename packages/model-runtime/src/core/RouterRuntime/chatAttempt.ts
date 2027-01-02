@@ -7,6 +7,7 @@ import {
   isEmptyModelCompletion,
   isModelRefusalFinishReason,
   isOutputLimitReachedWithoutAnswer,
+  matchErrorPattern,
   ModelEmptyError,
   ModelOutputLimitError,
   ModelRefusalError,
@@ -14,6 +15,10 @@ import {
 import type { ChatMethodOptions, ChatStreamCallbacks, OnFinishData } from '../../types';
 import type { ModelRuntimeDiagnostics } from '../../types/providerDiagnostics';
 import { AgentRuntimeError } from '../../utils/createError';
+import {
+  isMidStreamUpstreamInterruptionMessage,
+  isUpstreamStreamDisconnect,
+} from '../streams/protocol';
 import { classifyAttemptError } from './attemptErrors';
 import type { RouteAttemptFinished, RouteAttemptOutcome, RouteAttemptStart } from './routeAttempt';
 
@@ -46,21 +51,41 @@ const streamErrorMessage = (error: unknown): string =>
  * The code a stream error payload already carries, when it is a specific one. Provider stream
  * adapters emit typed errors such as `ProviderContentPolicyViolation` for a Gemini `SAFETY`
  * finish; wrapping them as `StreamChunkError` recorded content-policy blocks as harness stream
- * failures. Fallback buckets carry no classification of their own, so they keep the wrapper.
+ * failures. Fallback buckets carry no classification of their own, so they keep the wrapper
+ * unless the error itself matches an upstream disconnect or a specific error pattern.
  */
-const classifiedStreamErrorType = (error: unknown) => {
-  if (!error || typeof error !== 'object') return;
-  const { errorType, type } = error as { errorType?: unknown; type?: unknown };
-  const code =
-    typeof errorType === 'string' ? errorType : typeof type === 'string' ? type : undefined;
-  if (!code || code === AgentRuntimeErrorType.StreamChunkError) return;
-  const spec = getErrorCodeSpec(code);
-  return spec && !spec.isFallback ? spec.code : undefined;
+const classifiedStreamErrorType = (error: unknown, message: string, provider: string) => {
+  if (error && typeof error === 'object') {
+    const { errorType, type } = error as { errorType?: unknown; type?: unknown };
+    const code =
+      typeof errorType === 'string' ? errorType : typeof type === 'string' ? type : undefined;
+    if (code && code !== AgentRuntimeErrorType.StreamChunkError) {
+      const spec = getErrorCodeSpec(code);
+      if (spec && !spec.isFallback) return spec.code;
+    }
+  }
+
+  if (isUpstreamStreamDisconnect(error)) {
+    return AgentRuntimeErrorType.ProviderStreamInterrupted;
+  }
+
+  const matched = matchErrorPattern({ message, provider });
+  if (matched) {
+    const spec = getErrorCodeSpec(matched.code);
+    if (spec && !spec.isFallback) return spec.code;
+  }
+
+  if (isMidStreamUpstreamInterruptionMessage(message)) {
+    return AgentRuntimeErrorType.ProviderStreamInterrupted;
+  }
+
+  return undefined;
 };
 
 const createStreamChunkError = (error: unknown, provider: string) => {
   const message = streamErrorMessage(error);
-  const errorType = classifiedStreamErrorType(error) ?? AgentRuntimeErrorType.StreamChunkError;
+  const errorType =
+    classifiedStreamErrorType(error, message, provider) ?? AgentRuntimeErrorType.StreamChunkError;
 
   return Object.assign(
     new Error(message, { cause: error }),

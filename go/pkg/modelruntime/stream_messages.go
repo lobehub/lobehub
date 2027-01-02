@@ -108,7 +108,7 @@ func (s *modelStream) messagesEvents(chunk any) []Event {
 	if kind == "error" {
 		reported := js.Coalesce(field("error"), js.Obj())
 		message := js.Or(js.Or(get(reported, "message"), get(reported, "type")), "The provider reported an error mid-stream.")
-		return []Event{event("error", js.Obj("body", chunk, "message", message, "type", "ProviderBizError"))}
+		return []Event{event("error", js.Obj("body", chunk, "message", message, "type", midStreamErrorType(nil, js.AsString(message), s.provider)))}
 	}
 	if _, choices := js.AsArray(field("choices")); choices || field("object") == "chat.completion.chunk" {
 		return []Event{event("error", js.Obj("body", chunk, "message",

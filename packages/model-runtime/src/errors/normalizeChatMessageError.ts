@@ -2,6 +2,10 @@ import { AgentRuntimeErrorType, ChatErrorType, type ChatMessageError } from '@lo
 import { ModelProvider } from 'model-bank';
 
 import { isRecord } from '../utils/object';
+import {
+  extractOpenRouterRawErrorMessage,
+  isGenericOpenRouterErrorMessage,
+} from '../utils/openrouterError';
 import { refineErrorCode } from './refine';
 import { formatErrorRef, getErrorCodeSpec } from './specs';
 import { hasExplicitUpstreamQuota } from './upstreamQuota';
@@ -32,8 +36,14 @@ export const extractErrorMessage = (value: unknown, depth = 0): string | undefin
   if (typeof value === 'string') return value.trim() ? value : undefined;
   if (!isRecord(value) || depth > 5) return undefined;
   if (typeof value.message === 'string' && value.message.trim() && value.message !== 'error') {
+    if (isGenericOpenRouterErrorMessage(value.message)) {
+      const rawMessage = extractOpenRouterRawErrorMessage(value);
+      if (rawMessage) return rawMessage;
+    }
     return value.message;
   }
+  const rawMessage = extractOpenRouterRawErrorMessage(value);
+  if (rawMessage) return rawMessage;
   for (const nested of [value.error, value._responseBody, value.body]) {
     const message = extractErrorMessage(nested, depth + 1);
     if (message) return message;
@@ -332,11 +342,16 @@ export const normalizeChatMessageError = (
       errorType: error.errorType as ChatMessageError['type'],
       message: typeof error.message === 'string' ? error.message : undefined,
     };
+    const payloadMessage =
+      payload.message && payload.message !== 'error' ? payload.message : undefined;
     const message =
-      (payload.message && payload.message !== 'error' ? payload.message : undefined) ??
+      (payloadMessage && !isGenericOpenRouterErrorMessage(payloadMessage)
+        ? payloadMessage
+        : undefined) ??
       extractErrorMessage(payload.body) ??
       extractErrorMessage(payload._responseBody) ??
       extractErrorMessage(payload.error) ??
+      payloadMessage ??
       String(payload.errorType);
 
     return enrichWithSpec(

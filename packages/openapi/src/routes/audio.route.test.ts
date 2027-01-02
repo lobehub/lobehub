@@ -18,7 +18,11 @@ vi.mock('../controllers/audio.controller', () => ({
       return new Response(new Uint8Array([1]), { headers: { 'Content-Type': 'audio/mpeg' } });
     }
     handleVoiceClone() {
-      return Response.json({ name: 'Test', provider: 'minimax', voiceId: 'lobe0_1234567890abcdef' });
+      return Response.json({
+        name: 'Test',
+        provider: 'minimax',
+        voiceId: 'lobe0_1234567890abcdef',
+      });
     }
   },
 }));
