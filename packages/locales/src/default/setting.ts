@@ -1861,19 +1861,14 @@ export default {
   'settingAgent.slug.placeholder': 'url-identifier',
   'settingAgent.slug.openWith': 'Open it directly with /agent/{{slug}}',
   'settingAgent.slug.tooltip': 'The agent’s url identifier — open it with /agent/<slug>',
-  'settingAgent.lobePet.agentId': 'Agent ID',
-  'settingAgent.lobePet.agentIdDesc':
-    'Use this ID to match the right agent when binding inside LobePet.',
+  'settingAgent.lobePet.agentId': 'ID',
+  'settingAgent.lobePet.badge': 'LobePet',
+  'settingAgent.lobePet.bubble': 'Ready on your desktop~',
   'settingAgent.lobePet.download.action': 'Download LobePet',
   'settingAgent.lobePet.download.desc':
-    'Install the desktop companion app to bring this agent onto your screen with Live2D, Studio, or VRM avatars.',
+    'Sign in to LobePet with the same account to bind — supports Live2D, Studio, and VRM.',
   'settingAgent.lobePet.download.platforms': 'macOS · Windows',
-  'settingAgent.lobePet.download.step1': 'Sign in to LobePet with this same LobeHub account',
-  'settingAgent.lobePet.download.step2':
-    'Import a Studio pack or download a look, then choose "Bind LobeHub Agent"',
-  'settingAgent.lobePet.download.step3':
-    'Pick this agent to chat on your desktop without altering its persona or history',
-  'settingAgent.lobePet.download.title': 'Use this agent in LobePet',
+  'settingAgent.lobePet.download.title': 'Bring this agent to your desktop',
   'settingAgent.profile.activity.title': 'Token activity',
   'settingAgent.profile.activity.tooltip': '{{count}} tokens on {{date}}',
   'settingAgent.profile.activity.total': '{{count}} tokens in the past year',
