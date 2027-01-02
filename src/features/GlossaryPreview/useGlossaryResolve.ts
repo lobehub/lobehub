@@ -8,6 +8,7 @@ import { memoryEntityService } from '@/services/userMemory/entity';
 import {
   fromMessageGlossaryRef,
   isGlossaryRefStale,
+  isSameGlossaryRefSnapshot,
   toMessageGlossaryRef,
 } from './metadataSnapshot';
 
@@ -212,13 +213,7 @@ export const useGlossaryResolve = (
   // Persist freshly resolved results into `message.metadata.glossaryRefs` so future loads skip parsing.
   useEffect(() => {
     if (!messageId || !cachedMatch) return;
-    const sameAsInitial =
-      initialRef &&
-      initialRef.status === cachedMatch.status &&
-      initialRef.entities.length === cachedMatch.entities.length &&
-      initialRef.entities.every((e, i) => e.id === cachedMatch.entities[i]?.id);
-
-    if (!sameAsInitial) {
+    if (!isSameGlossaryRefSnapshot(initialRef, cachedMatch)) {
       schedulePersistMessageGlossaryRef(messageId, cachedMatch);
     }
   }, [cachedMatch, initialRef, messageId]);

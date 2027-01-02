@@ -5,6 +5,7 @@ import {
   fromMessageGlossaryRef,
   GLOSSARY_REF_STALE_MS,
   isGlossaryRefStale,
+  isSameGlossaryRefSnapshot,
   toMessageGlossaryRef,
 } from './metadataSnapshot';
 import {
@@ -112,6 +113,30 @@ describe('metadataSnapshot & message persistence', () => {
     expect(restored.entities[0].glossary?.shortDefinition).toBe(
       'Cloud sandbox runtime compatible with E2B.',
     );
+  });
+
+  it('detects meaningful snapshot changes including aiGenerated verification flips', () => {
+    const ref = toMessageGlossaryRef(sampleMatch, new Date('2027-01-02T10:00:00Z'));
+
+    expect(isSameGlossaryRefSnapshot(ref, sampleMatch)).toBe(true);
+    expect(isSameGlossaryRefSnapshot(undefined, sampleMatch)).toBe(false);
+
+    const unverifiedMatch: ResolvedUserMemoryEntityMatch = {
+      ...sampleMatch,
+      entities: [{ ...sampleMatch.entities[0], aiGenerated: true, userLocked: false }],
+    };
+    expect(isSameGlossaryRefSnapshot(ref, unverifiedMatch)).toBe(false);
+
+    const editedDefMatch: ResolvedUserMemoryEntityMatch = {
+      ...sampleMatch,
+      entities: [
+        {
+          ...sampleMatch.entities[0],
+          glossary: { ...sampleMatch.entities[0].glossary!, shortDefinition: 'Updated summary' },
+        },
+      ],
+    };
+    expect(isSameGlossaryRefSnapshot(ref, editedDefMatch)).toBe(false);
   });
 
   it('batches glossaryRefs metadata writes per message and deduplicates identical snapshots', async () => {

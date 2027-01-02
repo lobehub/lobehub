@@ -511,7 +511,7 @@ export class UserMemoryEntityModel {
     return this.update(id, {
       actor: 'user',
       ...(nextGlossary ? { glossary: nextGlossary } : {}),
-      reason: options?.reason ?? 'Verified by user',
+      reason: options?.reason ?? 'verified_by_user',
       state: 'active',
       userLocked: true,
     });

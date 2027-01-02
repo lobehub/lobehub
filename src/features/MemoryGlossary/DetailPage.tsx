@@ -282,7 +282,7 @@ const DetailPage = ({
   onBack,
   onSelectEntity,
 }: DetailPageProps) => {
-  const { t } = useTranslation('memory');
+  const { i18n, t } = useTranslation('memory');
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(detail.name);
   const [type, setType] = useState<UserMemoryEntityType>(detail.type);
@@ -734,17 +734,24 @@ const DetailPage = ({
               <h2 {...stylex.props(styles.sectionTitle)}>{t('glossary.section.history')}</h2>
             </div>
             <div {...stylex.props(styles.auditList)}>
-              {detail.operations.slice(0, 10).map((op) => (
-                <div key={op.id} {...stylex.props(styles.auditRow)}>
-                  <span>
-                    {t(OPERATION_LABEL_KEYS[op.op] as any)}
-                    {op.reason ? ` · ${op.reason}` : ''}
-                  </span>
-                  <span {...stylex.props(styles.auditTime)}>
-                    {new Date(op.createdAt).toLocaleString()}
-                  </span>
-                </div>
-              ))}
+              {detail.operations.slice(0, 10).map((op) => {
+                const localizedReason =
+                  op.reason === 'verified_by_user' || op.reason === 'Verified by user'
+                    ? t('glossary.opReason.verified')
+                    : op.reason;
+
+                return (
+                  <div key={op.id} {...stylex.props(styles.auditRow)}>
+                    <span>
+                      {t(OPERATION_LABEL_KEYS[op.op] as any)}
+                      {localizedReason ? ` · ${localizedReason}` : ''}
+                    </span>
+                    <span {...stylex.props(styles.auditTime)}>
+                      {new Date(op.createdAt).toLocaleString(i18n.language)}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </section>
         )}

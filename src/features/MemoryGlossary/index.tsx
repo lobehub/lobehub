@@ -3,12 +3,14 @@
 import { Button, Center, Empty } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { BookTextIcon, WifiOffIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import MemoryContextsSkeleton from '@/components/Skeleton/MemoryContexts';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { useGlobalStore } from '@/store/global';
 
 import DetailPage from './DetailPage';
 import ListPanel from './ListPanel';
@@ -24,6 +26,7 @@ const styles = stylex.create({
   root: {
     display: 'flex',
     height: '100%',
+    minWidth: 0,
     width: '100%',
   },
 });
@@ -33,6 +36,21 @@ const MemoryGlossary = () => {
   const isMobile = useIsMobile();
   const workspaceId = useActiveWorkspaceId();
   const hasWorkspace = Boolean(workspaceId);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedId = searchParams.get('id');
+
+  const setNavPanelFolded = useGlobalStore((s) => s.setNavPanelFolded);
+  const mobileFoldOwnerRef = useRef<symbol | null>(null);
+
+  useLayoutEffect(() => {
+    if (!isMobile) return;
+    mobileFoldOwnerRef.current ??= Symbol('glossaryMobileFold');
+    const owner = mobileFoldOwnerRef.current;
+    setNavPanelFolded(true, owner);
+    return () => {
+      setNavPanelFolded(false, owner);
+    };
+  }, [isMobile, setNavPanelFolded]);
 
   const [filters, setFilters] = useState<GlossaryFilterState>({
     aiGeneratedOnly: false,
@@ -40,7 +58,17 @@ const MemoryGlossary = () => {
     publicOnly: false,
     query: '',
   });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const handleSelectEntity = (id: string | null) => {
+    if (selectedId === id) return;
+    const next = new URLSearchParams(searchParams);
+    if (id) {
+      next.set('id', id);
+    } else {
+      next.delete('id');
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const { error, isLoading, items, mutate, total } = useGlossaryList(filters);
   const effectiveId =
@@ -57,7 +85,7 @@ const MemoryGlossary = () => {
     openCreateGlossaryModal({
       hasWorkspace,
       onCreate: actions.create,
-      onCreated: (created) => setSelectedId(created.id),
+      onCreated: (created) => handleSelectEntity(created.id),
       title: t('glossary.create.title'),
     });
   };
@@ -94,7 +122,7 @@ const MemoryGlossary = () => {
           total={total}
           onChangeFilters={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
           onCreateClick={handleCreateClick}
-          onSelect={setSelectedId}
+          onSelect={handleSelectEntity}
         />
       )}
       {showDetail &&
@@ -105,8 +133,8 @@ const MemoryGlossary = () => {
             detail={detail}
             hasWorkspace={hasWorkspace}
             isMobile={isMobile}
-            onBack={() => setSelectedId(null)}
-            onSelectEntity={setSelectedId}
+            onBack={() => handleSelectEntity(null)}
+            onSelectEntity={handleSelectEntity}
           />
         ) : (
           <Center flex={1}>

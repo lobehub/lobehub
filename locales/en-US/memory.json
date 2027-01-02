@@ -173,6 +173,7 @@
   "glossary.op.drop": "Deleted term",
   "glossary.op.merge": "Merged duplicate",
   "glossary.op.status": "Updated status",
+  "glossary.opReason.verified": "Verified",
   "glossary.preview.addTerm": "Add to Glossary",
   "glossary.preview.aliases": "Also known as {{names}}",
   "glossary.preview.ambiguous": "Matches {{count}} terms",

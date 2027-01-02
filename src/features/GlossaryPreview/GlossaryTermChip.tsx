@@ -1,11 +1,11 @@
 'use client';
 
 import type { MessageGlossaryRef, UserMemoryEntitySummary } from '@lobechat/types';
-import { ActionIcon, Button, Freeze, Icon, Popover, toast } from '@lobehub/ui';
+import { ActionIcon, Button, Icon, Popover, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { BookTextIcon, CheckIcon, ExternalLinkIcon, PlusIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -24,12 +24,17 @@ import {
   useGlossaryResolve,
 } from './useGlossaryResolve';
 
+/** Ensure only one glossary preview card stays open at a time to prevent stacked overlays. */
+let closeActiveGlossaryPopover: (() => void) | null = null;
+
+const POPOVER_COLLISION_PADDING = { bottom: 16, left: 16, right: 16, top: 64 };
+
 const styles = stylex.create({
   chip: {
     appearance: 'none',
     backgroundColor: 'transparent',
-    borderStyle: 'none',
     borderRadius: { 'default': null, ':focus-visible': '2px' },
+    borderStyle: 'none',
     color: 'inherit',
     cursor: 'pointer',
     display: 'inline',
@@ -52,22 +57,42 @@ const styles = stylex.create({
       'default': cssVar.colorWarning,
       ':hover': cssVar.colorWarning,
     },
+    textDecorationStyle: 'wavy',
+  },
+  chipAmbiguous: {
+    textDecorationColor: {
+      'default': cssVar.colorInfo,
+      ':hover': cssVar.colorInfo,
+    },
   },
   chipMissing: {
     textDecorationColor: {
       'default': cssVar.colorTextQuaternary,
       ':hover': cssVar.colorTextTertiary,
     },
+    textDecorationStyle: 'dotted',
   },
   icon: {
     color: cssVar.colorTextTertiary,
     marginInlineEnd: '4px',
     verticalAlign: '-0.15em',
   },
+  iconWrong: {
+    color: cssVar.colorWarning,
+  },
+  iconAmbiguous: {
+    color: cssVar.colorInfo,
+  },
+  iconMissing: {
+    color: cssVar.colorTextQuaternary,
+  },
   card: {
+    backgroundColor: cssVar.colorBgElevated,
     display: 'flex',
     flexDirection: 'column',
     gap: '12px',
+    maxHeight: 'min(360px, var(--available-height, 360px))',
+    overflowY: 'auto',
     paddingBlock: '16px',
     paddingInline: '16px',
     width: '320px',
@@ -124,13 +149,24 @@ const styles = stylex.create({
     lineHeight: '18px',
   },
   candidate: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '4px',
-    paddingBlockStart: '8px',
+    backgroundColor: {
+      'default': 'transparent',
+      ':hover': cssVar.colorFillTertiary,
+    },
     borderBlockStartColor: cssVar.colorBorderSecondary,
     borderBlockStartStyle: 'solid',
     borderBlockStartWidth: '1px',
+    borderInlineStyle: 'none',
+    borderBlockEndStyle: 'none',
+    borderRadius: cssVar.borderRadiusSM,
+    cursor: 'pointer',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '4px',
+    paddingBlock: '8px',
+    paddingInline: '8px',
+    textAlign: 'start',
+    width: '100%',
   },
   footer: {
     alignItems: 'center',
@@ -170,7 +206,7 @@ const EntityCardBody = ({
 }: {
   entity: UserMemoryEntitySummary;
   onClose: () => void;
-  onNavigateGlossary: () => void;
+  onNavigateGlossary: (entityId?: string) => void;
   wrongInput?: string;
 }) => {
   const { t } = useTranslation('memory');
@@ -253,7 +289,7 @@ const EntityCardBody = ({
           type={'text'}
           onClick={() => {
             onClose();
-            onNavigateGlossary();
+            onNavigateGlossary(entity.id);
           }}
         >
           {t('glossary.preview.openInLibrary')}
@@ -278,7 +314,35 @@ const GlossaryTermChip = ({
   const workspaceId = useActiveWorkspaceId();
   const navigate = useWorkspaceAwareNavigate();
   const [open, setOpen] = useState(false);
-  const popoverKey = useCloseOnNavigate(open, () => setOpen(false));
+
+  const closeSelf = useCallback(() => {
+    setOpen(false);
+  }, []);
+
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (nextOpen) {
+        if (closeActiveGlossaryPopover && closeActiveGlossaryPopover !== closeSelf) {
+          closeActiveGlossaryPopover();
+        }
+        closeActiveGlossaryPopover = closeSelf;
+      } else if (closeActiveGlossaryPopover === closeSelf) {
+        closeActiveGlossaryPopover = null;
+      }
+      setOpen(nextOpen);
+    },
+    [closeSelf],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (closeActiveGlossaryPopover === closeSelf) {
+        closeActiveGlossaryPopover = null;
+      }
+    };
+  }, [closeSelf]);
+
+  const popoverKey = useCloseOnNavigate(open, () => handleOpenChange(false));
   const initialRef = glossaryRefs?.[normalizeGlossaryKey(term)];
   const { isLoading, match } = useGlossaryResolve(term, {
     initialRef,
@@ -292,10 +356,13 @@ const GlossaryTermChip = ({
   const status = match?.status;
   const primary = match?.entities[0];
 
-  const handleOpenLibrary = () => navigate(GLOSSARY_PATH);
+  const handleOpenLibrary = (entityId?: string) => {
+    const target = entityId ? `${GLOSSARY_PATH}?id=${encodeURIComponent(entityId)}` : GLOSSARY_PATH;
+    navigate(target);
+  };
 
   const handleQuickCreate = () => {
-    setOpen(false);
+    handleOpenChange(false);
     openCreateGlossaryModal({
       defaultName: term,
       hasWorkspace: Boolean(workspaceId),
@@ -319,7 +386,7 @@ const GlossaryTermChip = ({
     cardContent = (
       <EntityCardBody
         entity={primary}
-        onClose={() => setOpen(false)}
+        onClose={() => handleOpenChange(false)}
         onNavigateGlossary={handleOpenLibrary}
       />
     );
@@ -328,7 +395,7 @@ const GlossaryTermChip = ({
       <EntityCardBody
         entity={primary}
         wrongInput={term}
-        onClose={() => setOpen(false)}
+        onClose={() => handleOpenChange(false)}
         onNavigateGlossary={handleOpenLibrary}
       />
     );
@@ -342,14 +409,22 @@ const GlossaryTermChip = ({
           <span {...stylex.props(styles.title)}>{term}</span>
         </div>
         {match.entities.slice(0, 4).map((entity) => (
-          <div key={entity.id} {...stylex.props(styles.candidate)}>
+          <button
+            key={entity.id}
+            type={'button'}
+            {...stylex.props(styles.candidate)}
+            onClick={() => {
+              handleOpenChange(false);
+              handleOpenLibrary(entity.id);
+            }}
+          >
             <span {...stylex.props(styles.title)}>{entity.name}</span>
             {(entity.glossary?.shortDefinition || entity.description) && (
               <p {...stylex.props(styles.def)}>
                 {entity.glossary?.shortDefinition || entity.description}
               </p>
             )}
-          </div>
+          </button>
         ))}
         <div {...stylex.props(styles.footer)}>
           <span />
@@ -357,8 +432,8 @@ const GlossaryTermChip = ({
             size={'small'}
             type={'text'}
             onClick={() => {
-              setOpen(false);
-              handleOpenLibrary();
+              handleOpenChange(false);
+              handleOpenLibrary(primary?.id);
             }}
           >
             {t('glossary.preview.openInLibrary')}
@@ -390,25 +465,36 @@ const GlossaryTermChip = ({
 
   return (
     <Popover
-      content={<Freeze frozen={!open}>{cardContent}</Freeze>}
+      content={cardContent}
       key={popoverKey}
       mouseEnterDelay={0.25}
       open={open}
-      placement={'top'}
+      placement={'bottom'}
+      positionerProps={{ collisionPadding: POPOVER_COLLISION_PADDING }}
       styles={{ content: { borderRadius: 12, overflow: 'hidden', padding: 0 } }}
-      trigger={isMobile ? 'click' : 'hover'}
-      onOpenChange={setOpen}
+      trigger={isMobile ? 'click' : ['hover', 'click']}
+      onOpenChange={handleOpenChange}
     >
       <button
         type={'button'}
         {...stylex.props(
           styles.chip,
           status === 'wrong_name' && styles.chipWrong,
+          status === 'ambiguous' && styles.chipAmbiguous,
           status === 'not_found' && styles.chipMissing,
         )}
-        onClick={() => setOpen((prev) => !prev)}
       >
-        <Icon className={stylex.props(styles.icon).className} icon={BookTextIcon} />
+        <Icon
+          icon={BookTextIcon}
+          className={
+            stylex.props(
+              styles.icon,
+              status === 'wrong_name' && styles.iconWrong,
+              status === 'ambiguous' && styles.iconAmbiguous,
+              status === 'not_found' && styles.iconMissing,
+            ).className
+          }
+        />
         {label}
       </button>
     </Popover>

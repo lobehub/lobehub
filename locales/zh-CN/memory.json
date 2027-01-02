@@ -173,6 +173,7 @@
   "glossary.op.drop": "删除了词条",
   "glossary.op.merge": "合并了重复词条",
   "glossary.op.status": "更新了状态",
+  "glossary.opReason.verified": "已人工核实",
   "glossary.preview.addTerm": "收录为词条",
   "glossary.preview.aliases": "别名：{{names}}",
   "glossary.preview.ambiguous": "命中 {{count}} 个同名词条",

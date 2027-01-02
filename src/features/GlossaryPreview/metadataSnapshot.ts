@@ -82,3 +82,20 @@ export const isGlossaryRefStale = (ref: MessageGlossaryRef, nowMs = Date.now()):
   if (Number.isNaN(parsed)) return true;
   return nowMs - parsed > GLOSSARY_REF_STALE_MS;
 };
+
+const snapshotFingerprint = (
+  status: MessageGlossaryRef['status'],
+  entities: MessageGlossaryRef['entities'],
+) => JSON.stringify({ entities, status });
+
+export const isSameGlossaryRefSnapshot = (
+  existing: MessageGlossaryRef | undefined,
+  match: ResolvedUserMemoryEntityMatch,
+): boolean => {
+  if (!existing) return false;
+  const next = toMessageGlossaryRef(match);
+  return (
+    snapshotFingerprint(existing.status, existing.entities) ===
+    snapshotFingerprint(next.status, next.entities)
+  );
+};
