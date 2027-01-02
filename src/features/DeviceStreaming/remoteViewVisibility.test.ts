@@ -13,7 +13,13 @@ const mac = {
   scope: 'personal',
 } as unknown as DeviceListItem;
 
-const base = { currentDeviceId: 'mac-1', device: mac, isDesktop: true, labEnabled: true };
+const base = {
+  cloud: true,
+  currentDeviceId: 'mac-1',
+  device: mac,
+  isDesktop: true,
+  labEnabled: true,
+};
 
 describe('isRemoteViewAvailable', () => {
   it('offers another streamable Mac when the lab is on in the desktop app', () => {
@@ -22,6 +28,10 @@ describe('isRemoteViewAvailable', () => {
 
   it('hides every entry while the device streaming lab is off', () => {
     expect(isRemoteViewAvailable({ ...base, labEnabled: false })).toBe(false);
+  });
+
+  it('offers nothing on a self-hosted server, which has no remote view', () => {
+    expect(remoteViewMode({ ...base, cloud: false })).toBeUndefined();
   });
 
   it('never offers this Mac itself or a web viewer', () => {

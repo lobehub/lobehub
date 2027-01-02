@@ -9,8 +9,15 @@ import { app } from 'electron';
 
 import { publishesDesktop, remoteControlMetadata } from '@/modules/streaming/publishing';
 
-/** What this desktop reports about itself when it registers its device row. */
-export const getDesktopDeviceMetadata = (): Record<string, string> => ({
+/**
+ * What this desktop reports about itself when it registers its device row. `streaming` is false for
+ * a self-hosted server, which offers no remote view: the row then claims neither key.
+ */
+export const getDesktopDeviceMetadata = ({
+  streaming,
+}: {
+  streaming: boolean;
+}): Record<string, string> => ({
   // Which desktop this is: LobeHub and Lobot Desktop share the `desktop` channel, so clients
   // (Lobot mobile's "signed-in computers") read this rather than guess from the version.
   app: 'lobehub',
@@ -22,8 +29,9 @@ export const getDesktopDeviceMetadata = (): Record<string, string> => ({
   [DEVICE_TERMINAL_METADATA_KEY]: '1',
   // A Mac publishes its display and Simulators to the account's other desktops, Windows its display
   // while its remote control service runs (`modules/streaming`); other platforms only view.
-  ...(publishesDesktop() && { [DEVICE_STREAMING_METADATA_KEY]: '1' }),
+  ...(streaming && publishesDesktop() && { [DEVICE_STREAMING_METADATA_KEY]: '1' }),
   // Windows that cannot be streamed now: a viewer shows how to turn it on, or that another
   // Windows user is at it.
-  ...(remoteControlMetadata() && { [DEVICE_REMOTE_CONTROL_METADATA_KEY]: remoteControlMetadata() }),
+  ...(streaming &&
+    remoteControlMetadata() && { [DEVICE_REMOTE_CONTROL_METADATA_KEY]: remoteControlMetadata() }),
 });

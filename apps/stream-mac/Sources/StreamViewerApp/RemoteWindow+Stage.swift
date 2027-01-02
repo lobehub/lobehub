@@ -15,6 +15,10 @@ extension RemoteWindow {
       })
     }
     if reason == "identity_changed" { actions.append(retrustAction()) }
+    // A way back that does not mean closing the window: Screen Share's Reconnect.
+    if Reopen.offersReconnect(after: reason), reason != "identity_changed" {
+      actions.append(.init(title: T("streaming.ended.reconnect"), primary: true) { [weak self] in self?.openAgain() })
+    }
     let closePrimary = actions.isEmpty
     let details = Self.endedDetails(reason, sessionId: sessionId, deviceId: deviceId, name: window.title, at: Date())
     actions.append(.init(title: T("streaming.ended.copyDetails")) {

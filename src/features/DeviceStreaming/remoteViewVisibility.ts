@@ -5,6 +5,8 @@ import { getChannelKind } from '@/features/DeviceManager/channelKind';
 import { canHostStream } from '@/store/device';
 
 interface RemoteViewInput {
+  /** The server is LobeHub Cloud (`enableBusinessFeatures`); a self-hosted one offers no remote view. */
+  cloud: boolean;
   currentDeviceId?: string;
   device?: DeviceListItem;
   isDesktop: boolean;
@@ -17,12 +19,14 @@ interface RemoteViewInput {
  * is at that PC, or nothing (the entry is absent: another platform, an older LobeHub, offline).
  */
 export const remoteViewMode = ({
+  cloud,
   currentDeviceId,
   device,
   isDesktop,
   labEnabled,
 }: RemoteViewInput): 'otherUser' | 'stream' | 'turnOn' | undefined => {
-  if (!isDesktop || !labEnabled || !device || device.deviceId === currentDeviceId) return undefined;
+  if (!cloud || !isDesktop || !labEnabled || !device || device.deviceId === currentDeviceId)
+    return undefined;
   if (canHostStream(device)) return 'stream';
   // Same conditions as streaming, but the PC reports remote control off instead.
   const reachable =
