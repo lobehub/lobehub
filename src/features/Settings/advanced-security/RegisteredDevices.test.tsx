@@ -8,6 +8,11 @@ import { useUserStore } from '@/store/user';
 import RegisteredDevices from './RegisteredDevices';
 
 const confirm = vi.hoisted(() => vi.fn());
+const account = (...keys: string[]) => ({
+  masterKeyId: keys.length > 0 ? 'id' : '',
+  recoveryMethods: [],
+  shares: keys.map((publicKey) => ({ publicKey })),
+});
 const getMasterKey = vi.hoisted(() => vi.fn());
 const list = vi.hoisted(() => vi.fn());
 vi.mock('@lobehub/ui', async (original) => ({
@@ -45,7 +50,7 @@ const show = (props: ComponentProps<typeof RegisteredDevices>) =>
 describe('RegisteredDevices', () => {
   beforeEach(() => {
     useUserStore.setState({ user: { id: 'user' } as any });
-    getMasterKey.mockResolvedValue([]);
+    getMasterKey.mockResolvedValue(account());
   });
   afterEach(() => vi.clearAllMocks());
 
@@ -84,7 +89,7 @@ describe('RegisteredDevices', () => {
     const waits = device('laptop', 'hardware');
     const old = { ...device('tower', 'hardware'), encryptionKey: '' };
     list.mockResolvedValue([device('has', 'hardware'), waits, old]);
-    getMasterKey.mockResolvedValue([{ publicKey: 'key of has' }]);
+    getMasterKey.mockResolvedValue(account('key of has'));
     const onShare = vi.fn();
     show({ onShare, others: true });
 
@@ -100,7 +105,7 @@ describe('RegisteredDevices', () => {
 
   it('should not offer to give a master key that this computer does not have', async () => {
     list.mockResolvedValue([device('laptop', 'hardware')]);
-    getMasterKey.mockResolvedValue([{ publicKey: 'key of has' }]);
+    getMasterKey.mockResolvedValue(account('key of has'));
     show({ others: true });
     await waitFor(() =>
       expect(screen.getByText(/deviceSecurity.masterKey.device.waits/)).toBeTruthy(),

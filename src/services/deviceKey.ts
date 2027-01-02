@@ -1,12 +1,15 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { Code, ConnectError } from '@connectrpc/connect';
 import {
   type DeviceEncryptionKey,
   isQuantumResistant,
+  type MasterKeyRecovery,
   type MasterKeyShare,
+  type RecoveryKind,
+  type SealedRecovery,
   securityCode,
 } from '@lobechat/device-key';
 import { DeviceKeyService as DeviceKeyRpc } from '@lobechat/proto/api/device_key';
+import { TRPCClientError } from '@trpc/client';
 
 import { createGoApiClient } from '@/libs/trpc/goApi/client';
 
@@ -40,7 +43,41 @@ export interface RegisteredDevice extends DeviceEncryptionKey {
   securityCode: string;
 }
 
+/** A way to get the master key back without a device that has it. */
+export interface RecoveryMethod {
+  /** In milliseconds. */
+  createdAt: number;
+  id: string;
+  kind: RecoveryKind;
+  /** Of a passkey. Empty when it has none. */
+  name: string;
+}
+
+/** The account's master key, as the server has it. */
+export interface AccountMasterKey {
+  /** Empty when there is no master key. */
+  masterKeyId: string;
+  /** The oldest first. */
+  recoveryMethods: RecoveryMethod[];
+  /** One for each device that has it. Can be empty while there are ways to recover it. */
+  shares: MasterKeyShare[];
+}
+
+/** `add`: to recover the master key with the passkey later. */
+export type PasskeyPurpose = 'add' | 'recover';
+
+export interface PasskeyRequest {
+  /** Empty until the page has answered. */
+  answer: string;
+  encryptionKey: string;
+  name: string;
+  purpose: PasskeyPurpose;
+}
+
 const call = createGoApiClient(DeviceKeyRpc);
+
+const failedWith = (error: unknown, ...codes: string[]) =>
+  error instanceof TRPCClientError && codes.includes(error.data?.code);
 
 /**
  * The device keys registered with the account. Only the API service in Go has them. They are to
@@ -86,16 +123,26 @@ class DeviceKeyService {
     await call((client, options) => client.removeDeviceKey({ publicKey }, options));
   };
 
-  /** The master key, encrypted for each device that has it. Empty when there is none. */
-  getMasterKey = async (): Promise<MasterKeyShare[]> => {
-    const { shares } = await call((client, options) => client.getMasterKey({}, options));
-    return shares.map(({ masterKeyId, publicKey, sealed, sealedBy, signature }) => ({
+  getMasterKey = async (): Promise<AccountMasterKey> => {
+    const { masterKeyId, recoveryMethods, shares } = await call((client, options) =>
+      client.getMasterKey({}, options),
+    );
+    return {
       masterKeyId,
-      publicKey,
-      sealed,
-      sealedBy,
-      signature,
-    }));
+      recoveryMethods: recoveryMethods.map(({ createdAt, id, kind, name }) => ({
+        createdAt: createdAt ? timestampMs(createdAt) : 0,
+        id,
+        kind: kind as RecoveryKind,
+        name,
+      })),
+      shares: shares.map((share) => ({
+        masterKeyId: share.masterKeyId,
+        publicKey: share.publicKey,
+        sealed: share.sealed,
+        sealedBy: share.sealedBy,
+        signature: share.signature,
+      })),
+    };
   };
 
   /** Keep a new master key. When another device was faster, that one stays; fetch it again. */
@@ -103,7 +150,7 @@ class DeviceKeyService {
     try {
       await call((client, options) => client.createMasterKey({ share }, options));
     } catch (error) {
-      if (ConnectError.from(error).code !== Code.AlreadyExists) throw error;
+      if (!failedWith(error, 'CONFLICT')) throw error;
     }
   };
 
@@ -111,9 +158,65 @@ class DeviceKeyService {
     await call((client, options) => client.shareMasterKey({ share }, options));
   };
 
-  /** Delete the master key for every device. */
+  /** Delete the master key for every device, with the ways to recover it. */
   removeMasterKey = async (masterKeyId: string): Promise<void> => {
     await call((client, options) => client.removeMasterKey({ masterKeyId }, options));
+  };
+
+  /** Replaces what was kept for the same passkey, or the recovery code before. */
+  addRecovery = async (recovery: MasterKeyRecovery, name?: string): Promise<void> => {
+    await call((client, options) =>
+      client.addMasterKeyRecovery({ recovery: { ...recovery, name } }, options),
+    );
+  };
+
+  /** What was kept, or nothing when `auth` is not of it or there is no such way. */
+  openRecovery = async (
+    kind: RecoveryKind,
+    id: string,
+    auth: string,
+  ): Promise<SealedRecovery | undefined> => {
+    try {
+      const { masterKeyId, sealed } = await call((client, options) =>
+        client.openMasterKeyRecovery({ auth, id, kind }, options),
+      );
+      return { id, kind, masterKeyId, sealed };
+    } catch (error) {
+      if (failedWith(error, 'FORBIDDEN', 'NOT_FOUND')) return undefined;
+      throw error;
+    }
+  };
+
+  /** Also succeeds when there is no such way. */
+  removeRecovery = async (kind: RecoveryKind, id: string): Promise<void> => {
+    await call((client, options) => client.removeMasterKeyRecovery({ id, kind }, options));
+  };
+
+  /** Ask a page in the browser for a passkey. It can be answered for a few minutes. */
+  createPasskeyRequest = async (request: {
+    encryptionKey: string;
+    id: string;
+    name: string;
+    purpose: PasskeyPurpose;
+  }): Promise<void> => {
+    await call((client, options) => client.createPasskeyRequest(request, options));
+  };
+
+  /** Nothing when it has expired, was replaced, or is of another account. */
+  getPasskeyRequest = async (id: string): Promise<PasskeyRequest | undefined> => {
+    try {
+      const { answer, encryptionKey, name, purpose } = await call((client, options) =>
+        client.getPasskeyRequest({ id }, options),
+      );
+      return { answer, encryptionKey, name, purpose: purpose as PasskeyPurpose };
+    } catch (error) {
+      if (failedWith(error, 'NOT_FOUND')) return undefined;
+      throw error;
+    }
+  };
+
+  answerPasskeyRequest = async (id: string, answer: string): Promise<void> => {
+    await call((client, options) => client.answerPasskeyRequest({ answer, id }, options));
   };
 
   setTagStyle = async (style: string): Promise<void> => {

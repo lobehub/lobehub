@@ -2,9 +2,9 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { p256 } from '@noble/curves/nist.js';
-import { sha256 } from '@noble/hashes/sha2.js';
 
 import { derToCompact } from './protocol';
+import { hashOfShared } from './seal';
 import type { AgreementBackend, DeviceKeyBackend } from './types';
 
 export type DeviceKeyErrorCode =
@@ -82,11 +82,6 @@ const nativeDriver = (native: NativeDeviceKey, backend: DeviceKeyBackend): KeyDr
       : signature;
   },
 });
-
-/** What `agree` gives for P-256, computed with a secret key that is at hand. */
-export const hashOfShared = (secretKey: Uint8Array, peer: Uint8Array): Uint8Array =>
-  // Without the byte in front that compresses the point.
-  sha256(p256.getSharedSecret(secretKey, peer).slice(1));
 
 interface SecretStorage {
   read: (keyId: string) => Promise<string>;

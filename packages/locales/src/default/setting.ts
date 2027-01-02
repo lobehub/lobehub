@@ -79,7 +79,7 @@ export default {
     'Each key is kept only on its own device, so there is little our servers can do when something goes wrong. For now this feature is for testing only. Records added here may be deleted several times during the test, and all of them will be deleted when the feature officially launches. You will then need to add your devices again.',
   'advancedSecurity.notice.title': 'This is a test, and records here will be deleted',
   'deviceSecurity.masterKey.broken':
-    "This computer can't open the master key. Remove it and add it again, then allow it from a device that has the master key. If there is no such device, you will need a new master key.",
+    "This computer can't open the master key. Remove it and add it again, then allow it from a device that has the master key, or use a way to recover it. Without either, you will need a new master key.",
   'deviceSecurity.masterKey.create.action': 'Create master key',
   'deviceSecurity.masterKey.create.desc':
     'Keys derived from it will encrypt each of your credentials separately. It is made on this computer and encrypted before it is uploaded, so the server only has the encrypted form.',
@@ -90,16 +90,16 @@ export default {
   'deviceSecurity.masterKey.loadFailed': "Couldn't load the state of the master key.",
   'deviceSecurity.masterKey.ready': 'Available',
   'deviceSecurity.masterKey.readyDesc':
-    'Made on this computer. The server only has the encrypted form, and only devices you allow can open it.',
+    'Made or recovered on this computer. The server only has the encrypted form, and only devices and ways to recover it that you add can open it.',
   'deviceSecurity.masterKey.request.action': 'Ask for the master key',
   'deviceSecurity.masterKey.request.desc':
     'This computer was added with an older app. Ask for the master key, then allow it from a device that has it.',
   'deviceSecurity.masterKey.reset.action': 'Reset',
   'deviceSecurity.masterKey.reset.confirm':
-    'The current master key stops working, and credentials encrypted with it can never be opened again. This computer makes a new one, and you have to allow every other device again.',
+    'The current master key and every way to recover it stop working, and credentials encrypted with it can never be opened again. This computer makes a new one, and you have to allow every other device and add the ways to recover it again.',
   'deviceSecurity.masterKey.reset.confirmTitle': 'Reset the master key?',
   'deviceSecurity.masterKey.reset.desc':
-    'For when every device that has it is gone, or you think it has leaked.',
+    'For when nothing can open the master key any more, or you think it has leaked.',
   'deviceSecurity.masterKey.reset.title': 'Reset master key',
   'deviceSecurity.masterKey.saveFailed': "Couldn't save the master key to your account. Try again.",
   'deviceSecurity.masterKey.share.action': 'Allow',
@@ -141,6 +141,95 @@ export default {
   'deviceSecurity.quantumResistant.style.seal': 'Gradient seal',
   'deviceSecurity.quantumResistant.style.titanium': 'Titanium',
   'deviceSecurity.quantumResistant.title': 'Quantum-resistant algorithm',
+  'deviceSecurity.masterKey.waitingOrRecoverDesc':
+    'Allow this computer from a device that has the master key, or use one of the ways to recover it below.',
+  'deviceSecurity.recovery.title': 'Recovery',
+  'deviceSecurity.recovery.desc':
+    'Gets the master key back when none of your devices has it any more.',
+  'deviceSecurity.recovery.emptyDesc':
+    "There is no way to recover the master key yet. If every device that has it is lost, it can't be brought back.",
+  'deviceSecurity.recovery.recoverDesc':
+    'Use one of these to get the master key on this computer, without another device.',
+  'deviceSecurity.recovery.recover': 'Recover',
+  'deviceSecurity.recovery.done': 'Master key recovered on this computer',
+  'deviceSecurity.recovery.needed': 'Needs recovery',
+  'deviceSecurity.recovery.neededDesc':
+    'No device has the master key any more. Get it back with one of the ways below.',
+  'deviceSecurity.recovery.level.standard': 'Security: standard',
+  'deviceSecurity.recovery.level.low': 'Security: low',
+  'deviceSecurity.recovery.remove.action': 'Delete',
+  'deviceSecurity.recovery.remove.confirm':
+    "It can't recover the master key any more. Devices that have the master key keep it.",
+  'deviceSecurity.recovery.remove.confirmLast':
+    "This is the only way to recover the master key. Without it, the master key can't be brought back once every device that has it is lost.",
+  'deviceSecurity.recovery.remove.confirmTitle': 'Stop recovering with "{{name}}"?',
+  'deviceSecurity.recovery.passkey.title': 'Passkey',
+  'deviceSecurity.recovery.passkey.desc':
+    'Uses a passkey you sign in with. You confirm with it in the browser.',
+  'deviceSecurity.recovery.passkey.add': 'Add',
+  'deviceSecurity.recovery.passkey.added': 'Passkey added for recovery',
+  'deviceSecurity.recovery.passkey.addedAt': 'Added for recovery {{date}}',
+  'deviceSecurity.recovery.passkey.unnamed': 'Unnamed passkey',
+  'deviceSecurity.recovery.passkey.mismatch':
+    "This passkey can't open the master key. It may have been deleted from recovery, or the master key was reset.",
+  'deviceSecurity.recovery.passkey.continueTitle': 'Continue in your browser',
+  'deviceSecurity.recovery.passkey.continueDesc':
+    'Check that the page shows the same code, then confirm with your passkey. Sign in there with the same account.',
+  'deviceSecurity.recovery.passkey.confirmCode': 'Code',
+  'deviceSecurity.recovery.passkey.openAgain': 'Open the page again',
+  'deviceSecurity.recovery.passkey.expired': 'The request has expired. Start again.',
+  'deviceSecurity.recovery.code.title': 'Recovery code',
+  'deviceSecurity.recovery.code.desc':
+    'Made on your computer. Whoever has it and can sign in to your account gets the master key.',
+  'deviceSecurity.recovery.code.createdAt': 'Made {{date}}.',
+  'deviceSecurity.recovery.code.create': 'Create',
+  'deviceSecurity.recovery.code.replace': 'Replace',
+  'deviceSecurity.recovery.code.newTitle': 'Keep your recovery code',
+  'deviceSecurity.recovery.code.once':
+    'It is shown only this once. Keep it offline or in a password manager. To recover, the first half goes to the server to check it is you, and the second half decrypts on your computer and is never uploaded.',
+  'deviceSecurity.recovery.code.download': 'Save as file',
+  'deviceSecurity.recovery.code.fileName': 'LobeHub recovery code',
+  'deviceSecurity.recovery.code.fileIntro':
+    "Recovery code for the master key of your LobeHub account. Don't share it with anyone.",
+  'deviceSecurity.recovery.code.kept': 'I have kept the recovery code',
+  'deviceSecurity.recovery.code.enable': 'Turn on',
+  'deviceSecurity.recovery.code.enabled': 'Recovery code turned on',
+  'deviceSecurity.recovery.code.enterTitle': 'Recover with the recovery code',
+  'deviceSecurity.recovery.code.enterDesc':
+    "Upper and lower case, spaces and hyphens don't matter.",
+  'deviceSecurity.recovery.code.incomplete':
+    "This isn't a complete recovery code. It has 50 letters and digits.",
+  'deviceSecurity.recovery.code.mismatch':
+    "This recovery code isn't right, or has been replaced by a newer one.",
+  'deviceSecurity.recovery.page.addTitle': 'Recover the master key with a passkey',
+  'deviceSecurity.recovery.page.addDesc':
+    '"{{name}}" wants to add one of your passkeys as a way to recover the master key.',
+  'deviceSecurity.recovery.page.recoverTitle': 'Recover the master key',
+  'deviceSecurity.recovery.page.recoverDesc':
+    '"{{name}}" wants to get the master key with your passkey. It can then open everything encrypted with it.',
+  'deviceSecurity.recovery.page.compare':
+    'Only continue if you started this yourself, and the app shows the same code.',
+  'deviceSecurity.recovery.page.confirm': 'Codes match, use passkey',
+  'deviceSecurity.recovery.page.managePasskeys': 'Manage passkeys',
+  'deviceSecurity.recovery.page.done': 'Done, go back to the app',
+  'deviceSecurity.recovery.page.doneDesc': 'The app finishes the rest. You can close this page.',
+  'deviceSecurity.recovery.page.gone': "This request can't be used",
+  'deviceSecurity.recovery.page.goneDesc':
+    'It has expired, was already answered, or was made by an app signed in to another account. Start again in the app.',
+  'deviceSecurity.recovery.page.ended': "The passkey wasn't confirmed. Try again.",
+  'deviceSecurity.recovery.page.failed': "That didn't work. Try again.",
+  'deviceSecurity.recovery.page.unsupported': "This passkey can't be used for recovery",
+  'deviceSecurity.recovery.page.unsupportedDesc':
+    "You can still sign in with it, but where it is kept doesn't support decryption. Nothing was added. Use a passkey kept in iCloud Keychain, Google Password Manager or 1Password, or update your system and try again.",
+  'deviceSecurity.recovery.page.noBrowserSupport':
+    "This browser doesn't support passkeys. Open this page in an up-to-date browser.",
+  'deviceSecurity.recovery.page.none':
+    'Your account has no passkey that can be used here. Add one first.',
+  'deviceSecurity.recovery.page.allAdded':
+    'All your passkeys are added already. To add another, create it first.',
+  'deviceSecurity.recovery.page.noneToRecover': 'None of your passkeys was added for recovery.',
+  'deviceSecurity.remove.confirmRecoverable':
+    'Only this computer has the master key. Once it is removed, you need one of the ways to recover it.',
   'deviceSecurity.remove.action': 'Remove',
   'deviceSecurity.remove.confirm':
     'This deletes the registration from your account, and the key for both LobeHub and Lobot on this computer. If you add it again, it gets a new security code.',

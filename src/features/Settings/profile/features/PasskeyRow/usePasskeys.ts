@@ -13,9 +13,11 @@ import { useUserStore } from '@/store/user';
 import { saveToast } from '@/store/utils/saveToast';
 
 import { openLegacyPasskeysNotice } from './openLegacyPasskeysNotice';
+import { usePasskeyRecovery } from './usePasskeyRecovery';
 
 export interface PasskeyItem {
   createdAt?: Date | string | null;
+  credentialID: string;
   id: string;
   lastUsedAt?: Date | string | null;
   /** Bound to the domain the deployment used before; only set when it has one. */
@@ -33,6 +35,7 @@ export const usePasskeys = () => {
   const { data, error, isPending, refetch } = useListPasskeys();
   const [adding, setAdding] = useState(false);
   const passkeys = (data ?? []) as PasskeyItem[];
+  const recovery = usePasskeyRecovery();
 
   const askToSignInAgain = () =>
     confirmModal({
@@ -46,6 +49,9 @@ export const usePasskeys = () => {
   /** Rejects when the passkey was not deleted, after reporting why. */
   const deletePasskey = async (id: string) => {
     try {
+      const credentialId = passkeys.find((item) => item.id === id)?.credentialID;
+      // First, so that a passkey that is gone here cannot open the master key any more.
+      if (credentialId) await recovery.remove(credentialId);
       const { error } = await passkey.deletePasskey({ id });
       if (error) throw error;
       toast.success(t('profile.passkey.delete.success'));
@@ -121,6 +127,7 @@ export const usePasskeys = () => {
     deletePasskey,
     error,
     isLoading: isPending,
+    isRecovery: recovery.has,
     passkeys,
     refetch,
     renamePasskey,

@@ -1,10 +1,19 @@
 import type {
+  AddPasskeyRecoveryParams,
   CheckMasterKeyParams,
+  CreateRecoveryCodeParams,
   DeviceKeyStatus,
   DeviceSecurityProofResult,
   DeviceSecurityResult,
   MasterKeyCheckResult,
   MasterKeyShareResult,
+  PasskeyAnswerParams,
+  PasskeyAuthResult,
+  PasskeyRecoveryResult,
+  PasskeyRequestInfo,
+  RecoverMasterKeyParams,
+  RecoverMasterKeyResult,
+  RecoveryCodeResult,
   ShareMasterKeyParams,
 } from '@lobechat/electron-client-ipc';
 
@@ -60,5 +69,30 @@ export default class DeviceSecurityCtr extends ControllerModule {
   @IpcMethod()
   async checkMasterKey({ share, userId }: CheckMasterKeyParams): Promise<MasterKeyCheckResult> {
     return this.service.checkMasterKey(userId, share);
+  }
+
+  @IpcMethod()
+  async createRecoveryCode(params: CreateRecoveryCodeParams): Promise<RecoveryCodeResult> {
+    return this.service.createRecoveryCode(params);
+  }
+
+  @IpcMethod()
+  async requestPasskey(): Promise<PasskeyRequestInfo> {
+    return this.service.requestPasskey();
+  }
+
+  @IpcMethod()
+  async addPasskeyRecovery(params: AddPasskeyRecoveryParams): Promise<PasskeyRecoveryResult> {
+    return this.service.addPasskeyRecovery(params);
+  }
+
+  @IpcMethod()
+  async readPasskeyAuth(params: PasskeyAnswerParams): Promise<PasskeyAuthResult> {
+    return this.service.readPasskeyAuth(params);
+  }
+
+  @IpcMethod()
+  async recoverMasterKey(params: RecoverMasterKeyParams): Promise<RecoverMasterKeyResult> {
+    return this.service.recoverMasterKey(params);
   }
 }

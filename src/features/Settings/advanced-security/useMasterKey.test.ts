@@ -13,6 +13,7 @@ const world = vi.hoisted(() => ({
   broken: new Set<string>(),
   failure: undefined as 'failed' | 'locked' | undefined,
   made: 0,
+  recoveryMethods: [] as { id: string; kind: string }[],
   shares: [] as MasterKeyShare[],
 }));
 
@@ -45,15 +46,18 @@ vi.mock('@/services/deviceKey', () => {
     deviceKeyService: {
       createMasterKey: async (it: MasterKeyShare) => {
         answer('create');
-        if (world.shares.length === 0) world.shares = [it];
+        if (world.shares.length + world.recoveryMethods.length === 0) world.shares = [it];
       },
       getMasterKey: async () => {
         answer('get');
-        return world.shares;
+        const { recoveryMethods, shares } = world;
+        const masterKeyId = shares[0]?.masterKeyId ?? (recoveryMethods.length > 0 ? 'old' : '');
+        return { masterKeyId, recoveryMethods, shares };
       },
       removeMasterKey: async (id: string) => {
         answer('remove');
         world.shares = world.shares.filter((it) => it.masterKeyId !== id);
+        if (id === 'old') world.recoveryMethods = [];
       },
       shareMasterKey: async (it: MasterKeyShare) => {
         answer('share');
@@ -73,7 +77,13 @@ const render = async (state: string) => {
 
 describe('useMasterKey', () => {
   beforeEach(() => {
-    Object.assign(world, { broken: new Set(), failure: undefined, made: 0, shares: [] });
+    Object.assign(world, {
+      broken: new Set(),
+      failure: undefined,
+      made: 0,
+      recoveryMethods: [],
+      shares: [],
+    });
     useUserStore.setState({ user: { id: 'ada' } } as any);
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -119,6 +129,15 @@ describe('useMasterKey', () => {
     const result = await render('ready');
     await act(() => result.current.reset());
     expect(world.shares).toEqual([share('new 1', 'here')]);
+  });
+
+  it('should tell a master key that is only kept for recovery from none, and replace it', async () => {
+    world.recoveryMethods = [{ id: 'code', kind: 'code' }];
+    const result = await render('waiting');
+    expect(result.current).toMatchObject({ onDevices: false, recoverable: true });
+    await act(() => result.current.reset());
+    expect(world.shares).toEqual([share('new 1', 'here')]);
+    expect(result.current).toMatchObject({ onDevices: true, recoverable: false });
   });
 
   it('should keep the old master key when no new one can be made', async () => {

@@ -10,7 +10,7 @@ import { FORM_STYLE } from '@/const/layoutTokens';
 import type { MasterKeyFailure, useMasterKey } from './useMasterKey';
 import { useRegisteredDevices } from './useRegisteredDevices';
 
-const FAILURE_KEYS = {
+export const MASTER_KEY_FAILURE_KEYS = {
   'app-unsupported': 'deviceSecurity.failure.appUnsupported',
   'failed': 'deviceSecurity.failure.failed',
   'locked': 'deviceSecurity.failure.locked',
@@ -30,8 +30,19 @@ const MasterKey = ({ masterKey, onRequest, publicKey, requesting }: MasterKeyPro
   const { t } = useTranslation('setting');
   const form = useForm();
   const { data: devices } = useRegisteredDevices();
-  const { checkFailure, checking, create, failure, pending, refresh, reset, sealedBy, state } =
-    masterKey;
+  const {
+    checkFailure,
+    checking,
+    create,
+    failure,
+    onDevices,
+    pending,
+    recoverable,
+    refresh,
+    reset,
+    sealedBy,
+    state,
+  } = masterKey;
 
   const confirmReset = () =>
     confirmModal({
@@ -80,6 +91,13 @@ const MasterKey = ({ masterKey, onRequest, publicKey, requesting }: MasterKeyPro
         };
       }
       case 'waiting': {
+        // No device is left that could give it to this one.
+        if (!onDevices)
+          return {
+            children: <Tag color={'warning'}>{t('deviceSecurity.recovery.needed')}</Tag>,
+            desc: t('deviceSecurity.recovery.neededDesc'),
+            label,
+          };
         // Registered by an app from before the master key.
         if (!devices?.find((device) => device.publicKey === publicKey)?.encryptionKey)
           return {
@@ -93,7 +111,11 @@ const MasterKey = ({ masterKey, onRequest, publicKey, requesting }: MasterKeyPro
           };
         return {
           children: <Tag color={'warning'}>{t('deviceSecurity.masterKey.waiting')}</Tag>,
-          desc: t('deviceSecurity.masterKey.waitingDesc'),
+          desc: t(
+            recoverable
+              ? 'deviceSecurity.masterKey.waitingOrRecoverDesc'
+              : 'deviceSecurity.masterKey.waitingDesc',
+          ),
           label,
         };
       }
@@ -102,7 +124,7 @@ const MasterKey = ({ masterKey, onRequest, publicKey, requesting }: MasterKeyPro
           children: retry,
           desc:
             checkFailure === 'locked' || checkFailure === 'app-unsupported'
-              ? t(FAILURE_KEYS[checkFailure])
+              ? t(MASTER_KEY_FAILURE_KEYS[checkFailure])
               : t('deviceSecurity.masterKey.broken'),
           label,
         };
@@ -133,7 +155,12 @@ const MasterKey = ({ masterKey, onRequest, publicKey, requesting }: MasterKeyPro
   return (
     <>
       {failure && (
-        <Alert showIcon title={t(FAILURE_KEYS[failure])} type={'error'} variant={'filled'} />
+        <Alert
+          showIcon
+          title={t(MASTER_KEY_FAILURE_KEYS[failure])}
+          type={'error'}
+          variant={'filled'}
+        />
       )}
       <Form
         collapsible={false}

@@ -1,4 +1,6 @@
 import type {
+  AddPasskeyRecoveryParams,
+  CreateRecoveryCodeParams,
   DeviceEncryptionKey,
   DeviceKeyStatus,
   DeviceSecurityProofResult,
@@ -6,6 +8,13 @@ import type {
   MasterKeyCheckResult,
   MasterKeyShare,
   MasterKeyShareResult,
+  PasskeyAnswerParams,
+  PasskeyAuthResult,
+  PasskeyRecoveryResult,
+  PasskeyRequestInfo,
+  RecoverMasterKeyParams,
+  RecoverMasterKeyResult,
+  RecoveryCodeResult,
 } from '@lobechat/electron-client-ipc';
 
 import { ensureElectronIpc } from '@/utils/electron/ipc';
@@ -47,6 +56,29 @@ class DeviceSecurityService {
   /** Whether this computer can open its share of the master key. */
   checkMasterKey = async (userId: string, share: MasterKeyShare): Promise<MasterKeyCheckResult> => {
     return ensureElectronIpc().deviceSecurity.checkMasterKey({ share, userId });
+  };
+
+  /** Make a recovery code. It works once the account has what comes with it. */
+  createRecoveryCode = async (params: CreateRecoveryCodeParams): Promise<RecoveryCodeResult> => {
+    return ensureElectronIpc().deviceSecurity.createRecoveryCode(params);
+  };
+
+  /** Prepare to ask for a passkey in the browser. The request before cannot be answered any more. */
+  requestPasskey = async (): Promise<PasskeyRequestInfo> => {
+    return ensureElectronIpc().deviceSecurity.requestPasskey();
+  };
+
+  addPasskeyRecovery = async (params: AddPasskeyRecoveryParams): Promise<PasskeyRecoveryResult> => {
+    return ensureElectronIpc().deviceSecurity.addPasskeyRecovery(params);
+  };
+
+  readPasskeyAuth = async (params: PasskeyAnswerParams): Promise<PasskeyAuthResult> => {
+    return ensureElectronIpc().deviceSecurity.readPasskeyAuth(params);
+  };
+
+  /** Make this computer's share from what the account kept for a way to recover the master key. */
+  recoverMasterKey = async (params: RecoverMasterKeyParams): Promise<RecoverMasterKeyResult> => {
+    return ensureElectronIpc().deviceSecurity.recoverMasterKey(params);
   };
 }
 

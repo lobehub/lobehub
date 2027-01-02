@@ -1,11 +1,9 @@
-import { createCipheriv, createDecipheriv } from 'node:crypto';
-
 import { p256 } from '@noble/curves/nist.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { concatBytes, randomBytes } from '@noble/hashes/utils.js';
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
 
-import { hashOfShared } from './driver';
 import { encoder, frame } from './frame';
 import { ENCRYPTION_KEY_LENGTH } from './protocol';
 
@@ -16,24 +14,36 @@ const TAG_LENGTH = 16;
 const KEY_LENGTH = 32;
 const NONCE_LENGTH = 12;
 
-/** AES-256-GCM with a key and a nonce made from a secret that is used only once. */
-const cipherOf = (secret: Uint8Array, info: Uint8Array) => {
+const SALT_LENGTH = 32;
+
+/** What agreeing on a secret gives for P-256: the hash of it, as the chips return it. */
+export const hashOfShared = (secretKey: Uint8Array, peer: Uint8Array): Uint8Array =>
+  // Without the byte in front that compresses the point.
+  sha256(p256.getSharedSecret(secretKey, peer).slice(1));
+
+// Web Crypto, which browsers have as well: a page seals for an app.
+const aes = async (
+  operation: 'decrypt' | 'encrypt',
+  secret: Uint8Array,
+  info: Uint8Array,
+  input: Uint8Array,
+) => {
   const okm = hkdf(sha256, secret, undefined, info, KEY_LENGTH + NONCE_LENGTH);
-  const key = okm.subarray(0, KEY_LENGTH);
-  const nonce = okm.subarray(KEY_LENGTH);
-  return {
-    decrypt: (box: Uint8Array) => {
-      const decipher = createDecipheriv('aes-256-gcm', key, nonce, { authTagLength: TAG_LENGTH });
-      decipher.setAuthTag(box.subarray(-TAG_LENGTH));
-      const text = decipher.update(box.subarray(0, -TAG_LENGTH));
-      return new Uint8Array(Buffer.concat([text, decipher.final()]));
-    },
-    encrypt: (text: Uint8Array) => {
-      const cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: TAG_LENGTH });
-      return Buffer.concat([cipher.update(text), cipher.final(), cipher.getAuthTag()]);
-    },
-  };
+  const { subtle } = globalThis.crypto;
+  const key = await subtle.importKey('raw', okm.slice(0, KEY_LENGTH), 'AES-GCM', false, [
+    operation,
+  ]);
+  const parameters = { iv: okm.slice(KEY_LENGTH), name: 'AES-GCM', tagLength: TAG_LENGTH * 8 };
+  okm.fill(0);
+  return new Uint8Array(await subtle[operation](parameters, key, input.slice()));
 };
+
+/** AES-256-GCM with a key and a nonce made from a secret that is used only once. */
+const cipherOf = (secret: Uint8Array, info: Uint8Array) => ({
+  /** The ciphertext ends with its tag. */
+  decrypt: (box: Uint8Array) => aes('decrypt', secret, info, box),
+  encrypt: (text: Uint8Array) => aes('encrypt', secret, info, text),
+});
 
 const ephemeral = (peer: Uint8Array) => {
   const secret = p256.utils.randomSecretKey();
@@ -50,7 +60,11 @@ const ephemeral = (peer: Uint8Array) => {
  *
  * The result is the ephemeral point, the ML-KEM ciphertext, and the AES-256-GCM ciphertext with its tag.
  */
-export const seal = (encryptionKey: Uint8Array, info: Uint8Array, text: Uint8Array): Uint8Array => {
+export const seal = async (
+  encryptionKey: Uint8Array,
+  info: Uint8Array,
+  text: Uint8Array,
+): Promise<Uint8Array> => {
   if (encryptionKey.length !== ENCRYPTION_KEY_LENGTH) throw new Error('Not an encryption key');
   const { point, shared } = ephemeral(encryptionKey.subarray(0, POINT_LENGTH));
   const kem = ml_kem768.encapsulate(encryptionKey.subarray(POINT_LENGTH));
@@ -58,7 +72,7 @@ export const seal = (encryptionKey: Uint8Array, info: Uint8Array, text: Uint8Arr
     frame(shared, kem.sharedSecret),
     frame(encoder.encode(SEAL_LABEL), encryptionKey, point, kem.cipherText, info),
   );
-  return new Uint8Array(Buffer.concat([point, kem.cipherText, cipher.encrypt(text)]));
+  return concatBytes(point, kem.cipherText, await cipher.encrypt(text));
 };
 
 /** The reverse of `seal`, with the two halves of the device's key. Throws if anything differs. */
@@ -84,10 +98,14 @@ export const unseal = async (
 };
 
 /** Encrypt for a P-256 key alone, for what stays on this computer. */
-export const sealLocally = (own: Uint8Array, label: string, text: Uint8Array): Uint8Array => {
+export const sealLocally = async (
+  own: Uint8Array,
+  label: string,
+  text: Uint8Array,
+): Promise<Uint8Array> => {
   const { point, shared } = ephemeral(own);
   const cipher = cipherOf(shared, frame(encoder.encode(label), own, point));
-  return new Uint8Array(Buffer.concat([point, cipher.encrypt(text)]));
+  return concatBytes(point, await cipher.encrypt(text));
 };
 
 export const unsealLocally = async (
@@ -101,3 +119,25 @@ export const unsealLocally = async (
     sealed.subarray(POINT_LENGTH),
   );
 };
+
+/**
+ * Encrypt with a secret of at least 120 random bits. Nobody without the secret can make something
+ * that opens, unlike with `seal`. The salt in front keeps two results from sharing a key and a nonce.
+ */
+export const sealWithSecret = async (
+  secret: Uint8Array,
+  info: Uint8Array,
+  text: Uint8Array,
+): Promise<Uint8Array> => {
+  const salt = randomBytes(SALT_LENGTH);
+  return concatBytes(salt, await cipherOf(frame(salt, secret), info).encrypt(text));
+};
+
+export const unsealWithSecret = (
+  secret: Uint8Array,
+  info: Uint8Array,
+  sealed: Uint8Array,
+): Promise<Uint8Array> =>
+  cipherOf(frame(sealed.subarray(0, SALT_LENGTH), secret), info).decrypt(
+    sealed.subarray(SALT_LENGTH),
+  );
