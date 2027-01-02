@@ -501,5 +501,5 @@ func (s *search) refuse(directory string) *js.Object {
 		problem = "`" + s.program + "` from `" + s.root + "` walks the whole home folder or file system, which takes minutes."
 	}
 	return failed("UNBOUNDED_SEARCH", "Command not run: "+problem+" "+where+
-		" Use grepContent, globFiles or searchFiles with a scope inside the project, or limit the shell command to a specific directory and skip heavy folders (e.g. `grep -rn --exclude-dir={node_modules,.git,.next,dist} PATTERN src`, or `rg PATTERN dir`, which honours .gitignore).")
+		" Use grepContent or searchFiles with a scope inside the project, or limit the shell command to a specific directory and skip heavy folders (e.g. `grep -rn --exclude-dir={node_modules,.git,.next,dist} PATTERN src`, or `rg PATTERN dir`, which honours .gitignore).")
 }

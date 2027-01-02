@@ -2,6 +2,7 @@ import {
   LocalSystemApiName,
   LocalSystemIdentifier,
   LocalSystemManifest,
+  RETIRED_LOCAL_SYSTEM_APIS,
 } from '@lobechat/builtin-tool-local-system';
 import { withShellBackgroundTask } from '@lobechat/tool-runtime';
 
@@ -65,6 +66,11 @@ const WORKING_DIR_ARG: Partial<Record<string, 'cwd' | 'scope'>> = {
   [LocalSystemApiName.writeFile]: 'cwd',
 };
 
+const RUNNABLE_APIS: readonly { name: string }[] = [
+  ...LocalSystemManifest.api,
+  ...RETIRED_LOCAL_SYSTEM_APIS.map((name) => ({ name })),
+];
+
 export const localSystemRuntime: ServerRuntimeRegistration = {
   factory: (context) => {
     if (!context.userId) {
@@ -85,7 +91,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
       });
 
       const proxy: Record<string, (args: any) => Promise<any>> = {};
-      for (const api of LocalSystemManifest.api) {
+      for (const api of RUNNABLE_APIS) {
         proxy[api.name] = async () => noDevice;
       }
       return proxy;
@@ -110,7 +116,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
 
     const proxy: Record<string, (args: any) => Promise<any>> = {};
 
-    for (const api of LocalSystemManifest.api) {
+    for (const api of RUNNABLE_APIS) {
       const workingDirArg = WORKING_DIR_ARG[api.name];
       proxy[api.name] = async (args: any) => {
         if (

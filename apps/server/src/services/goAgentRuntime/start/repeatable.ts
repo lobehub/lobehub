@@ -102,7 +102,7 @@ export const REPEATABLE_BUILTIN_APIS: Readonly<Record<string, readonly string[]>
     'getImageModelParameters',
     'getImageGenerationStatus',
   ],
-  'lobe-local-system': ['readFile', 'searchFiles', 'grepContent', 'globFiles'],
+  'lobe-local-system': ['readFile', 'searchFiles', 'grepContent'],
   'lobe-message': [
     'readMessages',
     'readDocument',

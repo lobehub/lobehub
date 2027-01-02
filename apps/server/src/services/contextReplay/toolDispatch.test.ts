@@ -215,7 +215,7 @@ it('bound device offline -> the run falls back to the cloud sandbox and its call
     { boundDeviceId: 'offline-pc', deviceBindingPinned: true },
     { executionTarget: 'device' },
   );
-  for (const apiName of ['runCommand', 'globFiles', 'writeFile'])
+  for (const apiName of ['runCommand', 'grepContent', 'writeFile'])
     await expect(
       assertCurrentToolDispatch({
         ...run,

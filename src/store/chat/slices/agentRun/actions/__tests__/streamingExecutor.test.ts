@@ -1302,7 +1302,7 @@ describe('StreamingExecutor actions', () => {
       const readFile = localSystem?.api.find((api: LobeChatPluginApi) => api.name === 'readFile');
 
       expect(readFile?.description).toContain('base64');
-      expect(localSystem?.systemRole).toContain('Image files are uploaded as visual tool results');
+      expect(localSystem?.systemRole).toContain('Use readFile for documents and images');
     });
 
     it('should merge selectedTools into generated tools when provided', () => {

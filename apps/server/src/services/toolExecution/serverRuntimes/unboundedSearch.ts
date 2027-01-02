@@ -519,7 +519,7 @@ export const buildUnboundedSearchResult = (
   const message = [
     `Command not run: ${problem}`,
     where,
-    'Use grepContent, globFiles or searchFiles with a scope inside the project, or limit the shell command to a specific directory and skip heavy folders (e.g. `grep -rn --exclude-dir={node_modules,.git,.next,dist} PATTERN src`, or `rg PATTERN dir`, which honours .gitignore).',
+    'Use grepContent or searchFiles with a scope inside the project, or limit the shell command to a specific directory and skip heavy folders (e.g. `grep -rn --exclude-dir={node_modules,.git,.next,dist} PATTERN src`, or `rg PATTERN dir`, which honours .gitignore).',
   ].join(' ');
 
   return {
