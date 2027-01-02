@@ -154,6 +154,20 @@ describe('useDeviceSecurity', () => {
     await waitFor(() => expect(result.current.registered).toBe(true));
   });
 
+  it('should show the key that was registered when the other app replaced it meanwhile', async () => {
+    Object.assign(world, { key: 'key' });
+    const result = await render();
+    await waitFor(() => expect(result.current.registered).toBe(false));
+    // Lobot removed and added the computer since the page was shown.
+    world.key = 'new';
+    await act(() => result.current.register());
+    expect(world.account).toEqual(['new']);
+    await waitFor(() =>
+      expect(result.current.status).toMatchObject({ publicKey: 'new', state: 'enrolled' }),
+    );
+    await waitFor(() => expect(result.current.registered).toBe(true));
+  });
+
   it('should not register anything when the key cannot be made', async () => {
     const result = await render();
     world.locked = true;

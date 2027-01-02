@@ -25,13 +25,17 @@ class ActionError extends Error {
 const publicKeyOf = (status?: DeviceKeyStatus) =>
   status && status.state !== 'not-enrolled' ? status.publicKey : undefined;
 
-/** Prove to the account's server that this computer has the key, and have it registered there. */
+/**
+ * Prove to the account's server that this computer has the key, and have it registered there.
+ * Returns the key that was registered: the other app may have replaced the one the page shows.
+ */
 const register = async () => {
   try {
     const challenge = await deviceKeyService.createChallenge();
     const answer = await deviceSecurityService.prove(challenge);
     if (answer.failure) throw new ActionError(answer.failure);
     await deviceKeyService.register({ ...answer.proof, challenge });
+    return answer.proof.publicKey;
   } catch (error) {
     throw error instanceof ActionError ? error : new ActionError('register', error);
   }
@@ -65,9 +69,10 @@ export const useDeviceSecurity = () => {
   const setRegistered = (key: string, registered: boolean) =>
     mutate([REGISTRATION_KEY, userId, key], registered, { revalidate: false });
 
-  const registerKey = async (key: string) => {
-    await register();
+  const registerKey = async (shown: string) => {
+    const key = await register();
     await setRegistered(key, true);
+    if (key !== shown) await local.mutate();
   };
 
   const run = async (action: () => Promise<void>) => {
