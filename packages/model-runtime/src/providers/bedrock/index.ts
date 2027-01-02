@@ -217,7 +217,11 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       { ...payload, messages: [...systemMessages, ...normalizedMessages] },
       // requestModel keys the prefill guard on the Bedrock id actually sent
       // below, so channel modelIdMapping aliases still get the strip.
-      { maxTokens: resolvedMaxTokens, requestModel: this.resolveModelId(payload.model) },
+      {
+        bedrock: true,
+        maxTokens: resolvedMaxTokens,
+        requestModel: this.resolveModelId(payload.model),
+      },
     );
     const bedrockRequestParams: Omit<Anthropic.MessageCreateParams, 'model'> & {
       model?: Anthropic.MessageCreateParams['model'];

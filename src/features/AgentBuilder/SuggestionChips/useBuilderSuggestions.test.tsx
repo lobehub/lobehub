@@ -100,6 +100,34 @@ describe('useBuilderSuggestions', () => {
     });
   });
 
+  it.each(['agent', 'group'] as const)(
+    'passes the full schema to the runtime and caps %s suggestions locally',
+    async (mode) => {
+      const suggestions = ['A', 'B', 'C', 'D'].map((title) => ({ prompt: title, title }));
+      const generate = vi.mocked(aiChatService.generateJSON);
+      generate.mockResolvedValueOnce({ data: { suggestions } } as GenerateJSONResult);
+      const { result } = renderHook(() =>
+        useBuilderSuggestions({
+          ...baseParams,
+          mode,
+          model: 'claude-sonnet-5-5',
+          provider: 'anthropic',
+        }),
+      );
+
+      await waitFor(() => expect(result.current.suggestions).toEqual(suggestions.slice(0, 3)));
+      expect(generate.mock.calls[0][0].schema).toMatchObject({
+        schema: {
+          properties: {
+            suggestions: { items: { required: ['title', 'prompt'] }, maxItems: 3, type: 'array' },
+          },
+          required: ['suggestions'],
+        },
+        strict: true,
+      });
+    },
+  );
+
   it('does not regenerate when autosave updates context for the same target', async () => {
     const { rerender, result } = renderHook((props) => useBuilderSuggestions(props), {
       initialProps: baseParams,

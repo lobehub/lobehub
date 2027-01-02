@@ -21,6 +21,7 @@ export interface AnthropicGenerateObjectConfig {
    * models that reject forced tool use, this does not add `strict` to the tool.
    */
   autoToolChoice?: boolean;
+  bedrock?: boolean;
   maxTokens?: number;
   requestModel?: string;
   requestParams?: Pick<Anthropic.MessageCreateParamsNonStreaming, 'output_config' | 'thinking'>;
@@ -106,6 +107,28 @@ export const buildAnthropicGenerateObjectRequest = async (
           ? { strict: schema.strict }
           : {}),
     };
+    // Only adapt the strict wire schema. A router can reuse the original on another channel.
+    if (
+      tool.strict &&
+      schema.name === 'BuilderSuggestion' &&
+      schema.schema.properties?.suggestions?.type === 'array'
+    ) {
+      const input = structuredClone(schema.schema);
+      const { suggestions } = input.properties;
+      delete suggestions.maxItems;
+
+      if (config?.bedrock) {
+        for (const key of ['title', 'prompt']) {
+          const field = suggestions.items?.properties?.[key];
+          if (field?.type === 'string') {
+            delete field.minLength;
+            delete field.maxLength;
+          }
+        }
+      }
+
+      tool.input_schema = input;
+    }
     log('converted tool: %O', tool);
 
     finalTools = [tool];

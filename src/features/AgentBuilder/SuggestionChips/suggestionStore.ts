@@ -57,7 +57,7 @@ const generateBuilderSuggestions = async ({
 
   const suggestions = (envelope?.data?.suggestions ?? [])
     .filter((s) => s?.title?.trim() && s?.prompt?.trim())
-    .slice(0, 3)
+    .slice(0, schema.schema.properties.suggestions.maxItems)
     .map(({ prompt, title }) => ({ prompt, title }));
 
   return { suggestions, tracingId: envelope?.tracingId };
