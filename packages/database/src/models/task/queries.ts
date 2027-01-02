@@ -574,6 +574,12 @@ export const list = async (
 ): Promise<{ tasks: TaskItem[]; total: number }> => {
   const { after, statuses, priorities, limit = 50, offset = 0, orderBy = 'createdAt' } = options;
   const orderColumn = orderBy === 'updatedAt' ? tasks.updatedAt : tasks.createdAt;
+  // The cursor's `at` round-trips through a JS `Date`, so it carries only
+  // milliseconds while the column holds microseconds. Comparing the raw column
+  // would make a row with a sub-millisecond remainder match neither `lt` nor
+  // `eq`, silently ending a keyset walk early. Order and compare at the
+  // cursor's precision instead.
+  const orderKey = sql`date_trunc('milliseconds', ${orderColumn})`;
 
   const conditions = buildListConditions(ctx, options);
 
@@ -581,10 +587,7 @@ export const list = async (
   if (priorities?.length) conditions.push(inArray(tasks.priority, priorities));
   if (after) {
     conditions.push(
-      or(
-        lt(orderColumn, after.at),
-        and(eq(orderColumn, after.at), lt(tasks.seq, after.seq)),
-      ) as SQL,
+      or(lt(orderKey, after.at), and(eq(orderKey, after.at), lt(tasks.seq, after.seq))) as SQL,
     );
   }
 
@@ -601,7 +604,7 @@ export const list = async (
     .where(where)
     // `seq` breaks timestamp ties so the order is total — required for the
     // keyset cursor above and for offset pages to never repeat or skip a row.
-    .orderBy(desc(orderColumn), desc(tasks.seq))
+    .orderBy(desc(orderKey), desc(tasks.seq))
     .limit(limit)
     .offset(offset);
   const [countResult, taskList] = await Promise.all([countQuery, taskListQuery]);
