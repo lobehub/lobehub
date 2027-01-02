@@ -33,6 +33,7 @@ export enum ModelProvider {
   Higress = 'higress',
   HuggingFace = 'huggingface',
   Hunyuan = 'hunyuan',
+  InferenceNet = 'inferencenet',
   InfiniAI = 'infiniai',
   InternLM = 'internlm',
   Jina = 'jina',
