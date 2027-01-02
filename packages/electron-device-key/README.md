@@ -21,5 +21,9 @@ Building on macOS needs Swift, which the Xcode command line tools have. With an 
 A key either signs or agrees on secrets, never both. `agree` returns the SHA-256 digest of the P-256
 secret, because the TPM does not hand out the secret itself, or the shared secret of ML-KEM.
 
+It also asks the system for a passkey and has it derive a secret (`deriveFromPasskey`), which Electron does not
+offer: AuthenticationServices on macOS 15 or later, for domains in the app's Associated Domains, and
+`webauthn.dll` on Windows. Linux has nothing for it.
+
 `pnpm build:native && pnpm smoke` tries the stores of the machine it runs on. Linux skips the build
 on install; packaging runs `build:native`.

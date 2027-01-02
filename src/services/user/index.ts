@@ -18,6 +18,7 @@ import {
   type UserGuide,
   type UserInitializationState,
   type UserOnboarding,
+  type UserPasskeys,
   type UserPreference,
 } from '@/types/user';
 import { type UserSettings } from '@/types/user/settings';
@@ -71,6 +72,10 @@ export class UserService {
     if (scope !== undefined) this.#userStateRequest = { promise, scope };
 
     return promise;
+  };
+
+  getPasskeys = async (): Promise<UserPasskeys> => {
+    return lambdaClient.user.getPasskeys.query();
   };
 
   getUserSSOProviders = async (): Promise<SSOProvider[]> => {

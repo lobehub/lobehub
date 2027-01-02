@@ -548,6 +548,17 @@ export const OAuthAccountSchema = z.object({
   providerAccountId: z.string(),
 });
 
+/** The passkeys of the account that an app can ask the system for. */
+export interface UserPasskeys {
+  passkeys: {
+    /** ID of the credential */
+    id: string;
+    name: string;
+  }[];
+  /** The domain they are bound to. None when the server does not know its own. */
+  rpId?: string;
+}
+
 /**
  * SSO Provider info displayed in profile page
  */

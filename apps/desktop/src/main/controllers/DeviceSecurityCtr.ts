@@ -15,6 +15,8 @@ import type {
   RecoverMasterKeyResult,
   RecoveryCodeResult,
   ShareMasterKeyParams,
+  UsePasskeyParams,
+  UsePasskeyResult,
 } from '@lobechat/electron-client-ipc';
 
 import DeviceSecuritySrv from '@/services/deviceSecuritySrv';
@@ -79,6 +81,11 @@ export default class DeviceSecurityCtr extends ControllerModule {
   @IpcMethod()
   async requestPasskey(): Promise<PasskeyRequestInfo> {
     return this.service.requestPasskey();
+  }
+
+  @IpcMethod()
+  async usePasskey(params: UsePasskeyParams): Promise<UsePasskeyResult> {
+    return this.service.usePasskey(params);
   }
 
   @IpcMethod()

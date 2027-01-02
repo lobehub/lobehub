@@ -129,6 +129,24 @@ const mlDsa = async (run) => {
   }
 };
 
+/** No prompt here: without a window Windows is not asked, and macOS refuses an unsigned process. */
+const passkey = async () => {
+  const query = {
+    clientData: Buffer.from('{}'),
+    credentialIds: [randomBytes(16)],
+    prfInput: randomBytes(32),
+    rpId: 'example.com',
+    window: Buffer.alloc(0),
+  };
+  const expected = { darwin: ['NOT_ENTITLED', 'UNSUPPORTED'], linux: ['UNSUPPORTED'] };
+  const actual = await code(native.deriveFromPasskey(query));
+  // UNSUPPORTED on Windows: this one has no library for it.
+  assert((expected[process.platform] ?? ['FAILED', 'UNSUPPORTED']).includes(actual), actual);
+  assert.throws(() => native.deriveFromPasskey({ ...query, credentialIds: ['id'] }), TypeError);
+  console.info(`passkey: ${actual}, as expected`);
+};
+
+await passkey();
 if (process.platform === 'linux') await linux();
 if (process.platform === 'win32') for (const backend of ['cng', 'tpm']) await windows(backend);
 if (process.platform === 'darwin') {

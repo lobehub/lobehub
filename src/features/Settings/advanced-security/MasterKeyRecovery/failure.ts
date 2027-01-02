@@ -1,3 +1,5 @@
+import type { PasskeyPurpose } from '@/services/deviceKey';
+
 import { MASTER_KEY_FAILURE_KEYS } from '../MasterKey';
 import type { RecoveryFailure } from '../useMasterKeyRecovery';
 
@@ -9,3 +11,8 @@ export const recoveryFailureKey = (failure: RecoveryFailure, kind: 'code' | 'pas
       : ('deviceSecurity.recovery.passkey.mismatch' as const);
   return MASTER_KEY_FAILURE_KEYS[failure];
 };
+
+export const passkeyDoneKey = (purpose: PasskeyPurpose) =>
+  purpose === 'add'
+    ? ('deviceSecurity.recovery.passkey.added' as const)
+    : ('deviceSecurity.recovery.done' as const);

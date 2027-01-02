@@ -9,7 +9,7 @@
         [
           "OS=='mac'",
           {
-            "sources": ["native/DeviceKeyMac.mm"],
+            "sources": ["native/DeviceKeyMac.mm", "native/PasskeyMac.mm"],
             "variables": {
               "conditions": [
                 ["target_arch=='x64'", { "swift_arch": "x86_64" }, { "swift_arch": "arm64" }]
@@ -37,6 +37,8 @@
             "xcode_settings": {
               "OTHER_CPLUSPLUSFLAGS": ["-fobjc-arc", "-std=c++17"],
               "OTHER_LDFLAGS": [
+                "-framework AppKit",
+                "-framework AuthenticationServices",
                 "-framework Foundation",
                 "-framework Security",
                 "-L/usr/lib/swift"
@@ -48,7 +50,7 @@
         [
           "OS=='win'",
           {
-            "sources": ["native/DeviceKeyWin.cc"],
+            "sources": ["native/DeviceKeyWin.cc", "native/PasskeyWin.cc"],
             "defines": ["WIN32_LEAN_AND_MEAN", "NOMINMAX", "UNICODE", "_UNICODE"],
             "libraries": ["ncrypt.lib"]
           }
@@ -56,7 +58,7 @@
         [
           "OS=='linux'",
           {
-            "sources": ["native/DeviceKeyLinux.cc"],
+            "sources": ["native/DeviceKeyLinux.cc", "native/PasskeyLinux.cc"],
             "cflags_cc": ["-std=c++17"],
             "libraries": ["-ldl"]
           }

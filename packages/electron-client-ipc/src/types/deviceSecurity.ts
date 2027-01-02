@@ -79,6 +79,23 @@ export interface PasskeyRequestInfo {
   name: string;
 }
 
+/** Ask the system for a passkey, without the browser. */
+export interface UsePasskeyParams {
+  /** Those of the account that may answer. */
+  passkeys: { id: string; name: string }[];
+  /** The domain they belong to. */
+  rpId: string;
+}
+
+/**
+ * `answered` is like the answer of the page in the browser. `ended`: the person dismissed the prompt,
+ * or has none of the passkeys here. `unsupported`: the passkey cannot derive a secret. `unavailable`:
+ * it takes the browser on this computer.
+ */
+export type UsePasskeyResult =
+  | ({ state: 'answered' } & PasskeyAnswerParams)
+  | { state: 'ended' | 'unavailable' | 'unsupported' };
+
 /** The half of what a passkey derives that is for the server. */
 export type PasskeyAuthResult =
   { failure: DeviceSecurityFailure } | { auth: string; credentialId: string; failure?: undefined };

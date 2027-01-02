@@ -34,6 +34,7 @@ function expected(): Array<
     ['getOnboardingTaskRecommendations', 'query', 13],
     ['getOnboardingUnderstanding', 'query', 14],
     ['getOrCreateOnboardingState', 'query', 10],
+    ['getPasskeys', 'query', 10],
     ['getSupportedUnderstandingProviders', 'query', 13],
     ['getUserActivitySummary', 'query', 10],
     ['getUserRegistrationDuration', 'query', 10],

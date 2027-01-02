@@ -2,6 +2,17 @@ type Backend =
   'cng' | 'file' | 'keychain' | 'keyring' | 'secure-enclave' | 'secure-enclave-ml-dsa' | 'tpm';
 type AgreementBackend = Exclude<Backend, 'secure-enclave-ml-dsa'> | 'secure-enclave-ml-kem';
 
+interface PasskeyQuery {
+  /** JSON as in WebAuthn. */
+  clientData: Uint8Array;
+  credentialIds: Uint8Array[];
+  prfInput: Uint8Array;
+  /** The domain the passkeys belong to. */
+  rpId: string;
+  /** What `getNativeWindowHandle` of the window returns. */
+  window: Uint8Array;
+}
+
 /**
  * Rejections carry a `code`: NOT_FOUND, NOT_ENTITLED, LOCKED, UNSUPPORTED or FAILED.
  * Every call runs on a worker thread, since a chip can take a second and a keyring may ask the
@@ -23,6 +34,11 @@ interface NativeBinding {
   deleteKey: (backend: AgreementBackend | Backend, keyId: string) => Promise<void>;
   /** Linux. */
   deleteSecret: (keyId: string) => Promise<void>;
+  /**
+   * macOS 15, Windows. Has a passkey derive 32 bytes, and returns them followed by its ID. Also
+   * rejects with ENDED or NO_PRF. An addon of an older app does not have it.
+   */
+  deriveFromPasskey?: (query: PasskeyQuery) => Promise<Uint8Array>;
   /** Linux. */
   readSecret: (keyId: string) => Promise<string>;
   /** Signs a 32-byte digest: DER on macOS, r‖s on Windows, 3309 bytes with ML-DSA-65. */

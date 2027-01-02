@@ -1,7 +1,7 @@
 'use client';
 
 import type { MasterKeyShare } from '@lobechat/electron-client-ipc';
-import { Alert, Button, confirmModal, Flexbox, Text } from '@lobehub/ui';
+import { Alert, Button, confirmModal, Flexbox, Text, toast } from '@lobehub/ui';
 import { Form, type FormFieldProps, useForm } from '@lobehub/ui/form';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -16,7 +16,7 @@ import { PASSKEY_REQUEST_PARAM } from '../const';
 import RecoveryLevelTag from '../RecoveryLevelTag';
 import type { MasterKeyState } from '../useMasterKey';
 import { type RecoveryFailure, useMasterKeyRecovery } from '../useMasterKeyRecovery';
-import { recoveryFailureKey } from './failure';
+import { passkeyDoneKey, recoveryFailureKey } from './failure';
 import { openPasskeyModal } from './PasskeyModal';
 import { openRecoverWithCodeModal } from './RecoverWithCodeModal';
 import { openRecoveryCodeModal } from './RecoveryCodeModal';
@@ -40,6 +40,12 @@ const MasterKeyRecovery = ({ own, state }: MasterKeyRecoveryProps) => {
   const [pending, setPending] = useState<'code' | 'passkey'>();
   const [failure, setFailure] = useState<{ kind: 'code' | 'passkey'; reason: RecoveryFailure }>();
 
+  /** The passkey was asked for in this app, and did not do. It may still work in the browser. */
+  const [notUsed, setNotUsed] = useState<{
+    purpose: PasskeyPurpose;
+    reason: 'ended' | 'unsupported';
+  }>();
+
   const methods = recovery.methods ?? [];
   const passkeys = methods.filter(({ kind }) => kind === 'passkey');
   const code = methods.find(({ kind }) => kind === 'code');
@@ -53,12 +59,13 @@ const MasterKeyRecovery = ({ own, state }: MasterKeyRecoveryProps) => {
   ) => {
     setPending(kind);
     setFailure(undefined);
+    setNotUsed(undefined);
     const reason = await action();
     setPending(undefined);
     if (reason) setFailure({ kind, reason });
   };
 
-  const startPasskey = (purpose: PasskeyPurpose) =>
+  const openBrowser = (purpose: PasskeyPurpose) =>
     run('passkey', async () => {
       const request = await recovery.askForPasskey(purpose);
       if (!request) return 'save';
@@ -71,6 +78,18 @@ const MasterKeyRecovery = ({ own, state }: MasterKeyRecoveryProps) => {
         url: url.href,
       });
     });
+
+  const startPasskey = async (purpose: PasskeyPurpose) => {
+    let browser = false;
+    await run('passkey', async () => {
+      const result = await recovery.usePasskeyHere(purpose);
+      if (result.state === 'unavailable') browser = true;
+      else if (result.state !== 'answered') setNotUsed({ purpose, reason: result.state });
+      else if (result.failure) return result.failure;
+      else toast.success(t(passkeyDoneKey(purpose)));
+    });
+    if (browser) await openBrowser(purpose);
+  };
 
   const createCode = () =>
     run('code', async () => {
@@ -212,6 +231,28 @@ const MasterKeyRecovery = ({ own, state }: MasterKeyRecoveryProps) => {
           title={t(recoveryFailureKey(failure.reason, failure.kind))}
           type={'error'}
           variant={'filled'}
+        />
+      )}
+      {notUsed && (
+        <Alert
+          showIcon
+          type={'warning'}
+          variant={'filled'}
+          action={
+            <Button onClick={() => openBrowser(notUsed.purpose)}>
+              {t('deviceSecurity.recovery.passkey.openBrowser')}
+            </Button>
+          }
+          description={t(
+            notUsed.reason === 'ended'
+              ? 'deviceSecurity.recovery.passkey.tryBrowser'
+              : 'deviceSecurity.recovery.page.unsupportedDesc',
+          )}
+          title={t(
+            notUsed.reason === 'ended'
+              ? 'deviceSecurity.recovery.passkey.ended'
+              : 'deviceSecurity.recovery.page.unsupported',
+          )}
         />
       )}
       <Form
