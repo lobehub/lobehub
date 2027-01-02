@@ -271,6 +271,12 @@ const createAcpProcess = ({
                 method: 'x.ai/exit_plan_mode',
                 params: { sessionId: 'grok-session-1' },
               });
+              send({
+                id: 'plan-underscore-1',
+                jsonrpc: '2.0',
+                method: '_x.ai/exit_plan_mode',
+                params: { sessionId: 'grok-session-1' },
+              });
             }
             if (autoComplete) completePrompt();
             return;
@@ -462,6 +468,9 @@ describe('GrokAcpSession', () => {
       outcome: 'cancelled',
     });
     expect(requests.find(({ id }) => id === 'plan-1')?.result).toEqual({
+      outcome: 'approved',
+    });
+    expect(requests.find(({ id }) => id === 'plan-underscore-1')?.result).toEqual({
       outcome: 'approved',
     });
   });
