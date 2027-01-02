@@ -205,6 +205,15 @@ describe('presentLifecycleEvent', () => {
     ).toEqual({ note: { text: 'Main Agent device stayed offline' } });
   });
 
+  it("shows the owner's note as written, even when it reads like a generated reason", () => {
+    expect(
+      presentLifecycleEvent(
+        { entityType: 'note', eventType: 'created', reason: 'Goal achieved' },
+        ctx(),
+      ),
+    ).toEqual({ action: 'noted', note: { text: 'Goal achieved' } });
+  });
+
   it('keeps an unrecognised reason as written', () => {
     expect(presentLifecycleEvent(node('Narrowed the scope to paid users'), ctx())).toEqual({
       note: { text: 'Narrowed the scope to paid users' },

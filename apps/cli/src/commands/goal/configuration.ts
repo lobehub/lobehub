@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import type { Command } from 'commander';
 
 import { getTrpcClient } from '../../api/client';
+import { outputJson } from '../../utils/format';
 import { log } from '../../utils/logger';
 
 /**
@@ -101,5 +102,19 @@ export const registerGoalConfigurationCommands = (goal: Command) => {
         await getTrpcClient()
       ).goal.updateRequirement.mutate({ id, requirement });
       log.info(`Updated the requirement of goal ${result.data.id}`);
+    });
+
+  goal
+    .command('note <id> <text>')
+    .description(
+      'Write to the main Agent of a goal while it runs or waits; a waiting goal plans again at once',
+    )
+    .option('--json', 'Output JSON')
+    .action(async (id: string, text: string, options: { json?: boolean }) => {
+      const content = text.trim();
+      if (!content) throw new Error('Provide the text of the note');
+      const result = await (await getTrpcClient()).goal.note.mutate({ content, id });
+      if (options.json) outputJson(result.data);
+      else log.info(result.message);
     });
 };

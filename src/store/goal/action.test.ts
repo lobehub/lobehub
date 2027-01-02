@@ -167,6 +167,15 @@ describe('GoalAction', () => {
       },
     );
 
+    it('keeps re-reading a question that is withdrawn by itself once it expires', () => {
+      const question = { decisionId: 'd1', expiresAt: '2027-01-02T12:00:00.000Z' };
+      const config = { managerState: { question } };
+      seedGraph(graphWith('review', { goal: { config, id: 'goal-1', status: 'review' } }));
+      renderGraph();
+
+      expect(syncConfigFor('goalGraph')?.refreshInterval).toBeGreaterThan(0);
+    });
+
     it('keeps polling a finished goal while its wrap-up report is being written', () => {
       seedGraph(graphWith('achieved', { report: { status: 'running' } }));
       renderGraph();

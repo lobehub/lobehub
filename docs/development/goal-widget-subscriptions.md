@@ -30,6 +30,10 @@ Pause, cancellation, failure and achievement atomically disable enabled subscrip
 
 Widget metric definitions retain a version content hash in their existing `metadata`. `ensure` rejects incompatible key-slot kind/unit, and publication rejects a different script/account/extraction hash on existing history. Widget metric kind/unit/metadata mutations through `update` are rejected. Empty legacy series may acquire a hash; populated untagged legacy series require a new key. This conservative policy includes the whole immutable content hash, so compatible presentational changes can also require a new metric key; it never silently reinterprets old history. Rebinding confirms a version, but cannot override series immutability.
 
+### Failed collection
+
+`cursor.failures` counts the runs in a row that ended `failed`, `timeout` or `partial`, or succeeded without recording the bound metric. A usable observation clears it; a value that is merely stale or already read changes nothing. At three in a row (`COLLECTION_FAILURE_WAKE_COUNT`) a managed Goal's wait is woken once, with the error in the wake's `summary` and without waiting for the planning interval. `notified` keeps a long outage to that one wake. Unmanaged Goals have no planner to tell, so they keep the previous behavior. Failures still never count as numeric progress.
+
 ## Dashboard and Goal read handoff
 
 `goal.listSubscriptions({ goalId })`, exposed through `goalService.listSubscriptions`, returns `GoalSubscriptionRead` from `apps/server/src/services/goal/subscriptions.ts`:

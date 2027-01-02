@@ -314,6 +314,50 @@ describe('GoalModel', () => {
       expect(stalled.map(({ id }) => id)).toContain(goal.id);
     });
 
+    it('picks up a goal in review only once its open question has expired', async () => {
+      const ask = async (title: string, expiresAt?: number) => {
+        const goal = await goalModel.create({ subjectType: 'standalone', title });
+        const node = await graphModel.createNode(goal.id, { kind: 'decision', title: 'Ask' });
+        const decision = await graphModel.createDecision(goal.id, node!.id, {
+          authority: 'user',
+          options: [{ id: 'buy', label: 'Buy' }],
+          question: 'Buy?',
+        });
+        const question = {
+          decisionId: decision!.id,
+          ...(expiresAt && { expiresAt: new Date(expiresAt).toISOString() }),
+        };
+        await serverDB
+          .update(goals)
+          .set({
+            config: {
+              managerState: {
+                consumed: true,
+                question,
+                snapshot: 's',
+                startedAt: new Date().toISOString(),
+                token: title,
+                topicId: 'tpc',
+                turns: 1,
+              },
+            },
+            status: 'review',
+          })
+          .where(eq(goals.id, goal.id));
+        return goal.id;
+      };
+      const expired = await ask('Expired', Date.now() - 1000);
+      const open = await ask('Open', Date.now() + 3600_000);
+      const endless = await ask('Endless');
+
+      const ids = (await GoalModel.listStalled(serverDB, { staleBefore: staleBefore() })).map(
+        ({ id }) => id,
+      );
+      expect(ids).toContain(expired);
+      expect(ids).not.toContain(open);
+      expect(ids).not.toContain(endless);
+    });
+
     it('leaves out a goal that never got a graph', async () => {
       // No graph means no frontier, so every sweep would tick it only to hear
       // `no_progress` back.

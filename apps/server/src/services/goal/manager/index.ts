@@ -25,7 +25,12 @@ import { TopicStartReservationError } from '@/server/services/aiAgent/topicStart
 import { deviceGateway } from '@/server/services/deviceGateway';
 
 import { goalModelOverride } from '../modelConfig';
-import { countUnchargedRuns, DEFAULT_MANAGER_MAX_TURNS } from '../recoveryPolicy';
+import {
+  countUnchargedRuns,
+  managerTurnLimit,
+  managerTurnsSpent,
+  managerTurnWindow,
+} from '../recoveryPolicy';
 import { goalPollDelay, scheduleGoalAdvance } from '../scheduler';
 import { recoveryEligibility } from '../supervisor/policy';
 import { GoalWaitService } from '../wait';
@@ -39,6 +44,7 @@ import {
 import { decideFailedTurn } from './failedTurn';
 import { budgetBlocked, managerUsage, reviewFeedback, verifiedTasks } from './planningInputs';
 import type { GoalPlan } from './planSchema';
+import { expireQuestion } from './question';
 import { submitPlan } from './submit';
 import {
   activeStatuses,
@@ -236,6 +242,12 @@ export class GoalManagerService {
     graph: GoalGraphSnapshot,
     options?: { mayStartTurn?: boolean },
   ): Promise<GoalTickResult | null> => {
+    if (await expireQuestion(this.ctx, graph))
+      return {
+        goalId: graph.goal.id,
+        message: 'An unanswered question expired; planning again from current evidence',
+        outcome: 'advanced',
+      };
     if (!this.eligible(graph)) return null;
     const settled = await this.settleInFlight(graph);
     if (settled) return settled;
@@ -285,13 +297,7 @@ export class GoalManagerService {
     // An offer, not an obligation: with no turn or budget left the hand-over is
     // declined, and the system planner's own plan runs. Left to `startTurn`, the
     // limit would pause the goal instead and drop that plan.
-    const policy = graph.goal.config!.manager!;
-    if (
-      (graph.goal.config?.managerState?.turns ?? 0) >=
-        (policy.maxTurns ?? DEFAULT_MANAGER_MAX_TURNS) ||
-      (await budgetBlocked(this.ctx, graph))
-    )
-      return null;
+    if (managerTurnsSpent(graph.goal.config) || (await budgetBlocked(this.ctx, graph))) return null;
     return this.startTurn(graph, undefined, reason, { declineRefused: true });
   }
 
@@ -537,10 +543,7 @@ export class GoalManagerService {
       const blocked = await this.uninvitedTurnBlocked(graph, unfinished, tasks);
       if (blocked) return null;
     }
-    if (
-      (state?.turns ?? 0) >= (policy.maxTurns ?? DEFAULT_MANAGER_MAX_TURNS) ||
-      (await budgetBlocked(this.ctx, graph))
-    ) {
+    if (managerTurnsSpent(goal.config) || (await budgetBlocked(this.ctx, graph))) {
       // An invited turn declines instead of pausing. The caller was about to open
       // a gate carrying the actual problem; pausing here would replace that
       // question with "the main Agent is out of turns" and lose it.
@@ -579,12 +582,7 @@ export class GoalManagerService {
         return;
       const current = await this.graph(db).getGraph(goal.id);
       if (!current || managerSnapshot(current) !== managerSnapshot(graph)) return;
-      if (
-        (fresh.config?.managerState?.turns ?? 0) >=
-          (fresh.config?.manager?.maxTurns ?? DEFAULT_MANAGER_MAX_TURNS) ||
-        (await budgetBlocked(this.ctx, current, db))
-      )
-        return;
+      if (managerTurnsSpent(fresh.config) || (await budgetBlocked(this.ctx, current, db))) return;
       // The management conversation lives in the goal agent's own history. After
       // a handoff the previous agent's topic is not this agent's to continue.
       // Read it from the LOCKED row, not the caller's graph: `moveConversationTo`
@@ -639,6 +637,7 @@ export class GoalManagerService {
         reviewSnapshot: reviews.hash,
         topicId,
         turns: (state?.turns ?? 0) + 1,
+        turnWindow: managerTurnWindow(fresh.config),
         token: managerTurnToken(goal.id),
         snapshot: managerSnapshot(current),
         startedAt,
@@ -694,8 +693,8 @@ export class GoalManagerService {
           requirement: goal.requirement ?? goal.title,
           instruction: policy.instruction,
           token: claimed.token,
-          turn: claimed.turns,
-          maxTurns: policy.maxTurns ?? DEFAULT_MANAGER_MAX_TURNS,
+          turn: claimed.turns - (claimed.turnWindow?.turns ?? 0),
+          maxTurns: managerTurnLimit(goal.config),
           previousTurn: claimed.previousTurn,
           newFeedback: claimed.newFeedback,
           omittedFeedback: claimed.omittedFeedback,

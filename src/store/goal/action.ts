@@ -160,12 +160,17 @@ const goalAcceptanceUnsettled = (graph: GoalGraphSnapshot): boolean => {
   return !!acceptance && !SETTLED_ACCEPTANCE_STATUSES.has(acceptance.status);
 };
 
+/** A question with an expiry is withdrawn by the server, with nobody answering it. */
+const goalQuestionExpires = ({ goal }: GoalGraphSnapshot): boolean =>
+  goal.status === 'review' && !!goal.config?.managerState?.question?.expiresAt;
+
 /**
  * Whether an open graph still has a server-side write coming — the poll driver
  * for the graph snapshot itself.
  */
 const goalGraphShouldPoll = (graph: GoalGraphSnapshot): boolean =>
   goalStatusPolled(graph.goal.status) ||
+  goalQuestionExpires(graph) ||
   graph.report?.status === 'running' ||
   (graph.goal.status === 'achieved' && goalAcceptanceUnsettled(graph));
 

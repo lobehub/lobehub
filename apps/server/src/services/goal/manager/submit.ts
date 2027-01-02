@@ -17,6 +17,7 @@ import {
   MAX_ROLLOUT_ROSTER,
   normalizeRolloutRoster,
 } from '../rolloutBatch';
+import { scheduleGoalAdvance } from '../scheduler';
 import { recoveryEligibility } from '../supervisor/policy';
 import { GoalWaitService } from '../wait';
 import { evaluateAdmission, PLAN_REJECTION } from './admission';
@@ -117,6 +118,7 @@ export const submitPlan = async (
 ) => {
   const plan = goalPlanSchema.parse(input);
   const armed = plan.action === 'wait' ? GoalWaitService.arm(plan.until) : undefined;
+  let question: GoalManagerState['question'];
   const result = await ctx.db.transaction(async (db) => {
     const model = new GoalRepository(db, ctx.userId, ctx.workspaceId);
     const goal = await model.lockById(goalId);
@@ -335,13 +337,15 @@ export const submitPlan = async (
       });
       await model.updateStatus(goalId, 'review');
       await authored.recordGoalStatus(goalId, goal.status, 'review', plan.reason);
-      if (decision)
+      if (decision) {
+        question = { decisionId: decision.id, expiresAt: plan.ask.expiresAt };
         await new GoalBriefService(db, ctx.userId, ctx.workspaceId).openDecision(goal, {
           decisionId: decision.id,
           options: decision.options,
           question: decision.question,
           recommendedOptionId: decision.recommendedOptionId,
         });
+      }
     } else if (plan.action === 'escalate' && !state.problem) {
       // Only an ORDINARY planning turn pauses the Goal here. A takeover turn has
       // a gate waiting behind it for this exact problem, and the coordinator
@@ -360,6 +364,7 @@ export const submitPlan = async (
         ...(plan.action === 'escalate' && plan.ask ? { ask: plan.ask } : {}),
       },
       readyForAcceptance: plan.action === 'verify',
+      question,
       replanReason: undefined,
       wait:
         plan.action === 'wait' && armed
@@ -370,5 +375,14 @@ export const submitPlan = async (
   });
   if (armed && !('duplicate' in result))
     await new GoalWaitService(ctx.db, ctx.userId, ctx.workspaceId).schedule(goalId, armed.delay);
+  // One check at the expiry; the sweep finds it when this is lost or past the queue's 24h bound.
+  if (question?.expiresAt)
+    await scheduleGoalAdvance({
+      delay: GoalWaitService.arm(question.expiresAt).delay,
+      goalId,
+      trigger: 'wake',
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+    });
   return result;
 };

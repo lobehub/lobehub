@@ -23,7 +23,7 @@ export type LifecyclePresentation =
     };
 
 export type LifecycleAction =
-  'paused' | 'resumed' | 'taskCanceled' | `work.${GoalNodeWorkVersionRelation}`;
+  'noted' | 'paused' | 'resumed' | 'taskCanceled' | `work.${GoalNodeWorkVersionRelation}`;
 
 export type LifecycleNote =
   | { key: 'budgetExhausted' | KnownNoteKey }
@@ -191,6 +191,10 @@ export const presentLifecycleEvent = (
   event: Pick<GoalGraphEvent, 'entityType' | 'eventType' | 'reason'>,
   { hasNodeTwin, workTypeOf }: LifecycleContext,
 ): LifecyclePresentation => {
+  // A person's own words: shown as written, never read as a generated reason.
+  if (event.entityType === 'note')
+    return { action: 'noted', note: { text: event.reason?.trim() ?? '' } };
+
   const reason = event.reason?.trim().replace(RESUME_HINT, '');
   if (!reason) return {};
 

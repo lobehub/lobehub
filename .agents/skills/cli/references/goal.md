@@ -130,6 +130,16 @@ Producers deliver the event with `lh goal wake`.
 Delivers an external result to a specific wait. A wake asks the planner to
 reconsider evidence; it never proves success.
 
+### `lh goal note <id> "<text>"`
+
+Writes to the Goal's main Agent without restarting the Goal. A Goal that waits,
+or that asked a question nobody answered, plans again at once with the note;
+otherwise the next planning turn reads it, and a plan already being written is
+refused so it cannot miss the note.
+
+An `ask` may carry `expiresAt`: past it an unanswered question is withdrawn and
+the Goal plans again from current evidence.
+
 ### `lh goal report <id>`
 
 `--metadata-file <path> --content-file <path> [--operation <id>]`

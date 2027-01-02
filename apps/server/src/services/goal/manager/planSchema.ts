@@ -45,6 +45,8 @@ const goalAskSchema = z
       .min(2)
       .max(4),
     recommendedOptionId: z.string().trim().optional(),
+    /** Past it an unanswered question is withdrawn and the next turn plans from current evidence. */
+    expiresAt: z.string().datetime().optional(),
   })
   .strict()
   .refine((ask) => new Set(ask.options.map((option) => option.id)).size === ask.options.length, {

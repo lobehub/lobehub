@@ -54,6 +54,7 @@ function expected(): Array<
     ['marksOperation', 'query', 9],
     ['metricState', 'query', 12],
     ['metricStateOperation', 'query', 9],
+    ['note', 'mutation', 13],
     ['objective', 'query', 12],
     ['objectiveOperation', 'query', 9],
     ['pause', 'mutation', 13],

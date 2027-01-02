@@ -1166,6 +1166,7 @@
   "goalProcess.lifecycle.action.created.finding": "得出结论",
   "goalProcess.lifecycle.action.created.problem": "提出问题",
   "goalProcess.lifecycle.action.linked": "关联",
+  "goalProcess.lifecycle.action.noted": "给主 Agent 留了言",
   "goalProcess.lifecycle.action.paused": "暂停目标",
   "goalProcess.lifecycle.action.rejected": "否决{{kind}}",
   "goalProcess.lifecycle.action.resolved": "完成{{kind}}",
