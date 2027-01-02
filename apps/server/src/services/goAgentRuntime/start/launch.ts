@@ -122,11 +122,11 @@ const checkNames: Partial<Record<SourceCheck_By, SourceCheckBy>> = {
   [SourceCheck_By.HOST_COMPARED]: 'compared',
 };
 
-/** Absent when only this server judges the sources. The engine has no rules for visitors. */
-const sourceCheckOf = (operation: HostOperation, { principal }: AgentState) => {
+/** Absent when only this server judges the sources. */
+const sourceCheckOf = (operation: HostOperation) => {
   const by = acceptedTurn(operation)?.sourceCheckBy;
-  const agentId = documentsAgentOf(operation);
-  return by && agentId && !principal?.actor?.shareVisitor ? { agentId, by: checks[by] } : undefined;
+  // Without an agent the engine finds that the conversation has no documents.
+  return by && { agentId: documentsAgentOf(operation) ?? '', by: checks[by] };
 };
 
 type Client = Pick<ReturnType<typeof turnClient>, 'getView' | 'start'>;
@@ -179,7 +179,7 @@ async function collect(
     place: turn,
     run,
     snapshots: previous,
-    sourceCheck: sourceCheckOf(operation, state),
+    sourceCheck: sourceCheckOf(operation),
   });
 }
 

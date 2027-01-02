@@ -169,9 +169,19 @@ describe('launch', () => {
       });
     });
 
-    it('is this server for the visitor of a shared agent', async () => {
+    it('is the engine for the visitor of a shared agent as well', async () => {
       const principal = { actor: { shareVisitor: { shareId: 'share' } } };
-      expect(await handed({ sourceCheckBy: 'engine' }, {}, { principal })).toBeUndefined();
+      expect(await handed({ sourceCheckBy: 'engine' }, {}, { principal })).toEqual({
+        agentId: ids.agent,
+        by: SourceCheck_By.ENGINE,
+      });
+    });
+
+    it('is the engine for a conversation without an agent as well', async () => {
+      expect(await handed({ sourceCheckBy: 'engine' }, { agentId: null })).toEqual({
+        agentId: '',
+        by: SourceCheck_By.ENGINE,
+      });
     });
 
     it.each([

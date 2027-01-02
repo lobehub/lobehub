@@ -158,7 +158,10 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
               identities: UserMemoryIdentityModel,
               preferences: UserMemoryPreferenceModel,
             };
-            const Model = models[type as keyof typeof models];
+            // An object also has `constructor`, which is no type of memory.
+            const Model = Object.hasOwn(models, type)
+              ? models[type as keyof typeof models]
+              : undefined;
             return (
               colon > 0 && !!Model && !!(await new Model(ctx.db, ctx.userId).findById(memoryId))
             );

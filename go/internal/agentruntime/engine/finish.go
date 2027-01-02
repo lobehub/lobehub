@@ -25,6 +25,8 @@ type end struct {
 	FinishReason string `json:"finishReason,omitempty"`
 	Detail       string `json:"detail,omitempty"`
 	Error        object `json:"error,omitempty"`
+	// Kind names the error in a log when its own type does not.
+	Kind         string `json:"kind,omitempty"`
 	Interruption object `json:"interruption,omitempty"`
 	At           int64  `json:"at"`
 	Commit       string `json:"commit"`
@@ -60,7 +62,8 @@ func (t *turn) fail(value any) {
 	t.withdraw()
 	t.mark(agentruntime.MessageError(stored), nil)
 	t.show("error", js.Obj("error", agentruntime.ErrorText(stored), "errorType", js.String(stored.Get("type"))))
-	t.end(end{Status: "error", Reason: "error", Error: stored})
+	raised, _ := value.(agentruntime.Exception)
+	t.end(end{Status: "error", Reason: "error", Error: stored, Kind: raised.Kind})
 }
 
 // mark adds an error or metadata to the newest answer of the turn, written or

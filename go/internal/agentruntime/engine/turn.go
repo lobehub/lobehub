@@ -57,6 +57,11 @@ type turn struct {
 	known bool
 	// deleted are the revoked sources that nobody can read any more.
 	deleted map[string]bool
+	// strange are the kinds of sources without a rule that were logged.
+	strange map[string]bool
+	// silent is when the database stopped telling about sources, in milliseconds,
+	// and zero once it answered.
+	silent int64
 	// change is what the next save records, writes what it owes the database.
 	change state.Change
 	writes []write
@@ -117,7 +122,9 @@ func (f *failure) Error() string {
 func (f *failure) Kind() string {
 	fields, _ := f.value.(object)
 	if thrown, ok := f.value.(agentruntime.Exception); ok {
-		fields = thrown.Fields
+		if fields = thrown.Fields; thrown.Kind != "" {
+			return thrown.Kind
+		}
 	}
 	if fields == nil {
 		return "Error"

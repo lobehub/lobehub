@@ -7,7 +7,30 @@ package db
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const readConversation = `-- name: ReadConversation :one
+SELECT date_trunc('milliseconds', least(
+    (SELECT min(t.created_at) FROM topics t WHERE t.id = ANY($1::text[])), min(m.created_at)))::timestamptz AS started_at,
+  coalesce(array_agg(DISTINCT m.agent_id) FILTER (WHERE m.agent_id IS NOT NULL), '{}')::text[] AS agents
+FROM messages m WHERE m.topic_id = ANY($1::text[])
+`
+
+type ReadConversationRow struct {
+	StartedAt pgtype.Timestamptz
+	Agents    []string
+}
+
+// When a conversation started, and who answered in it. Its first messages may have been deleted
+// since, and the topic can be younger than they are. LobeHub Server counts in milliseconds.
+func (q *Queries) ReadConversation(ctx context.Context, topics []string) (ReadConversationRow, error) {
+	row := q.db.QueryRow(ctx, readConversation, topics)
+	var i ReadConversationRow
+	err := row.Scan(&i.StartedAt, &i.Agents)
+	return i, err
+}
 
 const readDocumentReads = `-- name: ReadDocumentReads :many
 SELECT ref::text AS ref, coalesce(b.bound, false)::boolean AS bound, coalesce(b.reads, false)::boolean AS reads,
@@ -24,7 +47,10 @@ LEFT JOIN LATERAL (
   SELECT true AS bound,
     (array_agg(b.access_self & 2 <> 0 ORDER BY b.updated_at DESC) FILTER (WHERE b.deleted_at IS NULL))[1] AS reads
   FROM agent_documents b
-  WHERE b.document_id = ref AND b.agent_id = $4 AND NOT coalesce(d.metadata ? 'agentShare', false)
+  WHERE b.document_id = ref AND b.agent_id = $4
+    AND CASE WHEN $5::text IS NULL THEN NOT coalesce(d.metadata ? 'agentShare', false)
+      ELSE d.metadata -> 'agentShare' ->> 'shareId' = $5 AND d.metadata -> 'agentShare' ->> 'visitorUserId' = $6::text
+        AND d.metadata -> 'agentShare' ->> 'topicId' = $7::text END
     AND CASE WHEN $2::text IS NULL
       THEN b.workspace_id IS NULL AND b.user_id = $1
       ELSE b.workspace_id = $2 END
@@ -37,6 +63,9 @@ type ReadDocumentReadsParams struct {
 	WorkspaceID *string
 	Ids         []string
 	AgentID     string
+	ShareID     *string
+	VisitorID   string
+	TopicID     string
 }
 
 type ReadDocumentReadsRow struct {
@@ -60,6 +89,9 @@ func (q *Queries) ReadDocumentReads(ctx context.Context, arg ReadDocumentReadsPa
 		arg.WorkspaceID,
 		arg.Ids,
 		arg.AgentID,
+		arg.ShareID,
+		arg.VisitorID,
+		arg.TopicID,
 	)
 	if err != nil {
 		return nil, err
@@ -120,19 +152,28 @@ SELECT b.id::text AS ref, b.id FROM agent_documents b JOIN documents d ON d.id =
 WHERE b.id = ANY(ARRAY(SELECT ref::uuid FROM unnest($1::text[]) AS ref)) AND b.agent_id = $2
   AND CASE WHEN $3::text IS NULL
     THEN b.workspace_id IS NULL AND b.user_id = $4 ELSE b.workspace_id = $3 END
-  AND d.file_type <> 'custom/folder' AND NOT coalesce(d.metadata ? 'agentShare', false)
+  AND d.file_type <> 'custom/folder'
+  AND CASE WHEN $5::text IS NULL THEN NOT coalesce(d.metadata ? 'agentShare', false)
+    ELSE d.metadata -> 'agentShare' ->> 'shareId' = $5 AND d.metadata -> 'agentShare' ->> 'visitorUserId' = $6::text
+      AND d.metadata -> 'agentShare' ->> 'topicId' = $7::text END
 UNION ALL
 SELECT b.document_id, b.id FROM agent_documents b JOIN documents d ON d.id = b.document_id
-WHERE b.document_id = ANY($5::text[]) AND b.agent_id = $2
+WHERE b.document_id = ANY($8::text[]) AND b.agent_id = $2
   AND CASE WHEN $3::text IS NULL
     THEN b.workspace_id IS NULL AND b.user_id = $4 ELSE b.workspace_id = $3 END
-  AND d.file_type <> 'custom/folder' AND NOT coalesce(d.metadata ? 'agentShare', false)
+  AND d.file_type <> 'custom/folder'
+  AND CASE WHEN $5::text IS NULL THEN NOT coalesce(d.metadata ? 'agentShare', false)
+    ELSE d.metadata -> 'agentShare' ->> 'shareId' = $5 AND d.metadata -> 'agentShare' ->> 'visitorUserId' = $6::text
+      AND d.metadata -> 'agentShare' ->> 'topicId' = $7::text END
 UNION ALL
 SELECT d.file_id, b.id FROM agent_documents b JOIN documents d ON d.id = b.document_id
-WHERE d.file_id = ANY($6::text[]) AND b.agent_id = $2
+WHERE d.file_id = ANY($9::text[]) AND b.agent_id = $2
   AND CASE WHEN $3::text IS NULL
     THEN b.workspace_id IS NULL AND b.user_id = $4 ELSE b.workspace_id = $3 END
-  AND d.file_type <> 'custom/folder' AND NOT coalesce(d.metadata ? 'agentShare', false)
+  AND d.file_type <> 'custom/folder'
+  AND CASE WHEN $5::text IS NULL THEN NOT coalesce(d.metadata ? 'agentShare', false)
+    ELSE d.metadata -> 'agentShare' ->> 'shareId' = $5 AND d.metadata -> 'agentShare' ->> 'visitorUserId' = $6::text
+      AND d.metadata -> 'agentShare' ->> 'topicId' = $7::text END
 `
 
 type ReadHeldDocumentsParams struct {
@@ -140,6 +181,9 @@ type ReadHeldDocumentsParams struct {
 	AgentID     string
 	WorkspaceID *string
 	UserID      string
+	ShareID     *string
+	VisitorID   string
+	TopicID     string
 	Documents   []string
 	Files       []string
 }
@@ -157,6 +201,9 @@ func (q *Queries) ReadHeldDocuments(ctx context.Context, arg ReadHeldDocumentsPa
 		arg.AgentID,
 		arg.WorkspaceID,
 		arg.UserID,
+		arg.ShareID,
+		arg.VisitorID,
+		arg.TopicID,
 		arg.Documents,
 		arg.Files,
 	)
@@ -240,18 +287,22 @@ WHERE (
     AND CASE WHEN $4::text IS NULL
       THEN b.workspace_id IS NULL AND b.user_id = $5
       ELSE b.workspace_id = $4 END
-    AND EXISTS (SELECT 1 FROM documents d WHERE d.id = b.document_id AND NOT coalesce(d.metadata ? 'agentShare', false))
+    AND EXISTS (SELECT 1 FROM documents d WHERE d.id = b.document_id AND CASE WHEN $6::text IS NULL THEN NOT coalesce(d.metadata ? 'agentShare', false)
+      ELSE d.metadata -> 'agentShare' ->> 'shareId' = $6 AND d.metadata -> 'agentShare' ->> 'visitorUserId' = $7::text
+        AND d.metadata -> 'agentShare' ->> 'topicId' = $8::text END)
   LIMIT 1
 ) IS NULL
 UNION ALL
-SELECT ref::text FROM unnest($6::text[]) AS ref
+SELECT ref::text FROM unnest($9::text[]) AS ref
 WHERE (
   SELECT b.id FROM agent_documents b
   WHERE b.document_id = ref AND b.agent_id = $2 AND b.access_self & 2 <> 0
     AND CASE WHEN $4::text IS NULL
       THEN b.workspace_id IS NULL AND b.user_id = $5
       ELSE b.workspace_id = $4 END
-    AND EXISTS (SELECT 1 FROM documents d WHERE d.id = b.document_id AND NOT coalesce(d.metadata ? 'agentShare', false))
+    AND EXISTS (SELECT 1 FROM documents d WHERE d.id = b.document_id AND CASE WHEN $6::text IS NULL THEN NOT coalesce(d.metadata ? 'agentShare', false)
+      ELSE d.metadata -> 'agentShare' ->> 'shareId' = $6 AND d.metadata -> 'agentShare' ->> 'visitorUserId' = $7::text
+        AND d.metadata -> 'agentShare' ->> 'topicId' = $8::text END)
   LIMIT 1
 ) IS NULL
 `
@@ -262,6 +313,9 @@ type ReadLostBindingsParams struct {
 	Live        bool
 	WorkspaceID *string
 	UserID      string
+	ShareID     *string
+	VisitorID   string
+	TopicID     string
 	Documents   []string
 }
 
@@ -269,11 +323,13 @@ type ReadLostBindingsParams struct {
 // `revokedContextSources` in LobeHub Server, and apps/server/src/services/contextReplay/bothEngines
 // has the cases that both have to answer alike.
 //
-// Every kind of source has a statement of its own. One needs every right it mentions, and when
-// it fails only its kind is left to LobeHub Server.
+// Every kind of source has a statement of its own, so only the kinds of those that fail are asked
+// again.
 //
 // A row is in reach when it is one's own in the personal space, or in the workspace of the turn
-// and not private to somebody else.
+// and not private to somebody else. The visitor of a shared agent reads as its creator, but sees
+// only the files and documents that were made for this visitor of this share, and nobody else sees
+// those. A document belongs to one topic as well.
 // Which of these references the agent has no readable binding for: ids of bindings, and ids of
 // documents. A deleted binding counts as long as it is readable, unless only live ones do. A
 // scalar subquery and not NOT EXISTS, which would read every document of the agent.
@@ -284,6 +340,9 @@ func (q *Queries) ReadLostBindings(ctx context.Context, arg ReadLostBindingsPara
 		arg.Live,
 		arg.WorkspaceID,
 		arg.UserID,
+		arg.ShareID,
+		arg.VisitorID,
+		arg.TopicID,
 		arg.Documents,
 	)
 	if err != nil {
@@ -338,23 +397,68 @@ func (q *Queries) ReadMember(ctx context.Context, arg ReadMemberParams) (ReadMem
 	return i, err
 }
 
+const readNamedDocuments = `-- name: ReadNamedDocuments :many
+SELECT CASE WHEN strpos(found.id, '_') > 0 THEN found.id ELSE lower(found.id) END::text AS id FROM (
+  SELECT DISTINCT (regexp_matches(
+    concat_ws(' ', replace(m.content, '\_', '_'), p.arguments, p.state::text),
+    '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|(?:docs|file)_[0-9A-Za-z_]+', 'g'))[1] AS id
+  FROM messages m LEFT JOIN message_plugins p ON p.id = m.id
+  WHERE m.topic_id = ANY($1::text[])
+) AS found
+UNION SELECT document_id::text FROM topic_documents WHERE topic_id = ANY($1::text[])
+`
+
+// Everything in a conversation that looks like the id of a document, a file or a binding. What a
+// user writes can have it with the escapes of markdown. The open document of a topic goes into the
+// prompt without any message naming it.
+func (q *Queries) ReadNamedDocuments(ctx context.Context, topics []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, readNamedDocuments, topics)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const readReadableFiles = `-- name: ReadReadableFiles :many
 SELECT f.id FROM files f
-WHERE f.id = ANY($1::text[]) AND f.is_deleted IS NOT TRUE AND NOT coalesce(f.metadata ? 'agentShare', false)
-  AND (f.user_id = $2 AND f.workspace_id IS NULL
-    OR f.workspace_id = $3::text
-      AND (f.visibility = 'public' OR f.visibility IN ('private', 'owner') AND f.user_id = $2))
+WHERE f.id = ANY($1::text[]) AND f.is_deleted IS NOT TRUE
+  AND CASE WHEN $2::text IS NULL THEN NOT coalesce(f.metadata ? 'agentShare', false)
+    ELSE f.metadata -> 'agentShare' ->> 'shareId' = $2 AND f.metadata -> 'agentShare' ->> 'visitorUserId' = $3::text END
+  AND (f.user_id = $4 AND f.workspace_id IS NULL AND ($5::text IS NULL OR $2::text IS NULL)
+    OR f.workspace_id = $5::text
+      AND (f.visibility = 'public' OR f.visibility IN ('private', 'owner') AND f.user_id = $4))
 `
 
 type ReadReadableFilesParams struct {
 	Ids         []string
+	ShareID     *string
+	VisitorID   string
 	UserID      string
 	WorkspaceID *string
 }
 
-// A conversation in a workspace may also have files from the personal space of its user.
+// A conversation in a workspace may also have files from the personal space of its user, unless a
+// visitor reads them.
 func (q *Queries) ReadReadableFiles(ctx context.Context, arg ReadReadableFilesParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, readReadableFiles, arg.Ids, arg.UserID, arg.WorkspaceID)
+	rows, err := q.db.Query(ctx, readReadableFiles,
+		arg.Ids,
+		arg.ShareID,
+		arg.VisitorID,
+		arg.UserID,
+		arg.WorkspaceID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -587,22 +691,24 @@ func (q *Queries) ReadReadableTasks(ctx context.Context, arg ReadReadableTasksPa
 
 const readTopics = `-- name: ReadTopics :many
 WITH topic AS (
-  SELECT t.id, t.agent_id, t.group_id,
-    ($1::text IS NULL OR coalesce(t.visibility, '') IN ('public', 'private'))::boolean AS decided,
-    (t.agent_id IS NULL AND t.group_id IS NULL AND t.session_id IS NOT NULL)::boolean AS unnamed
+  SELECT t.id, t.agent_id, t.group_id, t.session_id,
+    ($1::text IS NULL OR coalesce(t.visibility, '') IN ('public', 'private'))::boolean AS decided
   FROM topics t
   WHERE t.id = ANY($3::text[]) AND t.is_deleted IS NOT TRUE AND t.sender_id IS NULL
     AND CASE WHEN $1::text IS NULL
       THEN t.workspace_id IS NULL AND t.user_id = $2::text
       ELSE t.workspace_id = $1
         AND (t.visibility IS NULL OR t.visibility = 'public' OR t.visibility IN ('private', 'owner') AND t.user_id = $2::text) END
+), named AS (
+  SELECT topic.id AS topic, topic.agent_id AS id FROM topic WHERE NOT decided AND topic.agent_id IS NOT NULL
+  UNION SELECT topic.id, s.agent_id FROM topic JOIN agents_to_sessions s ON s.session_id = topic.session_id
+    WHERE NOT decided AND topic.agent_id IS NULL AND topic.group_id IS NULL
 ), used AS (
-  SELECT topic.id AS topic, 'agent' AS type, topic.agent_id AS id FROM topic WHERE NOT decided AND topic.agent_id IS NOT NULL
+  SELECT named.topic, 'agent' AS type, named.id FROM named
   UNION SELECT topic.id, 'agentGroup', topic.group_id FROM topic WHERE NOT decided AND topic.group_id IS NOT NULL
-  UNION SELECT topic.id, 'agentGroup', g.chat_group_id FROM topic
-    JOIN chat_groups_agents g ON g.agent_id = topic.agent_id AND g.workspace_id = $1
+  UNION SELECT named.topic, 'agentGroup', g.chat_group_id FROM named
+    JOIN chat_groups_agents g ON g.agent_id = named.id AND g.workspace_id = $1
     JOIN agents a ON a.id = g.agent_id AND a.virtual AND a.is_deleted IS NOT TRUE
-    WHERE NOT decided
 ), resource AS (
   SELECT used.topic, used.type, used.id, coalesce(a.user_id, c.user_id) = $2::text AS mine, coalesce(a.visibility, c.visibility) = 'private' AS private
   FROM used
@@ -610,7 +716,7 @@ WITH topic AS (
   LEFT JOIN chat_groups c ON used.type = 'agentGroup' AND c.id = used.id AND c.is_deleted IS NOT TRUE
   WHERE coalesce(a.workspace_id, c.workspace_id) = $1
 )
-SELECT topic.id, (topic.unnamed AND NOT topic.decided)::boolean AS unnamed, (r.id IS NOT NULL)::boolean AS follows,
+SELECT topic.id, (r.id IS NOT NULL)::boolean AS follows,
   coalesce(r.mine, false)::boolean AS mine, coalesce(r.private, false)::boolean AS private,
   coalesce((SELECT p.access_level FROM resource_permissions p
     WHERE p.workspace_id = $1 AND p.resource_type = r.type AND p.resource_id = r.id AND p.user_id IS NULL LIMIT 1), '')::text AS level,
@@ -627,7 +733,6 @@ type ReadTopicsParams struct {
 
 type ReadTopicsRow struct {
 	ID      string
-	Unnamed bool
 	Follows bool
 	Mine    bool
 	Private bool
@@ -636,7 +741,7 @@ type ReadTopicsRow struct {
 }
 
 // The topics in reach, each with the agents and groups that decide about it. One without any of
-// those has one row. Unnamed is set for a topic from before it named its agent.
+// those has one row. A topic from before it named its agent follows all agents of its session.
 func (q *Queries) ReadTopics(ctx context.Context, arg ReadTopicsParams) ([]ReadTopicsRow, error) {
 	rows, err := q.db.Query(ctx, readTopics, arg.WorkspaceID, arg.UserID, arg.Ids)
 	if err != nil {
@@ -648,7 +753,6 @@ func (q *Queries) ReadTopics(ctx context.Context, arg ReadTopicsParams) ([]ReadT
 		var i ReadTopicsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Unnamed,
 			&i.Follows,
 			&i.Mine,
 			&i.Private,
@@ -658,6 +762,137 @@ func (q *Queries) ReadTopics(ctx context.Context, arg ReadTopicsParams) ([]ReadT
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readTopicsOfAnswers = `-- name: ReadTopicsOfAnswers :many
+
+SELECT id, topic_id FROM messages WHERE id = ANY($1::text[])
+`
+
+type ReadTopicsOfAnswersRow struct {
+	ID      string
+	TopicID *string
+}
+
+// The rest is about snapshots from when every document of the agent was a source, and follows
+// `narrowLegacyDocumentSources`.
+func (q *Queries) ReadTopicsOfAnswers(ctx context.Context, ids []string) ([]ReadTopicsOfAnswersRow, error) {
+	rows, err := q.db.Query(ctx, readTopicsOfAnswers, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadTopicsOfAnswersRow
+	for rows.Next() {
+		var i ReadTopicsOfAnswersRow
+		if err := rows.Scan(&i.ID, &i.TopicID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readTopicsOfVisitor = `-- name: ReadTopicsOfVisitor :many
+SELECT t.id FROM topics t
+WHERE t.id = ANY($1::text[]) AND t.is_deleted IS NOT TRUE AND t.sender_id = $2::text AND t.agent_id = $3::text
+  AND CASE WHEN $4::text IS NULL
+    THEN t.workspace_id IS NULL AND t.user_id = $5
+    ELSE t.workspace_id = $4
+      AND (t.visibility IS NULL OR t.visibility = 'public' OR t.visibility IN ('private', 'owner') AND t.user_id = $5) END
+`
+
+type ReadTopicsOfVisitorParams struct {
+	Ids         []string
+	VisitorID   string
+	AgentID     string
+	WorkspaceID *string
+	UserID      string
+}
+
+// A visitor reads the own topics with the shared agent. Access to that is not looked at.
+func (q *Queries) ReadTopicsOfVisitor(ctx context.Context, arg ReadTopicsOfVisitorParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, readTopicsOfVisitor,
+		arg.Ids,
+		arg.VisitorID,
+		arg.AgentID,
+		arg.WorkspaceID,
+		arg.UserID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readUnseenBindings = `-- name: ReadUnseenBindings :many
+SELECT ref::text AS ref FROM unnest($1::text[]) AS ref
+WHERE EXISTS (
+  SELECT FROM agent_documents b
+  WHERE b.id = ref::uuid AND b.agent_id = ANY($2::text[]) AND b.policy_load = 'progressive' AND b.access_self & 2 <> 0
+    AND (b.updated_at < $3::timestamptz OR b.updated_at = b.created_at)
+    AND CASE WHEN $4::text IS NULL
+      THEN b.workspace_id IS NULL AND b.user_id = $5
+      ELSE b.workspace_id = $4 END
+    AND EXISTS (SELECT 1 FROM documents d WHERE d.id = b.document_id AND NOT coalesce(d.metadata ? 'agentShare', false))
+    AND b.document_id <> ALL($6::text[])
+    AND b.document_id NOT IN (SELECT d.id FROM documents d WHERE d.file_id = ANY($7::text[]))
+)
+`
+
+type ReadUnseenBindingsParams struct {
+	Bindings    []string
+	Agents      []string
+	Since       pgtype.Timestamptz
+	WorkspaceID *string
+	UserID      string
+	Shown       []string
+	Files       []string
+}
+
+// Which of these bindings no prompt can have shown but as a row of a list: progressive since they
+// were created or since before the conversation, readable now, and not of a document that was shown.
+func (q *Queries) ReadUnseenBindings(ctx context.Context, arg ReadUnseenBindingsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, readUnseenBindings,
+		arg.Bindings,
+		arg.Agents,
+		arg.Since,
+		arg.WorkspaceID,
+		arg.UserID,
+		arg.Shown,
+		arg.Files,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		items = append(items, ref)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -2,13 +2,13 @@
 export type SourceCheckBy =
   /** This server, and the engine compares the answers with its own. */
   | 'compared'
-  /** The engine, which leaves to this server what it cannot tell. */
+  /** The engine, which asks this server nothing about it. */
   | 'engine'
   /** This server. */
   | 'host';
 
 /**
  * The rules are the same either way. Asked once for each turn, when it is accepted, so it answers
- * from memory. Without the rights of its `grants.sql`, the engine asks this server as before.
+ * from memory. The engine needs the rights of its `grants.sql` for it.
  */
 export const agentRuntimeSourceCheck = async (): Promise<SourceCheckBy> => 'host';

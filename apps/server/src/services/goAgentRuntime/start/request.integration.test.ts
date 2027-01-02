@@ -251,6 +251,13 @@ describe('what the engine gets', () => {
     });
     // For an engine that does not know the fence it is a visitor without a device.
     expect(request.scope!.visitor).toMatchObject({ canUseDevice: false });
+    // What the engine has to know to judge what this visitor may still read.
+    expect(request.scope!.visitor).toMatchObject({
+      agentId,
+      allowReadMemory: false,
+      shareId: 'share',
+      userId,
+    });
     expect((operation.metadata!.turn as AcceptedTurn).agentShare).toMatchObject({
       canUseDevice: false,
     });

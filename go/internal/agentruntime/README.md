@@ -408,18 +408,36 @@ credentials. The query of an address is removed.
 Before each request a turn asks which sources of its context were closed or
 deleted since. `TurnContext.source_check` says who answers, for the whole turn:
 
-| `by`               | Who answers                                                                                                                                                                                                              |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| absent, or unknown | LobeHub Server                                                                                                                                                                                                           |
-| `BY_HOST_COMPARED` | LobeHub Server. The worker judges them too, from the database and without holding up the turn. What both see differently twice is logged and counted in `agent_runtime_worker_source_comparisons_total`                  |
-| `BY_ENGINE`        | The worker. It leaves to LobeHub Server what it cannot tell: kinds of sources it has no rule for, and kinds whose tables did not answer. Nothing of that counts as readable or as lost before LobeHub Server has said so |
+| `by`               | Who answers                                                                                                                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| absent, or unknown | LobeHub Server                                                                                                                                                                                          |
+| `BY_HOST_COMPARED` | LobeHub Server. The worker judges them too, from the database and without holding up the turn. What both see differently twice is logged and counted in `agent_runtime_worker_source_comparisons_total` |
+| `BY_ENGINE`        | The worker, and LobeHub Server is not asked                                                                                                                                                             |
 
-LobeHub Server always answers for the visitors of a shared agent. When the
-account of the worker lacks the right on a table, for example because its rights
-come from a `grants.sql` that named single tables, the worker says so in its log
-and asks LobeHub Server about the kinds of sources that need it.
+With `BY_ENGINE` nothing goes to LobeHub Server instead, neither for the visitors
+of a shared agent nor when the database fails:
+
+- A question that the database does not answer is repeated after 100 ms, and then
+  with longer pauses of up to 5 s. An attempt may take 3 s, the one that reads all
+  messages of a conversation 15 s, and later ones up to 25 s.
+- After 10 minutes, or 5 s in a turn that was stopped, the turn ends with an
+  error. Nothing was sent to the model. Its line `agent.run` has the `errorType`
+  `ContextSourcesUnchecked`, and `a turn ends because the database did not tell
+about its sources` has the reason.
+- A missing right on a table is no different: it can be granted meanwhile. The
+  worker logs `runs cannot go on: the account of the workers may not read what
+decides about a kind of source` as an error, with the kind. Apply
+  [grants.sql](store/grants.sql) then.
+- `a kind of source has no rule here, so it counts as revoked` names a kind that
+  LobeHub Server or a worker of a later version recorded. See
+  [CONTRACT.md](../../../apps/server/src/services/goAgentRuntime/host/CONTRACT.md)
+  for how to introduce one.
+
+A request whose source was closed after it was built is not sent either. Its turn
+has the `errorType` `ContextSourceRevoked`, whoever judged.
+
 `agent_runtime_worker_source_check_seconds` has how long a turn waited, by who
-answered.
+answered: `host` or `engine`. With `BY_ENGINE` it is always `engine`.
 
 ## Optional bridge routes
 

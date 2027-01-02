@@ -3,7 +3,6 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
@@ -11,6 +10,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { answerUnkept } from '@/server/services/goAgentRuntime/host/internalCalls';
 
 import { type Asker, buildSources } from './sources.testHelper';
+import { clearTables, fillTables } from './tables.testHelper';
 
 /**
  * What a run may still read, as LobeHub Server answers the engine in Go. The engine can find it out by
@@ -24,40 +24,25 @@ const FILE = path.join(
   '../../../modules/AgentRuntime/__tests__/bothEngines/access/sources.json.gz',
 );
 
-const { askers, left, named, sources, tables } = buildSources();
+const { askers, named, sources, tables } = buildSources();
 let db: LobeChatDatabase;
-
-const empty = async () => {
-  for (const { rows, table } of [...tables].reverse())
-    if (rows.length > 0 && table !== 'resource_permissions')
-      await db.execute(sql`DELETE FROM ${sql.identifier(table)}`);
-};
 
 beforeAll(async () => {
   db = await getTestDB();
-  await empty();
-  for (const { columns, rows, table } of tables) {
-    const names = sql.join(
-      columns.map((column) => sql.identifier(column)),
-      sql`, `,
-    );
-    const records = rows.map((row) => Object.fromEntries(columns.map((c, at) => [c, row[at]])));
-    await db.execute(
-      sql`INSERT INTO ${sql.identifier(table)} (${names}) SELECT ${names}
-        FROM jsonb_populate_recordset(NULL::${sql.identifier(table)}, ${JSON.stringify(records)}::jsonb)`,
-    );
-  }
+  await clearTables(db, tables);
+  await fillTables(db, tables);
 }, 60_000);
-afterAll(empty);
+afterAll(() => clearTables(db, tables));
 
 const ask = async (asker: Asker, apiName: string, ids: string[]) => {
-  const operation = { ...asker, appContext: null, id: 'op', topicId: null };
+  const { shareVisitor, topicId = null, ...rest } = asker;
+  const operation = { ...rest, appContext: null, id: 'op', topicId };
   const result = await answerUnkept(
     { db, deployment: {} as never },
     {
       operation: operation as never,
       request: { apiName, argumentsJson: JSON.stringify({ ids }), toolCallId: '' },
-      run: {} as never,
+      run: { principal: { actor: { shareVisitor } } } as never,
       step: {} as never,
     },
   );
@@ -87,23 +72,39 @@ it('answers as the engine in Go does', { timeout: 120_000 }, async () => {
   const { deleted } = await ask(askers[0], 'find_deleted_sources', sources);
 
   // Of every kind that the engine judges, some can be read and some cannot.
-  const judged = sources.filter((source) => !left.includes(source));
-  const kindOf = (source: string) => /^(?:memory:[^:]*|[^:]*)/.exec(source)![0];
-  const kinds = new Set(judged.map(kindOf));
+  const kindOf = (source: string) => /^(?:memory:[^:]*|[^:]*)(?=:)/.exec(source)?.[0];
+  const kinds = [
+    ...['document', 'document-read', 'file', 'goal', 'knowledgeBase', 'memory-persona', 'project'],
+    ...['task', 'topic', 'unverified-memory'],
+    ...['activities', 'contexts', 'identities', 'preferences'].map((type) => `memory:${type}`),
+  ];
+  const reading = answers.filter(
+    ({ agentId, shareVisitor, topicId, userId, workspaceId = 'team' }) =>
+      userId === 'me' &&
+      agentId === 'agt' &&
+      ['', 'other', 'team'].includes(workspaceId) &&
+      (!shareVisitor ||
+        (shareVisitor.allowReadMemory && shareVisitor.agentId === 'agt' && topicId === 't')),
+  );
   for (const kind of kinds) {
-    const all = judged.filter((source) => kindOf(source) === kind).length;
-    for (const { name, readable } of answers.filter(({ userId }) => userId === 'me')) {
+    const all = sources.filter((source) => kindOf(source) === kind).length;
+    for (const { name, readable } of reading) {
       const some = readable.filter((source) => kindOf(source) === kind).length;
-      if (kind === 'skill' || kind === 'tool') continue;
       expect(some, `${name} reads no ${kind}`).toBeGreaterThan(0);
       expect(some, `${name} reads every ${kind}`).toBeLessThan(all);
     }
   }
   // Roles and levels matter, or the cases do not show it.
-  const different = new Set(answers.map(({ readable }) => JSON.stringify(readable)));
-  expect(different.size).toBe(answers.length);
+  const different = new Map<string, string[]>();
+  for (const { held, name, readable } of answers) {
+    const key = JSON.stringify([readable, held]);
+    different.set(key, [...(different.get(key) ?? []), name]);
+  }
+  expect([...different.values()].filter((names) => names.length > 1)).toEqual([
+    ['in the personal space', 'with an empty workspace', 'with a blank workspace'],
+  ]);
 
-  const cases = { answers, deleted, left, named, sources, tables };
+  const cases = { answers, deleted, named, sources, tables };
   if (process.env.UPDATE_ENGINE_CASES)
     writeFileSync(FILE, gzipSync(JSON.stringify(cases), { level: 9 }));
   expect(JSON.parse(gunzipSync(readFileSync(FILE)).toString())).toEqual(cases);
