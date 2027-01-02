@@ -47,13 +47,18 @@ scope: 项目接入；AGENTS.md 探测、托管块、产品画像与组件盘点
 
 - **何时记**：用户纠正了一次输出；80 审查发现同类问题本轮复发；60 或 lint 扫描发现可机械识别的漂移 ≥ 2 处。
 - **在宿主项目里**：记进项目层规则文件（`.agents/ux/` 存在时是 `.agents/ux/lobe-design-rules.md`），续编号，删除的编号不复用。宿主项目不改已安装的 skill 文件，不 bump skill 版本，不写 skill 的 `learnings/LOG.md`。
+  每条规则一节 `## <ID> — <标题>`，正文写判据，节末按需加下面几行（都可选；`upstream.mjs` 按它们挑回流候选）：
+  - `Scope: generic | project`：去掉项目名后仍成立写 `generic`，只对本项目成立写 `project`
+  - `Layer: structure | lint | rule | style`：按下面的选层顺序；不写按 `rule`
+  - `Enforcement:`：锁住它的检查（lint 规则、测试、浏览器核对）
+  - `Source:`：来自哪一次纠正或审查，一句话即可
 - **选层（由强到弱，选当前可行的最强一层）**：`structure > lint > rule > style`。
   - 能用「出现了 X」「做了 X 却没有 Y」描述 → **lint**
   - 能用数数描述（档位 ≤ N、primary ≤ 1）→ **lint**
   - 需要看渲染结果但判据是数值 → **rule**，并标注「待浏览器脚本」
   - 只能主观判断 → **style**，必须写 `why_not_code`
   - 同一现象第二次出现必须升层（不能停在 style）。
-- **通用经验**：去掉项目名之后还成立 → 按块内第 4 节走回流（`CONTRIBUTING.md`）。
+- **通用经验**：去掉项目名之后还成立 → 写 `Scope: generic`，按块内第 4 节走回流：`node "$LOBE_DESIGN/scripts/upstream.mjs" --from .agents/ux/lobe-design-rules.md` 列出候选（判据见 `CONTRIBUTING.md`）。
 - **回流落地后，在 skill 仓库里**：先写失败用例 → 再写反例 → 加规则（默认 WARN）→ 登记 reference → bump 版本 + CHANGELOG → 记账（`learnings/LOG.md`）→ `node tests/run.mjs` 全绿。lint 落地必须有真实规则 id 和回归样例；landed 必须带版本且 CHANGELOG 有该版本。
 - **版本语义**：patch 修误报・minor 加规则或 WARN 升 FAIL・major 改 stage 或路由、删除编号。删除的编号不复用。
 
@@ -150,6 +155,8 @@ scope: 项目接入；AGENTS.md 探测、托管块、产品画像与组件盘点
 
 另记导航（`expo-router` / `@react-navigation/*`）与平台原生能力（`Alert.alert`、ActionSheet、Haptics）的用法约定。
 
+**mobile（原生，6.5.0）**：两端（iOS / Android / HarmonyOS）各自的 Design 组件就是原子层，同样**不出现「改用 lobe-ui」**。按**场景**对照写一张表（场景 | iOS 件 | Android 件 | 注意点），同一概念两端用同一个名字；另记 token 文件位置（颜色、字号、间距、动效）、导航与返回的平台差异，以及 UI catalog / 预览在哪。
+
 同样带 init meta；可顺手把项目层规则里与组件选型相关的强调写进 `lobe-design-rules.md`（续编号，不改 skill）。重跑更新，不重复追加。
 
 ## I-09 触发、升级与过期
@@ -173,11 +180,13 @@ Round 1 写下的平台不只是描述，它决定脚本和托管块的行为：
 | `lint-lobe.mjs --platform <p>` / 文件内 `lobe-design-platform: mobile` 注释 / \`\*.native | ios                                                                                        | android.tsx\` | 显式指定 |
 | `.agents/ux/product.md` 的 `平台：…` 行                                                   | 第一个为主平台                                                                             |               |          |
 | `package.json` 依赖                                                                       | `react-native` / `expo` / `@lobehub/ui-rn` → mobile；`electron` /tauri → desktop；其余 web |               |          |
+| 原生工程标记（6.5.0）                                                                     | 没有可判平台的 JS 依赖，却有 `*.xcodeproj` / `project.yml` / `Package.swift` / `build.gradle(.kts)`（根目录或 `ios/`、`android/`、`app/` 下）→ mobile（原生） |               |          |
 
 - **lint**：每条规则声明 `platforms`（`--rules` 可见）。mobile 跳过 web 专属规则（antd / `@lobehub/ui` 导入入口、`createStyles`→`createStaticStyles`、CSS 注释与 `.ant-` 类名、主题变量覆盖、`REIMPLEMENT-ATOM`、`font-family`、`outline`、`<img alt>`、`div onClick`、`backdrop-filter`、光晕阴影、渐变文字、eyebrow、侧边竖条、`gradientAnimation`），另跑 RN 专属的 `LOBE-RN-DOM-UI`；`RAW-COLOR` 照常报，但修法指向项目主题 token；K-07 图标按钮接受 `accessibilityLabel`。
 - **适用性**：`product.md` 里标「不适用 / N/A」的行中出现的规则编号（含区间）与 lint id，以及 `lint-off:` 行，关掉对应 lint 规则（按 lint id 或其引用的规则编号）。
 - **按路径放行**：`lint-allow: <规则 id…> <glob…>`（可多行），例如 `lint-allow: LOBE-RN-DOM-UI src/components/hooks/**, src/components/styles/**`。glob 相对项目根，`**` 跨目录、`*` 不跨，以 `/` 结尾表示整个目录；只关列出的规则，行内没有规则 id 时整行忽略（不支持「全部规则」）。
 - **`LOBE-RN-DOM-UI` 只报组件导入**：从 `@lobehub/ui` 根入口、已知组件子入口（`/form`、`/pro-table`、`/dashboard`、`/mobile`…）或 `@lobehub/ui/es/<Component>` 导入 PascalCase 名字（具名 / 默认 / 命名空间）才报；`hooks/`、`Markdown/plugins/`、`styles`、`utils`、`types`、`locale` 等平台无关的工具子路径与 `useTheme` 这类小写导出不报。
+- **原生 mobile（6.5.0）**：平台是 mobile、没有 RN 依赖，且 `平台：` 行写了 `原生` / `native` / `SwiftUI` / `UIKit` / `Compose` / `Kotlin` / `ArkUI` 之一（例如 `平台：mobile（原生）`），或仓库有上表的原生工程标记 → 按原生处理：托管块写「平台：mobile（原生）」，原子层是项目两端各自的原生组件与 token，web 和 RN 专属条目（含 `@lobehub/ui-rn`、`StyleSheet`、`useTheme()`）都不适用；`lint-lobe.mjs` 只扫 JS / CSS，托管块改为指向 `product.md` 里写的项目检查。可达性写法换成平台原生的（`accessibilityLabel` / `contentDescription`、Dynamic Type / 系统字号、44pt / 48dp）。
 - **托管块**：mobile 时加「平台：mobile」一节，lint 指令改为按 mobile 规则集、按项目主题修；不出现要求改用 `@lobehub/ui` / `cssVar` 的指令。
 - **优先级**：项目层的平台与适用性 **优先于** skill 的通用规则；其余冲突以 skill 为准。项目层要违背通用原则（可达性、P-xx 原型）时必须在项目层写明理由 ——「不适用」改的是**写法**，不是原则（例如 RN 仍要 `accessibilityLabel`）。
 - **Round 2**：分类方案与「UI 库」字段按平台（I-08）；mobile 时 `project-scan` 把 RN 组件库（含 tsconfig alias）列为主 UI 库，`@lobehub/ui` 等 DOM 库标为「仅依赖」。

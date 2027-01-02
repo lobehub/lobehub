@@ -31,10 +31,19 @@
 5. `symptom`、`root_cause`、`artifacts` 齐全（说不清问题就说不清判据）
 6. 不是组件问题：条目带 `scope: component-bug`，或 `root_cause` / `layer_reason` 写明是组件 bug、组件缺陷、组件默认值问题的，不回流（归 lobe-ui）
 
+宿主项目通常不写 learnings LOG，而是把纠正记在项目层规则文件里（`.agents/ux/lobe-design-rules.md`，格式见 `references/init.md` I-03）。`--from` 指向这个文件时脚本自动识别格式，逐节（`## <ID> — <标题>`）判定：
+
+- 第 1 条换成「写了 `Source`」：规则文件没有 landed、version 的概念，来源说得清才算落定。
+- 第 2 条照常，读 `Layer`；不写 `Layer` 按 `rule`。
+- 第 3 条换成「`Scope: generic`」：项目规则往往只纠正过一次，复发次数说明不了通用性，改由记录者显式判断「去掉项目名后仍成立」。`occurrences ≥ 2` 只对 LOG 条目生效。
+- 第 4、6 条照常，扫标题与正文。
+- 第 5 条换成「有标题和正文」：判据本身就是正文。
+
 ```bash
-node scripts/upstream.mjs                                # 列出候选与不回流的原因
-node scripts/upstream.mjs --write upstream-candidates.md # 生成可直接提 PR 的清单
-node scripts/upstream.mjs --deny "内部代号,某产品名"             # 追加品牌词检查
+node scripts/upstream.mjs                                        # 列出候选与不回流的原因
+node scripts/upstream.mjs --from .agents/ux/lobe-design-rules.md # 宿主项目的规则文件
+node scripts/upstream.mjs --write upstream-candidates.md         # 生成可直接提 PR 的清单
+node scripts/upstream.mjs --deny "内部代号,某产品名"                     # 追加品牌词检查
 ```
 
 ## 提交流程

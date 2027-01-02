@@ -912,3 +912,275 @@ artifacts: scripts/platform.mjs, tests/run.mjs
 regression: tests/run.mjs platform: 业务描述里的「停用」不关规则
 version: 5.9.0
 ```
+
+## LRN-20261203-01・宿主项目的规则文件无法回流（6.4.0）
+
+```learning
+id: LRN-20261203-01
+date: 2026-12-03
+status: landed
+symptom: 宿主项目按指南把纠正写进 .agents/ux/lobe-design-rules.md，跑 upstream.mjs 永远是 0 条候选；只纠正过一次、但去掉项目名仍成立的规则也被 occurrences ≥ 2 挡下
+source: review
+scenario: -
+stage: 05-init
+occurrences: 1
+root_cause: I-03 与托管块让宿主项目只写散文式的项目规则、不写 LOG，upstream.mjs 却只解析 learning 块；项目规则没有可机械读取的通用性与层级字段，复发次数也不是它的通用性证据
+layer: structure
+layer_reason: 让规则文件可以被机械筛选：字段约定写进 I-03 与托管块模板，upstream.mjs 自动识别格式并按 Scope / Layer / Source 判定，tests/run.mjs 用规则文件样例锁住每条判据；Scope 本身仍是记录者的判断，脚本只核对它写了 generic
+artifacts: scripts/upstream.mjs, scripts/bootstrap.mjs, references/init.md, CONTRIBUTING.md, learnings/README.md, SKILL.md, tests/fixtures/project-rules.md, tests/run.mjs
+regression: tests/run.mjs upstream rules: Scope generic + Layer rule 放行（不看 occurrences）
+version: 6.4.0
+```
+
+## LRN-20261222-01・原生 mobile 项目被当成 React Native（6.5.0）
+
+```learning
+id: LRN-20261222-01
+date: 2026-12-22
+status: landed
+symptom: UIKit + Compose 的原生 App 接入后，托管块写「平台：mobile（React Native）」，要求用 @lobehub/ui-rn、useTheme() 并按 RN 规则跑 lint-lobe.mjs，宿主只能在块外再写一段「这几条不适用」
+source: user-correction
+scenario: -
+stage: 05-init
+occurrences: 1
+root_cause: platform.mjs 与 bootstrap.mjs 只有 web / desktop / mobile 三值，mobile 的唯一模板是 RN；原生工程没有 JS 依赖信号，也没有地方声明「原生」
+layer: structure
+layer_reason: 平台判定与托管块模板都是脚本：platform.mjs 读「平台：」行的原生声明和 Xcode / Gradle 工程标记，bootstrap.mjs 按 native 选模板，tests/run.mjs 用原生工程样例锁住判定与三种托管块
+artifacts: scripts/platform.mjs, scripts/bootstrap.mjs, scripts/project-scan.mjs, references/init.md, stages/05-init.md, SKILL.md, tests/run.mjs
+regression: tests/run.mjs native: 无 JS 平台依赖 + 原生工程 → mobile 且 native
+version: 6.5.0
+```
+
+## LRN-20261222-02・触屏与窄屏的交互判据（6.6.0）
+
+```learning
+id: LRN-20261222-02
+date: 2026-12-22
+status: landed
+symptom: 手机上靠悬停出现的浮层点不出来，点过的行一直高亮；下拉和列筛选在行中间弹浮层挡住内容；数据表被改成卡片
+source: user-correction
+scenario: product-polish
+stage: 70-detail
+occurrences: 1
+root_cause: web 规则默认有鼠标，响应式只检查了横向溢出和安全区，没有触屏交互和窄屏控件呈现的判据
+layer: rule
+layer_reason: 需要在触屏模拟下看渲染和交互，正则只能抓到 `:hover` 写法、判断不了有没有替代入口，落编号规则并登记到所属 stage 的症状表
+artifacts: X-6.6, X-6.7, X-6.8, X-6.9, C-21, C-22, references/detail-checklist.md, references/components.md
+regression: scripts/check-structure.mjs no-dangling-ids
+version: 6.6.0
+```
+
+## LRN-20261222-03・分布图默认单色相（6.6.0）
+
+```learning
+id: LRN-20261222-03
+date: 2026-12-22
+status: landed
+symptom: 分布条每个类别一个色相「颜色太花」；平行坐标线叠在一起看不出分布；卡片换主色后底色和柱状图还是旧色调
+source: user-correction
+scenario: product-polish
+stage: 50-visual
+occurrences: 1
+root_cause: K-08 只规定了图表语义色，没规定分布类图表默认单色相、强调色只给有语义的元素
+layer: rule
+layer_reason: 颜色是否承担语义要读业务含义，色值本身无法判定，落编号规则并登记到所属 stage 的症状表
+artifacts: K-12, K-13, A-10, references/craft.md, references/aesthetics.md
+regression: scripts/check-structure.mjs no-dangling-ids
+version: 6.6.0
+```
+
+## LRN-20261222-04・检查器、行菜单与计数选项（6.6.0）
+
+```learning
+id: LRN-20261222-04
+date: 2026-12-22
+status: landed
+symptom: 详情用内嵌卡片 / 抽屉、不能上下键切换和拖宽；「…」菜单顺序乱且没有图标；选项写成「名称（4）」；次要入口用 primary
+source: user-correction
+scenario: product-polish
+stage: 30-structure
+occurrences: 1
+root_cause: components.md 只有选型表，没有检查器、行菜单、计数选项这几种组合件的约定
+layer: rule
+layer_reason: 组合件的结构和顺序要读组件树和菜单配置，lint 无法确定性判断，落编号规则并登记到所属 stage 的症状表
+artifacts: C-23, C-24, C-25, C-26, references/components.md
+regression: scripts/check-structure.mjs no-dangling-ids
+version: 6.6.0
+```
+
+## LRN-20261222-05・中性提示色、版心与吸顶（6.6.0）
+
+```learning
+id: LRN-20261222-05
+date: 2026-12-22
+status: landed
+symptom: 非告警提示用蓝色、草稿是彩色 tag；限了最大宽度却整列靠左；吸顶表头和顶栏之间漏缝；下拉和菜单只有文字
+source: user-correction
+scenario: product-polish
+stage: 50-visual
+occurrences: 1
+root_cause: D-03 管状态色派生，没规定次要信息用中性色；K-10 只管留白层级，没管版心居中和吸顶对齐
+layer: rule
+layer_reason: `max-width` 缺 `margin-inline` 可以做 lint 候选，但要先在真实代码上验证误报，本次先落 rule，落编号规则并登记到所属 stage 的症状表
+artifacts: K-14, K-15, K-16, references/craft.md
+regression: scripts/check-structure.mjs no-dangling-ids
+version: 6.6.0
+```
+
+## LRN-20261222-06・Agent 产品的空态与默认不打扰（6.6.0）
+
+```learning
+id: LRN-20261222-06
+date: 2026-12-22
+status: landed
+symptom: Agent 操作型产品的空态罗列数据类别；没有筛选也挂「分析全部」提示，全部导入都显示「覆盖 0%」；授权成功页刷新回到旧表单
+source: user-correction
+scenario: product-polish
+stage: 40-flow
+occurrences: 1
+root_cause: W-04 只规定空态要素，没覆盖由 Agent 写入的产品形态和「偏离默认才提示」的判据
+layer: rule
+layer_reason: 是否偏离默认、是否该交给 Agent 取决于产品语义，落编号规则并登记到所属 stage 的症状表
+artifacts: W-08, W-09, W-10, references/flow-patterns.md
+regression: scripts/check-structure.mjs no-dangling-ids
+version: 6.6.0
+```
+
+## LRN-20261222-07・命名与说明语气（6.6.0）
+
+```learning
+id: LRN-20261222-07
+date: 2026-12-22
+status: landed
+symptom: 名称里写条数、标题显示内部 ID、写「中文名」；读图说明口语化，成功页文案口语、玩梗
+source: user-correction
+scenario: product-polish
+stage: 75-copy
+occurrences: 1
+root_cause: T-05 管术语原样，没有覆盖对象命名、ID 外露和鼓励文案的语气
+layer: rule
+layer_reason: 是否会过时、是否口语需要读语义，落编号规则并登记到所属 stage 的症状表
+artifacts: T-50, T-51, references/copy-core.md
+regression: scripts/check-structure.mjs no-dangling-ids
+version: 6.6.0
+```
+
+## LRN-20261224-01・列表里的对象显示成 ID（6.7.0）
+
+```learning
+id: LRN-20261224-01
+date: 2026-12-24
+status: landed
+symptom: 运行明细的助手列一屏 10 行里 4 行显示 agt_… 而不是名称和头像；全量扫描发现 19 个文件有同样的「没标题就显示 ID」
+source: user-correction
+scenario: operate-build
+stage: 30-structure
+occurrences: 2
+previous_layer: rule
+root_cause: T-50 已规定不露内部 ID，但落在 75-copy，做结构时读不到；P-02 的身份列还写着要带 ID；没有机械检查，每页各写一次退回逻辑
+layer: lint
+layer_reason: 「名称为空时退回 ID」有固定写法，正则能认；四种无名称情况和重名的处理要读语义，写进 C-27
+artifacts: LOBE-RAW-ID-FALLBACK, C-27, references/components.md, references/admin-archetypes.md, references/copy-core.md, stages/30-structure.md
+regression: tests/fixtures/bad.tsx:40
+version: 6.7.0
+```
+
+## LRN-20261224-02・从没查过名称的列直接打印 ID（6.8.0）
+
+```learning
+id: LRN-20261224-02
+date: 2026-12-24
+status: landed
+symptom: 网关连接、任务、系统 Bot 报错等十几张表直接显示 user_…，6.7.0 的 lint 一条没报；改成名称后表头还写着「用户 ID」
+source: user-correction
+scenario: operate-build
+stage: 30-structure
+occurrences: 1
+previous_layer:
+root_cause: 和 LRN-20261224-01 同源、写法不同：LOBE-RAW-ID-FALLBACK 只认「名称为空时退回」，没覆盖 JSX 直接打印 ID 和没有 render 的 ID 列；C-27 没写表头、占位名和没有注册记录的 ID
+layer: lint
+layer_reason: 直接打印和无 render 列都有固定写法，正则能认；占位名和系统账号要读语义，写进 C-27
+artifacts: LOBE-RAW-ID-PRINTED, LOBE-RAW-ID-FALLBACK, C-27, references/components.md, stages/30-structure.md
+regression: tests/fixtures/bad.tsx:42
+version: 6.8.0
+```
+
+## LRN-20261230-01・用户在频道里逐条提过的界面细节没有进规则（6.9.0）
+
+```learning
+id: LRN-20261230-01
+date: 2026-12-30
+status: landed
+symptom: 用户两个月里在 Cloud 频道对 Agent 反复说「没对齐」「不要加 border」「in use 换成绿点」「圈圈 loading 全都改掉」「这个 UI 太丑了，用 lobe-design」，同类问题在不同页面一再出现
+source: user-correction
+scenario: product-polish
+stage: 50-visual
+occurrences: 1
+previous_layer:
+root_cause: 这些反馈只停留在单次派活的对话里，skill 里没有对应的具体做法；已有规则偏通用判据，没有「正常状态不打标」「一排最多 4」「全站不用转圈 loading」这类可直接照做的条目
+layer: rule
+layer_reason: 多数要看截图和上下文判断（对齐、该放哪、是不是噪音），写成带原话的编号规则并进 50 / 40 / 70 的白名单；转圈 loading、border 这类等出现第二次再升 lint
+artifacts: K-17, K-18, K-19, K-20, K-21, K-22, K-23, K-24, K-25, K-26, references/feedback-ui.md, scripts/pipeline.json, stages/50-visual.md, stages/40-flow.md, stages/70-detail.md
+regression: scripts/check-structure.mjs isolation:50-visual
+version: 6.9.0
+```
+
+## LRN-20261230-02・Lobot 频道里逐条提过的 IM 界面细节没有进规则（6.9.0）
+
+```learning
+id: LRN-20261230-02
+date: 2026-12-30
+status: landed
+symptom: 用户在 Lobot 频道对 Agent 反复说「参考微信」「照 discord」「AI tag 太丑」「ack 不要发通知」「审批卡片太难看」「这个线没有贯通」，同一类问题在桌面端和移动端各出现一遍
+source: user-correction
+scenario: product-polish
+stage: 50-visual
+occurrences: 1
+previous_layer:
+root_cause: skill 没有 IM 产品的具体做法（会话列表、消息合并、卡片、名片、移动端手势），通用规则答不出「该照微信还是照原生」
+layer: rule
+layer_reason: 都要看截图和场景判断，写成带原话的编号规则并进 50 / 40 白名单；ack 通知、AI 标识这类可机械识别的等复发再升 lint
+artifacts: K-27, K-28, K-29, K-30, K-31, K-32, K-33, K-34, K-35, K-36, references/feedback-product.md, scripts/pipeline.json, stages/50-visual.md, stages/40-flow.md
+regression: scripts/check-structure.mjs isolation:40-flow
+version: 6.9.0
+```
+
+## LRN-20261230-03・Lobot 频道只收了界面，漏了产品体验（6.10.0）
+
+```learning
+id: LRN-20261230-03
+date: 2026-12-30
+status: landed
+symptom: 6.9.0 只把 Lobot 频道里的 IM 界面细节写进规则，用户指出「不仅仅是 IM，应该是所有的产品体验方面的都有」：引导、弹窗与汇报频率、长任务过程感、失败恢复、权限默认值、Agent 代发这些反馈都漏了
+source: user-correction
+scenario: product-polish
+stage: 40-flow
+occurrences: 1
+previous_layer:
+root_cause: 筛反馈时按「界面长什么样」取舍，把流程、通知、权限、Agent 行为类的体验反馈当成非设计问题跳过
+layer: rule
+layer_reason: 都要结合场景判断，写成带原话的编号规则并进 40-flow 白名单
+artifacts: K-37, K-38, K-39, K-40, K-41, K-42, K-43, references/feedback-product.md, references/feedback-im.md, scripts/pipeline.json, stages/40-flow.md
+regression: scripts/check-structure.mjs isolation:40-flow
+version: 6.10.0
+```
+
+## LRN-20261230-04・通用做法只摘了 15 条，Sheafing 没扫（6.11.0）
+
+```learning
+id: LRN-20261230-04
+date: 2026-12-30
+status: landed
+symptom: K-43 只有 15 条一句话摘要；用户说「cloud 和 lobot，还有 sheafing 这里有这么多消息，才这么点」，Sheafing 频道也没有扫过
+source: user-correction
+scenario: product-polish
+stage: 50-visual
+occurrences: 1
+previous_layer:
+root_cause: 把通用做法当成目录来写，只列标题不列证据；扫频道时只扫了已经被拉进的两个，没有确认用户所有在用的频道
+layer: rule
+layer_reason: K-43 改成按七组组织、每条带频道 + 日期 + 原话；新频道单独成组（K-44），不并进摘要。格式暂无脚本校验
+artifacts: K-43, K-44, references/feedback-product.md, scripts/pipeline.json, stages/50-visual.md, stages/40-flow.md
+regression: scripts/check-structure.mjs isolation:50-visual
+version: 6.11.0
+```

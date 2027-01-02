@@ -37,6 +37,11 @@ export const KeyList = ({ data, onDelete }) => (
     </div>
     <img alt="模型用量趋势" src="/trend.png" />
     <span>{data?.length ?? '--'}</span>
+    <MemberIdentity userId={row.userId} secondary="team" />
+    <Table columns={[{ dataIndex: 'userId', render: renderMember, title: '成员' }, { dataIndex: 'messageId', title: '消息 ID' }]} />
+    <Text>{row.title || t('member.untitled')}</Text>
+    <Text>{model.displayName || model.id}</Text>
+    <Descriptions items={[{ children: <CopyableId value={row.id} />, key: 'id', label: 'ID' }]} />
     <button type="button" onClick={() => toast.success('已复制')}>复制密钥</button>
   </>
 );

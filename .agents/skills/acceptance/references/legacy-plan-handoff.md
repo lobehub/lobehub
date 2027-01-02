@@ -1,6 +1,6 @@
 # Legacy plan handoff lookup
 
-Use only when the actual publication response lacks an acceptance URL or a
+Use only when the actual publication response lacks a round/acceptance URL or a
 text-only operation plan needs no publication. Prefer already acquired server,
 operation and run facts; query only missing state. This read-only recipe is a
 compatibility fallback, not a discovery sequence for every round.
@@ -43,20 +43,22 @@ try {
 const runId = state?.verifyRunId;
 if (!runId) throw new Error('Handoff blocked: the operation has no verification run.');
 const run = query('acceptance', 'run', 'get', runId);
-if (run?.id !== runId || run.operationId !== operationId || !run.acceptanceId || !Number.isInteger(run.roundIndex) || run.roundIndex < 1) {
+if (run?.id !== runId || run.operationId !== operationId || !run.acceptanceId || !Number.isSafeInteger(run.roundIndex) || run.roundIndex < 1) {
   throw new Error('Handoff blocked: the operation run must already be attached to an acceptance and round.');
 }
 const acceptanceUrl = new URL(`/acceptance/${encodeURIComponent(run.acceptanceId)}`, origin);
+const roundUrl = new URL(acceptanceUrl);
+roundUrl.searchParams.set('r', String(run.roundIndex));
 console.log(JSON.stringify({
   acceptanceId: run.acceptanceId, verifyRunId: runId, roundIndex: run.roundIndex,
-  acceptanceUrl: acceptanceUrl.href,
+  acceptanceUrl: acceptanceUrl.href, roundUrl: roundUrl.href,
 }, null, 2));
 NODE
 ```
 
 Using the IDs printed by the lookup, read back
 `lh acceptance view <acceptanceId> --json` and confirm its round ledger contains
-this `verifyRunId` and `roundIndex`, then copy the lookup's `acceptanceUrl` into the final
+this `verifyRunId` and `roundIndex`, then copy the lookup's `roundUrl` into the final
 handoff with the observed evidence coverage. The lookup neither settles the
 round nor supplies a verifier verdict or user acceptance.
 

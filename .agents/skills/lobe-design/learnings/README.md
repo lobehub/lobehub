@@ -106,5 +106,6 @@ node scripts/upstream.mjs --write upstream-candidates.md # 生成可提 PR 的�
 
 机械判据（缺一不可）：`landed` 且带版本・层在 `structure/lint/rule`（style 不回流）・`occurrences ≥ 2`・
 不含品牌 / 项目专有名词・`symptom` / `root_cause` / `artifacts` 齐全。
+宿主项目的规则文件（`--from .agents/ux/lobe-design-rules.md`）按 `Scope: generic` 代替复发次数，并要求写 `Source`，见 CONTRIBUTING.md。
 
 **自检一句话：去掉项目名之后，这条判据还成立吗？** 不成立就留在本地。

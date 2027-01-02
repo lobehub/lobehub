@@ -1,6 +1,6 @@
 ---
 name: lobe-design
-version: 6.3.1
+version: 6.11.0
 description: >
   Single entry for LobeHub UI design work. Routes any instruction — macro ("重做这个后台", "整体打磨一下"),
   medium ("把列表页的交互和空态补齐") or fine ("这个按钮颜色不对", "修 K-07") — into a business-first, layered
@@ -26,7 +26,7 @@ description: >
 一个入口，按需展开。本文件只负责四件事：**先理解业务、识别场景、决定跑哪些 stage、规定每一步的输出**。具体规则在 `stages/` 和 `references/` 里，进入某个 stage 时才读取，不要一开始就全部读完。
 
 **宿主项目已安装时**：把 `.agents/ux/product.md`（产品画像与适用性）和 `.agents/ux/components.md`（组件用法）当作本 skill 的一等输入 ——**先读它们，再进 stage**。没有这两份时，先跑 `05-init`（装完 / 升级后也应重跑）。
-**优先级**：`product.md` 里的平台与适用性（标为「不适用」的规则、按平台限定的规则）优先于本 skill 的通用规则；其余冲突以 skill 为准；项目层要违背通用原则（可达性、P-xx）必须写明理由（[init.md](references/init.md) I-10）。**平台是 mobile（React Native）时**，本文件与 references 里 web 专属的条目（`@lobehub/ui` 原子层、`cssVar` / `createStaticStyles`、antd、CSS 类名、`outline`、`font-family`）不适用：原子层是项目自己的 RN 组件库（如 `@lobehub/ui-rn`），`lint-lobe.mjs` 按平台自动跳过这些规则。
+**优先级**：`product.md` 里的平台与适用性（标为「不适用」的规则、按平台限定的规则）优先于本 skill 的通用规则；其余冲突以 skill 为准；项目层要违背通用原则（可达性、P-xx）必须写明理由（[init.md](references/init.md) I-10）。**平台是 mobile（React Native）时**，本文件与 references 里 web 专属的条目（`@lobehub/ui` 原子层、`cssVar` / `createStaticStyles`、antd、CSS 类名、`outline`、`font-family`）不适用：原子层是项目自己的 RN 组件库（如 `@lobehub/ui-rn`），`lint-lobe.mjs` 按平台自动跳过这些规则。**平台是原生 mobile（UIKit / SwiftUI / Compose…，`平台：mobile（原生）` 或仓库只有 Xcode / Gradle 工程）时**，RN 的条目（`@lobehub/ui-rn`、`StyleSheet`、`useTheme()`）也不适用：原子层是项目两端各自的原生组件与 token，`lint-lobe.mjs` 查不到 Swift / Kotlin，机械检查以 `product.md` 写的项目检查为准（init.md I-10）。
 
 ## 为什么这样分层
 
@@ -134,6 +134,7 @@ node scripts/refs.mjs --audit               # 审计 tier 划分与 always 预�
 本 skill 托管在 <https://github.com/lobehub/lobe-design-skill>。消费方把**通用经验**回流上去，回流前先过机械自检：
 
 `node scripts/upstream.mjs` 只放行同时满足六条的条目：`landed` 且带版本・层在 `structure/lint/rule`（style 不回流）・`occurrences ≥ 2`・不含品牌或项目专有名词・symptom /root_cause/artifacts 齐全・不是组件问题（组件 bug 与绕法归 lobe-ui）。
+宿主项目的规则文件（`--from .agents/ux/lobe-design-rules.md`）逐节判定：`Scope: generic` 代替复发次数，并且要写 `Source`。
 回流的是**判据**（可校验的规则、可复用的契约），不是某个项目的具体取值。
 
 ## 第一步永远是业务（00）
@@ -248,6 +249,7 @@ skills/lobe-design/
 ├─ references/              规则库：components(C) design(D) craft(K) ecosystem(E) admin-archetypes(P)
 │                           aesthetics(A) copy(W) copy-core(T) copy-<profile>(T，四选一) detail-checklist(X)
 │                           models(M) init(I) evaluator
+│                           feedback-ui(K-17..K-26) feedback-im(K-27..K-36，IM 模块) feedback-product(K-37..K-44)：用户在频道里逐条否过的界面细节，带日期和原话
 │                           每份顶部有 refs:meta 块（tier / scope / entries），供渐进式披露解析
 ├─ scripts/
 │  ├─ pipeline.json         路由、隔离与抽象指令归一化的唯一事实源

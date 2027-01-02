@@ -117,19 +117,28 @@ query only missing rows or changed evidence, rather than rereading every result.
 Coverage rule: for each required criterion, **every** `requiredEvidence[].type`
 appears at least once in its evidence list (from a real command run where the
 requirement says `"provenance": "execution"`), and every video has chapters. A gap →
-capture and supplement it; then hand off per SKILL.md (acceptance URL +
+capture and supplement it; then hand off per SKILL.md (round URL +
 `coverage: n/n`).
 
 ## Resolve the plan round's handoff links
 
-`ingest --operation --json` returns `acceptanceUrl`; copy it. Some plans need no evidence at all, and an older CLI's `result submit --json` returns only an internal `url`. In those cases, resolve
-the supplied operation ID with `lh acceptance plan state <operationId> --json`, then
-read its `verifyRunId` using `lh acceptance run get <runId> --json`. The run's
-`acceptanceId` and `roundIndex` identify the existing handoff; do not substitute a
-result ID, subject ID, or the most recent round from another acceptance.
+Copy `roundUrl` returned by `ingest --operation --json` verbatim. If the CLI
+omits `roundUrl` and returns `acceptanceUrl` with a positive safe integer
+`roundIndex` in the same response, set `r=<roundIndex>` with `URL`
+(`searchParams.set('r', String(roundIndex))` and `searchParams.delete('turn')`).
+If the CLI returns `acceptanceUrl` with a `null`, missing, or invalid
+`roundIndex`, fall back to `acceptanceUrl` directly; never guess a round index.
+Some plans need no evidence at all, and an older CLI's `result submit --json`
+returns only an internal `url`. In those cases — when neither `roundUrl` nor
+`acceptanceUrl` is available — resolve the supplied operation ID with
+`lh acceptance plan state <operationId> --json`, then read its `verifyRunId`
+using `lh acceptance run get <runId> --json`. The run's `acceptanceId` and
+`roundIndex` identify the existing handoff; do not substitute a result ID,
+subject ID, or the most recent round from another acceptance.
 
-Reuse acquired operation/run facts before querying anything. If the CLI cannot
-return the acceptance URL directly, read
-[the legacy read-only lookup](legacy-plan-handoff.md) only for that compatibility
-case. Preserve the existing server, account, workspace and operation/run association.
-No publishing, replacement acceptance or duplicate round may be used to obtain a link.
+Reuse acquired operation/run facts before querying anything. Only when the CLI
+returns neither `roundUrl` nor `acceptanceUrl` directly, read
+[the legacy read-only lookup](legacy-plan-handoff.md) for that compatibility
+case and copy its `roundUrl`. Preserve the existing server, account, workspace
+and operation/run association. No publishing, replacement acceptance or duplicate
+round may be used to obtain a link.
