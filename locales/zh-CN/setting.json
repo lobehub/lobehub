@@ -684,6 +684,7 @@
   "deviceSecurity.devices.empty": "还没有加入的设备",
   "deviceSecurity.devices.emptyDesc": "在电脑的桌面端打开这个页面并加入后，会显示在这里。",
   "deviceSecurity.devices.emptyOthers": "还没有其他设备",
+  "deviceSecurity.devices.emptyOthersDesc": "在另一台电脑的桌面端打开这个页面并加入后，会显示在这里。",
   "deviceSecurity.devices.loadFailed": "无法加载设备列表",
   "deviceSecurity.devices.othersTitle": "其他设备",
   "deviceSecurity.devices.title": "已加入的设备",

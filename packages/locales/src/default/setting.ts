@@ -50,6 +50,8 @@ export default {
   'deviceSecurity.devices.emptyDesc':
     'Devices appear here after you add them on this page in the desktop app.',
   'deviceSecurity.devices.emptyOthers': 'No other devices yet',
+  'deviceSecurity.devices.emptyOthersDesc':
+    'Open this page in the desktop app on another computer and add it there.',
   'deviceSecurity.devices.loadFailed': "Couldn't load the devices",
   'deviceSecurity.devices.othersTitle': 'Other devices',
   'deviceSecurity.devices.title': 'Added devices',

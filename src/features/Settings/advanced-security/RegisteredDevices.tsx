@@ -44,7 +44,9 @@ const RegisteredDevices = ({ except, others = false }: RegisteredDevicesProps) =
   else if (devices.length === 0)
     fields = [
       {
-        desc: t('deviceSecurity.devices.emptyDesc'),
+        desc: t(
+          others ? 'deviceSecurity.devices.emptyOthersDesc' : 'deviceSecurity.devices.emptyDesc',
+        ),
         label: t(others ? 'deviceSecurity.devices.emptyOthers' : 'deviceSecurity.devices.empty'),
         minWidth: undefined,
       },
