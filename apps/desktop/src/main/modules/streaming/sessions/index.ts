@@ -164,6 +164,7 @@ export class StreamingRuntime {
         start: () => powerSaveBlocker.start('prevent-display-sleep'),
         stop: (id) => powerSaveBlocker.stop(id),
       },
+      whenLabelsReady: () => app.i18n.init(),
     });
 
     const notifyLocalNetworkDenied = (this.notifyLocalNetworkDenied = createLocalNetworkNotice({
