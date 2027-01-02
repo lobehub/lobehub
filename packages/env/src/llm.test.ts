@@ -44,3 +44,17 @@ describe('LobeBase enablement', () => {
     expect(getLLMConfig().ENABLED_LOBEBASE).toBe(false);
   });
 });
+
+describe('bf16.ai deployment credentials', () => {
+  it('exposes the configured key to model runtime and enables the provider', () => {
+    vi.stubEnv('BF16_API_KEY', 'test-bf16-key');
+    const config = getLLMConfig();
+    expect(config.ENABLED_BF16).toBe(true);
+    expect(config.BF16_API_KEY).toBe('test-bf16-key');
+  });
+
+  it.each([undefined, ''])('keeps bf16.ai disabled without a key (%s)', (key) => {
+    vi.stubEnv('BF16_API_KEY', key);
+    expect(getLLMConfig().ENABLED_BF16).toBe(false);
+  });
+});

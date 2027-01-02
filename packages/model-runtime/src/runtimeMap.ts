@@ -10,6 +10,7 @@ import { LobeAzureOpenAI } from './providers/azureOpenai';
 import { LobeBaichuanAI } from './providers/baichuan';
 import { LobeBailianCodingPlanAI } from './providers/bailianCodingPlan';
 import { LobeBedrockAI } from './providers/bedrock';
+import { LobeBF16AI } from './providers/bf16';
 import { LobeBflAI } from './providers/bfl';
 import { LobeCerebrasAI } from './providers/cerebras';
 import { LobeChatGPTAI } from './providers/chatGPT';
@@ -103,6 +104,7 @@ export const providerRuntimeMap = {
   azureai: LobeAzureAI,
   baichuan: LobeBaichuanAI,
   bedrock: LobeBedrockAI,
+  bf16: LobeBF16AI,
   bfl: LobeBflAI,
   cerebras: LobeCerebrasAI,
   chatgpt: LobeChatGPTAI,
