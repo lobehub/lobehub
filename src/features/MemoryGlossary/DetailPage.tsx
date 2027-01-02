@@ -292,7 +292,7 @@ const DetailPage = ({
   const [saving, setSaving] = useState(false);
 
   const glossaryEnabled = Boolean(detail.glossary?.enabled);
-  const autoMatchEnabled = Boolean(detail.glossary?.autoMatch);
+  const autoMatchEnabled = detail.glossary?.autoMatch;
 
   const startEdit = () => {
     setName(detail.name);
@@ -401,22 +401,6 @@ const DetailPage = ({
         glossary: {
           autoMatch: enabled ? autoMatchEnabled : false,
           enabled,
-          icon: detail.glossary?.icon ?? null,
-          shortDefinition: detail.glossary?.shortDefinition ?? null,
-          url: detail.glossary?.url ?? null,
-        },
-      });
-    } catch {
-      toast.error({ title: t('glossary.toast.actionFailed') });
-    }
-  };
-
-  const handleToggleAutoMatch = async (autoMatch: boolean) => {
-    try {
-      await actions.update(detail.id, {
-        glossary: {
-          autoMatch,
-          enabled: true,
           icon: detail.glossary?.icon ?? null,
           shortDefinition: detail.glossary?.shortDefinition ?? null,
           url: detail.glossary?.url ?? null,
@@ -590,13 +574,6 @@ const DetailPage = ({
                   <div {...stylex.props(styles.switchDesc)}>{t('glossary.toggle.enableDesc')}</div>
                 </div>
                 <Switch checked={glossaryEnabled} onChange={handleToggleGlossary} />
-              </div>
-              <div {...stylex.props(styles.switchRow)}>
-                <div>
-                  <div {...stylex.props(styles.switchTitle)}>{t('glossary.form.autoMatch')}</div>
-                  <div {...stylex.props(styles.switchDesc)}>{t('glossary.form.autoMatchDesc')}</div>
-                </div>
-                <Switch checked={autoMatchEnabled} onChange={handleToggleAutoMatch} />
               </div>
               {hasWorkspace && detail.workspaceId && (
                 <div {...stylex.props(styles.switchRow)}>

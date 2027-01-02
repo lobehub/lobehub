@@ -95,7 +95,6 @@ const CreateModalBody = ({
   const [aliasesText, setAliasesText] = useState('');
   const [url, setUrl] = useState('');
   const [isPublic, setIsPublic] = useState(hasWorkspace);
-  const [autoMatch, setAutoMatch] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
@@ -111,7 +110,6 @@ const CreateModalBody = ({
 
       const created = await onCreate({
         glossary: {
-          autoMatch,
           enabled: true,
           shortDefinition: shortDefinition.trim() || null,
           url: url.trim() || null,
@@ -193,14 +191,6 @@ const CreateModalBody = ({
           <Switch checked={isPublic} onChange={setIsPublic} />
         </div>
       )}
-
-      <div {...stylex.props(styles.switchRow)}>
-        <div>
-          <div {...stylex.props(styles.switchTitle)}>{t('glossary.form.autoMatch')}</div>
-          <div {...stylex.props(styles.switchDesc)}>{t('glossary.form.autoMatchDesc')}</div>
-        </div>
-        <Switch checked={autoMatch} onChange={setAutoMatch} />
-      </div>
 
       <div {...stylex.props(styles.footer)}>
         <Button onClick={close}>{t('glossary.actions.cancel')}</Button>

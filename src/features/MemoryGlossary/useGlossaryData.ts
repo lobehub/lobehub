@@ -10,6 +10,7 @@ import type {
 import useSWR, { useSWRConfig } from 'swr';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { invalidateGlossaryResolveCache } from '@/features/GlossaryPreview/useGlossaryResolve';
 import { memoryEntityService } from '@/services/userMemory/entity';
 
 const LIST_KEY_PREFIX = 'memoryGlossary:list';
@@ -65,6 +66,7 @@ export const useGlossaryActions = () => {
   const { mutate } = useSWRConfig();
 
   const revalidateAll = async (entityId?: string) => {
+    invalidateGlossaryResolveCache();
     await mutate(
       (key) =>
         Array.isArray(key) &&
