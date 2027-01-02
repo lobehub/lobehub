@@ -618,7 +618,7 @@ export class ChatService extends BaseService {
           presence_penalty: modelConfig.agent?.params?.presence_penalty || 0,
           provider: modelConfig.provider,
           stream: false,
-          temperature: modelConfig.agent?.params?.temperature || 0.7,
+          temperature: modelConfig.agent?.params?.temperature ?? 0.7,
           top_p: modelConfig.agent?.params?.top_p || 1,
         },
         {
