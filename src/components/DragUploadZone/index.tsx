@@ -22,6 +22,7 @@ import {
   type SkippedDirectoriesEvent,
   useLocalDragUpload,
 } from './useLocalDragUpload';
+import { useWindowPasteFile } from './usePasteFile';
 
 const BLOCK_SIZE = 48;
 const ICON_SIZE = { size: 28, strokeWidth: 1.5 };
@@ -146,6 +147,8 @@ export interface DragUploadZoneProps {
    * webUtils to resolve paths). Unresolved items fall back to upload.
    */
   enableLocalPathReference?: boolean;
+  /** Allow file pastes on surfaces without an editor paste handler. */
+  enablePasteUpload?: boolean;
   /**
    * Why local folder references are unavailable when `enableLocalPathReference`
    * is off, used to tailor the overlay and skip-toast guidance.
@@ -184,6 +187,7 @@ const DragUploadZone = memo<DragUploadZoneProps>(
     disabled = false,
     enabledFiles = true,
     enableLocalPathReference = false,
+    enablePasteUpload = false,
     folderUnsupportedReason,
     onLocalPaths,
     overlayMinHeight = 160,
@@ -213,6 +217,8 @@ const DragUploadZone = memo<DragUploadZoneProps>(
       onUploadFiles,
       uploadImagesDirectly,
     });
+
+    useWindowPasteFile(onUploadFiles, { disabled: disabled || !enablePasteUpload });
 
     // Show overlay when files are being dragged anywhere on the page
     const showOverlay = isDraggingGlobally && !disabled;

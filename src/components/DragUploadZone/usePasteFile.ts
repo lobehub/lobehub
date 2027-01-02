@@ -38,3 +38,22 @@ export const usePasteFile = (
     };
   }, [editor, handlePaste]);
 };
+
+export const useWindowPasteFile = (
+  onUploadFiles: (files: File[]) => void | Promise<void>,
+  { disabled = false }: { disabled?: boolean } = {},
+) => {
+  useEffect(() => {
+    if (disabled) return;
+
+    const handlePaste = async (event: ClipboardEvent) => {
+      if (event.defaultPrevented || !event.clipboardData) return;
+
+      const files = await getFileListFromDataTransferItems(Array.from(event.clipboardData.items));
+      if (files.length) onUploadFiles(files);
+    };
+
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [disabled, onUploadFiles]);
+};
