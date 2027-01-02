@@ -116,7 +116,7 @@ export const convertOpenAIResponseInputs = async (
                 }
               : {
                   ...identity,
-                  arguments: strictToolPairing ? tool.function.arguments : tool.function.name,
+                  arguments: tool.function.arguments,
                   type: 'function_call',
                 },
           );
