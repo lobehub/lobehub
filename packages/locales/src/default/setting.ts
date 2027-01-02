@@ -63,9 +63,8 @@ export default {
   'deviceSecurity.level.system': 'Degraded: kept by the system',
   'deviceSecurity.level.title': 'Key protection',
   'advancedSecurity.notice.desc':
-    "This feature is for testing only for now. Because we can't effectively resolve problems related to it, all data from this test will be wiped: every trust record added here will be deleted at the official launch.",
-  'advancedSecurity.notice.title':
-    'In development: it does not block any connection or command yet',
+    'Each key is kept only on its own device, so there is little our servers can do when something goes wrong. For now this feature is for testing only. Records added here may be deleted several times during the test, and all of them will be deleted when the feature officially launches. You will then need to add your devices again.',
+  'advancedSecurity.notice.title': 'This is a test, and records here will be deleted',
   'deviceSecurity.problem.appUnsupported':
     "This version of the app can't use this computer's key. Update the app, or open the app that added this computer.",
   'deviceSecurity.problem.keyError':
