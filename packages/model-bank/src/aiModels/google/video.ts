@@ -93,15 +93,16 @@ export const googleVideoModels: AIVideoModelCard[] = [
       },
     },
     pricing: {
-      // Billed per token: video output is about 5,792 tokens per second of 720p video (~$0.10/s).
-      // https://ai.google.dev/gemini-api/docs/pricing
+      // Since 2026-12-10 Google routes Omni 1.1 requests to 1.2 at 1.2 rates.
+      // https://aistudio.google.com/docs/changelog#12-10-2026
+      // https://aistudio.google.com/docs/pricing#gemini-omni-1.2-flash
       units: [
         { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
         { name: 'imageInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
         { name: 'videoInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
         { name: 'audioInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
         { name: 'textOutput', rate: 9, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'videoGeneration', rate: 17.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'videoGeneration', rate: 12, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     releasedAt: '2026-08-27',

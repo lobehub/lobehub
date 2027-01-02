@@ -683,7 +683,7 @@ describe('computeChatPricing', () => {
       expect(totalCredits).toBe(232);
     });
 
-    it('bills Gemini Omni video output separately from input and text output', () => {
+    it('bills Omni 1.1 video at the routed 1.2 rate separately from input and text output', () => {
       const pricing = googleChatModels.find(
         (model: { id: string }) => model.id === 'gemini-omni-1.1-flash',
       )?.pricing;
@@ -710,7 +710,7 @@ describe('computeChatPricing', () => {
       expect(breakdown.find((item) => item.unit.name === 'textOutput')?.quantity).toBe(1408);
       expect(breakdown.find((item) => item.unit.name === 'videoGeneration')?.quantity).toBe(57_920);
       expect(breakdown.find((item) => item.unit.name === 'imageInput')).toBeUndefined();
-      expect(result?.totalCost).toBe(1.114104);
+      expect(result?.totalCost).toBe(0.795544);
     });
 
     it('splits cache reads by modality when dedicated modality cache units exist', () => {
