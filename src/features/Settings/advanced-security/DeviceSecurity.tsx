@@ -1,10 +1,6 @@
 'use client';
 
-import type {
-  DeviceKeyDegradedReason,
-  DeviceKeyLevel,
-  DeviceKeyProblem,
-} from '@lobechat/electron-client-ipc';
+import type { DeviceKeyDegradedReason, DeviceKeyProblem } from '@lobechat/electron-client-ipc';
 import { Alert, Button, confirmModal, CopyButton, Flexbox, Skeleton, Tag, Text } from '@lobehub/ui';
 import { Form, type FormFieldProps, useForm } from '@lobehub/ui/form';
 import { useTranslation } from 'react-i18next';
@@ -13,13 +9,9 @@ import AsyncError from '@/components/AsyncError';
 import { AdvancedSecurityFormSkeleton } from '@/components/Skeleton/Settings/tabs/AdvancedSecurity';
 import { FORM_STYLE } from '@/const/layoutTokens';
 
+import LevelTag from './LevelTag';
+import RegisteredDevices from './RegisteredDevices';
 import { type ActionFailure, useDeviceSecurity } from './useDeviceSecurity';
-
-const LEVELS = {
-  file: { color: 'error', key: 'deviceSecurity.level.file' },
-  hardware: { color: 'success', key: 'deviceSecurity.level.hardware' },
-  system: { color: 'warning', key: 'deviceSecurity.level.system' },
-} as const satisfies Record<DeviceKeyLevel, unknown>;
 
 const DEGRADED_KEYS = {
   'app-not-signed': 'deviceSecurity.degraded.appNotSigned',
@@ -150,11 +142,10 @@ const DeviceSecurity = () => {
       minWidth: undefined,
     });
   } else if (status.state === 'enrolled') {
-    const level = LEVELS[status.level];
     fields.push(
       codeField(status.securityCode),
       {
-        children: <Tag color={level.color}>{t(level.key)}</Tag>,
+        children: <LevelTag level={status.level} />,
         desc: status.degradedReason
           ? t(DEGRADED_KEYS[status.degradedReason])
           : t('deviceSecurity.level.hardwareDesc'),
@@ -196,6 +187,11 @@ const DeviceSecurity = () => {
         itemsType={'group'}
         variant={'filled'}
         {...FORM_STYLE}
+      />
+      <RegisteredDevices
+        except={status.state === 'not-enrolled' ? undefined : status.publicKey}
+        // With a damaged record, this computer cannot be told from the others.
+        others={status.state !== 'unavailable' || !!status.publicKey}
       />
     </>
   );

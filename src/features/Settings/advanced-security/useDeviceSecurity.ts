@@ -1,14 +1,13 @@
 import type { DeviceKeyStatus, DeviceSecurityFailure } from '@lobechat/electron-client-ipc';
 import { useState } from 'react';
-import useSWR, { useSWRConfig } from 'swr';
+import useSWR from 'swr';
 
 import { deviceKeyService } from '@/services/deviceKey';
 import { deviceSecurityService } from '@/services/electron/deviceSecurity';
-import { useUserStore } from '@/store/user';
-import { userProfileSelectors } from '@/store/user/selectors';
+
+import { useRegisteredDevices } from './useRegisteredDevices';
 
 const STATUS_KEY = 'desktop-device-security';
-const REGISTRATION_KEY = 'desktop-device-security-registration';
 
 /** What went wrong: on the computer, or with the account, whose two halves leave other states. */
 export type ActionFailure = DeviceSecurityFailure | 'register' | 'unregister';
@@ -53,25 +52,16 @@ export const useDeviceSecurity = () => {
   const local = useSWR(STATUS_KEY, deviceSecurityService.getStatus, {
     shouldRetryOnError: false,
   });
-  const userId = useUserStore(userProfileSelectors.userId);
   const publicKey = publicKeyOf(local.data);
   // Another account on this computer shares the key, and has to register it too.
-  const account = useSWR(
-    publicKey && userId ? [REGISTRATION_KEY, userId, publicKey] : null,
-    ([, , key]) => deviceKeyService.isRegistered(key),
-    { shouldRetryOnError: false },
-  );
-  const { mutate } = useSWRConfig();
+  const account = useRegisteredDevices();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<ActionFailure>();
 
-  // Also drops an answer that is on its way and older than what was just done.
-  const setRegistered = (key: string, registered: boolean) =>
-    mutate([REGISTRATION_KEY, userId, key], registered, { revalidate: false });
-
   const registerKey = async (shown: string) => {
     const key = await register();
-    await setRegistered(key, true);
+    // Also drops an answer that is on its way and older than what was just done.
+    await account.mutate();
     if (key !== shown) await local.mutate();
   };
 
@@ -115,7 +105,9 @@ export const useDeviceSecurity = () => {
         if (publicKey) await registerKey(publicKey);
       }),
     /** Undefined while it is not known. */
-    registered: account.data,
+    registered: publicKey
+      ? account.data?.some((device) => device.publicKey === publicKey)
+      : undefined,
     registration: {
       checking: account.isValidating,
       error: account.error,
@@ -129,7 +121,7 @@ export const useDeviceSecurity = () => {
           } catch (error) {
             throw new ActionError('unregister', error);
           }
-          await setRegistered(publicKey, false);
+          await account.mutate();
         }
         await change(() => deviceSecurityService.remove(publicKey));
       }),

@@ -10,6 +10,7 @@ import SettingHeader from '@/features/Settings/features/SettingHeader';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import DeviceSecurity from './DeviceSecurity';
+import RegisteredDevices from './RegisteredDevices';
 import { useAdvancedSecurityFeature } from './useAdvancedSecurityFeature';
 
 const Page = ({ showSettingHeader = true }: { showSettingHeader?: boolean }) => {
@@ -25,13 +26,16 @@ const Page = ({ showSettingHeader = true }: { showSettingHeader?: boolean }) => 
   const content = isDesktop ? (
     <DeviceSecurity />
   ) : (
-    <Alert
-      showIcon
-      description={t('deviceSecurity.desktopOnly.desc')}
-      title={t('deviceSecurity.desktopOnly.title')}
-      type={'secondary'}
-      variant={'filled'}
-    />
+    <>
+      <Alert
+        showIcon
+        description={t('deviceSecurity.desktopOnly.desc')}
+        title={t('deviceSecurity.desktopOnly.title')}
+        type={'secondary'}
+        variant={'filled'}
+      />
+      <RegisteredDevices />
+    </>
   );
 
   return (

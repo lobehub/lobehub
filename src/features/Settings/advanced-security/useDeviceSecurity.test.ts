@@ -59,9 +59,9 @@ vi.mock('@/services/deviceKey', () => {
   return {
     deviceKeyService: {
       createChallenge: async () => 'challenge',
-      isRegistered: async (key: string) => {
+      list: async () => {
         answer('list');
-        return world.account.includes(key);
+        return world.account.map((publicKey) => ({ publicKey }));
       },
       register: async (it: { challenge: string; publicKey: string; signature: string }) => {
         answer('register');
