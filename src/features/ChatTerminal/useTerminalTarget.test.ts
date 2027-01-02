@@ -289,4 +289,71 @@ describe('useTerminalTarget', () => {
 
     expect(createTab).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps a visible failure state when a selected cloud host enters a failed phase during wake', () => {
+    const sleepingCloud = cloudDevice();
+
+    deviceStore.current.setState({
+      deviceListMap: { all: [device('dev_b', '/home/b'), sleepingCloud] },
+    });
+    useChatTerminalStore.setState({
+      tabsByTopic: {
+        tpc_1: [{ activePaneId: 'p1', id: 'p1', panes: [{ flex: 1, id: 'p1' }], title: 'b' }],
+      },
+    });
+
+    const { result, rerender } = renderHook(() => useTerminalTarget('tpc_1', 'agt_1'));
+
+    act(() => result.current.selectTarget('dev_cloud'));
+    expect(result.current.wakeState).toBe('cloud-waking');
+    expect(result.current.retryWake).toBe(wakeRetry);
+
+    // Refresh reports the cloud host transitioned into `failed` while polling.
+    act(() => {
+      deviceStore.current.setState({
+        deviceListMap: {
+          all: [device('dev_b', '/home/b'), cloudDevice({ managedPhase: 'failed' })],
+        },
+      });
+    });
+    rerender();
+
+    expect(result.current.targetDeviceId).toBe('dev_cloud');
+    expect(result.current.targetDevice?.friendlyName).toBe('Dev');
+    expect(result.current.canSpawn).toBe(false);
+    expect(result.current.wakeState).toBe('cloud-wake-failed');
+    expect(result.current.retryWake).toBeUndefined();
+    expect(wakeHook).toHaveBeenLastCalledWith('');
+
+    // Even if it later recovers on its own, the canceled deferred spawn does not fire unexpectedly.
+    act(() => {
+      deviceStore.current.setState({
+        deviceListMap: {
+          all: [device('dev_b', '/home/b'), cloudDevice({ managedPhase: 'running', online: true })],
+        },
+      });
+    });
+    rerender();
+
+    expect(createTab).not.toHaveBeenCalled();
+  });
+
+  it('exposes retryWake when a wakeable cloud host fails to wake transiently', () => {
+    wakeHook.mockImplementation((deviceId: string) => ({
+      deviceName: deviceId ? 'Dev' : undefined,
+      retry: wakeRetry,
+      sleeping: false,
+      status: deviceId ? 'failed' : 'ready',
+    }));
+    const sleepingCloud = cloudDevice({ defaultCwd: '/workspace', deviceId: 'dev_b' });
+    deviceStore.current.setState({
+      deviceListMap: { all: [device('dev_a', '/home/a'), sleepingCloud] },
+    });
+
+    const { result } = renderHook(() => useTerminalTarget('tpc_1', 'agt_1'));
+
+    expect(result.current.canSpawn).toBe(false);
+    expect(result.current.wakeState).toBe('cloud-wake-failed');
+    expect(result.current.retryWake).toBe(wakeRetry);
+  });
 });

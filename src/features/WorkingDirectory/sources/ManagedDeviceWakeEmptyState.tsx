@@ -59,8 +59,8 @@ const SURFACE_COPY = {
 export interface ManagedDeviceWakeEmptyStateProps {
   deviceName?: string;
   kind: ManagedDeviceWakeStateKind;
-  /** Start (or start again) waking the machine. */
-  onRetry: () => void;
+  /** Start (or start again) waking the machine. Omitted when retrying cannot help. */
+  onRetry?: () => void;
   surface: keyof typeof SURFACE_COPY;
 }
 
@@ -94,9 +94,11 @@ export const ManagedDeviceWakeEmptyState = memo<ManagedDeviceWakeEmptyStateProps
             description={t(copy.sleepingDesc)}
             icon={CloudIcon}
             action={
-              <Button icon={<Icon icon={CloudIcon} />} variant={'primary'} onClick={onRetry}>
-                {t(copy.wakeAction)}
-              </Button>
+              onRetry ? (
+                <Button icon={<Icon icon={CloudIcon} />} variant={'primary'} onClick={onRetry}>
+                  {t(copy.wakeAction)}
+                </Button>
+              ) : undefined
             }
             title={
               deviceName ? t(copy.sleepingTitleNamed, { name: deviceName }) : t(copy.sleepingTitle)
@@ -124,9 +126,11 @@ export const ManagedDeviceWakeEmptyState = memo<ManagedDeviceWakeEmptyStateProps
           <Empty
             icon={CloudOffIcon}
             action={
-              <Button icon={<Icon icon={RefreshCwIcon} />} onClick={onRetry}>
-                {t('workingPanel.localFile.cloudWakeRetry')}
-              </Button>
+              onRetry ? (
+                <Button icon={<Icon icon={RefreshCwIcon} />} onClick={onRetry}>
+                  {t('workingPanel.localFile.cloudWakeRetry')}
+                </Button>
+              ) : undefined
             }
             title={t(
               kind === 'cloud-wake-slow'

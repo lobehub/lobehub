@@ -1,5 +1,10 @@
 import { isDesktop } from '@lobechat/const';
-import { type DeviceListItem, type DeviceScope, isWakeableManagedDevice } from '@lobechat/types';
+import {
+  type DeviceListItem,
+  type DeviceScope,
+  isManagedCloudDevice,
+  isWakeableManagedDevice,
+} from '@lobechat/types';
 import { useEffect, useMemo, useState } from 'react';
 
 import { isCurrentMachineDevice, useCurrentMachine } from '@/features/DeviceManager/devicePicker';
@@ -31,10 +36,12 @@ interface TerminalTarget {
   canSpawn: boolean;
   /** Directory a shell opened on the current target starts in */
   cwd?: string;
-  /** Retry waking a sleeping managed cloud device */
-  retryWake: () => void;
+  /** Retry waking a sleeping managed cloud device; omitted when the device cannot be woken */
+  retryWake?: () => void;
   /** Point the topic at another target (`LOCAL_TARGET` for this machine) and open a shell there */
   selectTarget: (next: string) => void;
+  /** Selected remote device row, when known */
+  targetDevice?: DeviceListItem;
   /** Where the next shell runs; `undefined` is this machine */
   targetDeviceId?: string;
   /** Display name of the selected remote device, for wake status copy */
@@ -43,7 +50,7 @@ interface TerminalTarget {
   targets: DeviceListItem[];
   /** Scope of the selected remote device, so personal devices stay reachable inside a workspace */
   targetScope?: DeviceScope;
-  /** Wake status when the selected target is a sleeping managed cloud device */
+  /** Wake or offline status when the selected target cannot open a shell */
   wakeState?: ManagedDeviceWakeStateKind;
 }
 
@@ -110,16 +117,28 @@ export const useTerminalTarget = (topicKey: string, agentId?: string): TerminalT
     [devices, targetDeviceId],
   );
   // Wake a sleeping managed cloud device as soon as the panel targets it; an
-  // empty id keeps the hook idle for online or local targets.
+  // empty id keeps the hook idle for online, unwakeable, or local targets.
   const targetNeedsWake = targetResolved && !!targetDevice && isWakeableManagedDevice(targetDevice);
   const wake = useManagedDeviceWake(targetNeedsWake ? targetDevice.deviceId : '');
-  const wakeState = targetNeedsWake
-    ? resolveManagedDeviceWakeState({
-        device: targetDevice,
-        deviceConfirmed: deviceListConfirmed,
-        wake,
-      })
-    : undefined;
+  const targetUnwakeableCloud =
+    targetResolved &&
+    deviceListConfirmed &&
+    !!targetDevice &&
+    !targetDevice.online &&
+    isManagedCloudDevice(targetDevice) &&
+    !isWakeableManagedDevice(targetDevice);
+  // Keep a visible failure/offline state even after a cloud host transitions
+  // into an unwakeable phase (e.g. `failed` or `deleting`) or a picked device
+  // drops offline, so the panel never hides why the shell did not open.
+  const wakeState = targetUnwakeableCloud
+    ? 'cloud-wake-failed'
+    : targetResolved && targetDevice && !canHostTerminal(targetDevice)
+      ? resolveManagedDeviceWakeState({
+          device: targetDevice,
+          deviceConfirmed: deviceListConfirmed,
+          wake,
+        })
+      : undefined;
   const targetReady = !targetDeviceId || (!!targetDevice && canHostTerminal(targetDevice));
   const canSpawn = targetResolved && targetReady;
 
@@ -148,6 +167,11 @@ export const useTerminalTarget = (topicKey: string, agentId?: string): TerminalT
       setPendingSpawn(undefined);
       return;
     }
+    // Drop the deferred spawn if the cloud host entered an unwakeable phase.
+    if (targetUnwakeableCloud) {
+      setPendingSpawn(undefined);
+      return;
+    }
     if (!targetDevice || !canHostTerminal(targetDevice)) return;
     setPendingSpawn(undefined);
     // When no tab is open yet, Content's initial-tab effect opens the first
@@ -159,7 +183,7 @@ export const useTerminalTarget = (topicKey: string, agentId?: string): TerminalT
     } else {
       void createTab(topicKey, cwd, targetDevice.deviceId);
     }
-  }, [createTab, cwd, pendingSpawn, targetDevice, targetDeviceId, topicKey]);
+  }, [createTab, cwd, pendingSpawn, targetDevice, targetDeviceId, targetUnwakeableCloud, topicKey]);
 
   /**
    * Existing shells keep running where they started, so open one on the new
@@ -189,8 +213,9 @@ export const useTerminalTarget = (topicKey: string, agentId?: string): TerminalT
   return {
     canSpawn,
     cwd,
-    retryWake: wake.retry,
+    retryWake: targetNeedsWake ? wake.retry : undefined,
     selectTarget,
+    targetDevice,
     targetDeviceId,
     targetDeviceName:
       wake.deviceName ?? (targetDevice?.friendlyName || targetDevice?.hostname || undefined),

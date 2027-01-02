@@ -21,6 +21,7 @@ import {
   CloudOffIcon,
   CopyXIcon,
   LoaderCircleIcon,
+  MonitorOffIcon,
   PlusIcon,
   SquareSplitHorizontalIcon,
   SquareTerminalIcon,
@@ -155,6 +156,7 @@ const Content = memo(() => {
     cwd,
     retryWake,
     selectTarget,
+    targetDevice,
     targetDeviceId,
     targetDeviceName,
     targetScope,
@@ -214,7 +216,13 @@ const Content = memo(() => {
   const localLabel = currentMachine.hostname
     ? `${currentMachine.hostname} · ${t('picker.thisDevice', { ns: 'device' })}`
     : t('terminalPanel.targetLocal');
-  const targetOptions = buildTargetOptions(targets, isDesktop ? localLabel : undefined);
+  // Keep an explicitly selected device visible in the trigger even if it drops
+  // out of `targets` (for example after entering `failed` during wake polling).
+  const displayTargets =
+    targetDevice && !targets.some((item) => item.deviceId === targetDevice.deviceId)
+      ? [targetDevice, ...targets]
+      : targets;
+  const targetOptions = buildTargetOptions(displayTargets, isDesktop ? localLabel : undefined);
 
   const renderWakeBanner = () => {
     if (!wakeState) return null;
@@ -249,6 +257,18 @@ const Content = memo(() => {
         </div>
       );
     }
+    if (wakeState === 'device-offline') {
+      return (
+        <div {...stylex.props(styles.wakeBanner)}>
+          <div {...stylex.props(styles.wakeBannerLabel)}>
+            <Icon icon={MonitorOffIcon} />
+            <span {...stylex.props(styles.wakeBannerText)}>
+              {t('workingPanel.files.deviceOfflineNotice')}
+            </span>
+          </div>
+        </div>
+      );
+    }
     return (
       <div {...stylex.props(styles.wakeBanner)}>
         <div {...stylex.props(styles.wakeBannerLabel)}>
@@ -261,9 +281,11 @@ const Content = memo(() => {
             )}
           </span>
         </div>
-        <Button size={'small'} variant={'outline'} onClick={retryWake}>
-          {t('workingPanel.localFile.cloudWakeRetry')}
-        </Button>
+        {retryWake && (
+          <Button size={'small'} variant={'outline'} onClick={retryWake}>
+            {t('workingPanel.localFile.cloudWakeRetry')}
+          </Button>
+        )}
       </div>
     );
   };
