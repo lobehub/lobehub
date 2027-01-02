@@ -325,6 +325,42 @@ describe('UserMemoryEntityModel', () => {
     expect(ops.some((o) => o.op === 'merge')).toBe(true);
   });
 
+  it('keeps parent hierarchy acyclic when merging an ancestor into a deeper descendant', async () => {
+    const model = new UserMemoryEntityModel(serverDB, aliceId, wsId);
+
+    const rootA = await model.create({ name: 'Platform', type: 'concept', visibility: 'public' });
+    const midB = await model.create({
+      name: 'Runtime',
+      parentEntityId: rootA.id,
+      type: 'concept',
+      visibility: 'public',
+    });
+    const leafC = await model.create({
+      name: 'Sandbox',
+      parentEntityId: midB.id,
+      type: 'product',
+      visibility: 'public',
+    });
+
+    // Merging ancestor rootA into deeper descendant leafC promotes leafC to rootA's parent (null)
+    // and reparents midB under leafC, avoiding a midB <-> leafC cycle.
+    const merged = await model.merge({
+      sourceEntityId: rootA.id,
+      targetEntityId: leafC.id,
+    });
+
+    expect(merged.id).toBe(leafC.id);
+    expect(merged.parentEntityId).toBeNull();
+
+    const midBAfter = await model.findById(midB.id);
+    expect(midBAfter?.parentEntityId).toBe(leafC.id);
+
+    // Cycle guard still catches attempts to re-parent leafC back under midB.
+    await expect(model.update(leafC.id, { parentEntityId: midB.id })).rejects.toThrow(
+      UserMemoryEntityError,
+    );
+  });
+
   it('stores symmetric distinct_from edges and prevents parent cycles', async () => {
     const model = new UserMemoryEntityModel(serverDB, aliceId, wsId);
 

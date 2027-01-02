@@ -138,6 +138,33 @@ export const enqueueGlossaryLookup = (
   }
 };
 
+export const canPersistGlossaryMatch = (
+  match: ResolvedUserMemoryEntityMatch,
+  isSharedAudience: boolean,
+): boolean => {
+  if (!isSharedAudience) return true;
+  // In shared workspace conversations, only persist snapshots backed solely by public workspace entities:
+  // never leak private/personal entities into shared message metadata, and never cache one viewer's `not_found`
+  // over another viewer's private glossary.
+  return (
+    match.entities.length > 0 && match.entities.every((entity) => entity.visibility === 'public')
+  );
+};
+
+export const isUsableInitialGlossaryRef = (
+  initialRef: MessageGlossaryRef | undefined,
+  options: { cacheVersion: number; publicOnly: boolean },
+): boolean => {
+  if (!initialRef || options.cacheVersion !== 0) return false;
+  if (options.publicOnly && initialRef.entities.some((entity) => entity.visibility !== 'public')) {
+    return false;
+  }
+  return true;
+};
+
+/** Expose current cache invalidation generation for tests and reactive lookup dependencies. */
+export const getGlossaryCacheVersion = () => cacheVersion;
+
 /** Clear resolved term cache (e.g. after creating or verifying a term from a preview card). */
 export const invalidateGlossaryResolveCache = () => {
   cacheVersion += 1;
@@ -165,8 +192,10 @@ export const useGlossaryResolve = (
   isLoading: boolean;
   match: ResolvedUserMemoryEntityMatch | undefined;
 } => {
-  const workspaceId = useActiveWorkspaceId() ?? 'personal';
+  const activeWorkspaceId = useActiveWorkspaceId();
+  const workspaceId = activeWorkspaceId ?? 'personal';
   const publicOnly = Boolean(options?.publicOnly);
+  const isSharedAudience = Boolean(activeWorkspaceId) || publicOnly;
   const initialRef = options?.initialRef;
   const messageId = options?.messageId;
   const revalidate = Boolean(options?.revalidate);
@@ -174,8 +203,12 @@ export const useGlossaryResolve = (
   const fullKey = cacheKeyOf(workspaceId, publicOnly, normalized);
 
   const [, setTick] = useState(0);
+  const version = cacheVersion;
   const cachedMatch = normalized ? cache.get(fullKey) : undefined;
-  const hasUsableInitial = Boolean(initialRef && cacheVersion === 0);
+  const hasUsableInitial = isUsableInitialGlossaryRef(initialRef, {
+    cacheVersion: version,
+    publicOnly,
+  });
 
   useEffect(() => {
     if (!normalized) return;
@@ -207,16 +240,18 @@ export const useGlossaryResolve = (
     publicOnly,
     revalidate,
     term,
+    version,
     workspaceId,
   ]);
 
   // Persist freshly resolved results into `message.metadata.glossaryRefs` so future loads skip parsing.
   useEffect(() => {
     if (!messageId || !cachedMatch) return;
+    if (!canPersistGlossaryMatch(cachedMatch, isSharedAudience)) return;
     if (!isSameGlossaryRefSnapshot(initialRef, cachedMatch)) {
       schedulePersistMessageGlossaryRef(messageId, cachedMatch);
     }
-  }, [cachedMatch, initialRef, messageId]);
+  }, [cachedMatch, initialRef, isSharedAudience, messageId]);
 
   const match =
     cachedMatch ??

@@ -270,7 +270,7 @@ interface DetailPageProps {
   hasWorkspace: boolean;
   isMobile?: boolean;
   onBack?: () => void;
-  onSelectEntity: (id: string) => void;
+  onSelectEntity: (id: string | null) => void;
 }
 
 const DetailPage = ({
@@ -346,6 +346,7 @@ const DetailPage = ({
       onOk: async () => {
         try {
           await actions.reject(detail.id);
+          onSelectEntity(null);
           toast.success({ title: t('glossary.toast.removed', { name: detail.name }) });
         } catch {
           toast.error({ title: t('glossary.toast.actionFailed') });
@@ -364,6 +365,7 @@ const DetailPage = ({
       onOk: async () => {
         try {
           await actions.remove(detail.id);
+          onSelectEntity(null);
           toast.success({ title: t('glossary.toast.deleted', { name: detail.name }) });
         } catch {
           toast.error({ title: t('glossary.toast.actionFailed') });
@@ -434,7 +436,7 @@ const DetailPage = ({
   };
 
   return (
-    <main aria-label={detail.name} key={detail.id} {...stylex.props(styles.scroll)}>
+    <main aria-label={detail.name} {...stylex.props(styles.scroll)}>
       <div {...stylex.props(styles.column, isMobile && styles.columnMobile)}>
         <header {...stylex.props(styles.header)}>
           {isMobile && onBack && (

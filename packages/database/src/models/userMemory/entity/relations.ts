@@ -23,6 +23,29 @@ import {
   withGlossaryMeta,
 } from './helpers';
 
+const isEntityAncestor = async (
+  tx: EntityScopeContext['db'],
+  ancestorId: string,
+  startParentId: string | null,
+): Promise<boolean> => {
+  const visited = new Set<string>();
+  let cursor = startParentId;
+  for (let depth = 0; depth < 64 && cursor; depth += 1) {
+    if (cursor === ancestorId) return true;
+    if (visited.has(cursor)) break;
+    visited.add(cursor);
+
+    const [row] = await tx
+      .select({ parentEntityId: userMemoriesEntities.parentEntityId })
+      .from(userMemoriesEntities)
+      .where(eq(userMemoriesEntities.id, cursor))
+      .limit(1);
+
+    cursor = row?.parentEntityId ?? null;
+  }
+  return false;
+};
+
 export const mergeEntitiesTx = async (
   ctx: EntityScopeContext,
   params: MergeUserMemoryEntitiesParams,
@@ -111,8 +134,12 @@ export const mergeEntitiesTx = async (
         }
       : sourceGlossary;
 
-    const nextTargetParentId =
-      target.parentEntityId === source.id ? source.parentEntityId : target.parentEntityId;
+    // If target is any descendant of source (direct child or deeper, e.g. A -> B -> C merging A into C),
+    // promote target to source's parent before reparenting source's children to target so the tree stays acyclic.
+    const sourceIsTargetAncestor = await isEntityAncestor(tx, source.id, target.parentEntityId);
+    const nextTargetParentId = sourceIsTargetAncestor
+      ? source.parentEntityId
+      : target.parentEntityId;
 
     await tx
       .update(userMemoriesEntities)

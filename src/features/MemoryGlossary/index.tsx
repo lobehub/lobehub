@@ -71,14 +71,11 @@ const MemoryGlossary = () => {
   };
 
   const { error, isLoading, items, mutate, total } = useGlossaryList(filters);
-  const effectiveId =
-    selectedId && items.some((item) => item.id === selectedId)
-      ? selectedId
-      : isMobile
-        ? null
-        : (items[0]?.id ?? null);
+  // Respect an explicit `?id=` deep-link even when the entity is outside the filtered list
+  // (e.g. non-glossary entities or items past the 200-item list limit).
+  const effectiveId = selectedId ?? (isMobile ? null : (items[0]?.id ?? null));
 
-  const { detail } = useGlossaryDetail(effectiveId);
+  const { detail, isLoading: isDetailLoading } = useGlossaryDetail(effectiveId);
   const actions = useGlossaryActions();
 
   const handleCreateClick = () => {
@@ -133,12 +130,25 @@ const MemoryGlossary = () => {
             detail={detail}
             hasWorkspace={hasWorkspace}
             isMobile={isMobile}
+            key={detail.id}
             onBack={() => handleSelectEntity(null)}
             onSelectEntity={handleSelectEntity}
           />
+        ) : isDetailLoading && effectiveId ? (
+          <MemoryContextsSkeleton />
         ) : (
           <Center flex={1}>
-            <Empty description={t('glossary.list.pick')} icon={BookTextIcon} />
+            <Empty
+              description={t('glossary.list.pick')}
+              icon={BookTextIcon}
+              action={
+                isMobile && selectedId ? (
+                  <Button onClick={() => handleSelectEntity(null)}>
+                    {t('glossary.actions.backToList')}
+                  </Button>
+                ) : undefined
+              }
+            />
           </Center>
         ))}
     </div>

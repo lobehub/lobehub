@@ -1,4 +1,5 @@
 import type { ResolvedUserMemoryEntityMatch } from '@lobechat/types';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -9,13 +10,21 @@ import {
   toMessageGlossaryRef,
 } from './metadataSnapshot';
 import {
+  canPersistGlossaryMatch,
   enqueueGlossaryLookup,
   invalidateGlossaryResolveCache,
+  isUsableInitialGlossaryRef,
   schedulePersistMessageGlossaryRef,
+  useGlossaryResolve,
 } from './useGlossaryResolve';
 
 const mockResolveNames = vi.fn();
 const mockUpdateMessageMetadata = vi.fn();
+const mockWorkspaceId = vi.fn<() => string | null>(() => null);
+
+vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
+  useActiveWorkspaceId: () => mockWorkspaceId(),
+}));
 
 vi.mock('@/services/userMemory/entity', () => ({
   memoryEntityService: {
@@ -87,6 +96,7 @@ describe('metadataSnapshot & message persistence', () => {
     vi.useFakeTimers();
     mockResolveNames.mockReset();
     mockUpdateMessageMetadata.mockReset();
+    mockWorkspaceId.mockReturnValue(null);
     invalidateGlossaryResolveCache();
   });
 
@@ -189,5 +199,65 @@ describe('metadataSnapshot & message persistence', () => {
       publicOnly: undefined,
     });
     expect(mockResolveNames).toHaveBeenCalledWith({ names: ['OpenSandbox'], publicOnly: true });
+  });
+
+  it('prevents persisting private or not_found snapshots into shared workspace messages', () => {
+    const privateMatch: ResolvedUserMemoryEntityMatch = {
+      ...sampleMatch,
+      entities: [{ ...sampleMatch.entities[0], visibility: 'private' }],
+    };
+    const notFoundMatch: ResolvedUserMemoryEntityMatch = {
+      entities: [],
+      input: 'Unknown',
+      normalized: 'unknown',
+      status: 'not_found',
+    };
+
+    // Personal conversation allows persisting all matches.
+    expect(canPersistGlossaryMatch(privateMatch, false)).toBe(true);
+    expect(canPersistGlossaryMatch(notFoundMatch, false)).toBe(true);
+
+    // Shared workspace audience only persists public workspace entities.
+    expect(canPersistGlossaryMatch(sampleMatch, true)).toBe(true);
+    expect(canPersistGlossaryMatch(privateMatch, true)).toBe(false);
+    expect(canPersistGlossaryMatch(notFoundMatch, true)).toBe(false);
+
+    // Topic-share (`publicOnly`) views ignore any persisted private snapshot.
+    const privateRef = toMessageGlossaryRef(privateMatch);
+    expect(isUsableInitialGlossaryRef(privateRef, { cacheVersion: 0, publicOnly: false })).toBe(
+      true,
+    );
+    expect(isUsableInitialGlossaryRef(privateRef, { cacheVersion: 0, publicOnly: true })).toBe(
+      false,
+    );
+  });
+
+  it('requeues mounted lookups without initialRef after invalidateGlossaryResolveCache', async () => {
+    mockResolveNames.mockResolvedValueOnce([sampleMatch]).mockResolvedValueOnce([
+      {
+        ...sampleMatch,
+        entities: [{ ...sampleMatch.entities[0], name: 'OpenSandbox v2' }],
+      },
+    ]);
+
+    const { result } = renderHook(() => useGlossaryResolve('OpenSandbox'));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(result.current.match?.entities[0].name).toBe('OpenSandbox');
+    expect(mockResolveNames).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      invalidateGlossaryResolveCache();
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+
+    expect(mockResolveNames).toHaveBeenCalledTimes(2);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.match?.entities[0].name).toBe('OpenSandbox v2');
   });
 });
