@@ -42,7 +42,7 @@ Discord, Slack, Telegram, Lark, Feishu
 - Each platform requires specific credentials (token, app ID, secrets)
 - Use \`lh bot connect\` to start a long-running bot connection
 - Use \`lh bot message read\` with \`--json\` for batch message retrieval — ideal for processing large volumes of messages
-- For step-by-step platform setup instructions, read the platform-specific reference under \`references/bot/\`: \`discord\`, \`telegram\`, \`slack\`, \`feishu\`, \`lark\`, \`qq\`, \`wechat\`
+- For step-by-step platform setup instructions, read the platform-specific reference: \`references/bot/discord.md\`, \`references/bot/telegram.md\`, \`references/bot/slack.md\`, \`references/bot/feishu.md\`, \`references/bot/lark.md\`, \`references/bot/qq.md\`, \`references/bot/wechat.md\`
 `;
 
 export default content;

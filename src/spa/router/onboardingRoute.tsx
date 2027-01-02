@@ -1,5 +1,7 @@
 import type { RouteObject } from 'react-router';
+import { Outlet } from 'react-router';
 
+import { isDesktop } from '@/const/version';
 import { dynamicElement, dynamicLayout, ErrorBoundary } from '@/utils/router';
 
 /**
@@ -14,9 +16,12 @@ export const onboardingRoute: RouteObject = {
       index: true,
     },
   ],
-  element: dynamicLayout(
-    () => import('@/routes/onboarding/_layout'),
-    'Desktop > Onboarding > Layout',
+  // On Web, OnboardingRouteLayout is a no-op `<Outlet />`, so wrapping it in
+  // `dynamicLayout` only adds a serial chunk waterfall before `/onboarding` loads.
+  element: isDesktop ? (
+    dynamicLayout(() => import('@/routes/onboarding/_layout'), 'Desktop > Onboarding > Layout')
+  ) : (
+    <Outlet />
   ),
   errorElement: <ErrorBoundary />,
   path: '/onboarding',

@@ -11,9 +11,6 @@ import {
 const gateway = vi.hoisted(() => ({ isConfigured: true }));
 
 vi.mock('@/server/services/deviceGateway', () => ({ deviceGateway: gateway }));
-vi.mock('@/server/services/mcp/featureGate', () => ({
-  isMcpAppsEnabled: vi.fn().mockResolvedValue(true),
-}));
 vi.mock('@/server/services/mcp', () => ({
   mcpService: {
     buildStreamableMcpManifest: vi.fn((identifier: string, _p, tools: unknown[]) => ({

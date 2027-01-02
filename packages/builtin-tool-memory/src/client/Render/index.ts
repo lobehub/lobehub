@@ -5,6 +5,7 @@ import AddActivityMemoryRender from './AddActivityMemory';
 import AddContextMemoryRender from './AddContextMemory';
 import AddIdentityMemoryRender from './AddIdentityMemory';
 import AddPreferenceMemoryRender from './AddPreferenceMemory';
+import ListUserMemoriesRender from './ListUserMemories';
 import RemoveIdentityMemoryRender from './RemoveIdentityMemory';
 import SearchUserMemoryRender from './SearchUserMemory';
 import UpdateIdentityMemoryRender from './UpdateIdentityMemory';
@@ -19,6 +20,7 @@ export const MemoryRenders: Record<string, BuiltinRender> = {
   [MemoryApiName.addContextMemory]: AddContextMemoryRender as BuiltinRender,
   [MemoryApiName.addIdentityMemory]: AddIdentityMemoryRender as BuiltinRender,
   [MemoryApiName.addPreferenceMemory]: AddPreferenceMemoryRender as BuiltinRender,
+  [MemoryApiName.listUserMemories]: ListUserMemoriesRender as BuiltinRender,
   [MemoryApiName.removeIdentityMemory]: RemoveIdentityMemoryRender as BuiltinRender,
   [MemoryApiName.searchUserMemory]: SearchUserMemoryRender as BuiltinRender,
   [MemoryApiName.updateIdentityMemory]: UpdateIdentityMemoryRender as BuiltinRender,

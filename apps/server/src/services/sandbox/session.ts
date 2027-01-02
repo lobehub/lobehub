@@ -135,6 +135,13 @@ interface SandboxSessionConfigInput {
   /** See `resolveSandboxStorageClaim` — a visitor run never gets an entitlement. */
   isShareVisitorRun: boolean;
   /**
+   * Leaves `cloneCredential(s)` out of the initialization, for a caller that
+   * only describes the sandbox and runs nothing in it. Getting one is a request
+   * to GitHub per repository. All else is the same: a credential that is not
+   * granted, or cannot be had, changes nothing else either.
+   */
+  omitCloneCredentials?: boolean;
+  /**
    * Optional because some runtimes are constructed without one. No database
    * means no plan and no preferences to read, which is exactly the shape of
    * "not entitled" — so the run stays ephemeral rather than half-configured.
@@ -414,6 +421,7 @@ const resolvePlacement = async (
  * is ignored — the run goes ahead as if it had none.
  */
 const resolveInitialization = async ({
+  omitCloneCredentials,
   placement,
   readTopic,
   serverDB,
@@ -421,7 +429,7 @@ const resolveInitialization = async ({
   userId,
   workspaceId,
 }: Required<Pick<SandboxSessionConfigInput, 'serverDB' | 'topicId'>> &
-  Pick<SandboxSessionConfigInput, 'userId' | 'workspaceId'> & {
+  Pick<SandboxSessionConfigInput, 'omitCloneCredentials' | 'userId' | 'workspaceId'> & {
     /** Where the run works, as {@link resolvePlacement} decided. */
     placement: Pick<SandboxSessionConfig, 'drive' | 'mode'>;
     readTopic: () => Promise<TopicItem | undefined>;
@@ -495,6 +503,7 @@ const resolveInitialization = async ({
 
     const initialization = toSandboxInitialization(environment);
     if (!initialization || initialization.sources.length === 0) return initialization;
+    if (omitCloneCredentials) return initialization;
 
     // The same credential a build used to get, so a private repository the
     // picker offered still clones. Never throws: without one, a public

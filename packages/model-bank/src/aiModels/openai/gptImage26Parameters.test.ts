@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { gptImage1Schema, gptImage2Schema } from '../../const/imageParameters';
 import { ModelParamsMetaSchema } from '../../standard-parameters';
 import { gptImage26Schema } from './gptImage26Parameters';
+import { openaiImageModels } from './nonChat';
 
 describe('gptImage26Schema', () => {
   it('declares GIF output within API bounds and six quality tiers, sharing GPT Image 2 sizes', () => {
@@ -26,5 +27,23 @@ describe('gptImage26Schema', () => {
     expect(gptImage1Schema.imageUrls).toMatchObject({ maxCount: 16 });
     expect(gptImage2Schema.imageUrls).toMatchObject({ maxCount: 16 });
     expect(gptImage26Schema.imageUrls).toMatchObject({ maxCount: 16 });
+  });
+});
+
+// These cards drive the available generation controls.
+describe('GPT Image backgrounds', () => {
+  it.each([
+    'gpt-image-2',
+    'gpt-image-2.5-flare',
+    'gpt-image-2.5-sunburst',
+    'gpt-image-2.6-flare',
+    'gpt-image-2.6-sunburst',
+  ])('offers transparency alongside multiple reference images on %s', (id) => {
+    const card = openaiImageModels.find((model) => model.id === id);
+
+    expect(card?.parameters).toMatchObject({
+      background: { default: 'auto', enum: ['auto', 'opaque', 'transparent'] },
+      imageUrls: { maxCount: 16, maxFileSize: 5 * 1024 * 1024 },
+    });
   });
 });

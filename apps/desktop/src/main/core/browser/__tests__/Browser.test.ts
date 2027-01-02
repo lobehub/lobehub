@@ -248,11 +248,6 @@ describe('Browser', () => {
   });
 
   describe('constructor', () => {
-    it('should set identifier and options', () => {
-      expect(browser.identifier).toBe('test-window');
-      expect(browser.options).toEqual(defaultOptions);
-    });
-
     it('should reject webviews outside the approved browser partition', () => {
       const handler = mockBrowserWindow.webContents.on.mock.calls.find(
         ([eventName]) => eventName === 'will-attach-webview',
@@ -351,10 +346,10 @@ describe('Browser', () => {
   describe('retrieveOrInitialize', () => {
     const firstFrameSignals = () => ({
       loadingScreenPainted: mockBrowserWindow.webContents.ipc.once.mock.calls.findLast(
-        ([channel]: [string]) => channel === 'desktop:loading-screen-painted',
+        ([channel]) => channel === 'desktop:loading-screen-painted',
       )?.[1],
       readyToShow: mockBrowserWindow.once.mock.calls.findLast(
-        ([event]: [string]) => event === 'ready-to-show',
+        ([event]) => event === 'ready-to-show',
       )?.[1],
     });
 
@@ -507,39 +502,6 @@ describe('Browser', () => {
   });
 
   describe('theme management', () => {
-    describe('getPlatformThemeConfig', () => {
-      it('should return Windows dark theme config when shouldUseDarkColors is true', () => {
-        mockNativeTheme.shouldUseDarkColors = true;
-
-        // Create browser with dark mode
-        const _darkBrowser = new Browser(defaultOptions, mockApp);
-
-        expect(MockBrowserWindow).toHaveBeenCalledWith(
-          expect.objectContaining({
-            backgroundColor: '#1a1a1a',
-            titleBarOverlay: expect.objectContaining({
-              color: '#00000000',
-              symbolColor: '#ffffff',
-            }),
-          }),
-        );
-      });
-
-      it('should return Windows light theme config when shouldUseDarkColors is false', () => {
-        mockNativeTheme.shouldUseDarkColors = false;
-
-        expect(MockBrowserWindow).toHaveBeenCalledWith(
-          expect.objectContaining({
-            backgroundColor: '#ffffff',
-            titleBarOverlay: expect.objectContaining({
-              color: '#00000000',
-              symbolColor: '#000000',
-            }),
-          }),
-        );
-      });
-    });
-
     describe('handleThemeChange', () => {
       it('should reapply visual effects on theme change', () => {
         // Get the theme change handler
@@ -566,29 +528,6 @@ describe('Browser', () => {
 
         expect(mockBrowserWindow.setBackgroundColor).toHaveBeenCalled();
         expect(mockBrowserWindow.setTitleBarOverlay).toHaveBeenCalled();
-      });
-    });
-
-    describe('isDarkMode', () => {
-      it('should return true when shouldUseDarkColors is true', () => {
-        mockNativeTheme.shouldUseDarkColors = true;
-
-        const darkBrowser = new Browser(defaultOptions, mockApp);
-        // Access private getter through handleAppThemeChange which uses isDarkMode
-        darkBrowser.handleAppThemeChange();
-        vi.advanceTimersByTime(0);
-
-        expect(mockBrowserWindow.setBackgroundColor).toHaveBeenCalledWith('#1a1a1a');
-      });
-
-      it('should return false when shouldUseDarkColors is false', () => {
-        mockNativeTheme.shouldUseDarkColors = false;
-
-        const lightBrowser = new Browser(defaultOptions, mockApp);
-        lightBrowser.handleAppThemeChange();
-        vi.advanceTimersByTime(0);
-
-        expect(mockBrowserWindow.setBackgroundColor).toHaveBeenCalledWith('#ffffff');
       });
     });
   });

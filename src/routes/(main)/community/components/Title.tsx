@@ -16,7 +16,6 @@ import { SCROLL_PARENT_ID } from '../features/const';
 const SCROLL_CONTAINER_ID = 'lobe-mobile-scroll-container';
 
 const styles = stylex.create({
-  more: { display: 'flex', alignItems: 'center', color: cssVar.colorTextSecondary },
   tag: {
     flex: 'none',
     paddingBlock: '0.1em',
@@ -71,11 +70,7 @@ const Title = memo<TitleProps>(({ tag, children, moreLink, more }) => {
           to={moreLink}
           onClick={handleMoreClick}
         >
-          <Button
-            className={stylex.props(styles.more).className}
-            style={{ paddingInline: 6 }}
-            variant={'ghost'}
-          >
+          <Button variant={'text'}>
             <span>{more}</span>
             <Icon icon={ChevronRight} />
           </Button>

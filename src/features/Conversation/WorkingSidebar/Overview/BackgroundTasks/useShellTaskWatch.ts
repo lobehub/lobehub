@@ -10,9 +10,14 @@ import {
   type ShellTaskTarget,
 } from './shellTaskList';
 
-const CHECK_INTERVAL_MS: Record<ShellTaskTarget['kind'], number> = {
+/**
+ * Re-check cadence of a running shell task. A local (IPC) command announces its end through the
+ * `shellCommandSettled` broadcast (`useShellSettledBroadcast`), so it is checked once on mount
+ * (it may have ended while nothing listened) and never polled.
+ */
+const CHECK_INTERVAL_MS: Record<ShellTaskTarget['kind'], number | undefined> = {
   device: 10_000,
-  ipc: 3_000,
+  ipc: undefined,
   sandbox: 10_000,
 };
 
@@ -53,7 +58,8 @@ export const useShellTaskWatch = (
     };
 
     void check();
-    const interval = setInterval(check, CHECK_INTERVAL_MS[target.kind]);
+    const every = CHECK_INTERVAL_MS[target.kind];
+    const interval = every === undefined ? undefined : setInterval(check, every);
     return () => {
       cancelled = true;
       clearInterval(interval);

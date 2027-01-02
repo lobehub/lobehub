@@ -315,7 +315,7 @@ describe('resolveAgentCredentialSpawnEnv', () => {
     });
   });
 
-  it('forces file token storage and unsets GEMINI_API_KEY for an installed Antigravity credential', async () => {
+  it('forces file token storage and unsets API/ADC env vars for an installed Antigravity credential', async () => {
     await installAgentCredential(agyParams(), options());
 
     expect(await resolveAgentCredentialSpawnEnv('antigravity', spawnOptions())).toEqual({
@@ -324,7 +324,7 @@ describe('resolveAgentCredentialSpawnEnv', () => {
         LOBEHUB_AGENT_CREDENTIAL_RUN_DIR: path.join(agyDir(), 'runs'),
       },
       kind: 'spawn',
-      unsetEnv: ['GEMINI_API_KEY'],
+      unsetEnv: ['AGY_ADC_AUTH', 'GEMINI_API_KEY', 'GOOGLE_GEMINI_BASE_URL'],
     });
   });
 

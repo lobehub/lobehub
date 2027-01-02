@@ -32,6 +32,7 @@ import { getElectronStoreState } from '@/store/electron';
 import { useUserStore } from '@/store/user';
 import { toolInterventionSelectors, userProfileSelectors } from '@/store/user/selectors';
 
+import { resolveBuilderTarget } from '../../dispatch/builderTarget';
 import { resolveNewThreadIntent } from '../../dispatch/newThreadIntent';
 
 /**
@@ -202,27 +203,7 @@ export const buildExecAppContext = (
     }),
     defaultTaskAssigneeAgentId: executionContext.defaultTaskAssigneeAgentId,
     documentId: executionContext.documentId,
-    // When AgentBuilder runs, context.agentId is the builtin builder agent.
-    // The actual editing target is chatStore.activeAgentId (kept in sync by
-    // AgentBuilderProvider). Pass it so the server can route tool calls to
-    // the correct agent rather than the builder itself.
-    ...(executionContext.scope === 'agent_builder' && {
-      editingAgentId: get().activeAgentId ?? undefined,
-    }),
-    // Same shape as `editingAgentId`, for the Group Agent Builder panel on
-    // the group Profile page. The builder conversation is keyed by the
-    // builtin builder agent (no groupId in its ConversationContext, so the
-    // message map key and the group's own chat stay separate), which left
-    // the server runtime with no idea which group it was editing.
-    // The context value wins, and every surface that opens this scope sets
-    // it from its own route/group: it is fixed for the run, so a mid-run
-    // navigation cannot make the server stamp a different group than the
-    // panel is reading from. The `activeGroupId` fallback is a last resort
-    // for a caller that forgot — it is sampled here, AFTER the async
-    // preflight above, so it can already be stale by this point.
-    ...(executionContext.scope === 'group_agent_builder' && {
-      editingGroupId: executionContext.editingGroupId ?? get().activeGroupId,
-    }),
+    ...resolveBuilderTarget(executionContext, get()),
     groupId: executionContext.groupId,
     ...(initialTopicMetadata && { initialTopicMetadata }),
     ...(newThread && { newThread }),

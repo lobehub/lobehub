@@ -11,7 +11,7 @@ import type { ChangeEvent } from 'react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import Avatar from '@/components/Avatar';
+import AgentAvatar from '@/components/AgentAvatar';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupSelectors } from '@/store/agentGroup/selectors';
 
@@ -87,8 +87,9 @@ const ExecuteTaskIntervention = memo<BuiltinInterventionProps<ExecuteTaskParams>
         {/* Header: Agent info + Timeout */}
         <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
           <Flexbox horizontal align={'center'} flex={1} gap={12} style={{ minWidth: 0 }}>
-            <Avatar
-              avatar={agent?.avatar || '🤖'}
+            <AgentAvatar
+              agentId={args?.agentId}
+              avatar={agent?.avatar}
               background={agent?.backgroundColor || undefined}
               size={24}
               style={{ borderRadius: 8, flexShrink: 0 }}

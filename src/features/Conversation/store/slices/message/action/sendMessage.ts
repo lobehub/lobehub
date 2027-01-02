@@ -1,6 +1,7 @@
 import { type ConversationContext, type SendMessageParams } from '@lobechat/types';
 
 import { useChatStore } from '@/store/chat';
+import { resolveSendHarness } from '@/store/chat/slices/agentRun/actions/entries/conversationLifecycle/sendHarness';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { mcpAppContext } from '@/store/mcpApp/context';
@@ -16,6 +17,10 @@ const throwIfAborted = (signal?: AbortSignal) => {
 };
 
 export interface ConversationSendMessageParams extends SendMessageParams {
+  /** The branch seen when a send to a Go topic was submitted, before the composer's checks. */
+  branchAtSend?: Pick<ConversationStore, 'context' | 'displayMessages'>;
+  /** Monotonic composer submission time, kept only in this tab. */
+  browserSubmittedAt?: number;
   /**
    * The composer was not cleared for this send: it went on to a newer draft, or
    * to another conversation, while the send waited. The send then neither clears
@@ -43,10 +48,10 @@ export const sendMessage = (
   get: () => ConversationStore,
 ) => {
   return async (params: ConversationSendMessageParams) => {
-    const { composerKept, conversationContext, ...sendParams } = params;
+    const { branchAtSend, composerKept, conversationContext, ...sendParams } = params;
     throwIfAborted(sendParams.signal);
     const state = get();
-    const { context, editor, hooks, displayMessages } = state;
+    const { context, editor, hooks } = state;
     const targetContext = conversationContext ?? context;
     const { preserveComposer } = sendParams;
 
@@ -83,9 +88,19 @@ export const sendMessage = (
 
     // Get global chat store
     const chatStore = useChatStore.getState();
-    const usesProviderContext = messageMapKey(targetContext) === messageMapKey(context);
-    const sourceMessages =
-      sendParams.messages ?? (usesProviderContext ? displayMessages : undefined);
+    // Upload transactions can migrate to a new topic. A prior branch is usable
+    // only when the target still matches that exact conversation bucket.
+    const key = messageMapKey(targetContext);
+    const usesSubmittedBranch =
+      !!branchAtSend &&
+      messageMapKey(branchAtSend.context) === key &&
+      resolveSendHarness(useChatStore.getState, targetContext).go;
+    const branch = usesSubmittedBranch
+      ? branchAtSend
+      : messageMapKey(context) === key
+        ? state
+        : undefined;
+    const sourceMessages = sendParams.messages ?? branch?.displayMessages;
     const messages = sourceMessages?.filter((message) => !isLocalOnlyMessage(message));
 
     // Forward to ChatStore.sendMessage with context and messages

@@ -3,7 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { TRACING_SCENARIOS } from '@lobechat/const';
 import type { DecisionPayload, DecisionQuestions } from '@lobechat/model-runtime';
 import { StructuredOutputError } from '@lobechat/model-runtime';
-import type { CreateMessageParams, SendMessageServerResponse } from '@lobechat/types';
+import type {
+  CreateMessageParams,
+  SendMessageServerResponse,
+  UserSystemAgentConfigKey,
+} from '@lobechat/types';
 import {
   AiSendMessageServerSchema,
   DecisionOutputSchema,
@@ -28,6 +32,8 @@ import { TopicRepository } from '@/database/repositories/topic';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
+import { admitsNewTopics } from '@/server/modules/GoAgentRuntime/admission';
+import { knowsGoEngine } from '@/server/modules/GoAgentRuntime/clientCapabilities';
 import {
   assertCanUseConversationTargets,
   assertCanUseTopicTargets,
@@ -40,7 +46,10 @@ import { resolveUserSentAt } from '@/server/services/aiAgent/sentAt';
 import { AiChatService } from '@/server/services/aiChat';
 import { AiGenerationService } from '@/server/services/aiGeneration';
 import { FileService } from '@/server/services/file';
+import { resolveWorkspaceModel } from '@/server/services/systemAgent/workspaceModel';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
+
+import { assertLegacyNewTopic, beginLegacyRound } from './_helpers/legacyTurnGuard';
 
 const log = debug('lobe-lambda-router:ai-chat');
 
@@ -71,6 +80,17 @@ const { createPrefixedTimingContext, logTiming, runTimedStage } = createTimingHe
   'lobe-server:chat:lobehub:timing',
 );
 
+/**
+ * Calls whose model comes from the user's personal Service Model settings. In a
+ * workspace without a key for it they run on the default model; every other call
+ * names its model on purpose and keeps it.
+ */
+const PERSONAL_MODEL_TASKS: Partial<Record<string, UserSystemAgentConfigKey>> = {
+  [TRACING_SCENARIOS.InputCompletion]: 'inputCompletion',
+  [TRACING_SCENARIOS.NextMessageSuggestion]: 'nextMessageSuggestion',
+  [TRACING_SCENARIOS.TopicTitle]: 'topic',
+};
+
 const aiChatProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   const wsId = ctx.workspaceId ?? undefined;
@@ -100,11 +120,11 @@ export const aiChatRouter = router({
         { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
         [input.topicId],
       );
-      return new TopicModel(
-        ctx.serverDB,
-        ctx.userId,
-        ctx.workspaceId ?? undefined,
-      ).resolveConversationMode(input.topicId, input.fallback);
+      return beginLegacyRound(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        input.topicId,
+        { clientCapabilities: ctx.clientCapabilities, fallback: input.fallback },
+      );
     }),
   /**
    * Asks a decision model (e.g. `lobehub/jev-1.14.0`) typed questions about one state and returns
@@ -163,11 +183,24 @@ export const aiChatRouter = router({
     // (scenario / promptVersion / schemaName / inputHint / ...).
     let data: unknown;
     try {
+      const scenario = input.tracing?.scenario;
+      const taskKey = typeof scenario === 'string' ? PERSONAL_MODEL_TASKS[scenario] : undefined;
+      const { model, provider } = taskKey
+        ? await resolveWorkspaceModel({
+            db: ctx.serverDB,
+            model: input.model,
+            provider: input.provider,
+            taskKey,
+            userId: ctx.userId,
+            workspaceId: ctx.workspaceId,
+          })
+        : input;
+
       data = await ctx.aiGenerationService.generateObject(
         {
           messages: input.messages,
-          model: input.model,
-          provider: input.provider,
+          model,
+          provider,
           schema: input.schema,
           tools: input.tools,
         },
@@ -192,7 +225,10 @@ export const aiChatRouter = router({
       }
 
       const runtimeTRPCError = createRuntimeTRPCError(error, {
-        silentHandlerLog: input.tracing?.scenario === TRACING_SCENARIOS.InputCompletion,
+        // Unasked-for background guesses: a failure is not worth a log line per reply.
+        silentHandlerLog:
+          input.tracing?.scenario === TRACING_SCENARIOS.InputCompletion ||
+          input.tracing?.scenario === TRACING_SCENARIOS.NextMessageSuggestion,
       });
       if (runtimeTRPCError) throw runtimeTRPCError;
 
@@ -228,6 +264,9 @@ export const aiChatRouter = router({
               )
             ).agentId
           : replyId;
+      // An agent that is mentioned directly answers in a thread of its own, which
+      // picks its engine. Only the question and the place of the answer are stored here.
+      const directMention = !!replyAgentId && !rawInput.groupId;
       const input = {
         ...rawInput,
         agentId: context.agentId ?? undefined,
@@ -265,6 +304,13 @@ export const aiChatRouter = router({
 
       // create topic if there should be a new topic
       if (input.newTopic) {
+        // A client that knows the Go engine is told to send there. Any other goes on here.
+        const admitsGo = await admitsNewTopics();
+        if (!directMention && admitsGo && knowsGoEngine(ctx.clientCapabilities))
+          await assertLegacyNewTopic(ctx.agentModel, input.agentId, {
+            topicId: input.newTopic.id,
+            userMessageId: input.newUserMessage.id,
+          });
         log('creating new topic with title: %s', input.newTopic.title);
         const { projectId } = input.newTopic;
         if (
@@ -280,6 +326,8 @@ export const aiChatRouter = router({
           () => {
             const payload = {
               agentId: input.agentId,
+              // Without a turn of its own, the topic takes the engine its agent is set to.
+              followAgentEngine: directMention && admitsGo,
               groupId: input.groupId,
               messages: input.newTopic!.topicMessageIds,
               metadata: input.newTopic!.metadata,
@@ -326,17 +374,32 @@ export const aiChatRouter = router({
         }
       }
 
-      const conversationMode = await new TopicModel(
-        ctx.serverDB,
-        ctx.userId,
-        ctx.workspaceId ?? undefined,
-      ).resolveConversationMode(
-        topicId,
-        await agentDefaultConversationMode(
-          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
-          input.agentId,
-        ),
+      const topicModel = new TopicModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);
+      const defaultMode = await agentDefaultConversationMode(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input.agentId,
       );
+      // A mention answers beside the rounds of the topic, which keeps its engine.
+      const conversationMode = directMention
+        ? await topicModel.resolveConversationMode(topicId, defaultMode)
+        : await beginLegacyRound(
+            { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+            topicId,
+            {
+              agentId: input.agentId,
+              clientCapabilities: ctx.clientCapabilities,
+              fallback: defaultMode,
+              // A just-created topic is already a write, so it cannot be retried.
+              pending: input.newTopic
+                ? undefined
+                : {
+                    agentId: input.agentId,
+                    topicId: input.topicId,
+                    userMessageId: input.newUserMessage.id,
+                  },
+              threadId: input.threadId,
+            },
+          );
 
       // create thread if there should be a new thread
       if (input.newThread) {

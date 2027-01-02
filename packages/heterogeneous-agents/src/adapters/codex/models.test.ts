@@ -56,6 +56,29 @@ describe('Codex model discovery', () => {
     expect(models[3]).toMatchObject({ speedModes: ['normal', 'fast'] });
   });
 
+  it('keeps the reasoning levels and default level each model reports', async () => {
+    request.mockResolvedValue({
+      data: [
+        {
+          defaultReasoningEffort: 'medium',
+          model: 'gpt-6.3-astra',
+          supportedReasoningEfforts: [
+            { description: 'Fast', reasoningEffort: 'low' },
+            { description: 'Deepest', reasoningEffort: 'max' },
+            { description: 'Long-running', reasoningEffort: 'persistent' },
+            { description: 'Unknown to us', reasoningEffort: 'galaxy-brain' },
+          ],
+        },
+      ],
+    });
+
+    const [model] = await listCodexModels(options);
+    expect(model).toMatchObject({
+      defaultEffort: 'medium',
+      effortLevels: ['low', 'max', 'persistent'],
+    });
+  });
+
   it('reads all pages without creating a task and returns CLI model values, labels and ordering', async () => {
     request
       .mockResolvedValueOnce({

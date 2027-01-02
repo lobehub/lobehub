@@ -21,14 +21,11 @@ import {
   aiAgentService,
   type ResolveAgentInterventionBySourceResult,
 } from '@/services/aiAgent';
-import { shareChatService } from '@/services/shareChat';
 import { type AgentRuntimeType } from '@/store/chat/slices/agentRun/actions/dispatch/agentDispatcher';
 import { discardStagedToolArguments } from '@/store/chat/slices/agentRun/stagedToolArguments';
 import { type OptimisticUpdateContext } from '@/store/chat/slices/message/actions/optimisticUpdate';
 import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
-import { operationSelectors } from '@/store/chat/slices/operation/selectors';
-import type { Operation } from '@/store/chat/slices/operation/types';
-import { AI_RUNTIME_OPERATION_TYPES } from '@/store/chat/slices/operation/types';
+import { AI_RUNTIME_OPERATION_TYPES, type Operation } from '@/store/chat/slices/operation/types';
 import { type ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { type StoreSetter } from '@/store/types';
@@ -38,10 +35,12 @@ import { buildRunLifecycle } from '../lifecycle/buildRunLifecycle';
 import { type RunScope } from '../lifecycle/types';
 import { readClientRunInputs } from './ensureFullHistoryForClientRun';
 import {
+  canAnswerRun,
   shouldUseConfiguredGatewayResume as resolveConfiguredGatewayResume,
   shouldUseGatewayResume as resolveGatewayResume,
 } from './gatewayResume';
 import { createInterventionProjection } from './interventionProjection';
+import { getPausedOpIds, getRunningServerOps } from './pausedServerOps';
 import { submitRemoteHeteroIntervention } from './remoteHeteroIntervention';
 
 /**
@@ -152,7 +151,7 @@ export class ConversationControlActionImpl {
     const first = targets[0];
     if (
       !first?.batchId ||
-      !first.operationId ||
+      !canAnswerRun(first.operationId) ||
       targets.some(
         (target) =>
           !target.toolCallId ||
@@ -186,18 +185,7 @@ export class ConversationControlActionImpl {
       resolutionRequestId,
       targets: sourceTargets,
     };
-    // A share visitor answers their own share run through the share-authorized
-    // mirror; the owner-scoped endpoint would reject them.
-    const agentShareId = params.context?.agentShareId;
-    const result = agentShareId
-      ? params.context?.topicId
-        ? await shareChatService.resolveInterventionBySource(
-            agentShareId,
-            params.context.topicId,
-            sourceParams,
-          )
-        : ({ handled: false } as const)
-      : await aiAgentService.resolveAgentInterventionBySource(sourceParams);
+    const result = await aiAgentService.resolveAgentInterventionBySource(sourceParams);
     if (result.handled) {
       this.#interventionResolutionRequestIds.delete(resolutionKey);
       // The server owns the decision now: keep a claimed one, undo a lost one before the refresh.
@@ -225,47 +213,6 @@ export class ConversationControlActionImpl {
       }
     }
     return result;
-  };
-
-  /**
-   * Return running (non-aborting) `execServerAgentRuntime` ops in the given
-   * context. Used only to snapshot paused ops before starting a resume op
-   * so we can retire them if the server-side `agent_runtime_end` signal is
-   * delayed or missing — see `#completeOpsById`. In steady state with the
-   * coordinator fix active, this returns an empty list by the time approve
-   * runs because the server already completed the op.
-   */
-  #getRunningServerOps = (context: ConversationContext) => {
-    const { agentId, groupId, scope, subAgentId, topicId, threadId } = context;
-    if (!agentId) return [];
-    const ops = operationSelectors.getOperationsByContext({
-      agentId,
-      groupId,
-      scope,
-      subAgentId,
-      threadId: threadId ?? null,
-      topicId: topicId ?? null,
-    })(this.#get());
-    return ops.filter(
-      (op) =>
-        op.type === 'execServerAgentRuntime' &&
-        op.status === 'running' &&
-        !op.metadata?.isAborting &&
-        !(groupId && this.#isLiveGatewayOp(op)),
-    );
-  };
-
-  /**
-   * Whether an op's gateway stream is still open. In a group chat that is the
-   * supervisor waiting on its members (e.g. a member parked on the approval
-   * being resolved): it is not paused, it will stream the members' continuation
-   * and its own closing, and retiring it would drop both from the screen.
-   */
-  #isLiveGatewayOp = (op: Operation) => {
-    const serverOperationId = op.metadata?.serverOperationId;
-    if (!serverOperationId) return false;
-    const status = this.#get().gatewayConnections[serverOperationId]?.status;
-    return !!status && status !== 'disconnected';
   };
 
   #resolveHeteroInterventionExecutionOperation = (
@@ -402,9 +349,7 @@ export class ConversationControlActionImpl {
   };
 
   #writeTopicStatus = (context: ConversationContext, status: ChatTopicStatus, force?: boolean) => {
-    // A share visitor's topic belongs to the creator; the owner-scoped topic
-    // write would be rejected, and the share page has no topic status UI.
-    if (!context.topicId || context.agentShareId) return;
+    if (!context.topicId) return;
 
     const topicScope =
       context.scope === 'group' || context.scope === 'group_agent' ? context.scope : undefined;
@@ -599,7 +544,7 @@ export class ConversationControlActionImpl {
     }
 
     // Retired only once the resume starts, so a retry still sees Gateway mode.
-    const pausedOpIds = this.#getRunningServerOps(context).map((op) => op.id);
+    const pausedOpIds = getPausedOpIds(context, this.#get);
     const params = {
       context,
       message: '',
@@ -727,9 +672,7 @@ export class ConversationControlActionImpl {
     if (
       await resolveGatewayResume(effectiveContext, [toolMessageId], this.#get).catch(failApproval)
     ) {
-      // Shared agents use the visitor's local allow list. Server-side remember
-      // would write the owner's allow list, which the share endpoint rejects.
-      const remembersOnServer = !!options?.rememberToolKey && !effectiveContext.agentShareId;
+      const remembersOnServer = !!options?.rememberToolKey;
       if (
         await this.#resumeGatewayApproval({
           action: {
@@ -898,7 +841,7 @@ export class ConversationControlActionImpl {
       return;
     }
 
-    const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+    const pausedOpIds = getRunningServerOps(effectiveContext, this.#get).map((op) => op.id);
 
     try {
       if (targets.every((message) => message?.pluginIntervention?.runtimeType === 'client'))
@@ -912,10 +855,12 @@ export class ConversationControlActionImpl {
       if (this.#discardAlreadyResolvedSource(sourceResolution)) return;
 
       if (!sourceResolution.handled) {
-        const stopParams = { batchId, operationId, toolMessageIds: addressable, topicId };
-        await (effectiveContext.agentShareId
-          ? shareChatService.stopPendingApproval(effectiveContext.agentShareId, stopParams)
-          : aiAgentService.stopPendingApproval(stopParams));
+        await aiAgentService.stopPendingApproval({
+          batchId,
+          operationId,
+          toolMessageIds: addressable,
+          topicId,
+        });
       }
       // Settle the cards locally. A group member's stop ends no stream this
       // client still listens on, so no refetch would ever land the aborted rows
@@ -1061,7 +1006,7 @@ export class ConversationControlActionImpl {
       }
       const requestMetadata = this.#getRequestMetadataFromMessageChain(toolMessageId);
       // Retire paused operations only after a successful server resume.
-      const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+      const pausedOpIds = getPausedOpIds(effectiveContext, this.#get);
       try {
         const answerResult = toAgentInterventionAnswerResult(response);
         const sourceResolution = answerResult
@@ -1322,7 +1267,7 @@ export class ConversationControlActionImpl {
         return;
       }
       const requestMetadata = this.#getRequestMetadataFromMessageChain(toolMessageId);
-      const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+      const pausedOpIds = getPausedOpIds(effectiveContext, this.#get);
       try {
         const sourceResolution = await this.tryResolveAgentInterventionBySource({
           action: { type: 'skip_interaction' },
@@ -1711,10 +1656,7 @@ export class ConversationControlActionImpl {
       optimisticContext,
     );
     if (actionType === 'submit') {
-      // A share visitor cannot write the creator's rows; the tool result persists it.
-      await this.setInterventionAnswers(toolMessageId, payload ?? {}, optimisticContext, {
-        persist: !effectiveContext.agentShareId,
-      });
+      await this.setInterventionAnswers(toolMessageId, payload ?? {}, optimisticContext);
     }
     if (this.#discardSettledHeteroQuestion(toolMessageId)) return;
 
@@ -1754,7 +1696,7 @@ export class ConversationControlActionImpl {
         const resolutionRequestId =
           this.#heteroResolutionRequestIds.get(resolutionKey) ?? globalThis.crypto.randomUUID();
         this.#heteroResolutionRequestIds.set(resolutionKey, resolutionRequestId);
-        await submitRemoteHeteroIntervention(effectiveContext, {
+        await submitRemoteHeteroIntervention({
           actionType,
           operationId: remoteOperationId,
           payload,
@@ -1829,13 +1771,11 @@ export class ConversationControlActionImpl {
     toolMessageId: string,
     answers: Record<string, unknown>,
     context?: OptimisticUpdateContext,
-    { persist = true }: { persist?: boolean } = {},
   ): Promise<void> => {
     this.#get().internal_dispatchMessage(
       { id: toolMessageId, key: 'askUserAnswers', type: 'updatePluginState', value: answers },
       context,
     );
-    if (!persist) return;
     try {
       const { messageService } = await import('@/services/message');
       const ctx = this.#get().internal_getConversationContext(context);
@@ -1899,7 +1839,7 @@ export class ConversationControlActionImpl {
         completeOperation(operationId);
         return;
       }
-      const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+      const pausedOpIds = getPausedOpIds(effectiveContext, this.#get);
       try {
         const sourceResolution = await this.tryResolveAgentInterventionBySource({
           action: { reason, type: 'reject_continue' },
@@ -2018,7 +1958,7 @@ export class ConversationControlActionImpl {
         return;
       }
 
-      const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
+      const pausedOpIds = getPausedOpIds(effectiveContext, this.#get);
       const { operationId } = startOperation({
         type: 'rejectToolCalling',
         context: { ...effectiveContext, messageId },

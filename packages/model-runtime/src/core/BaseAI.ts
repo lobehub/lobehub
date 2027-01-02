@@ -8,6 +8,9 @@ import type {
   ChatMethodOptions,
   ChatStreamPayload,
   CheckCredentialsResult,
+  CloneVoiceOptions,
+  CloneVoicePayload,
+  CloneVoiceResponse,
   CreateImageMethodOptions,
   CreateImagePayload,
   CreateImageResponse,
@@ -51,6 +54,14 @@ export interface LobeRuntimeAI {
    * (`settings.checkMode: 'credentials'`). Throws an `AgentRuntimeError` on a rejected key.
    */
   checkCredentials?: () => Promise<CheckCredentialsResult>;
+
+  /**
+   * Create a custom voice from a reference audio sample and return its provider voice id.
+   */
+  cloneVoice?: (
+    payload: CloneVoicePayload,
+    options?: CloneVoiceOptions,
+  ) => Promise<CloneVoiceResponse>;
 
   createImage?: (
     payload: CreateImagePayload,

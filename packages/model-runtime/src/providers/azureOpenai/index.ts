@@ -115,6 +115,7 @@ const BaseAzureOpenAI = createOpenAICompatibleRuntime({
         deploymentName,
         enabledSearch,
         model,
+        dropMismatchedThinking: _dropMismatchedThinking,
         preserveThinking: _preserveThinking,
         ...rest
       } = payload;
@@ -183,6 +184,7 @@ const BaseAzureOpenAI = createOpenAICompatibleRuntime({
         deploymentName,
         enabledSearch,
         model,
+        dropMismatchedThinking: _dropMismatchedThinking,
         preserveThinking: _preserveThinking,
         tools,
         verbosity,

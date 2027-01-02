@@ -11,8 +11,12 @@ import {
   selectAcpPermissionOption,
 } from '../../core/acp/agentSession';
 import type { AcpRpcMessage } from '../../core/acp/stdioClient';
-import { AcpServerRequestError } from '../../core/acp/stdioClient';
-import type { CliCommandStatus, ResolvedHeteroCommand } from '../../spawn/resolveCliCommand';
+import { AcpRpcResponseError, AcpServerRequestError } from '../../core/acp/stdioClient';
+import type {
+  CliCommandStatus,
+  HeterogeneousDetectOptions,
+  ResolvedHeteroCommand,
+} from '../../spawn/resolveCliCommand';
 import {
   detectInUserBinDirs,
   detectInWslWhenMissing,
@@ -65,6 +69,7 @@ const isSupportedDshVersion = (version: string | undefined): boolean => {
 export const detectDshCommand = async (
   command: string = DSH_COMMAND,
   env?: NodeJS.ProcessEnv,
+  options: HeterogeneousDetectOptions = {},
 ): Promise<CliCommandStatus> => {
   const isDefaultCommand = command.trim() === DSH_COMMAND;
   const validation = { validatePattern: DSH_VERSION_PATTERN };
@@ -74,6 +79,7 @@ export const detectDshCommand = async (
         await detectInUserBinDirs(nativeStatus, [DSH_COMMAND], validation, env),
         [DSH_COMMAND],
         validation,
+        options,
       )
     : nativeStatus;
   if (!status.available || isSupportedDshVersion(status.version)) return status;
@@ -170,6 +176,17 @@ const modelChoices = (configOptions: DshConfigOption[] | undefined) => {
 /** The model name inside a `[provider, model]` choice value. */
 const modelOf = (value: string | undefined): string | undefined =>
   value ? (parseModelTuple(value)?.modelId ?? value) : undefined;
+
+/**
+ * The harness has no stored session under the saved id (its store was cleared,
+ * or the conversation moved to another computer). It answers with the generic
+ * invalid-params code, so only this exact reason is recoverable.
+ */
+export const isDshAcpSessionNotFoundError = (error: unknown): error is AcpRpcResponseError =>
+  error instanceof AcpRpcResponseError &&
+  error.method === 'session/resume' &&
+  error.rpcError.code === -32_602 &&
+  /\bsession is not resumable\b/i.test(error.message);
 
 /** DeepSeek Harness's ACP lifecycle on the shared session base. */
 export class DshAcpSession extends AcpAgentSession<DshInitializeResult, DshAcpSessionOptions> {
@@ -293,7 +310,7 @@ export class DshAcpSession extends AcpAgentSession<DshInitializeResult, DshAcpSe
   }
 
   protected async onRunFailure(error: Error): Promise<void> {
-    const details = buildAcpFailureDetails(error);
+    const details = buildAcpFailureDetails(error, isDshAcpSessionNotFoundError(error));
     await this.pushToPipeline({
       ...(details && { details }),
       message: error.message,

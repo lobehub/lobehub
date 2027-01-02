@@ -37,20 +37,20 @@ export const ContextMemoryCard = memo<ContextMemoryCardProps>(({ data, loading }
       loading={loading}
       tags={[...new Set([...labels, ...tags])]}
       fields={[
-        { label: t('builtins.lobe-user-memory.field.status'), value: statusText },
+        { label: t('builtins.builtin-user-memory.field.status'), value: statusText },
         {
-          label: t('builtins.lobe-user-memory.field.impact'),
+          label: t('builtins.builtin-user-memory.field.impact'),
           value: impact !== undefined && `${impact}%`,
         },
         {
-          label: t('builtins.lobe-user-memory.field.urgency'),
+          label: t('builtins.builtin-user-memory.field.urgency'),
           value: urgency !== undefined && `${urgency}%`,
         },
       ]}
       texts={[
-        { label: t('builtins.lobe-user-memory.field.description'), value: description },
-        { label: t('builtins.lobe-user-memory.field.summary'), value: summary },
-        { label: t('builtins.lobe-user-memory.field.details'), value: details },
+        { label: t('builtins.builtin-user-memory.field.description'), value: description },
+        { label: t('builtins.builtin-user-memory.field.summary'), value: summary },
+        { label: t('builtins.builtin-user-memory.field.details'), value: details },
       ]}
     />
   );

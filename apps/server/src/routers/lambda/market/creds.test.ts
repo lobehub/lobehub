@@ -478,6 +478,40 @@ describe('credsRouter inject routes to the topic sandbox', () => {
     });
     expect(mockCredsInject).not.toHaveBeenCalled();
   });
+
+  it('preserves Market permission preparation error message instead of replacing it with a generic error', async () => {
+    mockResolveSandboxSessionConfig.mockResolvedValueOnce({ mode: 'ephemeral' });
+    mockCredsInject.mockRejectedValueOnce(
+      new MarketAPIError(500, 'Failed to prepare credential environment permissions', {
+        error: 'Failed to prepare credential environment permissions',
+      }),
+    );
+    const { credsRouter } = await import('./creds');
+
+    const caller = credsRouter.createCaller({ userId: 'user-1' } as any);
+    await expect(
+      caller.inject({ keys: ['DC_CLI_TOKEN'], topicId: 'topic-1' }),
+    ).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Failed to prepare credential environment permissions',
+    });
+    expect(mockMarketSandboxProvider).not.toHaveBeenCalled();
+  });
+
+  it('skips ~/.creds/env merge when market reports success: false', async () => {
+    mockResolveSandboxSessionConfig.mockResolvedValueOnce({ mode: 'ephemeral' });
+    mockCredsInject.mockResolvedValueOnce({
+      error: 'Failed to prepare credential environment permissions',
+      success: false,
+    } as any);
+    const { credsRouter } = await import('./creds');
+
+    const caller = credsRouter.createCaller({ userId: 'user-1' } as any);
+    const result = await caller.inject({ keys: ['DC_CLI_TOKEN'], topicId: 'topic-1' });
+
+    expect(result.success).toBe(false);
+    expect(mockMarketSandboxProvider).not.toHaveBeenCalled();
+  });
 });
 
 describe('credsRouter reports a deleted or replaced credential to the deployment', () => {

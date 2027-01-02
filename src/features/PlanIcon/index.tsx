@@ -1,7 +1,12 @@
 import { Plans } from '@lobechat/types';
-import { createStaticStyles, cssVar, cx, Tag } from '@lobehub/ui';
+import { Tag } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { type StyleXStyles } from '@stylexjs/stylex';
 import { type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { sx } from '@/styles/sx';
 
 import { getPlanTagButtonProps } from './buttonProps';
 
@@ -70,19 +75,18 @@ export const themes = {
   },
 } satisfies Record<Plans, unknown>;
 
-const styles = createStaticStyles(({ css }) => ({
-  clickable: css`
-    cursor: pointer;
-
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimary};
-      outline-offset: 2px;
-    }
-  `,
-  plain: css`
-    cursor: default;
-  `,
-}));
+const styles = stylex.create({
+  clickable: {
+    cursor: 'pointer',
+    outlineWidth: { 'default': null, ':focus-visible': '2px' },
+    outlineStyle: { 'default': null, ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimary },
+    outlineOffset: { 'default': null, ':focus-visible': '2px' },
+  },
+  plain: {
+    cursor: 'default',
+  },
+});
 
 export interface PlanTagProps {
   className?: string;
@@ -95,12 +99,14 @@ export interface PlanTagProps {
   style?: CSSProperties;
   /** Gradient and text color. A missing background falls back to a neutral fill. */
   theme?: PlanTheme;
+  /** Restyles the tag; merged after its own styles. */
+  xstyle?: StyleXStyles;
 }
 
 /** Name pill shared by the personal and workspace plan tags. */
-export const PlanTag = ({ className, label, onClick, style, theme }: PlanTagProps) => (
+export const PlanTag = ({ className, label, onClick, style, theme, xstyle }: PlanTagProps) => (
   <Tag
-    className={cx(onClick ? styles.clickable : styles.plain, className)}
+    className={sx(onClick ? styles.clickable : styles.plain, xstyle, className).className}
     variant={'filled'}
     style={{
       background: theme?.background ?? cssVar.colorFillSecondary,
@@ -122,6 +128,7 @@ interface PlanIconProps {
   onClick?: () => void;
   plan: Plans;
   style?: CSSProperties;
+  xstyle?: StyleXStyles;
 }
 
 /** Plan name pill. Plan icons are intentionally gone: the name is the only badge. */

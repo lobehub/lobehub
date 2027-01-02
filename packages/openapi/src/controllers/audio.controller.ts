@@ -5,7 +5,9 @@ import { hasApiKeyScope, isFullAccessApiKey } from '@/const/apiKeyScope';
 import { asrRouter } from '@/server/routers/lambda/asr';
 import {
   INLINE_TTS_AUDIO_FORMATS,
+  MAX_VOICE_CLONE_AUDIO_BYTES,
   resolveTTSModelRef,
+  resolveVoiceCloneTarget,
   TTSProviderError,
   TTSRequestError,
   TTSService,
@@ -14,7 +16,7 @@ import {
 import { BaseController, TRPC_CODE_TO_STATUS } from '../common/base.controller';
 import { ApiException, detailsFromZodIssues } from '../common/errors';
 import type { SpeechRequest } from '../types/audio.type';
-import { SpeechRequestSchema } from '../types/audio.type';
+import { SpeechRequestSchema, VoiceCloneFieldsSchema } from '../types/audio.type';
 import {
   MAX_TRANSCRIPTION_UPLOAD_BYTES,
   TranscriptionFieldsSchema,
@@ -228,6 +230,84 @@ export class AudioController extends BaseController {
       return c.json({ text: result.text });
     } catch (error) {
       return this.handleError(c, toTranscriptionProviderError(error));
+    }
+  }
+
+  /**
+   * POST /api/v1/audio/voices/clone
+   * multipart/form-data: `file`, `name`, optional `provider`, `model`, `text`, `description`, `voice_id`.
+   */
+  async handleVoiceClone(c: Context): Promise<Response> {
+    try {
+      const form = await c.req.parseBody().catch(() => {
+        throw validationError('must be multipart/form-data', 'body');
+      });
+      const { file, ...rest } = form;
+      const fields = VoiceCloneFieldsSchema.safeParse(
+        Object.fromEntries(
+          Object.entries(rest).filter(([, value]) => typeof value === 'string' && value !== ''),
+        ),
+      );
+      if (!fields.success) {
+        const details = detailsFromZodIssues('body', fields.error.issues);
+        throw new ApiException(
+          400,
+          'validation_error',
+          `Invalid request: ${details[0]?.path} ${details[0]?.message}`,
+          details,
+        );
+      }
+
+      const upload = file instanceof File ? file : undefined;
+      if (!upload) throw validationError('is required', 'body.file');
+      if (upload.size === 0) throw validationError('is empty', 'body.file');
+      if (upload.size > MAX_VOICE_CLONE_AUDIO_BYTES) {
+        throw new ApiException(
+          413,
+          'payload_too_large',
+          `Reference audio is limited to ${MAX_VOICE_CLONE_AUDIO_BYTES / 1024 / 1024} MB`,
+        );
+      }
+
+      const target = resolveVoiceCloneTarget(fields.data.provider, fields.data.model);
+      const db = await this.getDatabase();
+      const service = new TTSService(db, this.getUserId(c)!, this.getWorkspaceId(c));
+      const result = await service.cloneVoice({
+        audio: new Uint8Array(await upload.arrayBuffer()),
+        description: fields.data.description,
+        fileName: upload.name || 'voice-sample',
+        mimeType: upload.type || undefined,
+        model: target.model,
+        name: fields.data.name,
+        provider: target.provider,
+        text: fields.data.text,
+        voiceId: fields.data.voice_id,
+      });
+
+      return c.json(result, 200);
+    } catch (error) {
+      if (error instanceof TTSRequestError) {
+        return this.handleError(
+          c,
+          new ApiException(
+            error.reason === 'invalid_params' ? 400 : 501,
+            error.reason === 'invalid_params' ? 'validation_error' : 'feature_unavailable',
+            error.message,
+          ),
+        );
+      }
+      if (error instanceof TTSProviderError) {
+        const status = error.errorType === 'RateLimitExceeded' ? 429 : 500;
+        return this.handleError(
+          c,
+          new ApiException(
+            status,
+            status === 429 ? 'rate_limited' : 'upstream_error',
+            error.message,
+          ),
+        );
+      }
+      return this.handleError(c, error);
     }
   }
 

@@ -275,7 +275,7 @@ export class SkillImporter {
 
       if (zipHash) await storeSkillZip(this.owner, zipHash, bytes);
       const resourceIds = zipHash
-        ? await this.resourceService.storeResources(zipHash, resources)
+        ? await this.resourceService.storeResources(zipHash, resources, existing?.resources)
         : {};
       const data = {
         content,
@@ -580,7 +580,7 @@ export class SkillImporter {
     // 6. Store resource files (only if skill is new or changed)
     log('importFromGitHub: storing %d resources...', resources.size);
     const resourceIds = zipHash
-      ? await this.resourceService.storeResources(zipHash, resources)
+      ? await this.resourceService.storeResources(zipHash, resources, before.existing?.resources)
       : {};
     log('importFromGitHub: stored resources=%o', resourceIds);
 
@@ -955,7 +955,11 @@ export class SkillImporter {
     let resourceMap: Record<string, { fileHash: string; size: number }> | undefined;
     if (resources && resources.size > 0 && zipHash) {
       log('importFromUrl: storing %d resource files...', resources.size);
-      resourceMap = await this.resourceService.storeResources(zipHash, resources);
+      resourceMap = await this.resourceService.storeResources(
+        zipHash,
+        resources,
+        existing?.resources,
+      );
       log('importFromUrl: stored resource files');
     }
 

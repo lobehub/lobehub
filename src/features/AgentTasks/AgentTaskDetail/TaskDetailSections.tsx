@@ -1,4 +1,5 @@
 import { Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import { densityVars } from '@/styles/densityVars';
@@ -24,10 +25,10 @@ import TaskSubtasks from './TaskSubtasks';
  */
 const TaskDetailSections = memo(() => {
   return (
-    <div className={styles.root}>
-      <div className={styles.grid}>
-        <Flexbox className={styles.main} gap={12}>
-          <div className={styles.meta}>
+    <div {...stylex.props(styles.root)}>
+      <div {...stylex.props(styles.grid)}>
+        <Flexbox className={stylex.props(styles.main).className} gap={12}>
+          <div {...stylex.props(styles.meta)}>
             <TaskGoalBar />
             <TaskParentBar />
           </div>
@@ -35,10 +36,10 @@ const TaskDetailSections = memo(() => {
           <TaskStatusStrip />
           <TaskFusePauseNotice />
         </Flexbox>
-        <div className={styles.side}>
+        <div {...stylex.props(styles.side)}>
           <TaskProperties />
         </div>
-        <Flexbox className={styles.body} gap={densityVars.space4xl}>
+        <Flexbox className={stylex.props(styles.body).className} gap={densityVars.space4xl}>
           <TaskInstruction />
           <TaskAcceptance />
           <TaskSubtasks />

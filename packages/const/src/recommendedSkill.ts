@@ -14,7 +14,7 @@ export const RECOMMENDED_SKILLS: RecommendedSkillItem[] = [
   { id: 'lobe-agent', type: RecommendedSkillType.Builtin },
   { id: 'builtin-skill-store', type: RecommendedSkillType.Builtin },
   { id: 'lobe-artifacts', type: RecommendedSkillType.Builtin },
-  { id: 'lobe-user-memory', type: RecommendedSkillType.Builtin },
+  { id: 'builtin-user-memory', type: RecommendedSkillType.Builtin },
   { id: 'lobe-cloud-sandbox', type: RecommendedSkillType.Builtin },
   { id: 'lobe-task', type: RecommendedSkillType.Builtin },
   { id: 'lobe-agent-documents', type: RecommendedSkillType.Builtin },

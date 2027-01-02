@@ -18,14 +18,14 @@ on a server). Reach one to run shell commands there.
 ## Run commands
 
 - \`lh device exec <deviceId> -- <command...>\` - Run a command there and stream its output; the exit code is the remote one
-  - \`--cwd <dir>\` working directory on the device · \`-e KEY=VALUE\` extra env (repeatable) · \`-t\` / \`--no-tty\`
+  - \`--cwd <dir>\` working directory on the device · \`-e KEY=VALUE\` extra env (repeatable) · \`--timeout <seconds>\` runtime limit (\`0\` disables; non-TTY agent runs default to 105s) · \`-t\` / \`--no-tty\`
 - The id is remembered for the conversation once the device answers, so later calls drop it:
   \`lh device exec -- <command...>\`
 - \`lh device use <deviceId>\` - Switch the remembered device · \`lh device use\` shows it · \`lh device use --clear\` forgets it
 
 ## One-time passwords (Channel runs)
 
-- \`lh device secret ask --label <text> --terminal <terminalId> [--device <deviceId>] [--reason <text>] [--json]\` - Post a card asking the user for a one-time password (\`sudo\`, \`ssh\`) while an \`lh term\` session on that desktop is sitting at its password prompt; end your turn saying the card is there
+- \`lh device secret ask --label <text> --terminal <terminalId> [--device <deviceId>] [--reason <text>] [--json]\` - Post a card asking the user for a one-time password (\`sudo\`, \`ssh\` or any other command that hides what is typed) while an \`lh term\` session on that desktop is sitting at its password prompt; end your turn saying the card is there
 - \`lh device secret ask --label <text> --field [--device <deviceId>] [--reason <text>] [--json]\` - Same, for a password field that currently has focus on that desktop
 - \`lh device secret type <handle> [--terminal <terminalId>] [--device <deviceId>] [--json]\` - Type the one-time \`secret://…\` handle returned to your next run into the same target
 
@@ -35,6 +35,7 @@ on a server). Reach one to run shell commands there.
 - "My computer" means a device with owner \`you\`. Never pick a colleague's device for it; if none of the user's own is online, say so
 - Name the machine you ran on in your reply, and confirm before anything destructive there
 - Always put \`--\` before the command, so its own flags are not read as \`lh\` options
+- Prefer \`rg\` or \`git grep\` scoped to a repository instead of unfiltered \`grep -r\` over large directories with \`node_modules\`
 `;
 
 export default content;

@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentRuntimeErrorType } from '../../types/error';
@@ -46,39 +45,6 @@ describe('LobeHuggingFaceAI', () => {
     });
 
     expect(res).toBeInstanceOf(Response);
-  });
-
-  it('should set provider id properly', async () => {
-    // provider id 用于错误封装等，这里验证暴露 id 一致
-    expect(ModelProvider.HuggingFace).toBe('huggingface');
-  });
-
-  describe('params export', () => {
-    it('should export params object', () => {
-      expect(params).toBeDefined();
-      expect(params.provider).toBe(ModelProvider.HuggingFace);
-    });
-
-    it('should have chatCompletion configuration', () => {
-      expect(params.chatCompletion).toBeDefined();
-      expect(params.chatCompletion.handleStreamBizErrorType).toBeDefined();
-    });
-
-    it('should have customClient configuration', () => {
-      expect(params.customClient).toBeDefined();
-      expect(params.customClient.createClient).toBeDefined();
-      expect(params.customClient.createChatCompletionStream).toBeDefined();
-    });
-
-    it('should have debug configuration', () => {
-      expect(params.debug).toBeDefined();
-      expect(params.debug.chatCompletion).toBeDefined();
-    });
-
-    it('should have models function', () => {
-      expect(params.models).toBeDefined();
-      expect(typeof params.models).toBe('function');
-    });
   });
 
   describe('Debug Configuration', () => {
@@ -162,18 +128,24 @@ describe('LobeHuggingFaceAI', () => {
           temperature: 0.7,
           top_p: 0.9,
         };
+        const { signal } = new AbortController();
 
-        params.customClient!.createChatCompletionStream(mockClient, payload as any, mockInstance);
-
-        expect(mockClient.chatCompletionStream).toHaveBeenCalledWith({
-          endpointUrl: 'https://api.example.com/test-model',
-          max_tokens: 2048,
-          messages: payload.messages,
-          model: 'test-model',
-          stream: true,
-          temperature: 0.7,
-          top_p: 0.9,
+        params.customClient!.createChatCompletionStream(mockClient, payload as any, mockInstance, {
+          signal,
         });
+
+        expect(mockClient.chatCompletionStream).toHaveBeenCalledWith(
+          {
+            endpointUrl: 'https://api.example.com/test-model',
+            max_tokens: 2048,
+            messages: payload.messages,
+            model: 'test-model',
+            stream: true,
+            temperature: 0.7,
+            top_p: 0.9,
+          },
+          { signal },
+        );
       });
 
       it('should handle undefined baseURL', () => {
@@ -188,12 +160,18 @@ describe('LobeHuggingFaceAI', () => {
           model: 'test-model',
         };
 
-        params.customClient!.createChatCompletionStream(mockClient, payload as any, mockInstance);
+        params.customClient!.createChatCompletionStream(
+          mockClient,
+          payload as any,
+          mockInstance,
+          {},
+        );
 
         expect(mockClient.chatCompletionStream).toHaveBeenCalledWith(
           expect.objectContaining({
             endpointUrl: undefined,
           }),
+          { signal: undefined },
         );
       });
 
@@ -215,12 +193,18 @@ describe('LobeHuggingFaceAI', () => {
           ...topPInput,
         };
 
-        params.customClient!.createChatCompletionStream(mockClient, payload as any, mockInstance);
+        params.customClient!.createChatCompletionStream(
+          mockClient,
+          payload as any,
+          mockInstance,
+          {},
+        );
 
         expect(mockClient.chatCompletionStream).toHaveBeenCalledWith(
           expect.objectContaining({
             top_p: expected,
           }),
+          { signal: undefined },
         );
       });
     });

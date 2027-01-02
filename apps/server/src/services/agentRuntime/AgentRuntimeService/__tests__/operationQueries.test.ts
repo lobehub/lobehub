@@ -226,7 +226,7 @@ describe('AgentRuntimeService', () => {
       });
     });
 
-    it('still returns null for an expired run whose durable row is not parked', async () => {
+    it('still returns null for an expired run that ended on its own', async () => {
       mockCoordinator.loadAgentState.mockResolvedValue(null);
       mockCoordinator.getOperationMetadata.mockResolvedValue(null);
       vi.spyOn((service as any).agentOperationModel, 'findById').mockResolvedValue({

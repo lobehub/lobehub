@@ -1,5 +1,6 @@
 import type { TaskPriority, TaskStatus } from '@lobechat/types';
 import { Block, cssVar, Icon, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { ArchiveIcon, Stamp, TagIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,9 +11,8 @@ import TaskLabelChips from '@/features/TaskLabels/TaskLabelChips';
 import TaskLabelPicker from '@/features/TaskLabels/TaskLabelPicker';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 import { useInterfaceDensity } from '@/styles/density';
+import { sx } from '@/styles/sx';
 
 import AssigneeMemberSelector from '../features/AssigneeMemberSelector';
 import AssigneeUserAvatar from '../features/AssigneeUserAvatar';
@@ -72,7 +72,6 @@ const TaskProperties = memo(() => {
   const subtaskCount = useTaskStore(taskDetailSelectors.activeTaskSubtaskCount);
   // The picker renders nothing while the Projects lab is off, which would leave
   // the group's title standing over an empty row.
-  const enableProjects = useUserStore(labPreferSelectors.enableProjects);
   const density = useInterfaceDensity();
 
   if (!taskId) return null;
@@ -82,21 +81,21 @@ const TaskProperties = memo(() => {
   const priorityMeta = PRIORITY_META[priority as TaskPriority] ?? PRIORITY_META[0];
 
   return (
-    <div className={styles.properties}>
-      <section className={styles.propertyGroup}>
-        <div className={styles.propertyGroupTitle}>{t('taskDetail.properties')}</div>
+    <div {...stylex.props(styles.properties)}>
+      <section {...stylex.props(styles.propertyGroup)}>
+        <div {...stylex.props(styles.propertyGroupTitle)}>{t('taskDetail.properties')}</div>
         <TaskStatusTag scheduled={scheduled} status={status} taskIdentifier={taskId}>
           <Block
             clickable
             horizontal
             align="center"
-            className={styles.propertyItem}
+            className={stylex.props(styles.propertyItem).className}
             gap={8}
             variant={'borderless'}
           >
             {/* `running` covers both an executing agent and a stopped one whose
                 acceptance round has yet to settle; only the first is "in progress". */}
-            <span className={styles.propertyIcon}>
+            <span {...stylex.props(styles.propertyIcon)}>
               {acceptanceWait ? (
                 <Icon color={cssVar.colorWarning} icon={Stamp} size={ICON_SIZE.sm} />
               ) : (
@@ -123,11 +122,11 @@ const TaskProperties = memo(() => {
           <Block
             horizontal
             align="center"
-            className={styles.propertyItem}
+            className={stylex.props(styles.propertyItem).className}
             gap={8}
             variant={'borderless'}
           >
-            <span className={styles.propertyIcon}>
+            <span {...stylex.props(styles.propertyIcon)}>
               <Icon color={cssVar.colorTextTertiary} icon={ArchiveIcon} />
             </span>
             <Text style={{ color: cssVar.colorTextSecondary, fontSize: 'inherit' }} weight={500}>
@@ -140,11 +139,11 @@ const TaskProperties = memo(() => {
             clickable
             horizontal
             align="center"
-            className={styles.propertyItem}
+            className={stylex.props(styles.propertyItem).className}
             gap={8}
             variant={'borderless'}
           >
-            <span className={styles.propertyIcon}>
+            <span {...stylex.props(styles.propertyIcon)}>
               <TaskPriorityTag
                 disableDropdown
                 priority={priority}
@@ -175,7 +174,7 @@ const TaskProperties = memo(() => {
               clickable
               horizontal
               align="center"
-              className={styles.propertyItem}
+              className={stylex.props(styles.propertyItem).className}
               gap={8}
               variant={'borderless'}
             >
@@ -188,7 +187,7 @@ const TaskProperties = memo(() => {
                 </>
               ) : (
                 <>
-                  <span className={styles.propertyIcon}>
+                  <span {...stylex.props(styles.propertyIcon)}>
                     <UnassignedAssigneeIcon kind={'human'} size={ICON_SIZE.sm} />
                   </span>
                   <Text style={{ color: cssVar.colorTextTertiary, fontSize: 'inherit' }}>
@@ -204,7 +203,7 @@ const TaskProperties = memo(() => {
             clickable
             horizontal
             align="center"
-            className={styles.propertyItem}
+            className={stylex.props(styles.propertyItem).className}
             gap={8}
             variant={'borderless'}
           >
@@ -222,16 +221,16 @@ const TaskProperties = memo(() => {
       {/* Who runs it and how: the agent, its model and where the run lands.
           Run, stop and schedule themselves live in the status strip under the
           title. */}
-      <section className={styles.propertyGroup}>
-        <div className={styles.propertyGroupTitle}>{t('taskDetail.executionGroup')}</div>
+      <section {...stylex.props(styles.propertyGroup)}>
+        <div {...stylex.props(styles.propertyGroupTitle)}>{t('taskDetail.executionGroup')}</div>
         <TaskDetailAssignee />
         <TaskModelConfig />
         <TaskExecutionConfig />
         <TaskCredentialConfig />
       </section>
 
-      <section className={styles.propertyGroup}>
-        <div className={styles.propertyGroupTitle}>{t('taskLabel.label')}</div>
+      <section {...stylex.props(styles.propertyGroup)}>
+        <div {...stylex.props(styles.propertyGroupTitle)}>{t('taskLabel.label')}</div>
         <TaskLabelPicker
           disabled={!taskDatabaseId}
           value={labels}
@@ -243,23 +242,22 @@ const TaskProperties = memo(() => {
             clickable
             horizontal
             align="center"
-            className={styles.propertyItem}
             gap={8}
             // Property rows have a fixed height; this one grows with wrapped chips
             // so a second line never overlaps the row below.
             variant={'borderless'}
-            style={{
+            {...sx(styles.propertyItem, {
               flexWrap: 'wrap',
               height: 'auto',
               minHeight: LABEL_ROW_MIN_HEIGHT[density],
               paddingBlock: 4,
-            }}
+            })}
           >
             {labels.length > 0 ? (
               <TaskLabelChips wrap labels={labels} max={6} />
             ) : (
               <>
-                <span className={styles.propertyIcon}>
+                <span {...stylex.props(styles.propertyIcon)}>
                   <Icon color={cssVar.colorTextTertiary} icon={TagIcon} />
                 </span>
                 <Text style={{ color: cssVar.colorTextTertiary, fontSize: 'inherit' }}>
@@ -271,36 +269,34 @@ const TaskProperties = memo(() => {
         </TaskLabelPicker>
       </section>
 
-      {enableProjects && (
-        <section className={styles.propertyGroup}>
-          <div className={styles.propertyGroupTitle}>{t('taskProject.label')}</div>
-          {/* A subtask lives in its parent's project: the server refuses to split them. */}
-          <ProjectSelector
-            fullWidth
-            disabledReason={hasParent ? t('taskProject.inheritedFromParent') : undefined}
-            subtaskCount={subtaskCount}
-            taskIdentifier={taskId}
-            value={projectId}
+      <section {...stylex.props(styles.propertyGroup)}>
+        <div {...stylex.props(styles.propertyGroupTitle)}>{t('taskProject.label')}</div>
+        {/* A subtask lives in its parent's project: the server refuses to split them. */}
+        <ProjectSelector
+          fullWidth
+          disabledReason={hasParent ? t('taskProject.inheritedFromParent') : undefined}
+          subtaskCount={subtaskCount}
+          taskIdentifier={taskId}
+          value={projectId}
+        >
+          <Block
+            clickable
+            horizontal
+            align="center"
+            className={stylex.props(styles.propertyItem).className}
+            gap={8}
+            variant={'borderless'}
           >
-            <Block
-              clickable
-              horizontal
-              align="center"
-              className={styles.propertyItem}
-              gap={8}
-              variant={'borderless'}
-            >
-              <TaskProjectValue
-                emptyLabel={t('taskProject.add')}
-                iconSize={ICON_SIZE.md}
-                projectId={projectId}
-                textStyle={{ fontSize: 'inherit' }}
-                weight={projectId ? 500 : undefined}
-              />
-            </Block>
-          </ProjectSelector>
-        </section>
-      )}
+            <TaskProjectValue
+              emptyLabel={t('taskProject.add')}
+              iconSize={ICON_SIZE.md}
+              projectId={projectId}
+              textStyle={{ fontSize: 'inherit' }}
+              weight={projectId ? 500 : undefined}
+            />
+          </Block>
+        </ProjectSelector>
+      </section>
     </div>
   );
 });

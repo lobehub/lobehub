@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { goOperationId, isGoOperation } from '@lobechat/const/operationId';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -376,7 +377,12 @@ describe('GoalService', () => {
   });
 
   describe('a running topic whose run already ended', () => {
-    const setup = async (title: string, operationId: string, completedAt: Date) => {
+    const setup = async (
+      title: string,
+      operationId: string,
+      completedAt: Date,
+      status: 'done' | 'error' = 'error',
+    ) => {
       const runSpy = vi
         .spyOn(TaskRunnerService.prototype, 'runTask')
         .mockResolvedValue({ operationId: 'op-next', success: true } as never);
@@ -403,12 +409,16 @@ describe('GoalService', () => {
       // The gateway watchdog already settled the run as an error, but the task
       // lifecycle never heard about it, so the topic still reads `running`.
       const operationModel = new AgentOperationModel(serverDB, userId);
-      await operationModel.recordStart({ operationId, taskId: created.taskId });
-      await operationModel.recordCompletion(operationId, {
-        completedAt,
-        completionReason: 'error',
-        status: 'error',
-      });
+      const ended = { completedAt, completionReason: status, status };
+      if (isGoOperation(operationId)) {
+        // Go writes its own rows.
+        await serverDB
+          .insert(agentOperations)
+          .values({ ...ended, id: operationId, taskId: created.taskId, userId });
+      } else {
+        await operationModel.recordStart({ operationId, taskId: created.taskId });
+        await operationModel.recordCompletion(operationId, ended);
+      }
 
       return { created, graph, runSpy, service, timeoutSpy };
     };
@@ -431,6 +441,66 @@ describe('GoalService', () => {
         outcome: 'waiting_external',
         taskId: created.taskId,
       });
+    });
+
+    describe('of the Go engine', () => {
+      const operationId = goOperationId({
+        agentId: 'agt_goal',
+        at: Date.UTC(2026, 0, 1),
+        digest: 'a'.repeat(32),
+        topicId: 'tpc_goal',
+      });
+
+      it.each(['done', 'error'] as const)('reclaims it alike after %s', async (status) => {
+        const { created, graph, runSpy, service, timeoutSpy } = await setup(
+          `Recover a Go run nobody heard of (${status})`,
+          operationId,
+          new Date('2026-01-01T00:10:00.000Z'),
+          status,
+        );
+
+        await service.tick(graph.goal.id);
+
+        expect(timeoutSpy).toHaveBeenCalledWith(created.taskId, `topic-${operationId}`, 'timeout');
+        expect(runSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ taskId: created.taskId, trigger: 'goal' }),
+        );
+      });
+
+      it('leaves one that just ended to its own completion hook', async () => {
+        const { graph, runSpy, service, timeoutSpy } = await setup(
+          'Wait for the hook of a Go run',
+          operationId,
+          new Date(),
+          'done',
+        );
+
+        const waiting = await service.tick(graph.goal.id);
+
+        expect(timeoutSpy).not.toHaveBeenCalled();
+        expect(runSpy).not.toHaveBeenCalled();
+        expect(waiting).toMatchObject({ outcome: 'waiting_external' });
+      });
+
+      it.each(['running', 'waiting_for_human'] as const)(
+        'leaves one that is %s to the lease of Go, however quiet it is',
+        async (status) => {
+          const { graph, runSpy, service, timeoutSpy } = await setup(
+            `Leave a Go run alone (${status})`,
+            operationId,
+            new Date('2026-01-01T00:10:00.000Z'),
+          );
+          await serverDB
+            .update(agentOperations)
+            .set({ completedAt: null, status, updatedAt: new Date('2026-01-01T00:10:00.000Z') })
+            .where(eq(agentOperations.id, operationId));
+
+          await service.tick(graph.goal.id);
+
+          expect(timeoutSpy).not.toHaveBeenCalled();
+          expect(runSpy).not.toHaveBeenCalled();
+        },
+      );
     });
 
     it('leaves a run parked for a client alone however long it has waited', async () => {

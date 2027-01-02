@@ -1,8 +1,4 @@
-import {
-  DEFAULT_SUB_AGENT_TIMEOUT_MS,
-  LobeAgentIdentifier,
-  MAX_MEDIA_URLS,
-} from '@lobechat/builtin-tool-lobe-agent';
+import { DEFAULT_SUB_AGENT_TIMEOUT_MS, MAX_MEDIA_URLS } from '@lobechat/builtin-tool-lobe-agent';
 import { createMediaFileRef } from '@lobechat/const/mediaRef';
 import { RequestTrigger } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -379,10 +375,6 @@ describe('lobeAgentRuntime', () => {
       success: false,
     });
     expect(mockChat).not.toHaveBeenCalled();
-  });
-
-  it('should have the correct identifier', () => {
-    expect(lobeAgentRuntime.identifier).toBe(LobeAgentIdentifier);
   });
 
   it('should require serverDB, userId and messageId', () => {

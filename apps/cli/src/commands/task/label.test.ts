@@ -179,11 +179,11 @@ describe('lh task --label', () => {
         { id: 'other', name: 'Other' },
       ])
       .mockResolvedValueOnce([]);
-    client.task.update.mutate.mockRejectedValue(new Error('heartbeatInterval too small'));
+    client.task.update.mutate.mockRejectedValue(new Error('Task is being edited by another user'));
 
     await expect(
-      run('edit', 'T-1', '--label', 'Type/Feature', '--heartbeat-interval', '1'),
-    ).rejects.toThrow('heartbeatInterval too small');
+      run('edit', 'T-1', '--label', 'Type/Feature', '--heartbeat-interval', '600'),
+    ).rejects.toThrow('Task is being edited by another user');
 
     expect(client.taskLabel.changeForTask.mutate).toHaveBeenLastCalledWith({
       add: ['bug'],

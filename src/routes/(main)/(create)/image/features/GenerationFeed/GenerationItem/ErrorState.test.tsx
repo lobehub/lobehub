@@ -7,13 +7,6 @@ import { type Generation, type GenerationBatch } from '@/types/generation';
 import zhCNError from '../../../../../../../../locales/zh-CN/error.json';
 import { ErrorState } from './ErrorState';
 
-vi.mock('./styles', () => ({
-  styles: {
-    generationActionButton: 'generation-actions',
-    placeholderContainer: 'placeholder-container',
-  },
-}));
-
 vi.mock('react-i18next', () => ({
   useTranslation: (namespace: string | string[]) => ({
     i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },

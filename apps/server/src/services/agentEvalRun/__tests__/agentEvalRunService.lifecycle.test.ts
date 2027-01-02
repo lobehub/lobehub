@@ -17,6 +17,9 @@ vi.mock('@/server/services/agentRuntime/AgentRuntimeService', () => ({
   }),
 }));
 
+const { stopOrEnd } = vi.hoisted(() => ({ stopOrEnd: vi.fn() }));
+vi.mock('@/server/services/goAgentRuntime/turn/stop', () => ({ stopOrEnd }));
+
 beforeEach(cleanupDB);
 
 describe('AgentEvalRunService', () => {
@@ -273,6 +276,20 @@ describe('AgentEvalRunService', () => {
       expect(mockInstance.interruptOperation).toHaveBeenCalledTimes(2);
       expect(mockInstance.interruptOperation).toHaveBeenCalledWith('op-111');
       expect(mockInstance.interruptOperation).toHaveBeenCalledWith('op-222');
+    });
+
+    it('stops an attempt that runs on the Go engine', async () => {
+      const { run, cases } = await setupMultiCaseRun([{ assistantOutput: null }]);
+      const operationId = 'op_1798459200000_agt_a_tpc_b_go_860b5642e5a04b7e9c117516831b81d3';
+      const runTopicModel = new AgentEvalRunTopicModel(serverDB, userId);
+      const runTopic = await runTopicModel.findByRunAndTestCase(run.id, cases[0].testCase.id);
+      await runTopicModel.updateByRunAndTopic(run.id, runTopic!.topicId, {
+        evalResult: { operationId, rubricScores: [] },
+        status: 'running',
+      });
+      stopOrEnd.mockResolvedValue(undefined);
+      await new AgentEvalRunService(serverDB, userId).abortRun(run.id);
+      expect(stopOrEnd).toHaveBeenCalledWith(serverDB, operationId, { actorId: userId });
     });
 
     it('interrupts the sub-agent operations an attempt forked, not the finished ones', async () => {

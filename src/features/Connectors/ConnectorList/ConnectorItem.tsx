@@ -1,34 +1,40 @@
-import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { LinkIcon } from 'lucide-react';
 import { memo } from 'react';
 
 import type { ConnectorWithTools } from '@/store/tool/slices/connector';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  active: css`
-    background: ${cssVar.colorFillSecondary};
-  `,
-  item: css`
-    cursor: pointer;
+const styles = stylex.create({
+  // `.item:hover` outranked `.active`, so hovering the active row still shows the hover fill.
+  active: {
+    backgroundColor: {
+      'default': cssVar.colorFillSecondary,
+      ':hover': cssVar.colorFillTertiary,
+    },
+  },
+  item: {
+    cursor: 'pointer',
 
-    display: flex;
-    gap: 8px;
-    align-items: center;
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'center',
 
-    margin-block: 0;
-    margin-inline: 4px;
-    padding-block: 6px;
-    padding-inline: ${densityVars.contentGap};
-    border-radius: 6px;
+    marginBlock: 0,
+    marginInline: '4px',
+    paddingBlock: '6px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderRadius: '6px',
 
-    font-size: 14px;
+    fontSize: '14px',
 
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-}));
+    backgroundColor: {
+      'default': null,
+      ':hover': cssVar.colorFillTertiary,
+    },
+  },
+});
 
 interface ConnectorItemProps {
   active?: boolean;
@@ -37,10 +43,8 @@ interface ConnectorItemProps {
 }
 
 const ConnectorItem = memo<ConnectorItemProps>(({ connector, active, onClick }) => {
-  const itemClass = active ? `${styles.item} ${styles.active}` : styles.item;
-
   return (
-    <div className={itemClass} onClick={onClick}>
+    <div {...stylex.props(styles.item, active && styles.active)} onClick={onClick}>
       <LinkIcon size="1em" />
       <span style={{ flex: 1 }}>{connector.name}</span>
     </div>

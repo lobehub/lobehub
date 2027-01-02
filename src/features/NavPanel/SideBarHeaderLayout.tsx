@@ -3,11 +3,14 @@
 import {
   Breadcrumb,
   type BreadcrumbItem,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- Breadcrumb renders its links without a slot
   createStaticStyles,
   Flexbox,
   Icon,
   Text,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronRightIcon, HomeIcon } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
 import { memo } from 'react';
@@ -23,21 +26,22 @@ import { SIDEBAR_HEADER_PADDING_INLINE } from './constants';
 import { useNavItemMetrics } from './density';
 import ToggleLeftPanelButton from './ToggleLeftPanelButton';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  breadcrumb: css`
-    li,
-    li[aria-current='page'] {
-      font-size: 12px;
-      font-weight: normal;
-      color: ${cssVar.colorTextDescription};
-    }
+const styles = stylex.create({
+  breadcrumbItem: {
+    fontSize: '12px',
+    fontWeight: 'normal',
+    color: cssVar.colorTextDescription,
+  },
+  container: {
+    overflow: 'hidden',
+  },
+});
 
+const fallback = createStaticStyles(({ css, cssVar }) => ({
+  breadcrumb: css`
     a:hover {
       color: ${cssVar.colorText};
     }
-  `,
-  container: css`
-    overflow: hidden;
   `,
 }));
 
@@ -97,7 +101,8 @@ const SideBarHeaderLayout = memo<SideBarHeaderLayoutProps>(
     ) : (
       <Flexbox flex={1} paddingInline={6}>
         <Breadcrumb
-          className={styles.breadcrumb}
+          className={fallback.breadcrumb}
+          classNames={{ item: stylex.props(styles.breadcrumbItem).className }}
           separator={<Icon icon={ChevronRightIcon} />}
           items={[
             homeItem ?? {
@@ -126,7 +131,7 @@ const SideBarHeaderLayout = memo<SideBarHeaderLayoutProps>(
       <Flexbox
         horizontal
         align={'center'}
-        className={styles.container}
+        className={stylex.props(styles.container).className}
         flex={'none'}
         height={headerHeight + topInset}
         justify={'space-between'}

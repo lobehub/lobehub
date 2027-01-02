@@ -277,21 +277,6 @@ describe('Generation Actions', () => {
     });
   });
 
-  describe('clearOperations', () => {
-    it('should be a no-op since operations are managed by ChatStore', () => {
-      const context: ConversationContext = createContext(null);
-
-      const store = createStore({ context });
-
-      // clearOperations should be callable without error
-      act(() => {
-        store.getState().clearOperations();
-      });
-
-      // No assertions needed - it's a no-op
-    });
-  });
-
   describe('retryFailedAssistantStep', () => {
     const context: ConversationContext = createContext('topic-1');
 

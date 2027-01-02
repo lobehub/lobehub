@@ -1,14 +1,7 @@
 import { agentDisplayName } from '@lobechat/types';
-import {
-  confirmModal,
-  createStaticStyles,
-  cssVar,
-  Flexbox,
-  Icon,
-  Popover,
-  Text,
-  Tooltip,
-} from '@lobehub/ui';
+import { confirmModal, cssVar, Flexbox, Icon, Popover, Text, Tooltip } from '@lobehub/ui';
+import { cssVar as sxVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronDown, ChevronRight, UserRoundX } from 'lucide-react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -26,6 +19,7 @@ import { useGlobalStore } from '@/store/global';
 import { useTaskStore } from '@/store/task';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 import { densityVars } from '@/styles/densityVars';
 
 import {
@@ -74,69 +68,73 @@ type PickerRow =
 
 const RECENT_SECTION_ID = 'recent';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  searchInput: css`
-    width: 100%;
-    padding-block: ${densityVars.spaceXs};
-    padding-inline: 10px;
-    border: none;
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
+const styles = stylex.create({
+  searchInput: {
+    'width': '100%',
+    'paddingBlock': densityTokens['--lobe-density-space-xs'],
+    'paddingInline': '10px',
+    'borderWidth': 0,
+    'borderStyle': 'none',
+    'borderColor': 'currentcolor',
+    'borderBlockEndWidth': '1px',
+    'borderBlockEndStyle': 'solid',
+    'borderBlockEndColor': sxVar.colorBorderSecondary,
 
-    font-family: inherit;
-    font-size: 13px;
-    color: ${cssVar.colorText};
+    'fontFamily': 'inherit',
+    'fontSize': '13px',
+    'color': sxVar.colorText,
 
-    background: transparent;
-    outline: none;
+    'backgroundColor': 'transparent',
+    'backgroundImage': 'none',
+    'outline': 'none',
 
-    &::placeholder {
-      color: ${cssVar.colorTextPlaceholder};
-    }
-  `,
-  sectionHeader: css`
-    padding-block: ${densityVars.space2xs};
-    padding-inline: 8px;
+    '::placeholder': {
+      color: sxVar.colorTextPlaceholder,
+    },
+  },
+  sectionHeader: {
+    paddingBlock: densityTokens['--lobe-density-space2xs'],
+    paddingInline: '8px',
 
-    font-size: 12px;
-    line-height: 1.4;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  sectionToggle: css`
-    cursor: pointer;
+    fontSize: '12px',
+    lineHeight: 1.4,
+    color: sxVar.colorTextTertiary,
+  },
+  sectionToggle: {
+    cursor: 'pointer',
 
-    display: flex;
-    gap: 4px;
-    align-items: center;
+    display: 'flex',
+    gap: '4px',
+    alignItems: 'center',
 
-    width: 100%;
-    padding-block: ${densityVars.space2xs};
-    padding-inline: 4px 8px;
-    border: none;
-    border-radius: ${cssVar.borderRadiusSM};
+    width: '100%',
+    paddingBlock: densityTokens['--lobe-density-space2xs'],
+    paddingInlineStart: '4px',
+    paddingInlineEnd: '8px',
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    borderRadius: sxVar.borderRadiusSM,
 
-    font-family: inherit;
-    font-size: 12px;
-    line-height: 1.4;
-    color: ${cssVar.colorTextTertiary};
-    text-align: start;
+    fontFamily: 'inherit',
+    fontSize: '12px',
+    lineHeight: 1.4,
+    color: { 'default': sxVar.colorTextTertiary, ':hover': sxVar.colorTextSecondary },
+    textAlign: 'start',
 
-    background: transparent;
+    backgroundColor: { 'default': 'transparent', ':hover': sxVar.colorFillTertiary },
+    backgroundImage: 'none',
+  },
+  sectionToggleTitle: {
+    overflow: 'hidden',
+    flex: '1',
 
-    &:hover {
-      color: ${cssVar.colorTextSecondary};
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  sectionToggleTitle: css`
-    overflow: hidden;
-    flex: 1;
+    minWidth: 0,
 
-    min-width: 0;
-
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-}));
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
 
 const triggerStyle: CSSProperties = {
   alignItems: 'center',
@@ -478,28 +476,28 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
       if (row.kind === 'option') return renderOption(row.option);
       if (row.kind === 'scope')
         return (
-          <div className={styles.sectionHeader} key={`scope:${row.key}`}>
+          <div key={`scope:${row.key}`} {...stylex.props(styles.sectionHeader)}>
             {row.title}
           </div>
         );
       if (!row.collapsible)
         return (
-          <div className={styles.sectionHeader} key={`section:${row.id}`}>
+          <div key={`section:${row.id}`} {...stylex.props(styles.sectionHeader)}>
             {row.title}
           </div>
         );
       return (
         <button
           aria-expanded={!row.collapsed}
-          className={styles.sectionToggle}
           key={`section:${row.id}`}
           type={'button'}
+          {...stylex.props(styles.sectionToggle)}
           onClick={() => toggleSection(row.id, row.collapsed)}
           // Keep focus in the search box so the arrow keys still move the list.
           onMouseDown={(event) => event.preventDefault()}
         >
           <Icon icon={row.collapsed ? ChevronRight : ChevronDown} />
-          <span className={styles.sectionToggleTitle}>{row.title}</span>
+          <span {...stylex.props(styles.sectionToggleTitle)}>{row.title}</span>
           {row.collapsed && <span>{row.count}</span>}
         </button>
       );
@@ -539,9 +537,9 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
               <Flexbox onClick={(event) => event.stopPropagation()}>
                 <input
                   autoFocus
-                  className={styles.searchInput}
                   placeholder={t('taskList.assigneeSearch.agentPlaceholder', { ns: 'chat' })}
                   value={search}
+                  {...stylex.props(styles.searchInput)}
                   onChange={(event) => setSearch(event.target.value)}
                   onKeyDown={handleSearchKeyDown}
                 />

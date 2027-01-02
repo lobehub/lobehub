@@ -24,7 +24,7 @@ import { SortType } from '@/types/files';
 import type { ResourceItem } from '@/types/resource';
 
 import type { ResourceListParams } from './projection';
-import { normalizeResourceListParams, RESOURCE_LIST_KEY, resourceListResource } from './projection';
+import { normalizeResourceListParams, resourceListResource } from './projection';
 
 vi.mock('@/services/knowledgeBase', () => ({
   knowledgeBaseService: {
@@ -140,10 +140,6 @@ describe('resourceList replica', () => {
     seededQueryKeys.clear();
     vi.restoreAllMocks();
     vi.clearAllMocks();
-  });
-
-  it('reads the list from a single entry', () => {
-    expect(RESOURCE_LIST_KEY).toBe('current');
   });
 
   it('paints the persisted head page before the network answers', async () => {

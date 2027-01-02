@@ -27,11 +27,18 @@ export interface LobeChatPluginApi {
 }
 
 export interface LobeToolManifest {
+  /**
+   * The argument that selects one of several accounts of a LobeHub built-in app.
+   * Absent when there is nothing to choose from.
+   */
+  accountParam?: string;
   api: LobeChatPluginApi[];
   /** A connector row's tool set: its row and the base identifier it serves. */
   connector?: { id: string; identifier: string };
   connectorLinks?: { connectorId: string; param: string };
   identifier: string;
+  /** The connector's tools that open as an MCP App of their own. */
+  mcpAppEntrypoints?: { icon?: string; title: string; toolName: string }[];
   meta: any;
   systemRole?: string;
   type?: 'default' | 'standalone' | 'markdown' | 'mcp' | 'builtin';

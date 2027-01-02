@@ -8,6 +8,7 @@ import {
   addRemoteExecOptions,
   executeRemoteDeviceCommand,
   parseEnvEntries,
+  parseTimeoutOption,
   type RemoteExecCliOptions,
 } from '../remoteExec';
 import { resolveAgentId } from './resolveAgentId';
@@ -96,6 +97,8 @@ export function registerAgentExecCommand(agent: Command) {
   ).action(async (agentRef: string, command: string[], options: RemoteExecCliOptions) => {
     const env = parseEnvEntries(options.env);
     if (!env) return;
+    const timeoutMs = parseTimeoutOption(options.timeout);
+    if (timeoutMs === null) return;
 
     const workspaceId = await resolveWorkspaceRef(options.workspace);
     const client = await getTrpcClient(workspaceId);
@@ -129,6 +132,7 @@ export function registerAgentExecCommand(agent: Command) {
       deviceId,
       env,
       gateway: options.gateway,
+      timeoutMs,
       tty: options.tty,
       workspaceId: execWorkspaceId,
     });

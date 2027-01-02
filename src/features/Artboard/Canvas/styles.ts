@@ -102,6 +102,7 @@ export const canvasStyles = stylex.create({
   },
   boardBare: {
     backgroundColor: 'transparent',
+    borderRadius: 24,
     outlineStyle: 'none',
     overflow: 'visible',
   },

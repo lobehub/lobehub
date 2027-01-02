@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 import type { Command } from 'commander';
 import pc from 'picocolors';
@@ -6,8 +7,7 @@ import pc from 'picocolors';
 import { resolveWorkspaceId } from '../api/workspace';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
 import { resolveToken } from '../auth/resolveToken';
-import { resolveExecToken } from '../device/execToken';
-import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
+import { resolveCachedDeviceTarget, warmDeviceTargetCache } from '../device/cachedTarget';
 import {
   pooledCopyRemoteFile,
   pooledEditRemoteFile,
@@ -50,29 +50,23 @@ const resolveTargetContext = async (options: SharedDeviceFsOptions) => {
   const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(explicitWorkspace));
 
   const auth = await resolveToken({});
-  const gw = await resolveCliDeviceGateway({
-    override: options.gateway,
-    serverUrl: auth.serverUrl,
+  const target = await resolveCachedDeviceTarget({
+    auth,
+    deviceId,
+    gatewayOverride: options.gateway,
+    workspaceId,
   });
-  if (!gw.ok) {
-    const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
-    log.error(failure.detail);
-    if (failure.fix) log.error(failure.fix);
-    process.exit(1);
-  }
-
-  let execToken: string;
-  try {
-    execToken = await resolveExecToken(auth, { deviceId, workspaceId });
-  } catch (err) {
-    log.error(`Could not get an exec token for this device: ${(err as Error).message}`);
+  if (!target.ok) {
+    log.error(target.detail);
+    if (target.fix) log.error(target.fix);
     process.exit(1);
   }
 
   return {
+    cacheEntries: target.cacheEntries,
     cwd,
     deviceId,
-    gatewayUrl: gw.endpoint.url,
+    gatewayUrl: target.gatewayUrl,
     onConnected: options.device
       ? () =>
           writeSessionDevice(deviceId, {
@@ -80,7 +74,7 @@ const resolveTargetContext = async (options: SharedDeviceFsOptions) => {
             ...(options.workspace !== undefined ? { workspaceId } : {}),
           })
       : undefined,
-    token: execToken,
+    token: target.token,
     workspaceId,
   };
 };
@@ -100,7 +94,7 @@ export function registerDeviceFsCommands(device: Command) {
     device
       .command('read <paths...>')
       .description(
-        'Read one or more files from a connected device over RBEP without spawning a shell (images are fetched to a local temp path)',
+        'Read one or more files or directories from a connected device over RBEP without spawning a shell (images and PDFs are fetched to a local temp path)',
       )
       .option('--offset <line>', 'First line to read (1-indexed)', (v) => Number.parseInt(v, 10))
       .option('--limit <lines>', 'Maximum lines per file (default 500)', (v) =>
@@ -126,6 +120,7 @@ export function registerDeviceFsCommands(device: Command) {
           offset: options.offset,
           raw: options.raw,
         });
+        await warmDeviceTargetCache(ctx.cacheEntries);
 
         if (options.json) {
           outputJson(results.length === 1 ? results[0] : results);
@@ -152,6 +147,23 @@ export function registerDeviceFsCommands(device: Command) {
             process.stdout.write(
               `Image fetched from remote device (${item.bytes} bytes): ${item.localImagePath}\n`,
             );
+            continue;
+          }
+          if (item.kind === 'document') {
+            process.stdout.write(
+              `Document fetched from remote device (${item.bytes} bytes): ${item.localFilePath}\n`,
+            );
+            continue;
+          }
+          if (item.kind === 'directory') {
+            if (item.content) process.stdout.write(item.content);
+            if (item.truncated) {
+              process.stdout.write(
+                pc.dim(
+                  `... showing ${item.entries?.length ?? 0} of ${item.totalEntries ?? 0} entries\n`,
+                ),
+              );
+            }
             continue;
           }
           if (item.content) process.stdout.write(item.content);
@@ -244,6 +256,7 @@ export function registerDeviceFsCommands(device: Command) {
           oldString: oldString!,
           replaceAll,
         });
+        await warmDeviceTargetCache(ctx.cacheEntries);
         if (options.json) {
           outputJson(result);
           return;
@@ -278,9 +291,10 @@ export function registerDeviceFsCommands(device: Command) {
         mkdir?: boolean;
       },
     ) => {
-      let content: string | Uint8Array;
+      let content: string | Uint8Array | undefined;
+      let contentFilePath: string | undefined;
       if (options.from !== undefined) {
-        content = readFileSync(options.from);
+        contentFilePath = path.resolve(options.from);
       } else if (options.content !== undefined) {
         content = options.content;
       } else if (!process.stdin.isTTY) {
@@ -295,9 +309,10 @@ export function registerDeviceFsCommands(device: Command) {
       try {
         const result = await pooledWriteRemoteFile(ctx, targetPath, {
           append: options.append,
-          content,
+          ...(contentFilePath ? { contentFilePath } : { content }),
           mkdir: options.mkdir,
         });
+        await warmDeviceTargetCache(ctx.cacheEntries);
         if (options.json) {
           outputJson(result);
           return;
@@ -323,6 +338,7 @@ export function registerDeviceFsCommands(device: Command) {
     const ctx = await resolveTargetContext(options);
     try {
       const result = await pooledCopyRemoteFile(ctx, src, dst);
+      await warmDeviceTargetCache(ctx.cacheEntries);
       if (options.json) {
         outputJson(result);
         return;

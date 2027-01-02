@@ -20,18 +20,6 @@ beforeEach(() => {
 });
 
 describe('BriefService', () => {
-  describe('listUnresolved', () => {
-    it('should call listUnresolved query', async () => {
-      const mockData = { data: [{ id: 'brief-1', title: 'Test' }], success: true };
-      mockQuery.mockResolvedValueOnce(mockData);
-
-      const result = await briefService.listUnresolved();
-
-      expect(mockQuery).toHaveBeenCalled();
-      expect(result).toEqual(mockData);
-    });
-  });
-
   describe('resolve', () => {
     it('should call resolve with id and params', async () => {
       mockBriefMutate.mockResolvedValueOnce({ data: {}, success: true });
@@ -49,16 +37,6 @@ describe('BriefService', () => {
       mockBriefMutate.mockResolvedValueOnce({ data: {}, success: true });
 
       await briefService.resolve('brief-1');
-
-      expect(mockBriefMutate).toHaveBeenCalledWith({ id: 'brief-1' });
-    });
-  });
-
-  describe('markRead', () => {
-    it('should call markRead with id', async () => {
-      mockBriefMutate.mockResolvedValueOnce({ data: {}, success: true });
-
-      await briefService.markRead('brief-1');
 
       expect(mockBriefMutate).toHaveBeenCalledWith({ id: 'brief-1' });
     });

@@ -1,4 +1,5 @@
 export const BOARD_LABEL_FONT = 12;
+export const BOARD_LABEL_ICON = 16;
 const BASE = 23;
 const FOLLOW = 0.85;
 const HIDE_BELOW = 0.11;

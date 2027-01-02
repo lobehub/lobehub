@@ -1,8 +1,10 @@
 'use client';
 
+import * as stylex from '@stylexjs/stylex';
 import { memo, useMemo, useState } from 'react';
 
 import type { DashboardProjectWidgetItem } from '@/services/dashboard';
+import { sx } from '@/styles/sx';
 
 import BoardWidgetCard from '../Board/BoardWidgetCard';
 import { cellStyle, gridStyles } from '../Board/style';
@@ -32,13 +34,12 @@ const DashboardWidgetGrid = memo<DashboardWidgetGridProps>(({ widgets }) => {
 
   return (
     <>
-      <div className={gridStyles.grid} data-dashboard-grid={'widgets'}>
+      <div {...stylex.props(gridStyles.grid)} data-dashboard-grid={'widgets'}>
         {widgets.map((widget) => (
           <div
-            className={gridStyles.cell}
             data-widget-id={widget.id}
             key={widget.id}
-            style={cellStyle(layouts[widget.id])}
+            {...sx(gridStyles.cell, cellStyle(layouts[widget.id]))}
           >
             <BoardWidgetCard view={widget.publishedView} widget={widget} onOpen={setOpenWidgetId} />
           </div>

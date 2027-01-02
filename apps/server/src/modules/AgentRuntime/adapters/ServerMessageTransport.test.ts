@@ -156,6 +156,16 @@ describe('ServerMessageTransport', () => {
     expect(messageModel.findByClientId).toHaveBeenCalledWith(options.idempotencyKey);
   });
 
+  it('does not swallow an update failure from MessageModel.update', async () => {
+    const messageModel = {
+      update: vi.fn().mockResolvedValue({ success: false }),
+    } as unknown as MessageModel;
+    const transport = new ServerMessageTransport(messageModel);
+    await expect(transport.update('assistant-1', { content: 'hi' })).rejects.toThrow(
+      'Failed to update message',
+    );
+  });
+
   it('does not allow a denied result into model context when its durable replacement failed', async () => {
     const messageModel = {
       updateToolMessage: vi.fn().mockResolvedValue({ success: false }),

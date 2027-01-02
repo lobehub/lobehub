@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { owners } from '@/server/modules/AgentRuntime/__tests__/bothEngines/access/runChecks.json';
+
 import { isRunOwnerBanned } from './ownerBanGate';
 
 const dbReturning = (rows: unknown[] | Error) => {
@@ -11,24 +13,12 @@ const dbReturning = (rows: unknown[] | Error) => {
 };
 
 describe('isRunOwnerBanned', () => {
-  it('is false for an active owner', async () => {
-    const db = dbReturning([{ banExpires: null, banned: false }]);
-    expect(await isRunOwnerBanned(db, 'user-1', 'op-1', 0)).toBe(false);
-  });
-
-  it('is true for a permanent ban', async () => {
-    const db = dbReturning([{ banExpires: null, banned: true }]);
-    expect(await isRunOwnerBanned(db, 'user-1', 'op-1', 0)).toBe(true);
-  });
-
-  it('is true for a ban that has not expired yet', async () => {
-    const db = dbReturning([{ banExpires: new Date(Date.now() + 60_000), banned: true }]);
-    expect(await isRunOwnerBanned(db, 'user-1', 'op-1', 0)).toBe(true);
-  });
-
-  it('is false once the ban has expired', async () => {
-    const db = dbReturning([{ banExpires: new Date(Date.now() - 60_000), banned: true }]);
-    expect(await isRunOwnerBanned(db, 'user-1', 'op-1', 0)).toBe(false);
+  // The engine in Go is checked against the same cases.
+  it.each(owners)('$name', async ({ allowed, banned = false, expiresInSeconds }) => {
+    const banExpires =
+      expiresInSeconds === undefined ? null : new Date(Date.now() + expiresInSeconds * 1000);
+    const db = dbReturning([{ banExpires, banned }]);
+    expect(await isRunOwnerBanned(db, 'user-1', 'op-1', 0)).toBe(!allowed);
   });
 
   it('is false when the owner row is missing', async () => {

@@ -1,0 +1,24 @@
+{
+  "badge": {
+    "height": 16,
+    "width": 62,
+    "x": 8,
+    "y": 8
+  },
+  "buttons": {
+    "height": 14,
+    "width": 52,
+    "x": 20,
+    "y": 26
+  },
+  "buttonsBackground": "#dfe3ea",
+  "cornerRadius": 12,
+  "frame": {
+    "height": 800,
+    "width": 1280,
+    "x": 120,
+    "y": 96
+  },
+  "type": "window-frame",
+  "windowId": 42
+}

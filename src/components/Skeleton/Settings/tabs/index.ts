@@ -2,6 +2,7 @@ import { SettingsTabs } from '@/store/global/initialState';
 
 import AboutSkeleton from './About';
 import AdvancedSkeleton from './Advanced';
+import AdvancedSecuritySkeleton from './AdvancedSecurity';
 import APIKeySkeleton from './APIKey';
 import AppearanceSkeleton from './Appearance';
 import AutomationsSkeleton from './Automations';
@@ -12,6 +13,7 @@ import CredsSkeleton from './Creds';
 import DevicesSkeleton from './Devices';
 import EnvironmentsSkeleton from './Environments';
 import HotkeySkeleton from './Hotkey';
+import InvoicesSkeleton from './Invoices';
 import LabelsSkeleton from './Labels';
 import LabsSkeleton from './Labs';
 import MemorySkeleton from './Memory';
@@ -47,9 +49,11 @@ export const SETTINGS_TAB_SKELETONS: Partial<Record<SettingsTabs, SettingsTabSke
   [SettingsTabs.Conversation]: ConversationSkeleton,
   [SettingsTabs.Credits]: CreditsSkeleton,
   [SettingsTabs.Creds]: CredsSkeleton,
+  [SettingsTabs.AdvancedSecurity]: AdvancedSecuritySkeleton,
   [SettingsTabs.Devices]: DevicesSkeleton,
   [SettingsTabs.Environments]: EnvironmentsSkeleton,
   [SettingsTabs.Hotkey]: HotkeySkeleton,
+  [SettingsTabs.Invoices]: InvoicesSkeleton,
   [SettingsTabs.Labels]: LabelsSkeleton,
   [SettingsTabs.Labs]: LabsSkeleton,
   [SettingsTabs.Memory]: MemorySkeleton,

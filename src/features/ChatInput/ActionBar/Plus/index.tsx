@@ -1,7 +1,7 @@
 'use client';
 
 import { validateVideoFileSize } from '@lobechat/utils/client';
-import { Icon, toast, Upload } from '@lobehub/ui';
+import { Icon, Modal, toast, Upload } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
@@ -13,7 +13,7 @@ import {
   TargetIcon,
   TypeIcon,
 } from 'lucide-react';
-import { memo, Suspense, useCallback, useMemo } from 'react';
+import { memo, Suspense, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInRouterContext, useLocation } from 'react-router';
 
@@ -27,6 +27,7 @@ import { systemStatusSelectors } from '@/store/global/selectors';
 import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useDensityTokens } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { useAgentId } from '../../hooks/useAgentId';
 import { useChatInputResourceAccess } from '../../hooks/useChatInputResourceAccess';
@@ -39,6 +40,7 @@ import { type ActionDropdownMenuItems } from '../components/ActionDropdown';
 import { ChatInputAction } from '../components/ChatInputAction';
 import SubmenuChevron from '../components/SubmenuChevron';
 import { useControls as useKnowledgeControls } from '../Knowledge/useControls';
+import ParamsControls from '../Params/Controls';
 import { usePopupToolsMenuItem } from './usePopupToolsMenuItem';
 import { useSkillsMenuItem } from './useSkillsMenuItem';
 import { useToolsMenuItem } from './useToolsMenuItem';
@@ -220,9 +222,15 @@ const useMessageMenuItems = (close: () => void) => {
  */
 const useConversationPlusMenuItems = ({
   close,
+  onOpenParams,
   toolsMenuItem,
 }: {
   close: () => void;
+  /**
+   * Set where no working sidebar is mounted: advanced params open through it, and
+   * the skills row, which only leads to that sidebar, is left out.
+   */
+  onOpenParams?: () => void;
   toolsMenuItem: ActionDropdownMenuItems[number];
 }): ActionDropdownMenuItems => {
   const { t } = useTranslation('chat');
@@ -264,12 +272,16 @@ const useConversationPlusMenuItems = ({
 
   const handleToggleParams = useCallback(() => {
     close();
+    if (onOpenParams) {
+      onOpenParams();
+      return;
+    }
     if (isParamsPanelActive) {
       toggleRightPanel(false);
       return;
     }
     openWorkingSidebar('params');
-  }, [close, isParamsPanelActive, openWorkingSidebar, toggleRightPanel]);
+  }, [close, isParamsPanelActive, onOpenParams, openWorkingSidebar, toggleRightPanel]);
 
   return useMemo<ActionDropdownMenuItems>(() => {
     const toolsItems: ActionDropdownMenuItems =
@@ -284,7 +296,7 @@ const useConversationPlusMenuItems = ({
     // uses through the credentials tool; like skills, it needs no resource-edit permission.
     const coreItems: ActionDropdownMenuItems = [
       ...(canConfigureResource ? toolsItems : []),
-      skillsMenuItem,
+      ...(onOpenParams ? [] : [skillsMenuItem]),
       vaultMenuItem,
     ];
 
@@ -298,7 +310,10 @@ const useConversationPlusMenuItems = ({
             {
               icon: Settings2Icon,
               key: 'params',
-              label: renderActive(tSetting('settingModel.params.title'), isParamsPanelActive),
+              label: renderActive(
+                tSetting('settingModel.params.title'),
+                isParamsPanelActive && !onOpenParams,
+              ),
               onClick: handleToggleParams,
             } as ActionDropdownMenuItems[number],
           ]
@@ -351,6 +366,7 @@ const useConversationPlusMenuItems = ({
     knowledgeEnabledCount,
     knowledgeFooter,
     knowledgeItems,
+    onOpenParams,
     skillsMenuItem,
     t,
     toolsMenuItem,
@@ -380,6 +396,30 @@ export const useLauncherPlusMenuItems = ({
   );
 };
 
+/**
+ * The menu of a group chat's composer. A group is many agents, so rows that configure
+ * one agent (tools, knowledge, advanced params) have no clear subject here. Only the
+ * message rows remain: [upload] | [vault] | [set goal] | [formatting].
+ */
+export const useGroupPlusMenuItems = ({
+  close,
+}: {
+  close: () => void;
+}): ActionDropdownMenuItems => {
+  const { goalItems, typoItem, uploadItems } = useMessageMenuItems(close);
+  // The message goes to the supervisor, so its disabled credentials stay out of the list.
+  const agentId = useAgentId();
+  const disabledCredentialKeys = useAgentStore(
+    (s) => s.agentMap[agentId]?.chatConfig?.disabledCredentialKeys,
+  );
+  const vaultMenuItem = useVaultMenuItem(close, disabledCredentialKeys);
+
+  return useMemo(
+    () => joinMenuGroups([uploadItems, [vaultMenuItem], goalItems, [typoItem]]),
+    [goalItems, typoItem, uploadItems, vaultMenuItem],
+  );
+};
+
 export const useMainPlusMenuItems = ({ close }: { close: () => void }): ActionDropdownMenuItems => {
   const closeDropdown = useCallback(() => close(), [close]);
   const toolsMenuItem = useToolsMenuItem(closeDropdown);
@@ -394,6 +434,20 @@ const usePopupPlusMenuItems = ({ close }: { close: () => void }): ActionDropdown
   return useConversationPlusMenuItems({ close, toolsMenuItem });
 };
 
+/** A phone mounts no working sidebar: tools open as a submenu and params in a dialog. */
+export const useMobilePlusMenuItems = ({
+  close,
+  onOpenParams,
+}: {
+  close: () => void;
+  onOpenParams: () => void;
+}): ActionDropdownMenuItems => {
+  const closeDropdown = useCallback(() => close(), [close]);
+  const toolsMenuItem = usePopupToolsMenuItem(closeDropdown);
+
+  return useConversationPlusMenuItems({ close, onOpenParams, toolsMenuItem });
+};
+
 type PlusMenuItemsHook = (options: { close: () => void }) => ActionDropdownMenuItems;
 
 /**
@@ -402,7 +456,10 @@ type PlusMenuItemsHook = (options: { close: () => void }) => ActionDropdownMenuI
  * inside the popup — so opening a conversation no longer pays for a menu nobody
  * opened.
  */
-const PlusActionBase = memo<{ useItems: PlusMenuItemsHook }>(({ useItems }) => {
+const PlusActionBase = memo<{
+  tooltip?: 'plus.contextTooltip' | 'plus.title';
+  useItems: PlusMenuItemsHook;
+}>(({ tooltip = 'plus.contextTooltip', useItems }) => {
   const { t } = useTranslation('chat');
   const { controlHeight, iconSize } = useDensityTokens();
 
@@ -410,7 +467,7 @@ const PlusActionBase = memo<{ useItems: PlusMenuItemsHook }>(({ useItems }) => {
     <ChatInputAction
       icon={PlusIcon}
       size={{ blockSize: controlHeight, borderRadius: controlHeight / 2, size: iconSize }}
-      title={t('plus.contextTooltip')}
+      title={t(tooltip)}
       tooltipProps={{ placement: 'top' }}
       dropdown={{
         menu: { useItems },
@@ -422,6 +479,35 @@ const PlusActionBase = memo<{ useItems: PlusMenuItemsHook }>(({ useItems }) => {
 });
 
 PlusActionBase.displayName = 'PlusActionBase';
+
+const MobilePlusAction = memo(() => {
+  const { t } = useTranslation('setting');
+  const [paramsOpen, setParamsOpen] = useState(false);
+  const openParams = useCallback(() => setParamsOpen(true), []);
+  const useItems: PlusMenuItemsHook = ({ close }) =>
+    useMobilePlusMenuItems({ close, onOpenParams: openParams });
+
+  return (
+    <>
+      <PlusActionBase useItems={useItems} />
+      {/* Kept in the composer's tree, whose store tells the form which agent it edits. */}
+      <Modal
+        destroyOnHidden
+        footer={null}
+        open={paramsOpen}
+        styles={{ body: { padding: 0 } }}
+        title={t('settingModel.params.title')}
+        onCancel={() => setParamsOpen(false)}
+      >
+        <div style={{ height: '60dvh' }}>
+          <ParamsControls variant={'sidebar'} />
+        </div>
+      </Modal>
+    </>
+  );
+});
+
+MobilePlusAction.displayName = 'MobilePlusAction';
 
 const PlusActionInRouter = memo(() => {
   const { pathname } = useLocation();
@@ -437,6 +523,8 @@ PlusActionInRouter.displayName = 'PlusActionInRouter';
 
 const PlusAction = memo(() => {
   const inRouter = useInRouterContext();
+
+  if (isMobileSurface()) return <MobilePlusAction />;
 
   return inRouter ? <PlusActionInRouter /> : <PlusActionBase useItems={useMainPlusMenuItems} />;
 });
@@ -469,6 +557,13 @@ const Plus = () => (
 export const LauncherPlus = () => (
   <Suspense fallback={<PlusFallback />}>
     <PlusActionBase useItems={useLauncherPlusMenuItems} />
+  </Suspense>
+);
+
+/** The `+` of a group chat: message rows only, no agent configuration. See `useGroupPlusMenuItems`. */
+export const GroupPlus = () => (
+  <Suspense fallback={<PlusFallback />}>
+    <PlusActionBase tooltip={'plus.title'} useItems={useGroupPlusMenuItems} />
   </Suspense>
 );
 

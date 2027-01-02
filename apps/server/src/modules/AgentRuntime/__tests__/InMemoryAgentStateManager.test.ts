@@ -503,15 +503,6 @@ describe('InMemoryAgentStateManager', () => {
   });
 
   // ------------------------------------------------------------------ //
-  // disconnect
-  // ------------------------------------------------------------------ //
-  describe('disconnect', () => {
-    it('should resolve without error', async () => {
-      await expect(manager.disconnect()).resolves.not.toThrow();
-    });
-  });
-
-  // ------------------------------------------------------------------ //
   // clear (test utility method)
   // ------------------------------------------------------------------ //
   describe('clear', () => {

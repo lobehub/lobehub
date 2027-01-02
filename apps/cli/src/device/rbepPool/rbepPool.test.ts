@@ -9,6 +9,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 
 import { AGENT_FILES_EXTENSION } from '../execAgentFiles';
+import { createDeviceRbepServer } from '../execRelay';
+import { FAST_FS_EXTENSION } from '../fastFsProtocol';
 import {
   buildPoolKey,
   getPoolStatus,
@@ -16,6 +18,7 @@ import {
   pooledCopyRemoteFile,
   pooledEditRemoteFile,
   pooledReadRemoteFiles,
+  pooledRemoteDeviceContext,
   pooledRunRemoteDeviceExec,
   pooledWriteRemoteFile,
   RbepPoolHost,
@@ -46,19 +49,28 @@ afterEach(async () => {
  * `remoteRoot`, returning an `openSession` factory + open call counter + active
  * server-side sockets (so tests can simulate abrupt upstream disconnects).
  */
-async function createTestRbepBackend(remoteRoot: string) {
+async function createTestRbepBackend(remoteRoot: string, options: { enableFastFs?: boolean } = {}) {
+  const enableFastFs = options.enableFastFs ?? false;
   const sessionToken = 'ab'.repeat(16);
   const expectedToken = Buffer.from(sessionToken, 'hex');
   const serverSockets = new Set<WebSocket>();
   let openCount = 0;
 
-  const execServer = new ExecutorServer({
-    checkToken: (token) => Buffer.from(token).equals(expectedToken),
-    exec: { termGraceMs: 500 },
-    extensions: [AGENT_FILES_EXTENSION],
-    fs: { resolveRoot: createRootResolver([remoteRoot]), resumeMs: 5000 },
-    implementation: { name: 'test-device', version: '0.0.1' },
-  });
+  const execServer = enableFastFs
+    ? createDeviceRbepServer({
+        checkToken: (token) => Buffer.from(token).equals(expectedToken),
+        enableFastFs: true,
+        homeDir: remoteRoot,
+        roots: [remoteRoot],
+        termGraceMs: 500,
+      })
+    : new ExecutorServer({
+        checkToken: (token) => Buffer.from(token).equals(expectedToken),
+        exec: { termGraceMs: 500 },
+        extensions: [AGENT_FILES_EXTENSION],
+        fs: { resolveRoot: createRootResolver([remoteRoot]), resumeMs: 5000 },
+        implementation: { name: 'test-device', version: '0.0.1' },
+      });
 
   const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await new Promise<void>((resolve) => wss.once('listening', resolve));
@@ -112,7 +124,7 @@ async function createTestRbepBackend(remoteRoot: string) {
           ws.close(1000);
         }
       },
-      extensions: [AGENT_FILES_EXTENSION],
+      extensions: [AGENT_FILES_EXTENSION, FAST_FS_EXTENSION],
       implementation: { name: 'test-client', version: '0.0.1' },
       token: expectedToken,
       write: (bytes) => {
@@ -279,6 +291,37 @@ describe('RbepPoolHost end-to-end', () => {
     // All 5 operations shared ONE single RBEP handshake!
     expect(backend.getOpenCount()).toBe(1);
 
+    // 6. Timeout terminates a hung remote command with exit 124 while keeping the pooled session healthy
+    const stderrChunks: string[] = [];
+    const errSpy = vi.spyOn(process.stderr, 'write').mockImplementation(((
+      chunk: string | Uint8Array,
+    ) => {
+      stderrChunks.push(Buffer.from(chunk).toString('utf8'));
+      return true;
+    }) as never);
+    try {
+      const timedOutCode = await pooledRunRemoteDeviceExec({
+        agentFiles: false,
+        argv: [process.execPath, '-e', 'setInterval(() => {}, 1000)'],
+        cwd: remoteRoot,
+        deviceId: ctx.deviceId,
+        gatewayUrl: ctx.gatewayUrl,
+        poolOptions: { home },
+        timeoutMs: 150,
+        token: ctx.token,
+        tty: false,
+      });
+      expect(timedOutCode).toBe(124);
+      expect(stderrChunks.join('')).toContain('timed out after');
+    } finally {
+      errSpy.mockRestore();
+    }
+
+    // Pooled session is still reusable without reconnecting!
+    const followUp = await pooledReadRemoteFiles(ctx, ['nested/new.txt']);
+    expect(followUp[0]?.content).toContain('created via pool');
+    expect(backend.getOpenCount()).toBe(1);
+
     const status = await getPoolStatus({ home });
     expect(status?.sessions).toHaveLength(1);
     expect(status?.sessions[0]?.deviceId).toBe('dev-mac');
@@ -419,5 +462,113 @@ describe('RbepPoolHost end-to-end', () => {
     expect(await stopPoolHost({ home })).toBe(true);
     await delay(50);
     expect(await getPoolStatus({ home })).toBeNull();
+  });
+
+  it('consolidates ro/rw mounts into one writable mount on legacy Hands so read -> edit incurs 1 FsMount', async () => {
+    const home = mkTmpDir('lh-pool-mount-consolidation-');
+    const remoteRoot = mkTmpDir('lh-pool-mount-remote-');
+    fs.writeFileSync(path.join(remoteRoot, 'sample.ts'), 'const v = 1;\n', 'utf8');
+
+    const backend = await createTestRbepBackend(remoteRoot, { enableFastFs: false });
+    let openFsCalls = 0;
+    const host = new RbepPoolHost({
+      home,
+      idleExitMs: 60_000,
+      keepaliveMs: 0,
+      openSession: async () => {
+        const opened = await backend.openSession();
+        const origOpenFs = opened.client.openFs.bind(opened.client);
+        opened.client.openFs = ((...args: Parameters<typeof origOpenFs>) => {
+          openFsCalls += 1;
+          return origOpenFs(...args);
+        }) as typeof opened.client.openFs;
+        return opened;
+      },
+      sessionIdleMs: 60_000,
+      version: '0.0.1-test',
+    });
+    expect(await host.start()).toBe(true);
+    cleanups.push(() => host.stop());
+
+    const ctx = {
+      cwd: remoteRoot,
+      deviceId: 'dev-legacy',
+      gatewayUrl: 'https://gw.test',
+      poolOptions: { home },
+      token: 'tok-mount',
+    };
+
+    // Read opens a single writable mount (`rw\0<remoteRoot>`) when `fs.write` is supported.
+    const [readItem] = await pooledReadRemoteFiles(ctx, ['sample.ts']);
+    expect(readItem?.content).toContain('const v = 1;');
+    expect(openFsCalls).toBe(1);
+
+    // Subsequent edit in the same directory reuses the exact same mount without a second FsMount!
+    const editRes = await pooledEditRemoteFile(ctx, 'sample.ts', {
+      newString: 'const v = 2;',
+      oldString: 'const v = 1;',
+    });
+    expect(editRes.replacements).toBe(1);
+    expect(openFsCalls).toBe(1);
+  });
+
+  it('supports 1-RTT fast-fs read/write/edit/context and contentFilePath uploads through RbepPoolHost', async () => {
+    const home = mkTmpDir('lh-pool-fastfs-');
+    const remoteRoot = fs.realpathSync(mkTmpDir('lh-pool-fastfs-remote-'));
+    const localTmp = mkTmpDir('lh-pool-fastfs-local-');
+    fs.mkdirSync(path.join(remoteRoot, '.git'));
+    fs.writeFileSync(path.join(remoteRoot, 'AGENTS.md'), '# Fast Context\n');
+    fs.writeFileSync(path.join(remoteRoot, 'app.ts'), 'const x = 1;\n');
+
+    const backend = await createTestRbepBackend(remoteRoot, { enableFastFs: true });
+    const host = new RbepPoolHost({
+      home,
+      idleExitMs: 60_000,
+      keepaliveMs: 0,
+      openSession: backend.openSession,
+      sessionIdleMs: 60_000,
+      version: '0.0.1-test',
+    });
+    expect(await host.start()).toBe(true);
+    cleanups.push(() => host.stop());
+
+    const ctx = {
+      cwd: remoteRoot,
+      deviceId: 'dev-fast',
+      gatewayUrl: 'https://gw.test',
+      poolOptions: { home },
+      token: 'tok-fast',
+    };
+
+    const ctxRes = await pooledRemoteDeviceContext({
+      deviceId: ctx.deviceId,
+      gatewayUrl: ctx.gatewayUrl,
+      path: remoteRoot,
+      poolOptions: { home },
+      token: ctx.token,
+    });
+    expect(ctxRes.instructions[0]?.content).toContain('Fast Context');
+
+    // Large (>256 KiB) write via contentFilePath bypasses JSON+base64 over the pool socket.
+    const bigFile = path.join(localTmp, 'big.txt');
+    const bigContent = 'A'.repeat(400 * 1024);
+    fs.writeFileSync(bigFile, bigContent);
+    const writeRes = await requestPool<{ bytes: number; created: boolean }>(
+      {
+        contentFilePath: bigFile,
+        cwd: remoteRoot,
+        op: 'fs_write',
+        path: 'big-remote.txt',
+        target: {
+          deviceId: ctx.deviceId,
+          gatewayUrl: ctx.gatewayUrl,
+          token: ctx.token,
+        },
+      },
+      { home },
+    );
+    expect(writeRes).toMatchObject({ bytes: 400 * 1024, created: true });
+    expect(fs.readFileSync(path.join(remoteRoot, 'big-remote.txt'), 'utf8')).toBe(bigContent);
+    expect(backend.getOpenCount()).toBe(1);
   });
 });

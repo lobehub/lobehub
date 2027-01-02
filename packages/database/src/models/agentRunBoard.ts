@@ -158,8 +158,30 @@ export class AgentRunBoardModel {
       ),
     );
 
-  private selectRuns = async (condition: ReturnType<typeof and>, limit: number) => {
-    const rows = await this.db
+  private visibleCondition = () =>
+    and(
+      eq(agentOperations.workspaceId, this.workspaceId),
+      // Sub-agent runs belong to their parent's bar.
+      isNull(agentOperations.parentOperationId),
+      isNotNull(agentOperations.agentId),
+      eq(agents.workspaceId, this.workspaceId),
+      eq(agents.visibility, 'public'),
+      notTrashed(agents.isDeleted),
+      or(
+        isNull(agentOperations.chatGroupId),
+        and(eq(chatGroups.visibility, 'public'), notTrashed(chatGroups.isDeleted)),
+      ),
+      or(isNull(tasks.id), and(eq(tasks.visibility, 'public'), notTrashed(tasks.isDeleted))),
+      // The per-run snapshot: a task made public later must not expose
+      // runs that happened while it was private.
+      sql`NOT EXISTS (SELECT 1 FROM ${taskTopics} WHERE ${taskTopics.topicId} = ${agentOperations.topicId} AND ${taskTopics.visibility} = 'private')`,
+      isNull(topics.senderId),
+      notTrashed(topics.isDeleted),
+      notChannelTopic(),
+    );
+
+  private selectRunsFrom = () =>
+    this.db
       .select({
         agentAvatar: agents.avatar,
         agentBackgroundColor: agents.backgroundColor,
@@ -192,30 +214,23 @@ export class AgentRunBoardModel {
       // longer prove it was ever public.
       .innerJoin(topics, eq(agentOperations.topicId, topics.id))
       .leftJoin(chatGroups, eq(agentOperations.chatGroupId, chatGroups.id))
-      .leftJoin(tasks, eq(agentOperations.taskId, tasks.id))
-      .where(
-        and(
-          eq(agentOperations.workspaceId, this.workspaceId),
-          // Sub-agent runs belong to their parent's bar.
-          isNull(agentOperations.parentOperationId),
-          isNotNull(agentOperations.agentId),
-          eq(agents.workspaceId, this.workspaceId),
-          eq(agents.visibility, 'public'),
-          notTrashed(agents.isDeleted),
-          or(
-            isNull(agentOperations.chatGroupId),
-            and(eq(chatGroups.visibility, 'public'), notTrashed(chatGroups.isDeleted)),
-          ),
-          or(isNull(tasks.id), and(eq(tasks.visibility, 'public'), notTrashed(tasks.isDeleted))),
-          // The per-run snapshot: a task made public later must not expose
-          // runs that happened while it was private.
-          sql`NOT EXISTS (SELECT 1 FROM ${taskTopics} WHERE ${taskTopics.topicId} = ${agentOperations.topicId} AND ${taskTopics.visibility} = 'private')`,
-          isNull(topics.senderId),
-          notTrashed(topics.isDeleted),
-          notChannelTopic(),
-          condition,
-        ),
-      )
+      .leftJoin(tasks, eq(agentOperations.taskId, tasks.id));
+
+  /**
+   * Whether the board shows this operation: the same visibility conditions as
+   * {@link selectRuns}, for one run. Used to keep run notices away from members who cannot
+   * see it.
+   */
+  isOperationVisible = async (operationId: string): Promise<boolean> => {
+    const rows = await this.selectRunsFrom()
+      .where(and(this.visibleCondition(), eq(agentOperations.id, operationId)))
+      .limit(1);
+    return rows.length > 0;
+  };
+
+  private selectRuns = async (condition: ReturnType<typeof and>, limit: number) => {
+    const rows = await this.selectRunsFrom()
+      .where(and(this.visibleCondition(), condition))
       .orderBy(desc(agentOperations.createdAt))
       .limit(limit);
 

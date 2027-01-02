@@ -1,3 +1,4 @@
+import { isGoOperation } from '@lobechat/const/operationId';
 import type { AgentInterventionSource } from '@lobechat/types';
 import { and, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 
@@ -19,6 +20,7 @@ import {
   agentOperations,
 } from '../../schemas';
 import type { Transaction } from '../../type';
+import { legacyOperation } from '../../utils/operationSource';
 import { rollbackArgumentEffect, rollbackRememberEffect } from './effects';
 
 /**
@@ -143,6 +145,8 @@ export const retireResolvedRuntimeOperation = async (
   if (resolution.action.type === 'stop' || resolution.action.type === 'cancel_interaction') {
     return;
   }
+  // No other operation continues this one: the Go engine goes on with it.
+  if (isGoOperation(resolution.operationId)) return;
   const completedOperation = await tx
     .update(agentOperations)
     .set({ completedAt: at, completionReason: 'done', status: 'done' })
@@ -151,6 +155,7 @@ export const retireResolvedRuntimeOperation = async (
         eq(agentOperations.id, resolution.operationId),
         eq(agentOperations.status, 'waiting_for_human'),
         eq(agentOperations.userId, ctx.userId),
+        legacyOperation(),
         ctx.workspaceId
           ? eq(agentOperations.workspaceId, ctx.workspaceId)
           : isNull(agentOperations.workspaceId),
@@ -166,6 +171,7 @@ export const retireResolvedRuntimeOperation = async (
       and(
         eq(agentOperations.id, resolution.operationId),
         eq(agentOperations.userId, ctx.userId),
+        legacyOperation(),
         ctx.workspaceId
           ? eq(agentOperations.workspaceId, ctx.workspaceId)
           : isNull(agentOperations.workspaceId),

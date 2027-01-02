@@ -106,7 +106,7 @@ export const execGrantsRouter = router({
       if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
 
       const model = new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId);
-      const operationId = operationIdOf(ctx);
+      const operationId = await operationIdOf(ctx);
       const callerContext = await resolveExecCallerContext(ctx.serverDB, {
         operationId,
         userId: ctx.userId,

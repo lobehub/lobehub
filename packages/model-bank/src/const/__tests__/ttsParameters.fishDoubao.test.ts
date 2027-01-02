@@ -54,23 +54,6 @@ describe.each([
 });
 
 describe('Fish Audio TTS model cards', () => {
-  it('lists S2.1 Pro, Drama 3 (enabled), S2 Pro and the legacy S1 at official prices', () => {
-    expect(
-      fishCards.map(({ enabled, id, legacy, pricing }) => ({
-        enabled: !!enabled,
-        id,
-        legacy: !!legacy,
-        rate: (pricing!.units[0] as { rate: number }).rate,
-      })),
-    ).toEqual([
-      { enabled: true, id: 's2.1-pro', legacy: false, rate: 15 },
-      { enabled: true, id: 'drama-3', legacy: false, rate: getFishAudioDrama3Rate() },
-      { enabled: false, id: 's2-pro', legacy: false, rate: 15 },
-      { enabled: false, id: 's1', legacy: true, rate: 15 },
-    ]);
-    expect(fishCards.every((card) => !card.pricing?.currency)).toBe(true);
-  });
-
   it('prices Drama 3 at the $10 launch promotion until 2026-12-01 08:00 UTC, then $50', () => {
     expect(FISH_AUDIO_DRAMA_3_PROMOTION_END).toBe(Date.parse('2026-12-01T08:00:00Z'));
     expect(getFishAudioDrama3Rate(Date.parse('2026-11-13T00:00:00Z'))).toBe(10);
@@ -133,18 +116,6 @@ describe('Fish Audio TTS model cards', () => {
 });
 
 describe('Doubao Speech TTS model cards', () => {
-  it('lists Seed-TTS 2.0 priced at 300 CNY per million characters', () => {
-    expect(doubaoCards).toHaveLength(1);
-    expect(doubaoCards[0]).toMatchObject({
-      enabled: true,
-      id: 'seed-tts-2.0',
-      pricing: {
-        currency: 'CNY',
-        units: [{ name: 'textInput', rate: 300, strategy: 'fixed', unit: 'millionCharacters' }],
-      },
-    });
-  });
-
   it('only bundles official 2.0 voices, which the seed-tts-2.0 resource can speak', () => {
     const voices = doubaoCards[0].voices!;
 

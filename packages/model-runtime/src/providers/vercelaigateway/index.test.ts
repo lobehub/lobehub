@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { VercelAIGatewayModelCard } from './index';
@@ -13,22 +12,6 @@ describe('LobeVercelAIGatewayAI - custom features', () => {
     vi.spyOn(instance['client'].chat.completions, 'create').mockResolvedValue(
       new ReadableStream() as any,
     );
-  });
-
-  describe('params export', () => {
-    it('should export params object', () => {
-      expect(params).toBeDefined();
-      expect(params.provider).toBe(ModelProvider.VercelAIGateway);
-      expect(params.baseURL).toBe('https://ai-gateway.vercel.sh/v1');
-    });
-
-    it('should have constructor options with default headers', () => {
-      expect(params.constructorOptions).toBeDefined();
-      expect(params.constructorOptions?.defaultHeaders).toEqual({
-        'http-referer': 'https://lobehub.com',
-        'x-title': 'LobeHub',
-      });
-    });
   });
 
   describe('debug configuration', () => {

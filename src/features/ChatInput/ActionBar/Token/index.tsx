@@ -1,5 +1,4 @@
-import { type PropsWithChildren } from 'react';
-import { memo } from 'react';
+import { memo, type PropsWithChildren } from 'react';
 
 import dynamic from '@/libs/next/dynamic';
 
@@ -13,12 +12,10 @@ const Token = memo<PropsWithChildren>(({ children }) => {
   return showTag && children;
 });
 
-const ContextWindow = () => {
-  return (
-    <Token>
-      <LargeTokenContent />
-    </Token>
-  );
-};
+const ContextWindow = () => (
+  <Token>
+    <LargeTokenContent />
+  </Token>
+);
 
 export default ContextWindow;

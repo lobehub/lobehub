@@ -1,10 +1,11 @@
 'use client';
 
-import { Center, Flexbox, Spin } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
 import { lazy, memo, Suspense } from 'react';
 
 import AsyncError from '@/components/AsyncError';
 
+import FileLoading from '../../FileLoading';
 import { useBlobFileLoader } from '../../hooks/useBlobFileLoader';
 import NotSupport from '../../NotSupport';
 import OfficeOnlinePane from '../Document/OfficeOnlinePane';
@@ -47,12 +48,7 @@ interface MSDocViewerProps {
 const MSDocViewer = memo<MSDocViewerProps>(({ fileName, fileType, url }) => {
   const { blob, error, loading, tooLarge } = useBlobFileLoader(url);
 
-  if (loading)
-    return (
-      <Center height={'100%'} width={'100%'}>
-        <Spin size="large" />
-      </Center>
-    );
+  if (loading) return <FileLoading fileName={fileName} fileType={fileType} />;
 
   // Oversized or unreachable for an in-app render, but the online viewer only
   // needs the URL — it downloads the file server-side.
@@ -68,13 +64,7 @@ const MSDocViewer = memo<MSDocViewerProps>(({ fileName, fileType, url }) => {
   }
 
   return (
-    <Suspense
-      fallback={
-        <Center height={'100%'} width={'100%'}>
-          <Spin size="large" />
-        </Center>
-      }
-    >
+    <Suspense fallback={<FileLoading fileName={fileName} fileType={fileType} />}>
       <DocumentPreview
         blob={blob}
         contentType={resolveContentType(fileType, fileName)}

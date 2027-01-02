@@ -63,6 +63,7 @@ interface ActiveGuide {
   permission: GuidedPermission;
   phase: GuidePhase;
   promptVisible: boolean;
+  relaunch: boolean;
   titleSettled: boolean;
   usePicker: boolean;
 }
@@ -78,7 +79,8 @@ export class PermissionGuide {
   constructor(private readonly app: App) {}
 
   // `false` means the guide can't run here and the caller keeps its old flow.
-  async open(permission: GuidedPermission): Promise<boolean> {
+  // `relaunch: false`: what needs the permission picks it up in a new process of its own.
+  async open(permission: GuidedPermission, options: { relaunch?: boolean } = {}): Promise<boolean> {
     if (!electronIs.macOS()) return false;
     if (this.isGranted(permission)) return true;
 
@@ -94,6 +96,7 @@ export class PermissionGuide {
       permission,
       phase: 'waiting',
       promptVisible: false,
+      relaunch: (options.relaunch ?? true) && RELAUNCH_REQUIRED.has(permission),
       titleSettled: false,
       usePicker: usesPermissionPicker(process.getSystemVersion()),
     };
@@ -197,7 +200,7 @@ export class PermissionGuide {
     this.notify(active.permission, 'granted');
     logger.info(`[PermissionGuide] ${active.permission} granted`);
 
-    if (RELAUNCH_REQUIRED.has(active.permission)) {
+    if (active.relaunch) {
       this.setPhase('relaunch');
       return;
     }

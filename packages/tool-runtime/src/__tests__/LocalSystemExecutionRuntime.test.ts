@@ -78,6 +78,54 @@ describe('LocalSystemExecutionRuntime.editFile', () => {
     expect((output.error as { kind?: string }).kind).toBe('stop');
   });
 
+  it('reports a 0-replacement edit as a failure even when the backend returns success: true', async () => {
+    const service = createService({
+      editLocalFile: vi.fn().mockResolvedValue({
+        replacements: 0,
+        success: true,
+      }),
+    });
+    const runtime = new LocalSystemExecutionRuntime(service);
+
+    const output = await runtime.editFile({
+      all: false,
+      path: '/workspace/app.ts',
+      replace: 'bar',
+      search: 'missing-text',
+    });
+
+    expect(output.success).toBe(false);
+    expect(output.content).toContain('No occurrences of the search text were found');
+    expect(output.content).toContain('/workspace/app.ts');
+    expect(output.content).toContain('Re-read the file');
+    expect((output.error as { kind?: string; message: string }).kind).toBe('stop');
+    expect((output.error as { message: string }).message).toBe(output.content);
+    expect((output.state as { replacements: number }).replacements).toBe(0);
+  });
+
+  it('preserves a backend error message when a 0-replacement edit returns success: true with result.error', async () => {
+    const service = createService({
+      editLocalFile: vi.fn().mockResolvedValue({
+        error: 'search text not found',
+        replacements: 0,
+        success: true,
+      }),
+    });
+    const runtime = new LocalSystemExecutionRuntime(service);
+
+    const output = await runtime.editFile({
+      all: false,
+      path: '/workspace/app.ts',
+      replace: 'bar',
+      search: 'missing-text',
+    });
+
+    expect(output.success).toBe(false);
+    expect(output.content).toBe('search text not found');
+    expect((output.error as { kind?: string; message: string }).kind).toBe('stop');
+    expect((output.state as { replacements: number }).replacements).toBe(0);
+  });
+
   it('returns a formatted success result on a successful edit', async () => {
     const service = createService({
       editLocalFile: vi.fn().mockResolvedValue({

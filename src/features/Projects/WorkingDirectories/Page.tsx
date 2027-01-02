@@ -1,9 +1,10 @@
-import { Flexbox, Tabs, Text } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import AsyncError from '@/components/AsyncError';
+import ScrollableTabs from '@/components/ScrollableTabs';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
@@ -84,7 +85,7 @@ export function ProjectDirectoriesPage() {
         <Text fontSize={24} weight={600}>
           {t('settings.title')}
         </Text>
-        <Tabs
+        <ScrollableTabs
           activeKey={activeSection.key}
           items={sections.map(({ key, label }) => ({ key, label }))}
           variant="square"

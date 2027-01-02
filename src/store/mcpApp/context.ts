@@ -2,14 +2,7 @@ import { MCP_APP_CONTEXT_MAX_LENGTH } from '@lobechat/const/mcpApp';
 import type { ContextSelection } from '@lobechat/types';
 import type { McpUiUpdateModelContextRequest } from '@modelcontextprotocol/ext-apps/app-bridge';
 
-import { getServerConfigStoreState, serverConfigSelectors } from '@/store/serverConfig';
-
 import { useMcpAppStore } from './store';
-
-const enabled = () => {
-  const s = getServerConfigStoreState();
-  return !!s && serverConfigSelectors.enableMcpApps(s);
-};
 
 /** A transaction consumes only the last update of each view; a failed send restores it. */
 export const mcpAppContext = {
@@ -32,7 +25,6 @@ export const mcpAppContext = {
       );
   },
   update(id: string, params: McpUiUpdateModelContextRequest['params']) {
-    if (!enabled()) return;
     const view = useMcpAppStore.getState().views[id];
     if (!view || view.dismissed) return;
     const content = [
@@ -66,11 +58,9 @@ export const mcpAppContext = {
     );
   },
   take(scope: string) {
-    const entries = enabled()
-      ? Object.entries(useMcpAppStore.getState().contexts).filter(
-          ([, value]) => value.scope === scope && value.content !== value.sent,
-        )
-      : [];
+    const entries = Object.entries(useMcpAppStore.getState().contexts).filter(
+      ([, value]) => value.scope === scope && value.content !== value.sent,
+    );
     const selections: ContextSelection[] = entries.map(([id, value]) => ({
       content: value.content,
       id,

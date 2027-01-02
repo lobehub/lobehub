@@ -1,5 +1,6 @@
 import type { DocumentCommentAnchorItem, DocumentCommentSelectionAnchor } from '@lobechat/types';
 
+import { locateAnchorAcrossMarkup } from './markupAnchor';
 import type { AnchorMatch, FlattenedText } from './textAnchor';
 import { locateAnchor } from './textAnchor';
 
@@ -20,6 +21,7 @@ const anchorKey = ({ prefix = '', quote, start, suffix = '' }: DocumentCommentSe
  * retained comments.
  */
 export interface AnchorResolveCache {
+  ignoreMarkup?: boolean;
   results: ReadonlyMap<string, AnchorMatch | null>;
   text: string;
 }
@@ -34,16 +36,30 @@ export interface ResolvedAnchors {
   orphaned: ReadonlySet<string>;
 }
 
+export interface ResolveAnchorsOptions {
+  /** The body is shown both as Markdown source and as its text: see `markupAnchor`. */
+  ignoreMarkup?: boolean;
+}
+
+/** Locate one anchor against the body. */
+export const resolveAnchor = (
+  flat: FlattenedText,
+  anchor: DocumentCommentSelectionAnchor,
+  { ignoreMarkup = false }: ResolveAnchorsOptions = {},
+): AnchorMatch | null =>
+  locateAnchor(flat, anchor) ?? (ignoreMarkup ? locateAnchorAcrossMarkup(flat, anchor) : null);
+
 /** Locate every anchor against the body, reusing `previous` where the text is unchanged. */
 export const resolveAnchors = (
   flat: FlattenedText,
   entries: readonly DocumentCommentAnchorItem[],
   previous: AnchorResolveCache = EMPTY_ANCHOR_RESOLVE_CACHE,
+  { ignoreMarkup = false }: ResolveAnchorsOptions = {},
 ): ResolvedAnchors => {
   const matches = new Map<string, AnchorMatch>();
   const orphaned = new Set<string>();
   const results = new Map<string, AnchorMatch | null>();
-  const reusable = previous.text === flat.text;
+  const reusable = previous.text === flat.text && (previous.ignoreMarkup ?? false) === ignoreMarkup;
 
   for (const { id: rootId, selectionAnchor } of entries) {
     const key = anchorKey(selectionAnchor);
@@ -52,12 +68,12 @@ export const resolveAnchors = (
       match =
         reusable && previous.results.has(key)
           ? previous.results.get(key)!
-          : locateAnchor(flat, selectionAnchor);
+          : resolveAnchor(flat, selectionAnchor, { ignoreMarkup });
       results.set(key, match);
     }
     if (match) matches.set(rootId, match);
     else orphaned.add(rootId);
   }
 
-  return { cache: { results, text: flat.text }, matches, orphaned };
+  return { cache: { ignoreMarkup, results, text: flat.text }, matches, orphaned };
 };

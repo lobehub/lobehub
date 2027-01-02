@@ -31,17 +31,8 @@ const state = {
   agentConnectors: {},
 } as unknown as ToolStore;
 describe('sidebar app entries', () => {
-  it('does not read any installed metadata when disabled', () => {
-    const inaccessible = new Proxy(
-      {},
-      {
-        get() {
-          throw new Error('must not inspect');
-        },
-      },
-    );
-    expect(selectMcpAppEntrypoints(inaccessible as ToolStore, false)).toEqual([]);
-    expect(selectMcpAppEntrypoints(state, true)).toEqual([
+  it('lists the entry a plugin declares', () => {
+    expect(selectMcpAppEntrypoints(state)).toEqual([
       { ...entry, connectorIdentifier: 'notes', identifier: 'notes' },
     ]);
   });
@@ -55,7 +46,7 @@ describe('sidebar app entries', () => {
       tools: [{ toolName: 'open', permission: 'disabled', metadata: { threadEntry: entry } }],
     };
     const scoped = { ...state, agentConnectors: { agent: [connector] } } as unknown as ToolStore;
-    expect(selectMcpAppEntrypoints(scoped, true, 'agent')).toEqual([]);
+    expect(selectMcpAppEntrypoints(scoped, 'agent')).toEqual([]);
   });
   it("lists a personal row the conversation's listing holds, under its listed prefix", () => {
     // A private agent's own topic runs its owner's personal connector: no local
@@ -68,7 +59,7 @@ describe('sidebar app entries', () => {
       toolIdentifier: 'docs-personal',
       tools: [{ toolName: 'open', permission: 'auto', metadata: { threadEntry: entry } }],
     };
-    const listed = selectMcpAppEntrypoints(state, true, 'agent', [personal] as any);
+    const listed = selectMcpAppEntrypoints(state, 'agent', [personal] as any);
     expect(listed).toContainEqual({
       ...entry,
       connectorIdentifier: 'docs',
@@ -76,7 +67,7 @@ describe('sidebar app entries', () => {
     });
     // Without the listing the local lists stand in, which do not hold it
     expect(
-      selectMcpAppEntrypoints(state, true, 'agent').some((e) => e.identifier === 'docs-personal'),
+      selectMcpAppEntrypoints(state, 'agent').some((e) => e.identifier === 'docs-personal'),
     ).toBe(false);
   });
   it("shows a listed row's entries once a later sync discovers them locally", () => {
@@ -95,7 +86,7 @@ describe('sidebar app entries', () => {
         { ...listedRow, tools: [{ ...listedRow.tools[0], metadata: { threadEntry: entry } }] },
       ],
     } as unknown as ToolStore;
-    expect(selectMcpAppEntrypoints(synced, true, 'agent', [listedRow] as any)).toContainEqual({
+    expect(selectMcpAppEntrypoints(synced, 'agent', [listedRow] as any)).toContainEqual({
       ...entry,
       connectorIdentifier: 'docs',
       identifier: 'docs',
@@ -121,7 +112,7 @@ describe('sidebar app entries', () => {
       installedPlugins: [],
     } as unknown as ToolStore;
 
-    expect(selectMcpAppEntrypoints(scoped, true, 'agent')).toEqual([
+    expect(selectMcpAppEntrypoints(scoped, 'agent')).toEqual([
       { ...entry, connectorIdentifier: 'notes', identifier: 'notes-3f9a1c2e' },
     ]);
   });
@@ -156,7 +147,6 @@ describe('sidebar app entries', () => {
           { id: 'lnk_a', name: 'Work' },
           { id: 'lnk_b', name: 'Personal' },
         ]),
-        true,
       ),
     ).toEqual([
       {
@@ -174,7 +164,7 @@ describe('sidebar app entries', () => {
         linkId: 'lnk_b',
       },
     ]);
-    expect(selectMcpAppEntrypoints(connector([{ id: 'lnk_a', name: 'Work' }]), true)).toEqual([
+    expect(selectMcpAppEntrypoints(connector([{ id: 'lnk_a', name: 'Work' }]))).toEqual([
       { ...entry, connectorIdentifier: 'mail', identifier: 'mail' },
     ]);
   });
@@ -211,12 +201,10 @@ describe('sidebar app entries', () => {
     } as unknown as ToolStore;
 
     // The remote plugin stays; both stdio apps are left out on the web
-    expect(selectMcpAppEntrypoints(desktopOnly, true).map((item) => item.identifier)).toEqual([
-      'notes',
-    ]);
+    expect(selectMcpAppEntrypoints(desktopOnly).map((item) => item.identifier)).toEqual(['notes']);
 
     env.desktop = true;
-    expect(selectMcpAppEntrypoints(desktopOnly, true).map((item) => item.identifier)).toEqual([
+    expect(selectMcpAppEntrypoints(desktopOnly).map((item) => item.identifier)).toEqual([
       'notes',
       'local-plugin',
       'local-connector',
@@ -255,8 +243,7 @@ describe('sidebar app entries', () => {
         },
       ],
     } as unknown as ToolStore;
-    const offered = () =>
-      selectMcpAppEntrypoints(deviceRouted, true).map((item) => item.identifier);
+    const offered = () => selectMcpAppEntrypoints(deviceRouted).map((item) => item.identifier);
 
     expect(offered()).toEqual(['notes', 'public']);
 
@@ -286,7 +273,7 @@ describe('sidebar app entries', () => {
       agentConnectors: {},
       connectors: [connector('poki', { boundDeviceId: 'home-linux' }), connector('loose', null)],
     } as unknown as ToolStore;
-    const offered = () => selectMcpAppEntrypoints(bound, true).map((item) => item.identifier);
+    const offered = () => selectMcpAppEntrypoints(bound).map((item) => item.identifier);
 
     // An unbound one still opens on the desktop alone: nothing names its device
     expect(offered()).toEqual(['notes', 'poki']);

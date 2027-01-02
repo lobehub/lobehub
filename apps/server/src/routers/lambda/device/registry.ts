@@ -27,7 +27,11 @@ import { probeAgentRunRuntimes } from '@/server/services/aiAgent/pipeline/codexD
 import { type DeviceAttachment, deviceGateway } from '@/server/services/deviceGateway';
 import { recordDevicesSeen } from '@/server/services/deviceGateway/lastSeen';
 import { filterAuthorizedDevicePresence } from '@/server/services/deviceGateway/scopedDevicePresence';
-import { redeemOwnRunCredentials } from '@/server/services/managedDeviceCredential/run';
+import { redeemOwnCredentialCommand } from '@/server/services/managedDeviceCredential/command';
+import {
+  redeemOwnHandExecEnv,
+  redeemOwnRunCredentials,
+} from '@/server/services/managedDeviceCredential/run';
 
 import { loadAgentDeviceBindings, loadDeviceBoundAgents } from '../deviceBoundAgents';
 import { preserveWorkspaceCache } from '../deviceWorkingDirs';
@@ -464,6 +468,22 @@ export const registryRouter = router({
   // non-viewer member may expose a port; on a private one, only the enrolling
   // member or an owner.
   /**
+   * One approved credential command on a computer its requester connected themselves:
+   * the LobeHub app or `lh` redeems the ticket sent with the RPC. Only the person's own
+   * OIDC login; an API key or a run's token never reads a key or file back.
+   */
+  redeemCredentialCommand: deviceProcedure
+    .input(z.object({ ticket: z.string().min(1).max(128) }))
+    .mutation(async ({ ctx, input }) => {
+      if (ctx.apiKeyScopes !== undefined || ctx.oidcAuth?.purpose !== undefined)
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: "Only the person's own login can receive a credential command",
+        });
+      return await redeemOwnCredentialCommand(input.ticket, ctx.userId);
+    }),
+
+  /**
    * The saved keys a run may use on a computer its requester connected themselves: the LobeHub app
    * or `lh` there redeems the ticket sent with the run. Only the person's own login; an API key or
    * a run's token, which an agent can hold, never reads a key back.
@@ -476,7 +496,10 @@ export const registryRouter = router({
           code: 'FORBIDDEN',
           message: "Only the person's own login can receive the keys of a run",
         });
-      return { env: await redeemOwnRunCredentials(input.ticket, ctx.userId) };
+      const env = await redeemOwnRunCredentials(input.ticket, ctx.userId);
+      if (env) return { env };
+      const handEnv = await redeemOwnHandExecEnv(input.ticket, ctx.userId);
+      return handEnv ? { ...handEnv, env: handEnv.credentials ?? null } : { env: null };
     }),
 
   /**

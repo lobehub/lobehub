@@ -11,7 +11,7 @@ export const sectionStyles = stylex.create({
   actions: {
     display: 'flex',
     flexShrink: 0,
-    gap: '2px',
+    gap: '12px',
     alignItems: 'center',
     marginInlineStart: 'auto',
     opacity: {
@@ -21,6 +21,7 @@ export const sectionStyles = stylex.create({
     },
     transition: 'opacity 0.12s ease',
   },
+  actionsVisible: { opacity: 1 },
   chevron: {
     display: 'flex',
     flexShrink: 0,

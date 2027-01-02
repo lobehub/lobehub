@@ -4,6 +4,8 @@ import { ERROR_PATTERNS, type ErrorPattern } from './patterns';
 import { getErrorCodeSpec } from './specs';
 
 export interface MatchInput {
+  /** The provider the run was configured with, when `provider` may name the upstream behind it. */
+  configuredProvider?: string;
   errorType?: string;
   message?: string;
   provider?: string;
@@ -17,6 +19,11 @@ export interface MatchResult {
 const matchOne = (pattern: ErrorPattern, input: MatchInput): boolean => {
   if (!input.message) return false;
   if (pattern.errorType && pattern.errorType !== input.errorType) return false;
+  if (
+    pattern.exceptProvider &&
+    [input.provider, input.configuredProvider].includes(pattern.exceptProvider)
+  )
+    return false;
   if (pattern.provider) {
     const providers = Array.isArray(pattern.provider) ? pattern.provider : [pattern.provider];
     if (!providers.includes(input.provider ?? '')) return false;

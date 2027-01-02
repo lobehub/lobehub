@@ -10,6 +10,18 @@ export interface SelectedAgent {
   title: string;
 }
 
+export interface TopicPreviewTarget {
+  agentAvatar?: string | null;
+  agentBackground?: string | null;
+  agentId?: string | null;
+  agentName?: string | null;
+  aroundMessageId?: string;
+  groupId?: string | null;
+  highlightQuery?: string;
+  title: string;
+  topicId: string;
+}
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export type PageType = 'theme' | string;

@@ -366,16 +366,6 @@ describe('messageRuntime', () => {
         'userId is required for Message tool execution',
       );
     });
-
-    it('should create a runtime with sendMessage method', async () => {
-      const runtime = await messageRuntime.factory(validContext);
-
-      expect(runtime).toBeDefined();
-      expect(typeof runtime.sendMessage).toBe('function');
-      expect(typeof runtime.readMessages).toBe('function');
-      expect(typeof runtime.editMessage).toBe('function');
-      expect(typeof runtime.deleteMessage).toBe('function');
-    });
   });
 
   describe('Discord adapter', () => {

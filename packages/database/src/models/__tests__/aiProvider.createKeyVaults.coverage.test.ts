@@ -66,4 +66,25 @@ describe('AiProviderModel.create with key vaults', () => {
       `enc:${JSON.stringify({ apiKey: 'sk-secret' })}`,
     );
   });
+
+  it('stores addresses without the white space around them and other fields as given', async () => {
+    const model = new AiProviderModel(serverDB, userId);
+
+    await model.create({
+      id: 'cov-custom-padded',
+      keyVaults: {
+        apiKey: ' sk-cov ',
+        baseURL: ' https://api.example.com/v1\n',
+        customHeaders: { baseURL: ' kept ' },
+      },
+      name: 'Custom with a padded address',
+      source: 'custom',
+    });
+
+    expect(JSON.parse((await storedKeyVaults('cov-custom-padded'))!)).toEqual({
+      apiKey: ' sk-cov ',
+      baseURL: 'https://api.example.com/v1',
+      customHeaders: { baseURL: ' kept ' },
+    });
+  });
 });

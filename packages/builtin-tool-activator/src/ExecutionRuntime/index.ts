@@ -407,7 +407,18 @@ export class ActivatorExecutionRuntime {
         notFound,
       };
 
-      return { content: parts.join('\n'), state, success: true };
+      const isNoop = activatedTools.length === 0 && activatedSkillResults.length === 0;
+      return {
+        content: parts.join('\n'),
+        ...(isNoop && {
+          repeatSignal: {
+            effect: 'noop',
+            hint: 'No new tools or skills were activated.',
+          },
+        }),
+        state,
+        success: true,
+      };
     } catch (e) {
       return {
         content: `Failed to activate tools: ${(e as Error).message}`,

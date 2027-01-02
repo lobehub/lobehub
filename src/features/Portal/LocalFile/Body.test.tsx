@@ -81,7 +81,7 @@ vi.mock('@/components/HtmlPreview', () => ({
   isHtmlFile: mockIsHtmlFile,
 }));
 
-vi.mock('@/components/Loading/CircleLoading', () => ({
+vi.mock('@/features/FileViewer/FileLoading', () => ({
   default: () => <div data-testid="loading" />,
 }));
 

@@ -854,6 +854,33 @@ describe('AgentService', () => {
         expect(result?.id).toBe('agent-1');
         expect(result?.openingMessage).toBeUndefined();
       });
+
+      it.each([
+        ['built-in agent', undefined, 'supported'],
+        ['Claude Code agent', 'claude-code', 'supported'],
+        ['Codex agent', 'codex', 'runtime'],
+        ['OpenCode agent', 'opencode', 'unsupported'],
+      ] as const)('returns steerCapability for %s', async (_label, heteroType, expected) => {
+        const mockAgent = {
+          ...(heteroType ? { agencyConfig: { heterogeneousProvider: { type: heteroType } } } : {}),
+          id: 'agent-1',
+          model: 'gpt-4',
+          provider: 'openai',
+        };
+        const mockAgentModel = {
+          getAgentConfigById: vi.fn().mockResolvedValue(mockAgent),
+        };
+        (AgentModel as any).mockImplementation(function () {
+          return mockAgentModel;
+        });
+        (parseAgentConfig as any).mockReturnValue({});
+        vi.mocked(isRedisEnabled).mockReturnValue(false);
+
+        const newService = new AgentService(mockDb, mockUserId);
+        const result = await newService.getAgentConfigById('agent-1');
+
+        expect(result?.steerCapability).toBe(expected);
+      });
     });
   });
 
@@ -893,6 +920,18 @@ describe('AgentService', () => {
 
       return { mockAgentModel, service: new AgentService(mockDb, mockUserId) };
     };
+
+    it('refuses a speaking style over the limit instead of storing it', async () => {
+      const { mockAgentModel, service } = createPromptService();
+
+      await expect(
+        service.updateAgentConfig('agent-1', { chatConfig: { speakingStyle: 'x'.repeat(501) } }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('500') });
+      expect(mockAgentModel.updateConfig).not.toHaveBeenCalled();
+
+      await service.updateAgentConfig('agent-1', { chatConfig: { speakingStyle: '短句' } });
+      expect(mockAgentModel.updateConfig).toHaveBeenCalled();
+    });
 
     it('clears stale editorData when only systemRole is written', async () => {
       const { mockAgentModel, service } = createPromptService();

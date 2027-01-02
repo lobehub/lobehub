@@ -74,6 +74,7 @@ export interface CreateTaskInput {
   description?: string;
   editorData?: unknown;
   fileIds?: string[];
+  heartbeatInterval?: number;
   instruction: string;
   name?: string;
   parentTaskId?: string;

@@ -41,8 +41,6 @@ import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { NavPanelDensityContext } from '@/features/NavPanel/density';
 import dynamic from '@/libs/next/dynamic';
-import { mutate } from '@/libs/swr';
-import { inboxKeys } from '@/libs/swr/keys';
 import { useHomeStore } from '@/store/home';
 import { homeNotificationSelectors } from '@/store/home/selectors';
 import type { InboxNavigationCount } from '@/store/home/slices/notification/projection';
@@ -199,11 +197,11 @@ const InboxModalContent = memo(() => {
   }, [category, isNavigationCountsConfirmed, visibleCategorySignature]);
 
   const refreshInbox = useCallback(() => {
-    // Re-reads every mounted inbox view and the counts; a rejected write has
+    // Re-reads every mounted inbox view, the counts and the badge; a rejected write has
     // already rolled its optimistic change back, so this only reconciles.
     void useHomeStore.getState().refreshInboxNotifications();
-    void mutate(inboxKeys.unreadCount(workspaceId));
-  }, [workspaceId]);
+    void useHomeStore.getState().refreshInboxUnreadCount();
+  }, []);
 
   const handleMarkAsRead = useCallback(
     async (id: string) => {

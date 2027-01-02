@@ -2,6 +2,7 @@ import { RunCommandRender } from '@lobechat/shared-tool-ui/renders';
 
 import { LocalSystemApiName } from '../..';
 import EditLocalFile from './EditLocalFile';
+import { ExecuteCode } from './ExecuteCode';
 import ListFiles from './ListFiles';
 import MoveLocalFiles from './MoveLocalFiles';
 import ReadLocalFile from './ReadLocalFile';
@@ -17,6 +18,7 @@ import WriteFile from './WriteFile';
  */
 export const LocalSystemRenders = {
   [LocalSystemApiName.editFile]: EditLocalFile,
+  [LocalSystemApiName.executeCode]: ExecuteCode,
   [LocalSystemApiName.listFiles]: ListFiles,
   [LocalSystemApiName.moveFiles]: MoveLocalFiles,
   [LocalSystemApiName.readFile]: ReadLocalFile,

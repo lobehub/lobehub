@@ -1,6 +1,8 @@
 'use client';
 
-import { createStaticStyles, cssVar, cx } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import type { StaticStyles } from '@stylexjs/stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useEffect, useState } from 'react';
 
 type PressureState = 'critical' | 'fair' | 'nominal' | 'serious';
@@ -23,21 +25,13 @@ type PressureObserverConstructor = new (
 const getPressureObserverCtor = (): PressureObserverConstructor | undefined =>
   (globalThis as { PressureObserver?: PressureObserverConstructor }).PressureObserver;
 
-const styles = createStaticStyles(({ css }) => ({
-  critical: css`
-    color: ${cssVar.colorError};
-  `,
-  serious: css`
-    color: ${cssVar.colorWarning};
-  `,
-  text: css`
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 11px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-}));
+const styles = stylex.create({
+  critical: { color: cssVar.colorError },
+  serious: { color: cssVar.colorWarning },
+  text: { fontFamily: cssVar.fontFamilyCode, fontSize: '11px', color: cssVar.colorTextTertiary },
+});
 
-const STATE_CLASS: Partial<Record<PressureState, string>> = {
+const STATE_STYLE: Partial<Record<PressureState, StaticStyles>> = {
   critical: styles.critical,
   serious: styles.serious,
 };
@@ -65,7 +59,7 @@ const CpuPressureWidget = memo(() => {
   if (!state) return null;
 
   return (
-    <span className={cx(styles.text, STATE_CLASS[state])} title={'Compute Pressure (CPU)'}>
+    <span {...stylex.props(styles.text, STATE_STYLE[state])} title={'Compute Pressure (CPU)'}>
       CPU {state}
     </span>
   );

@@ -6,11 +6,11 @@ import { useAiInfraStore } from '@/store/aiInfra';
 import { useSaveModelConfig } from '../useSaveModelConfig';
 
 const model = {
-  abilities: { functionCall: true },
+  abilities: { functionCall: true, reasoning: true },
   displayName: 'GPT-6.2 Sol',
   enabled: true,
   id: 'gpt-6.2-sol',
-  settings: { extendParams: ['preserveThinking'] },
+  settings: {},
   source: 'builtin',
   type: 'chat',
 };

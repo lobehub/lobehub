@@ -1,15 +1,16 @@
 'use client';
 
-import { MARKDOWN_MIME_TYPES } from '@lobechat/const';
-import { Center, Spin } from '@lobehub/ui';
+import { getModelFormat } from '@lobechat/utils/modelPreview';
+import { Center } from '@lobehub/ui';
 import type { CSSProperties, JSXElementConstructor, ReactNode } from 'react';
-import { memo, useCallback, useEffect, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useState } from 'react';
 
 import AsyncError from '@/components/AsyncError';
-import { isHtmlFile } from '@/components/HtmlPreview';
+import PdfPageSkeleton from '@/components/Skeleton/PdfPage';
 import { type FileListItem } from '@/types/files';
 
-import { isAudioFile, isPdfFile } from './fileType';
+import { getFileKind } from './fileKind';
+import FileLoading from './FileLoading';
 import NotSupport from './NotSupport';
 import AudioViewer from './Renderer/Audio';
 import CodeViewer from './Renderer/Code';
@@ -21,83 +22,7 @@ import type { PDFViewerProps } from './Renderer/PDF';
 import { preloadPDFRenderer } from './Renderer/PDF/loader';
 import VideoViewer from './Renderer/Video';
 
-// File type definitions
-const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'];
-const IMAGE_MIME_TYPES = new Set([
-  'image/jpg',
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-  'image/bmp',
-]);
-
-const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.ogg'];
-const VIDEO_MIME_TYPES = new Set(['video/mp4', 'video/webm', 'video/ogg', 'mp4', 'webm', 'ogg']);
-
-// Markdown renders as rich text (with a raw toggle) instead of the highlighted
-// source view — must be checked before the code fallback, whose lists also
-// contain the md/mdx extensions and MIME types.
-const MARKDOWN_EXTENSIONS = ['.md', '.mdx', '.markdown'];
-const MARKDOWN_FILE_MIME_TYPES = new Set(['md', 'mdx', 'markdown', ...MARKDOWN_MIME_TYPES]);
-
-const MSDOC_EXTENSIONS = ['.doc', '.docx', '.odt', '.ppt', '.pptx', '.xls', '.xlsx'];
-const MSDOC_MIME_TYPES = new Set([
-  'doc',
-  'docx',
-  'odt',
-  'ppt',
-  'pptx',
-  'xls',
-  'xlsx',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.oasis.opendocument.text',
-  'application/vnd.ms-powerpoint',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  'application/vnd.ms-excel',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-]);
-
-// Archive file types - not supported for preview
-const ARCHIVE_EXTENSIONS = ['.zip', '.rar', '.7z', '.tar', '.gz', '.bz2', '.xz', '.tgz'];
-const ARCHIVE_MIME_TYPES = new Set([
-  'zip',
-  'rar',
-  '7z',
-  'application/zip',
-  'application/x-zip-compressed',
-  'application/x-rar-compressed',
-  'application/x-7z-compressed',
-  'application/x-tar',
-  'application/gzip',
-  'application/x-gzip',
-  'application/x-bzip2',
-  'application/x-xz',
-]);
-
-// Helper function to check file type
-// Note: fileType is matched exactly against the MIME set; substring matching would let
-// generic values like `custom/document` bleed into MSDoc via the `doc` substring.
-const matchesFileType = (
-  fileType: string | undefined,
-  fileName: string | undefined,
-  extensions: string[],
-  mimeTypes: Set<string>,
-): boolean => {
-  const lowerFileType = fileType?.toLowerCase();
-  const lowerFileName = fileName?.toLowerCase();
-
-  if (lowerFileType && mimeTypes.has(lowerFileType)) {
-    return true;
-  }
-
-  if (lowerFileName && extensions.some((ext) => lowerFileName.endsWith(ext))) {
-    return true;
-  }
-
-  return false;
-};
+const ModelViewer = lazy(() => import('./Renderer/Model'));
 
 interface FileViewerProps extends FileListItem {
   className?: string;
@@ -154,81 +79,79 @@ const usePDFRenderer = (enabled: boolean) => {
  */
 const FileViewer = memo<FileViewerProps>((props) => {
   const { id, style, fileType, url, name, imageTools, onClose, showChunkHighlights } = props;
-  const isPDF = isPdfFile({ fileName: name, fileType, path: url });
-  const { retry: retryPDFRenderer, state: pdfRendererState } = usePDFRenderer(isPDF);
+  const kind = getFileKind({ fileName: name, fileType, path: url });
+  const { retry: retryPDFRenderer, state: pdfRendererState } = usePDFRenderer(kind === 'pdf');
 
-  // PDF files
-  if (isPDF) {
-    if (pdfRendererState.status === 'error')
-      return (
-        <Center height={'100%'} width={'100%'}>
-          <AsyncError error={pdfRendererState.error} variant={'block'} onRetry={retryPDFRenderer} />
-        </Center>
-      );
+  switch (kind) {
+    case 'pdf': {
+      if (pdfRendererState.status === 'error')
+        return (
+          <Center height={'100%'} width={'100%'}>
+            <AsyncError
+              error={pdfRendererState.error}
+              variant={'block'}
+              onRetry={retryPDFRenderer}
+            />
+          </Center>
+        );
 
-    if (pdfRendererState.status === 'ready') {
-      const { Renderer } = pdfRendererState;
-      return <Renderer fileId={id} showChunkHighlights={showChunkHighlights} url={url} />;
+      if (pdfRendererState.status === 'ready') {
+        const { Renderer } = pdfRendererState;
+        return <Renderer fileId={id} showChunkHighlights={showChunkHighlights} url={url} />;
+      }
+
+      return <PdfPageSkeleton />;
     }
+    case 'model': {
+      const format = getModelFormat(name, fileType);
+      if (!format || !url) return <NotSupport fileName={name} style={style} url={url} />;
 
-    return (
-      <Center height={'100%'} width={'100%'}>
-        <Spin size="large" />
-      </Center>
-    );
+      return (
+        <Suspense fallback={<FileLoading fileName={name} fileType={fileType} />}>
+          <ModelViewer
+            fallback={(tooLarge) => <NotSupport fileName={name} tooLarge={tooLarge} url={url} />}
+            format={format}
+            source={url}
+          />
+        </Suspense>
+      );
+    }
+    case 'image': {
+      return (
+        <ImageViewer
+          // A document-coalesced item carries a `docs_*` id; the tools need the
+          // persisted file behind it.
+          fileId={props.fileId ?? id}
+          key={url}
+          name={name}
+          tools={imageTools}
+          url={url}
+          onClose={onClose}
+        />
+      );
+    }
+    case 'audio': {
+      return <AudioViewer fileId={id} fileName={name} key={url} url={url} />;
+    }
+    case 'video': {
+      return <VideoViewer fileId={id} key={url} url={url} />;
+    }
+    case 'archive': {
+      return <NotSupport fileName={name} style={style} url={url} />;
+    }
+    case 'office': {
+      return <MSDocViewer fileId={id} fileName={name} fileType={fileType} url={url} />;
+    }
+    case 'html': {
+      return <HTMLViewer fileId={id} url={url} />;
+    }
+    case 'markdown': {
+      return <MarkdownViewer fileId={id} url={url} />;
+    }
+    default: {
+      return <CodeViewer fileId={id} fileName={name} key={url} url={url} />;
+    }
   }
-
-  // Image files
-  if (matchesFileType(fileType, name, IMAGE_EXTENSIONS, IMAGE_MIME_TYPES)) {
-    return (
-      <ImageViewer
-        // A document-coalesced item carries a `docs_*` id; the tools need the
-        // persisted file behind it.
-        fileId={props.fileId ?? id}
-        key={url}
-        name={name}
-        tools={imageTools}
-        url={url}
-        onClose={onClose}
-      />
-    );
-  }
-
-  // Audio files - checked before video so `audio/ogg` / `audio/webm` play as audio.
-  if (isAudioFile({ fileName: name, fileType })) {
-    return <AudioViewer fileId={id} fileName={name} key={url} url={url} />;
-  }
-
-  // Video files
-  if (matchesFileType(fileType, name, VIDEO_EXTENSIONS, VIDEO_MIME_TYPES)) {
-    return <VideoViewer fileId={id} url={url} />;
-  }
-
-  // Archive files (zip, rar, 7z, etc.) - not supported for preview
-  // Check before code files to avoid false matches
-  if (matchesFileType(fileType, name, ARCHIVE_EXTENSIONS, ARCHIVE_MIME_TYPES)) {
-    return <NotSupport fileName={name} style={style} url={url} />;
-  }
-
-  // Microsoft Office documents - check before code files to avoid false matches
-  // (e.g., 'doc' contains 'c' which would match CODE_EXTENSIONS)
-  if (matchesFileType(fileType, name, MSDOC_EXTENSIONS, MSDOC_MIME_TYPES)) {
-    return <MSDocViewer fileId={id} fileName={name} fileType={fileType} url={url} />;
-  }
-
-  // HTML files should render as a sandboxed preview before the broader code-file fallback.
-  if (isHtmlFile({ fileName: name, fileType })) {
-    return <HTMLViewer fileId={id} url={url} />;
-  }
-
-  // Markdown files render as rich text with a raw toggle.
-  if (matchesFileType(fileType, name, MARKDOWN_EXTENSIONS, MARKDOWN_FILE_MIME_TYPES)) {
-    return <MarkdownViewer fileId={id} url={url} />;
-  }
-
-  // The former code-extension/MIME list is replaced by byte detection: unknown extensions can still contain text. The loader checks bytes and caps downloads;
-  // binary, oversized, or unreadable content falls back to the download view.
-  return <CodeViewer fileId={id} fileName={name} key={url} url={url} />;
 });
 
 export default FileViewer;

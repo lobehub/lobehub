@@ -1,29 +1,38 @@
 'use client';
 
+import type { IEditor, TocItem } from '@lobehub/editor';
+import { flattenTocTree, useToc } from '@lobehub/editor';
+import { Icon, Input } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
+import { SearchIcon } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import * as m from 'motion/react-m';
 import type { RefObject } from 'react';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDensity } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
 
-import type { TocHeading } from './headings';
-import { collectHeadings, findActiveIndex, findBodyRoot, isSameOutline } from './headings';
+import { filterHeadings, FULL_RAIL_MAX, railRange } from './outline';
 
 /** A heading counts as "being read" once it scrolls within this distance of the pane top. */
 const ACTIVE_THRESHOLD = 96;
 const SCROLL_MARGIN = 24;
 const MIN_HEADINGS = 2;
+const MAX_DEPTH = 3;
 // Kept tight to the pane edge: the strip the rail takes is width wide tables lose.
 const RAIL_INSET = 4;
 const RAIL_PADDING_INLINE = 4;
 // The panel grows out of the rail and folds back into it.
 const PANEL_COLLAPSED_SCALE = 0.9;
 const PANEL_SPRING = { damping: 30, stiffness: 320, type: 'spring' } as const;
+// Masks read only alpha: an opaque stop keeps the line, a transparent one fades it.
+const RAIL_FADE =
+  'linear-gradient(to bottom, transparent, black 24px, black calc(100% - 24px), transparent)';
+const RAIL_FADE_TOP = 'linear-gradient(to bottom, transparent, black 24px)';
+const RAIL_FADE_BOTTOM = 'linear-gradient(to top, transparent, black 24px)';
 
 const prefersReducedMotion = () =>
   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -40,6 +49,25 @@ const styles = stylex.create({
     position: 'absolute',
     transform: 'translateY(-50%)',
     zIndex: 10,
+  },
+  counter: {
+    alignItems: 'center',
+    color: cssVar.colorTextTertiary,
+    display: 'flex',
+    flexDirection: 'column',
+    fontSize: 10,
+    fontVariantNumeric: 'tabular-nums',
+    lineHeight: 1.2,
+    paddingInline: RAIL_PADDING_INLINE,
+  },
+  counterActive: {
+    color: cssVar.colorTextSecondary,
+  },
+  empty: {
+    color: cssVar.colorTextTertiary,
+    fontSize: 12,
+    paddingBlock: densityTokens['--lobe-density-space-xs'],
+    paddingInline: 8,
   },
   item: {
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
@@ -80,6 +108,7 @@ const styles = stylex.create({
     paddingBlock: 8,
     paddingInline: RAIL_PADDING_INLINE,
   },
+  linesFade: (mask: string) => ({ maskImage: mask, WebkitMaskImage: mask }),
   panel: {
     backgroundColor: cssVar.colorBgElevated,
     borderColor: cssVar.colorBorderSecondary,
@@ -102,236 +131,267 @@ const styles = stylex.create({
     borderRadius: 8,
     width: 220,
   },
+  search: {
+    marginBlockEnd: densityTokens['--lobe-density-space-xs'],
+  },
   title: {
     color: cssVar.colorTextTertiary,
+    display: 'flex',
     fontSize: 12,
+    justifyContent: 'space-between',
     paddingBlockStart: densityTokens['--lobe-density-space2xs'],
     paddingBlockEnd: densityTokens['--lobe-density-space-xs'],
     paddingInline: 8,
   },
+  titleCount: {
+    fontVariantNumeric: 'tabular-nums',
+  },
 });
 
-const LINE_WIDTH: Record<TocHeading['level'], number> = { 1: 20, 2: 14, 3: 9 };
-const ITEM_INDENT: Record<TocHeading['level'], number> = { 1: 8, 2: 20, 3: 32 };
+const LINE_WIDTH: Record<number, number> = { 1: 20, 2: 14, 3: 9 };
+const ITEM_INDENT: Record<number, number> = { 1: 8, 2: 20, 3: 32 };
 
 /** Width of the strip the rail (including its hover area) takes from the pane's inline end. */
 export const TOC_RAIL_GUTTER = RAIL_INSET + RAIL_PADDING_INLINE * 2 + LINE_WIDTH[1];
 
+const railFade = (start: number, end: number, count: number) => {
+  const before = start > 0;
+  const after = end < count;
+  if (before && after) return RAIL_FADE;
+  if (before) return RAIL_FADE_TOP;
+  if (after) return RAIL_FADE_BOTTOM;
+};
+
 interface TableOfContentsProps {
-  /** Element holding the page body; its first Lexical root is the outline source. */
-  contentRef: RefObject<HTMLElement | null>;
+  /** Editor holding the page body; the outline comes from its document, so blocks a virtualized body has not mounted still count. */
+  editor?: IEditor;
   /** Called when the rail appears or disappears, so the pane can keep content out of its way. */
   onVisibleChange?: (visible: boolean) => void;
   /** Scrollable pane wrapping the body. */
   scrollRef: RefObject<HTMLElement | null>;
 }
 
-const TableOfContents = memo<TableOfContentsProps>(({ contentRef, onVisibleChange, scrollRef }) => {
-  const { t } = useTranslation('file');
-  const { compact } = useDensity();
-  const [headings, setHeadings] = useState<TocHeading[]>([]);
-  const [activeIndex, setActiveIndex] = useState(-1);
-  const [expanded, setExpanded] = useState(false);
-  // A clicked heading near the end of the page may never reach the top of the
-  // pane, so it stays active until the user scrolls on their own. Pinning the
-  // element rather than its index drops the pin once the heading is gone, e.g.
-  // after switching to another document.
-  const pinnedRef = useRef<HTMLElement | null>(null);
+const Outline = memo<Required<Pick<TableOfContentsProps, 'editor'>> & TableOfContentsProps>(
+  ({ editor, onVisibleChange, scrollRef }) => {
+    const { t } = useTranslation('file');
+    const { compact } = useDensity();
+    const [expanded, setExpanded] = useState(false);
+    const [query, setQuery] = useState('');
+    const navRef = useRef<HTMLElement>(null);
+    const panelRef = useRef<HTMLDivElement>(null);
+    // A clicked heading near the end of the page may never reach the top of the
+    // pane, so it stays active until the user scrolls on their own.
+    const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+    // Once the pane is scrolled to the bottom, a short final section may never
+    // reach the threshold, so the last heading is active.
+    const [atBottom, setAtBottom] = useState(false);
 
-  const updateActive = useCallback(
-    (list: TocHeading[]) => {
+    const getScrollContainer = useCallback(() => scrollRef.current, [scrollRef]);
+    const { activeKey, items, service } = useToc({
+      editor,
+      getScrollContainer,
+      maxDepth: MAX_DEPTH,
+      offsetTop: ACTIVE_THRESHOLD,
+    });
+    const headings = useMemo(() => flattenTocTree(items), [items]);
+
+    const pinnedIndex = pinnedKey ? headings.findIndex(({ key }) => key === pinnedKey) : -1;
+    const activeIndex =
+      pinnedIndex !== -1
+        ? pinnedIndex
+        : atBottom
+          ? headings.length - 1
+          : Math.max(
+              headings.findIndex(({ key }) => key === activeKey),
+              0,
+            );
+    const activeHeading: TocItem | undefined = headings[activeIndex];
+
+    useEffect(() => {
       const pane = scrollRef.current;
       if (!pane) return;
 
-      if (pinnedRef.current) {
-        const pinnedIndex = list.findIndex(({ element }) => element === pinnedRef.current);
-        if (pinnedIndex !== -1) {
-          setActiveIndex(pinnedIndex);
-          return;
-        }
-        pinnedRef.current = null;
-      }
+      const measure = () =>
+        setAtBottom(
+          pane.scrollHeight > pane.clientHeight &&
+            pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1,
+        );
+      const releasePin = () => setPinnedKey(null);
 
-      const paneTop = pane.getBoundingClientRect().top;
-      // A page that fits in the pane has nothing to scroll and starts at the top.
-      const atBottom =
-        pane.scrollHeight > pane.clientHeight &&
-        pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1;
-      setActiveIndex(
-        findActiveIndex(
-          list.map(({ element }) => element.getBoundingClientRect().top - paneTop),
-          ACTIVE_THRESHOLD,
-          atBottom,
-        ),
-      );
-    },
-    [scrollRef],
-  );
+      measure();
+      pane.addEventListener('scroll', measure, { passive: true });
+      // Pointer input covers scrollbar clicks and thumb drags.
+      pane.addEventListener('pointerdown', releasePin, { passive: true });
+      pane.addEventListener('wheel', releasePin, { passive: true });
+      pane.addEventListener('touchstart', releasePin, { passive: true });
+      pane.addEventListener('keydown', releasePin);
 
-  // Follow the body as it is edited or loaded; the Lexical root itself can be
-  // replaced when switching documents, so observe the whole content subtree.
-  useEffect(() => {
-    const content = contentRef.current;
-    if (!content) return;
+      return () => {
+        pane.removeEventListener('scroll', measure);
+        pane.removeEventListener('pointerdown', releasePin);
+        pane.removeEventListener('wheel', releasePin);
+        pane.removeEventListener('touchstart', releasePin);
+        pane.removeEventListener('keydown', releasePin);
+      };
+    }, [scrollRef]);
 
-    let frame = 0;
-    const refresh = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const next = collectHeadings(findBodyRoot(content));
-        // Ordinary text edits leave the outline unchanged; keep the previous list
-        // so the TOC does not rerender or reinstall its scroll listeners.
-        setHeadings((prev) => (isSameOutline(prev, next) ? prev : next));
-        updateActive(next);
-      });
+    const scrollToHeading = useCallback(
+      (heading: TocItem) => {
+        setPinnedKey(heading.key);
+        service?.jumpTo(heading.key, {
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+          container: scrollRef.current,
+          offsetTop: SCROLL_MARGIN,
+        });
+      },
+      [scrollRef, service],
+    );
+
+    const long = headings.length > FULL_RAIL_MAX;
+    const shown = useMemo(() => filterHeadings(headings, query), [headings, query]);
+    const rail = railRange(headings.length, activeIndex);
+    const fade = rail.windowed ? railFade(rail.start, rail.end, headings.length) : undefined;
+
+    // A long outline opens on the section being read, not on its first heading.
+    useLayoutEffect(() => {
+      if (!expanded) return;
+      const panel = panelRef.current;
+      const current = panel?.querySelector<HTMLElement>('[aria-current="location"]');
+      if (!panel || !current) return;
+      panel.scrollTop = current.offsetTop - (panel.clientHeight - current.offsetHeight) / 2;
+    }, [expanded]);
+
+    const visible = headings.length >= MIN_HEADINGS;
+
+    useEffect(() => {
+      onVisibleChange?.(visible);
+    }, [onVisibleChange, visible]);
+
+    useEffect(() => () => onVisibleChange?.(false), [onVisibleChange]);
+
+    const collapse = () => {
+      setExpanded(false);
+      setQuery('');
     };
 
-    refresh();
-    const observer = new MutationObserver(refresh);
-    observer.observe(content, { characterData: true, childList: true, subtree: true });
+    if (!visible) return null;
 
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, [contentRef, updateActive]);
+    // Reduced motion keeps the fade but drops the scale.
+    const collapsedScale = prefersReducedMotion() ? 1 : PANEL_COLLAPSED_SCALE;
 
-  useEffect(() => {
-    const pane = scrollRef.current;
-    if (!pane) return;
-
-    let frame = 0;
-    const handleScroll = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => updateActive(headings));
-    };
-
-    const releasePin = () => {
-      pinnedRef.current = null;
-    };
-
-    pane.addEventListener('scroll', handleScroll, { passive: true });
-    // Pointer input covers scrollbar clicks and thumb drags.
-    pane.addEventListener('pointerdown', releasePin, { passive: true });
-    pane.addEventListener('wheel', releasePin, { passive: true });
-    pane.addEventListener('touchstart', releasePin, { passive: true });
-    pane.addEventListener('keydown', releasePin);
-
-    // Opening a side panel, resizing the window or late reflow moves headings
-    // without a scroll event.
-    const resizeObserver = new ResizeObserver(handleScroll);
-    resizeObserver.observe(pane);
-    if (contentRef.current) resizeObserver.observe(contentRef.current);
-
-    return () => {
-      cancelAnimationFrame(frame);
-      resizeObserver.disconnect();
-      pane.removeEventListener('scroll', handleScroll);
-      pane.removeEventListener('pointerdown', releasePin);
-      pane.removeEventListener('wheel', releasePin);
-      pane.removeEventListener('touchstart', releasePin);
-      pane.removeEventListener('keydown', releasePin);
-    };
-  }, [contentRef, headings, scrollRef, updateActive]);
-
-  const scrollToHeading = useCallback(
-    (heading: TocHeading, index: number) => {
-      const pane = scrollRef.current;
-      if (!pane) return;
-
-      pinnedRef.current = heading.element;
-      setActiveIndex(index);
-
-      const offset = heading.element.getBoundingClientRect().top - pane.getBoundingClientRect().top;
-      pane.scrollTo({
-        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-        top: pane.scrollTop + offset - SCROLL_MARGIN,
-      });
-    },
-    [scrollRef],
-  );
-
-  const visible = headings.length >= MIN_HEADINGS;
-
-  useEffect(() => {
-    onVisibleChange?.(visible);
-  }, [onVisibleChange, visible]);
-
-  useEffect(() => () => onVisibleChange?.(false), [onVisibleChange]);
-
-  if (!visible) return null;
-
-  // Reduced motion keeps the fade but drops the scale.
-  const collapsedScale = prefersReducedMotion() ? 1 : PANEL_COLLAPSED_SCALE;
-
-  return (
-    <nav
-      aria-label={t('pageEditor.toc.title')}
-      {...stylex.props(styles.container)}
-      onFocus={() => setExpanded(true)}
-      onMouseEnter={() => setExpanded(true)}
-      onMouseLeave={() => setExpanded(false)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
-      }}
-    >
-      {/* Focusable so keyboard users can open the panel the way hover does. */}
-      <div
+    return (
+      <nav
         aria-label={t('pageEditor.toc.title')}
-        role="button"
-        tabIndex={0}
-        {...stylex.props(styles.lines)}
+        ref={navRef}
+        {...stylex.props(styles.container)}
+        onFocus={() => setExpanded(true)}
+        onMouseEnter={() => setExpanded(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) collapse();
+        }}
+        onMouseLeave={() => {
+          // Typing a search keeps the panel open after the pointer drifts off it.
+          if (!navRef.current?.contains(document.activeElement)) collapse();
+        }}
       >
-        {headings.map((heading, index) => (
-          <div
-            key={index}
-            {...stylex.props(
-              styles.line,
-              styles.lineWidth(LINE_WIDTH[heading.level]),
-              index === activeIndex && styles.lineActive,
-            )}
-          />
-        ))}
-      </div>
-      <AnimatePresence>
-        {expanded && (
-          <m.div
-            animate={{ opacity: 1, pointerEvents: 'auto', scale: 1 }}
-            // The spring settles well after the panel is invisible; until it
-            // unmounts it must not catch hovers or clicks meant for the page.
-            exit={{ opacity: 0, pointerEvents: 'none', scale: collapsedScale }}
-            // `y` centers the panel on the rail; no target animates it.
-            initial={{ opacity: 0, scale: collapsedScale, y: '-50%' }}
-            transition={PANEL_SPRING}
-            {...stylex.props(styles.panel, compact && styles.panelCompact)}
-          >
-            <div {...stylex.props(styles.title)}>{t('pageEditor.toc.title')}</div>
-            {headings.map((heading, index) => (
-              <div
-                aria-current={index === activeIndex ? 'location' : undefined}
-                key={index}
-                role="link"
-                {...stylex.props(
-                  styles.item,
-                  styles.itemIndent(ITEM_INDENT[heading.level]),
-                  index === activeIndex && styles.itemActive,
-                )}
-                tabIndex={0}
-                title={heading.text}
-                onClick={() => scrollToHeading(heading, index)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') scrollToHeading(heading, index);
-                }}
-              >
-                {heading.text}
-              </div>
-            ))}
-          </m.div>
+        {/* Focusable so keyboard users can open the panel the way hover does. */}
+        <div
+          aria-label={t('pageEditor.toc.title')}
+          role="button"
+          tabIndex={0}
+          {...stylex.props(styles.lines, fade !== undefined && styles.linesFade(fade))}
+        >
+          {headings.slice(rail.start, rail.end).map((heading, offset) => (
+            <div
+              data-toc-line=""
+              key={heading.key}
+              {...stylex.props(
+                styles.line,
+                styles.lineWidth(LINE_WIDTH[heading.depth] ?? LINE_WIDTH[3]),
+                rail.start + offset === activeIndex && styles.lineActive,
+              )}
+            />
+          ))}
+        </div>
+        {rail.windowed && (
+          <div aria-hidden {...stylex.props(styles.counter)}>
+            <span {...stylex.props(styles.counterActive)}>{activeIndex + 1}</span>
+            <span>{headings.length}</span>
+          </div>
         )}
-      </AnimatePresence>
-    </nav>
-  );
-});
+        <AnimatePresence>
+          {expanded && (
+            <m.div
+              animate={{ opacity: 1, pointerEvents: 'auto', scale: 1 }}
+              // The spring settles well after the panel is invisible; until it
+              // unmounts it must not catch hovers or clicks meant for the page.
+              exit={{ opacity: 0, pointerEvents: 'none', scale: collapsedScale }}
+              // `y` centers the panel on the rail; no target animates it.
+              initial={{ opacity: 0, scale: collapsedScale, y: '-50%' }}
+              ref={panelRef}
+              transition={PANEL_SPRING}
+              {...stylex.props(styles.panel, compact && styles.panelCompact)}
+            >
+              <div {...stylex.props(styles.title)}>
+                <span>{t('pageEditor.toc.title')}</span>
+                {long && (
+                  <span {...stylex.props(styles.titleCount)}>
+                    {activeIndex + 1} / {headings.length}
+                  </span>
+                )}
+              </div>
+              {long && (
+                <div {...stylex.props(styles.search)}>
+                  <Input
+                    allowClear
+                    aria-label={t('pageEditor.toc.search')}
+                    placeholder={t('pageEditor.toc.search')}
+                    prefix={<Icon icon={SearchIcon} />}
+                    size={'small'}
+                    value={query}
+                    variant={'filled'}
+                    onChange={(event) => setQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && shown[0]) scrollToHeading(shown[0]);
+                    }}
+                  />
+                </div>
+              )}
+              {shown.length === 0 && (
+                <div {...stylex.props(styles.empty)}>{t('pageEditor.toc.noMatch')}</div>
+              )}
+              {shown.map((heading) => (
+                <div
+                  aria-current={heading === activeHeading ? 'location' : undefined}
+                  key={heading.key}
+                  role="link"
+                  {...stylex.props(
+                    styles.item,
+                    styles.itemIndent(ITEM_INDENT[heading.depth] ?? ITEM_INDENT[3]),
+                    heading === activeHeading && styles.itemActive,
+                  )}
+                  tabIndex={0}
+                  title={heading.title}
+                  onClick={() => scrollToHeading(heading)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') scrollToHeading(heading);
+                  }}
+                >
+                  {heading.title}
+                </div>
+              ))}
+            </m.div>
+          )}
+        </AnimatePresence>
+      </nav>
+    );
+  },
+);
+
+Outline.displayName = 'PageTableOfContentsOutline';
+
+const TableOfContents = ({ editor, ...props }: TableOfContentsProps) =>
+  editor ? <Outline editor={editor} {...props} /> : null;
 
 TableOfContents.displayName = 'PageTableOfContents';
 

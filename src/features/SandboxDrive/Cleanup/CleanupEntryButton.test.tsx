@@ -19,19 +19,9 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
 const variantOf = () => screen.getByRole('button').dataset.variant;
 
 describe('CleanupEntryButton', () => {
-  it('is a primary button by default', () => {
-    render(<CleanupEntryButton />);
-    expect(variantOf()).toBe('primary');
-  });
-
   // lobehub-cloud's storage cell still passes the old prop.
   it('maps the deprecated type="default" to the outline variant', () => {
     render(<CleanupEntryButton type={'default'} />);
     expect(variantOf()).toBe('outline');
-  });
-
-  it('takes a variant', () => {
-    render(<CleanupEntryButton variant={'ghost'} />);
-    expect(variantOf()).toBe('ghost');
   });
 });

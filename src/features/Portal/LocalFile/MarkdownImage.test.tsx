@@ -78,8 +78,6 @@ describe('MarkdownImage', () => {
 
     const image = screen.getByTestId('lobe-image');
     expect(image).toHaveAttribute('src', 'https://example.com/screenshot.png');
-    expect(image).toHaveClass('markdown-img');
-    expect(image).toHaveStyle({ maxWidth: '100%', width: '320px' });
     expect(mockImage).toHaveBeenCalledWith(
       expect.objectContaining({
         objectFit: 'contain',

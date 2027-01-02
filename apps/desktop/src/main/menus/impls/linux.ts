@@ -369,7 +369,7 @@ export class LinuxMenu extends BaseMenuPlatform implements IMenuPlatform {
       template.push({
         click: () => {
           const mainWindow = this.app.browserManager.getMainWindow();
-          mainWindow.webContents.downloadURL(data!.srcURL!);
+          mainWindow.webContents?.downloadURL(data!.srcURL!);
         },
         label: t('context.saveImage'),
       });
@@ -398,7 +398,7 @@ export class LinuxMenu extends BaseMenuPlatform implements IMenuPlatform {
       template.push({
         click: () => {
           const mainWindow = this.app.browserManager.getMainWindow();
-          mainWindow.webContents.inspectElement(data.x!, data.y!);
+          mainWindow.webContents?.inspectElement(data.x!, data.y!);
         },
         label: t('context.inspectElement'),
       });
@@ -445,7 +445,7 @@ export class LinuxMenu extends BaseMenuPlatform implements IMenuPlatform {
       template.push({
         click: () => {
           const mainWindow = this.app.browserManager.getMainWindow();
-          mainWindow.webContents.downloadURL(data!.srcURL!);
+          mainWindow.webContents?.downloadURL(data!.srcURL!);
         },
         label: t('context.saveImage'),
       });
@@ -473,7 +473,7 @@ export class LinuxMenu extends BaseMenuPlatform implements IMenuPlatform {
       template.push({
         click: () => {
           const mainWindow = this.app.browserManager.getMainWindow();
-          mainWindow.webContents.inspectElement(data.x!, data.y!);
+          mainWindow.webContents?.inspectElement(data.x!, data.y!);
         },
         label: t('context.inspectElement'),
       });
@@ -517,7 +517,7 @@ export class LinuxMenu extends BaseMenuPlatform implements IMenuPlatform {
       template.push({
         click: () => {
           const mainWindow = this.app.browserManager.getMainWindow();
-          mainWindow.webContents.inspectElement(data.x!, data.y!);
+          mainWindow.webContents?.inspectElement(data.x!, data.y!);
         },
         label: t('context.inspectElement'),
       });

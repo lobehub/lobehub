@@ -34,7 +34,7 @@ describe('buildAgentArtworkPrompt', () => {
     });
 
     expect(prompt).toContain('<system_role>Find and synthesize reliable evidence.</system_role>');
-    expect(prompt).toContain('wide cinematic profile cover');
+    expect(prompt).toContain('wide profile cover');
   });
 
   it('preserves non-image avatar and background identity signals', () => {
@@ -74,8 +74,8 @@ describe('buildAgentArtworkPrompt', () => {
     });
 
     expect(prompt).toContain('attached existing avatar as the visual source of truth');
-    expect(prompt).toContain('dominant color palette');
-    expect(prompt).toContain('Do not enlarge, repeat, or place the avatar itself in the cover');
+    expect(prompt).toContain('Take only its color palette');
+    expect(prompt).toContain('The character in it does not appear in the cover');
   });
 
   it('coordinates an avatar with an attached background reference', () => {
@@ -144,6 +144,56 @@ describe('buildAgentArtworkPrompt', () => {
     expect(prompt).not.toContain('big lively glossy eyes');
   });
 
+  it('paints an empty place on covers, whatever the style asks of a character', () => {
+    for (const style of [...AGENT_ARTWORK_STYLES, ...AGENT_AVATAR_STYLES]) {
+      const prompt = buildAgentArtworkPrompt({ id: 'agent-1', kind: 'background', style });
+
+      expect(prompt).toContain('The place is empty: no people');
+      expect(prompt).not.toMatch(/portrait|doll|oversized head|simplified fac|eyes/);
+      expect(prompt).not.toContain('character archetype');
+      expect(prompt).not.toContain('solid-color background');
+    }
+  });
+
+  // Named once in the middle, every style came out as the same realistic painting.
+  it('names the style of a cover before and after the scenery', () => {
+    const prompt = buildAgentArtworkPrompt({ id: 'agent-1', kind: 'background', style: 'crochet' });
+    const [before, after] = prompt.split('It is shown as a banner');
+
+    expect(before).toContain('crocheted from chunky yarn');
+    expect(after).toContain('crocheted from chunky yarn');
+  });
+
+  it('draws a cover the way the avatar is drawn when its preset is not known', () => {
+    const cover = {
+      followReferenceStyle: true,
+      id: 'agent-1',
+      kind: 'background',
+      style: 'pixel',
+    } as const;
+    const prompt = buildAgentArtworkPrompt({
+      ...cover,
+      referenceImageUrl: 'https://example.com/avatar.png',
+    });
+
+    expect(prompt).toContain('same medium as the attached avatar');
+    expect(prompt).not.toContain('pixel art');
+    expect(buildAgentArtworkPrompt(cover)).toContain('pixel art');
+  });
+
+  it('paints the place it is given on a cover, unless the user says what to paint', () => {
+    const cover = {
+      coverPlace: 'a birch forest in autumn',
+      id: 'agent-1',
+      kind: 'background',
+    } as const;
+
+    expect(buildAgentArtworkPrompt(cover)).toContain('Paint this place: a birch forest in autumn.');
+    const directed = buildAgentArtworkPrompt({ ...cover, direction: 'deep sea' });
+    expect(directed).not.toContain('birch forest');
+    expect(directed).toContain('The user asked for this specifically: deep sea');
+  });
+
   it('describes attached style references and fences off subjects and proportions', () => {
     const prompt = buildAgentArtworkPrompt({
       id: 'agent-1',
@@ -185,7 +235,7 @@ describe('buildAgentArtworkPrompt', () => {
     expect(new Set(prompts).size).toBe(AGENT_ARTWORK_STYLES.length);
     expect(prompts.find((p) => p.includes('Japanese anime'))).toBeTruthy();
     expect(prompts.find((p) => p.includes('minimalist hand-drawn line art'))).toBeTruthy();
-    expect(prompts.find((p) => p.includes('64 x 64 pixel grid'))).toBeTruthy();
+    expect(prompts.find((p) => p.includes('pixel art landscape'))).toBeTruthy();
   });
 
   it('applies the chosen style to both avatar and background prompts', () => {
@@ -197,7 +247,7 @@ describe('buildAgentArtworkPrompt', () => {
     });
 
     expect(avatar).toContain('hand-painted texture');
-    expect(background).toContain('hand-painted texture');
+    expect(background).toContain('broad visible brush strokes');
   });
 
   it('supports a full-body character composition', () => {

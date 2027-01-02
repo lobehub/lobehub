@@ -217,12 +217,10 @@ const ApprovalActions = memo<ApprovalActionsProps>(
       s.stopPendingApprovalForCard,
     ]);
     const [stopping, setStopping] = useState(false);
-    const isShare = useConversationStore((s) => !!s.context.agentShareId);
     const updateHumanIntervention = useUserStore((s) => s.updateHumanIntervention);
     const showSwitchToAutoRun = canSwitchToAutoRun({
       allowListRememberable,
       approvalMode,
-      isShare,
     });
 
     // The card may already be a new instance by now, so the failure is told in a toast.

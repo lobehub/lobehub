@@ -2,7 +2,6 @@
 
 import type { RouteObject } from 'react-router';
 
-import { mobileAgentSettingsRouteMeta } from '@/features/RouteMeta/mobileRouteMeta';
 import { agentRouteMeta } from '@/routes/(main)/agent/features/routeMeta';
 import {
   groupPermissionRouteMeta,
@@ -12,6 +11,7 @@ import {
 import { loadRouteWithBuiltinToolSurfaces } from '@/spa/initialize/toolSurfaces';
 import { agentChatTopicListLoader } from '@/spa/router/agentChatTopicListLoader';
 import { agentPageChildren } from '@/spa/router/agentPageRoutes';
+import { LEGACY_REDIRECT_HANDLE } from '@/spa/router/marketplaceRoutes';
 import { agentAccessLoader, agentGroupAccessLoader } from '@/spa/router/resourceAccessLoader';
 import { NoRouteSkeleton, routeMeta } from '@/spa/router/routeMeta';
 import { dropRoute, overlayRoutes, withHandle } from '@/spa/router/routeOverlay';
@@ -83,14 +83,11 @@ export const mobileAgentRoute: RouteObject = {
         },
         {
           children: [
-            // Settings brings its own header, so it sits beside the chat layout
-            // instead of stacking under the chat header.
+            // Mobile used to keep its own settings screen. Its speaking style and opening
+            // now sit below the character card, its connectors on the tools page.
             {
-              element: dynamicElement(
-                () => import('@/routes/(mobile)/chat/settings'),
-                'Mobile > Chat > Settings',
-              ),
-              handle: { meta: mobileAgentSettingsRouteMeta },
+              element: redirectElement('../character'),
+              handle: LEGACY_REDIRECT_HANDLE,
               path: 'settings',
             },
             ...agentSubPages,

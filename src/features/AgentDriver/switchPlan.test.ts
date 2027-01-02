@@ -117,6 +117,80 @@ describe('planDriverSwitch', () => {
       { agencyConfig: { heterogeneousProvider: null }, model: 'gpt-5.5', provider: 'openai' },
     ]);
   });
+
+  it('stashes the outgoing driver config and restores it when switching back', () => {
+    const claudeConfig = {
+      authMode: 'subscription' as const,
+      command: 'claude',
+      effort: 'high' as const,
+      env: { CLAUDE_CODE_ENTRYPOINT: 'lobehub' },
+      model: 'claude-sonnet-4-5',
+      type: 'claude-code' as const,
+    };
+
+    const leavePlan = planDriverSwitch({
+      currentlyHeterogeneous: true,
+      defaults,
+      previousProvider: claudeConfig,
+      target: { kind: 'harness' },
+    });
+
+    expect(leavePlan).toEqual([
+      {
+        agencyConfig: {
+          heterogeneousProvider: null,
+          savedHeterogeneousProviders: { 'claude-code': claudeConfig },
+        },
+        model: 'gpt-5.5',
+        provider: 'openai',
+      },
+    ]);
+
+    const returnPlan = planDriverSwitch({
+      currentlyHeterogeneous: false,
+      defaults,
+      savedProviders: { 'claude-code': claudeConfig },
+      target: { command: 'claude', kind: 'hetero', type: 'claude-code' },
+    });
+
+    expect(returnPlan).toEqual([
+      {
+        agencyConfig: { heterogeneousProvider: claudeConfig },
+        provider: 'claude-code',
+      },
+    ]);
+  });
+
+  it('stashes outgoing hetero config without leaking its fields into a different target driver', () => {
+    const claudeConfig = {
+      authMode: 'subscription' as const,
+      command: 'claude',
+      env: { CLAUDE_CODE_ENTRYPOINT: 'lobehub' },
+      type: 'claude-code' as const,
+    };
+
+    const toCodexPlan = planDriverSwitch({
+      currentlyHeterogeneous: true,
+      defaults,
+      previousProvider: claudeConfig,
+      target: { command: 'codex', kind: 'hetero', type: 'codex' },
+    });
+
+    expect(toCodexPlan).toEqual([
+      {
+        agencyConfig: {
+          heterogeneousProvider: null,
+          savedHeterogeneousProviders: { 'claude-code': claudeConfig },
+        },
+      },
+      {
+        agencyConfig: {
+          heterogeneousProvider: { command: 'codex', type: 'codex' },
+        },
+        provider: 'codex',
+      },
+    ]);
+  });
 });
 
 describe('planDriverRollback', () => {

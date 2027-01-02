@@ -1,9 +1,11 @@
+import * as stylex from '@stylexjs/stylex';
 import { Command } from 'cmdk';
 import { type ComponentProps, type ReactNode } from 'react';
 import { cloneElement, isValidElement, memo } from 'react';
 
 import { useCommandMenuContext } from '../CommandMenuContext';
 import { styles } from '../styles';
+import { hasActiveCommandQuery } from '../utils/searchFilters';
 
 type BaseCommandItemProps = Omit<ComponentProps<typeof Command.Item>, 'children' | 'title'> & {
   /**
@@ -21,7 +23,7 @@ type SimpleCommandItemProps = BaseCommandItemProps & {
 
 type DetailedCommandItemProps = BaseCommandItemProps & {
   description?: ReactNode;
-  icon: ReactNode;
+  icon?: ReactNode;
   multilineDescription?: boolean;
   title: ReactNode;
   trailingLabel?: ReactNode;
@@ -36,9 +38,8 @@ type CommandItemProps = SimpleCommandItemProps | DetailedCommandItemProps;
 const CommandItem = memo<CommandItemProps>((props) => {
   const { search } = useCommandMenuContext();
 
-  // Check if item should be rendered
-  // Unpinned items are only rendered when there's an active search
-  const shouldRender = props.unpinned ? !!search : true;
+  // Unpinned items stay hidden for an empty input or a bare `>` command prefix
+  const shouldRender = props.unpinned ? hasActiveCommandQuery(search) : true;
 
   if (!shouldRender) {
     return null;
@@ -56,21 +57,29 @@ const CommandItem = memo<CommandItemProps>((props) => {
     } = props;
     return (
       <Command.Item {...itemProps}>
-        <div className={styles.itemContent}>
-          <div className={styles.itemIcon}>{icon}</div>
-          <div className={styles.itemDetails}>
-            <div className={styles.itemTitle}>{title}</div>
+        <div {...stylex.props(styles.itemContent, multilineDescription && styles.itemContentTop)}>
+          {icon && (
+            <div {...stylex.props(styles.itemIcon, multilineDescription && styles.itemIconTop)}>
+              {icon}
+            </div>
+          )}
+          <div {...stylex.props(styles.itemDetails)}>
+            <div {...stylex.props(styles.itemTitle)}>{title}</div>
             {description && (
               <div
-                className={
-                  multilineDescription ? styles.itemDescriptionMultiline : styles.itemDescription
-                }
+                {...stylex.props(
+                  multilineDescription ? styles.itemDescriptionMultiline : styles.itemDescription,
+                )}
               >
                 {description}
               </div>
             )}
           </div>
-          {trailingLabel && <div className={styles.itemType}>{trailingLabel}</div>}
+          {trailingLabel && (
+            <div {...stylex.props(styles.itemType, multilineDescription && styles.itemTypeTop)}>
+              {trailingLabel}
+            </div>
+          )}
         </div>
       </Command.Item>
     );
@@ -83,14 +92,14 @@ const CommandItem = memo<CommandItemProps>((props) => {
   // Clone the icon element and add the icon className if it's a valid React element
   const iconWithClass =
     isValidElement(icon) && typeof icon.type !== 'string'
-      ? cloneElement(icon, { className: styles.icon } as never)
+      ? cloneElement(icon, { className: stylex.props(styles.icon).className } as never)
       : icon;
 
   return (
     <Command.Item {...itemProps}>
       {iconWithClass}
-      <div className={styles.itemContent}>
-        <div className={styles.itemLabel}>{children}</div>
+      <div {...stylex.props(styles.itemContent)}>
+        <div {...stylex.props(styles.itemLabel)}>{children}</div>
       </div>
     </Command.Item>
   );

@@ -8,9 +8,9 @@
 import { randomUUID } from 'node:crypto';
 
 import type { SidebarAgentItem, SidebarAgentListResponse } from '@lobechat/types';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { createElement, useEffect } from 'react';
+import { Activity, createElement, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -248,5 +248,52 @@ describe('reorderItems', () => {
       'b',
       'd',
     ]);
+  });
+});
+
+describe('Activity hide and reveal deduping', () => {
+  const flushAnimationFrame = () =>
+    new Promise<void>((resolve) => {
+      requestAnimationFrame(() => setTimeout(resolve, 20));
+    });
+
+  it('dedupes agent list revalidation on reveal and still refetches after hidden invalidation', async () => {
+    const getList = vi
+      .spyOn(homeService, 'getSidebarAgentList')
+      .mockResolvedValue(response({ ungrouped: [agent('a1')] }));
+    const cache = new Map();
+    let latest = { isValidating: false };
+
+    const Probe = () => {
+      latest = useHomeStore((s) => s.useFetchAgentList)(true);
+      return null;
+    };
+    const renderTree = (visible: boolean) =>
+      createElement(
+        SWRConfig,
+        { value: { dedupingInterval: 0, provider: () => cache } },
+        createElement(MutateBridge),
+        createElement(Activity, {
+          children: createElement(Probe),
+          mode: visible ? 'visible' : 'hidden',
+        }),
+      );
+
+    const { rerender } = render(renderTree(true));
+    await waitFor(() => expect(getList).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(latest.isValidating).toBe(false));
+
+    rerender(renderTree(false));
+    rerender(renderTree(true));
+    await act(() => flushAnimationFrame());
+
+    expect(getList).toHaveBeenCalledTimes(1);
+    expect(latest.isValidating).toBe(false);
+
+    rerender(renderTree(false));
+    await act(() => useHomeStore.getState().refreshAgentList());
+    rerender(renderTree(true));
+
+    await waitFor(() => expect(getList).toHaveBeenCalledTimes(2));
   });
 });

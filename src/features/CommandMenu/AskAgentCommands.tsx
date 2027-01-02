@@ -1,6 +1,7 @@
 import { INBOX_SESSION_ID } from '@lobechat/const';
 import { agentDisplayName } from '@lobechat/types';
 import { preventDefault } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { Command } from 'cmdk';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -75,8 +76,8 @@ const AskAgentCommands = memo(() => {
           onSelect={() => handleAgentSelect(inboxAgentId, inboxTitle, inboxAvatar)}
         >
           <Avatar emojiScaleWithBackground avatar={inboxAvatar} shape="square" size={18} />
-          <div className={styles.itemContent}>
-            <div className={styles.itemLabel}>@{inboxTitle}</div>
+          <div {...stylex.props(styles.itemContent)}>
+            <div {...stylex.props(styles.itemLabel)}>@{inboxTitle}</div>
           </div>
         </Command.Item>
       )}
@@ -102,8 +103,10 @@ const AskAgentCommands = memo(() => {
             shape="square"
             size={18}
           />
-          <div className={styles.itemContent}>
-            <div className={styles.itemLabel}>@{agentDisplayName(agent, t('defaultAgent'))}</div>
+          <div {...stylex.props(styles.itemContent)}>
+            <div {...stylex.props(styles.itemLabel)}>
+              @{agentDisplayName(agent, t('defaultAgent'))}
+            </div>
           </div>
         </Command.Item>
       ))}

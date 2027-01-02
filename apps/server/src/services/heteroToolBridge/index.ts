@@ -1,5 +1,6 @@
 import { builtinTools, getUnavailableBuiltinToolIds } from '@lobechat/builtin-tools';
 import {
+  ChannelIdentifier,
   hasCallableMcpEndpoint,
   hasMandatoryApproval,
   humanInterventionMayResolveTo,
@@ -7,11 +8,13 @@ import {
 } from '@lobechat/const';
 import { isSyncedMcpToolVisibleTo } from '@lobechat/const/mcpApp';
 import type { LobeToolManifest } from '@lobechat/context-engine';
+import { CHANNEL_CLI_TOOL_APIS } from '@lobechat/prompts';
 import {
   getOptedInPluginIds,
   type HeteroHandTarget,
   isHeteroHandToolsMode,
   RequestTrigger,
+  TASK_CHANNEL_READ_APIS,
 } from '@lobechat/types';
 import debug from 'debug';
 import { eq } from 'drizzle-orm';
@@ -36,7 +39,6 @@ import { createToolDispatchFilter } from '@/server/services/contextReplay/toolDi
 import { FileService } from '@/server/services/file';
 import { MarketService } from '@/server/services/market';
 import { mcpService } from '@/server/services/mcp';
-import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
 import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
@@ -165,6 +167,10 @@ export interface HeteroToolRun {
    * runs attribute it (`resolveRunRootAgentId`). Absent when the root cannot be established.
    */
   billingAgentId?: string;
+  /** The run answers in a Channel, so it may act there with the Channel tool. */
+  channel?: boolean;
+  /** A run a Task started: it gets the reads of the Channel tool. */
+  channelRead?: boolean;
   groupId?: string;
   /** Authoritative Brain-Hand execution target from `agent_operations.metadata.heteroHand`. */
   hand?: HeteroHandTarget;
@@ -332,6 +338,8 @@ export class HeteroToolBridge {
             userId: params.userId,
           })
         : operation.agentId,
+      channel: operation.trigger === 'channel',
+      channelRead: !!operation.taskId && operation.trigger === RequestTrigger.Task,
       groupId: operation.groupId ?? undefined,
       hand: parseHeteroHandTarget(operation.metadata),
       messageId: operation.appContext?.sourceMessageId,
@@ -492,10 +500,9 @@ export class HeteroToolBridge {
       builtinToolsExecutor: new BuiltinToolsExecutor(this.db, this.run.userId),
       mcpService,
     });
-    const [agentVisibility, { chatConfig }] = await Promise.all([
-      this.getAgentVisibility(),
-      this.getToolSettings(),
-    ]);
+    const [{ answersSomeoneElse, visibility: agentVisibility }, { chatConfig }] = await Promise.all(
+      [this.getAgentAccess(), this.getToolSettings()],
+    );
     const hand = this.run.hand;
     const isLocalHand = hand?.mode === 'local-system';
     const result = await service.executeTool(
@@ -525,6 +532,7 @@ export class HeteroToolBridge {
         }),
         // Unresolvable reads as `null`, as native dispatch passes it.
         agentVisibility,
+        ...(answersSomeoneElse && { answersSomeoneElse }),
         billingAgentId: this.run.billingAgentId,
         groupId: this.run.groupId,
         memoryToolPermission: chatConfig?.memory?.toolPermission,
@@ -618,7 +626,7 @@ export class HeteroToolBridge {
       disabledIds: new Set([
         ...gatedToolIds,
         ...getUnavailableBuiltinToolIds(optedInIds, chatConfig, uninstalledBuiltinIds, optedInIds),
-        ...(globalMemoryEnabled ? [] : ['lobe-user-memory']),
+        ...(globalMemoryEnabled ? [] : ['builtin-user-memory']),
         ...(chatConfig?.searchMode === 'off' ? ['lobe-web-browsing'] : []),
       ]),
       /** What the agent turned on: a user-defined MCP is listed only from here. */
@@ -626,18 +634,29 @@ export class HeteroToolBridge {
     };
   }
 
-  private agentVisibility?: Promise<'private' | 'public' | null>;
+  private agentAccess?: Promise<{
+    answersSomeoneElse: boolean;
+    visibility: 'private' | 'public' | null;
+  }>;
 
-  /** The agent's visibility, resolved like `ServerToolTransport.resolveAgentVisibility`. */
-  private getAgentVisibility = () => {
-    this.agentVisibility ??= new AgentModel(this.db, this.run.userId, this.run.workspaceId)
-      .getAgentVisibility(this.run.agentId)
-      .then((visibility) => (visibility ?? null) as 'private' | 'public' | null)
-      .catch((error) => {
+  /** How the run reads its agent, resolved like `ServerToolTransport.resolveAgentAccess`. */
+  private getAgentAccess = () => {
+    this.agentAccess ??= (async () => {
+      const agentModel = new AgentModel(this.db, this.run.userId, this.run.workspaceId);
+      const { agentId, agentShareVisitor, topicId } = this.run;
+      try {
+        if (agentShareVisitor)
+          return {
+            answersSomeoneElse: false,
+            visibility: await agentModel.getAgentVisibility(agentId),
+          };
+        return await agentModel.getRunAgentAccess(agentId, topicId);
+      } catch (error) {
         log('failed to resolve agent visibility: %O', error);
-        return null;
-      });
-    return this.agentVisibility;
+        return { answersSomeoneElse: false, visibility: null };
+      }
+    })();
+    return this.agentAccess;
   };
 
   // ── catalog ────────────────────────────────────────────────────────────
@@ -680,6 +699,9 @@ export class HeteroToolBridge {
     this.dispatchFilter ??= createToolDispatchFilter({
       agentId: this.run.agentId,
       db: this.db,
+      // The run brings it, whatever tools the agent is limited to, as a native Channel run does.
+      ...((this.run.channel || this.run.channelRead) && { grantedToolIds: [ChannelIdentifier] }),
+      includeShareVisitor: true,
       topicId: this.run.topicId,
       userId: this.run.userId,
       workspaceId: this.run.workspaceId,
@@ -691,6 +713,9 @@ export class HeteroToolBridge {
 
   private loadBuiltinCatalog = () => {
     this.builtinCatalog ??= (async () => {
+      const channelApis: ReadonlySet<string> = this.run.channelRead
+        ? new Set(TASK_CHANNEL_READ_APIS)
+        : CHANNEL_CLI_TOOL_APIS;
       const [allowed, { disabledIds }] = await Promise.all([
         this.getDispatchFilter(),
         this.getToolSettings(),
@@ -699,14 +724,22 @@ export class HeteroToolBridge {
         .filter(
           (tool) =>
             // Undiscoverable builtins belong to LobeHub's own runs (self-review, goal supervisor,
-            // verifier, …), which inject them explicitly; no agent picks them up by itself.
-            tool.discoverable !== false &&
+            // verifier, …), which inject them explicitly; no agent picks them up by itself. A Channel
+            // run gets the Channel tool that way, so here it is listed for one, and so are its reads
+            // for a Task run.
+            (tool.discoverable !== false ||
+              ((this.run.channel || this.run.channelRead) &&
+                tool.identifier === ChannelIdentifier)) &&
             !EXCLUDED_BUILTIN_IDS.has(tool.identifier) &&
             !disabledIds.has(tool.identifier) &&
             hasServerRuntime(tool.identifier),
         )
         .map((tool) => {
-          const manifest = tool.manifest as LobeToolManifest;
+          const manifest = (
+            this.run.channelRead && tool.identifier === ChannelIdentifier
+              ? (tool.resolveManifest?.({ channelReadOnly: true }) ?? tool.manifest)
+              : tool.manifest
+          ) as LobeToolManifest;
           return {
             connectorIdentifier: tool.identifier,
             description: tool.description ?? manifest.meta?.description ?? '',
@@ -718,6 +751,8 @@ export class HeteroToolBridge {
               .filter(
                 (api) =>
                   !builtinNeedsApproval(manifest, api.name) &&
+                  // What the run's own Channel guide explains; it names no other API.
+                  (tool.identifier !== ChannelIdentifier || channelApis.has(api.name)) &&
                   allowed({ apiName: api.name, identifier: tool.identifier, manifest }),
               )
               .map((api) => ({
@@ -738,13 +773,12 @@ export class HeteroToolBridge {
     this.connectorCatalog ??= (async () => {
       const ctx = await this.connectorContext();
       if (!(await ctx.agentModel.existsById(this.run.agentId))) return [];
-      const [rows, allowed, mcpApps, { agentCreatedAt, optedInIds }] = await Promise.all([
+      const [rows, allowed, { agentCreatedAt, optedInIds }] = await Promise.all([
         ctx.connectorModel.resolveToolSets({
           agentId: this.run.agentId,
           topicId: this.run.topicId,
         }),
         this.getDispatchFilter(),
-        isMcpAppsEnabled(this.run.userId),
         this.getToolSettings(),
       ]);
       // Only a connector with a real MCP endpoint runs over MCP; an app connected without one
@@ -776,7 +810,7 @@ export class HeteroToolBridge {
                 tool.userConnectorId === row.id &&
                 tool.permission === ConnectorToolPermission.auto &&
                 !hasMandatoryApproval(tool.metadata) &&
-                isSyncedMcpToolVisibleTo(tool, 'model', mcpApps),
+                isSyncedMcpToolVisibleTo(tool, 'model'),
             )
             .map((tool) => ({
               description: tool.description ?? tool.displayName ?? tool.toolName,
@@ -879,7 +913,9 @@ export class HeteroToolBridge {
         accessToken: (settings?.market as { accessToken?: string } | undefined)?.accessToken,
         userInfo: { userId: this.run.userId },
       });
-      return await market.getLobehubSkillManifests();
+      return await market.getLobehubSkillManifests({
+        isShareVisitor: !!this.run.agentShareVisitor,
+      });
     } catch (error) {
       log('lobehub skill manifests failed: %O', error);
       return [];

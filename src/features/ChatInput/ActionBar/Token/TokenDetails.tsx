@@ -1,18 +1,23 @@
-import { formatUsageValue } from '@lobechat/utils';
-import { Center, cssVar, Flexbox, Tooltip } from '@lobehub/ui';
-import numeral from 'numeral';
-import { memo } from 'react';
+import type { TurnContext } from '@lobechat/types';
+import { Flexbox, Text, Tooltip } from '@lobehub/ui';
+import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import TokenProgress from './TokenProgress';
+import { Composition, number, WindowBar } from '@/features/Conversation/ChatInput/ContextBudget';
+
 import { type TokenBreakdown } from './useTokenBreakdown';
 
 interface TokenDetailsProps {
   breakdown: TokenBreakdown;
 }
 
+/**
+ * The context usage the composer counts itself, laid out like the `/context`
+ * panel: the same names, colors, bar and rows, so a source reads the same in
+ * both. It stays a local estimate and asks the server for nothing.
+ */
 const TokenDetails = memo<TokenDetailsProps>(({ breakdown }) => {
-  const { t } = useTranslation(['chat', 'components']);
+  const { t } = useTranslation('chat');
 
   const {
     chatsToken,
@@ -26,106 +31,68 @@ const TokenDetails = memo<TokenDetailsProps>(({ breakdown }) => {
     totalToken,
   } = breakdown;
 
+  const value = useMemo<Pick<TurnContext, 'reserved' | 'sections' | 'window'>>(
+    () => ({
+      reserved: 0,
+      sections: (
+        [
+          ['system', systemToken],
+          ['tools', toolsToken],
+          ['history', chatsToken],
+          ['files', fileContextToken],
+          ['calls', toolCallsToken],
+          ['reasoning', reasoningToken],
+        ] as const
+      ).map(([id, tokens]) => ({ estimated: true, id, label: '', tokens })),
+      window: maxTokens,
+    }),
+    [
+      chatsToken,
+      fileContextToken,
+      maxTokens,
+      reasoningToken,
+      systemToken,
+      toolCallsToken,
+      toolsToken,
+    ],
+  );
+
+  const percent = maxTokens > 0 ? (totalToken / maxTokens) * 100 : 0;
+  const over = maxTokens > 0 && totalToken > maxTokens;
+
   return (
-    <Flexbox gap={12} style={{ minWidth: 200 }}>
-      <Flexbox horizontal align={'center'} gap={4} justify={'space-between'} width={'100%'}>
-        <Flexbox horizontal align={'baseline'} gap={6}>
-          <div style={{ color: cssVar.colorTextDescription }}>{t('tokenDetails.title')}</div>
-          <Tooltip title={t('tokenDetails.estimatedTooltip')}>
-            <div style={{ color: cssVar.colorTextQuaternary, cursor: 'help', fontSize: 12 }}>
-              {t('tokenDetails.estimated')}
-            </div>
-          </Tooltip>
-        </Flexbox>
-        <Tooltip
-          styles={{ root: { maxWidth: 'unset', pointerEvents: 'none' } }}
-          title={t('ModelSelect.featureTag.tokens', {
-            ns: 'components',
-            tokens: numeral(maxTokens).format('0,0'),
-          })}
-        >
-          <Center
-            height={20}
-            paddingInline={4}
-            style={{
-              background: cssVar.colorFillTertiary,
-              borderRadius: 4,
-              color: cssVar.colorTextSecondary,
-              fontFamily: cssVar.fontFamilyCode,
-              fontSize: 11,
-            }}
-          >
-            TOKEN
-          </Center>
+    <Flexbox gap={12} style={{ width: 320 }}>
+      <Flexbox horizontal align={'center'} gap={6}>
+        <Text type={'secondary'}>{t('turn.context.next')}</Text>
+        <Tooltip title={t('tokenDetails.estimatedTooltip')}>
+          <Text code fontSize={12} style={{ cursor: 'help' }} type={'secondary'}>
+            {t('turn.context.estimated')}
+          </Text>
         </Tooltip>
       </Flexbox>
-      <TokenProgress
-        showIcon
-        data={[
-          {
-            color: cssVar.magenta,
-            id: 'system',
-            title: t('tokenDetails.system'),
-            value: systemToken,
-          },
-          {
-            color: cssVar.geekblue,
-            id: 'tools',
-            title: t('tokenDetails.tools'),
-            value: toolsToken,
-          },
-          {
-            color: cssVar.gold,
-            id: 'chats',
-            title: t('tokenDetails.chats'),
-            value: chatsToken,
-          },
-          {
-            color: cssVar.orange,
-            id: 'fileContext',
-            title: t('tokenDetails.fileContext'),
-            value: fileContextToken,
-          },
-          {
-            color: cssVar.cyan,
-            id: 'toolCalls',
-            title: t('tokenDetails.toolCalls'),
-            value: toolCallsToken,
-          },
-          {
-            color: cssVar.purple,
-            id: 'reasoning',
-            title: t('tokenDetails.reasoning'),
-            value: reasoningToken,
-          },
-        ]}
-      />
-      <TokenProgress
-        showIcon
-        showTotal={t('tokenDetails.total')}
-        data={[
-          {
-            color: cssVar.colorSuccess,
-            id: 'used',
-            title: t('tokenDetails.used'),
-            value: totalToken,
-          },
-          {
-            color: cssVar.colorFill,
-            id: 'rest',
-            title: t('tokenDetails.rest'),
-            value: maxTokens - totalToken,
-          },
-        ]}
-      />
+      <Flexbox horizontal align={'baseline'} gap={8} justify={'space-between'} wrap={'wrap'}>
+        <Flexbox horizontal align={'baseline'} gap={6} wrap={'wrap'}>
+          <Text fontSize={28} weight={700}>
+            ≈ {number(totalToken)}
+          </Text>
+          {maxTokens > 0 && <Text type={'secondary'}>/ {number(maxTokens)}</Text>}
+        </Flexbox>
+        {maxTokens > 0 && (
+          <Text type={over ? 'danger' : undefined} weight={600}>
+            {percent > 0 && percent < 0.1 ? '<0.1' : number(percent)}%
+          </Text>
+        )}
+      </Flexbox>
+      {maxTokens > 0 && <WindowBar value={value} />}
+      <Composition value={value} />
       {!!lastRequestInputTokens && (
-        <Flexbox horizontal align={'center'} gap={4} justify={'space-between'}>
-          <div style={{ color: cssVar.colorTextDescription }}>
+        <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
+          <Text fontSize={12} type={'secondary'}>
             {t('tokenDetails.lastRequestInput')}
-          </div>
-          <div style={{ color: cssVar.colorTextSecondary }}>
-            {formatUsageValue(lastRequestInputTokens)}
-          </div>
+          </Text>
+          <Text fontSize={12} type={'secondary'}>
+            {number(lastRequestInputTokens)}
+          </Text>
         </Flexbox>
       )}
     </Flexbox>

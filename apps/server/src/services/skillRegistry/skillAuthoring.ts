@@ -11,6 +11,9 @@ import type { RegistrySkill } from '@/database/models/agentSkillRegistry';
 
 import type { RegistrySkillDetail, SkillRegistryService } from './index';
 
+/** Recent versions included when an agent reads a skill before editing it. */
+const AUTHORING_VERSION_HISTORY_LIMIT = 20;
+
 const toSummary = (skill: RegistrySkill): AgentSkillSummary => ({
   description: skill.description,
   id: skill.id,
@@ -46,6 +49,7 @@ const toDetail = (skill: RegistrySkillDetail): AgentSkillDetail => ({
   versions: (skill.versions ?? []).map((item) => ({
     createdAt: item.createdAt ? new Date(item.createdAt).toISOString() : undefined,
     note: item.note,
+    summary: item.summary,
     version: item.version,
   })),
 });
@@ -60,7 +64,7 @@ const toDetail = (skill: RegistrySkillDetail): AgentSkillDetail => ({
 export const createSkillAuthoringService = (
   service: SkillRegistryService,
 ): SkillAuthoringService => ({
-  createSkill: async ({ agentId, body, description, files, name, note, origin }) =>
+  createSkill: async ({ agentId, body, description, files, name, note, origin, summary }) =>
     withUrl(
       service,
       await service.createAgentSkill({
@@ -71,6 +75,7 @@ export const createSkillAuthoringService = (
         name,
         note,
         origin,
+        summary,
       }),
     ),
   getSkill: async ({ agentId, id, name }) =>
@@ -78,7 +83,11 @@ export const createSkillAuthoringService = (
       await service.getAgentSkill(
         agentId,
         { id, name },
-        { includeFiles: true, includeVersions: true },
+        {
+          includeFiles: true,
+          includeVersions: true,
+          versionLimit: AUTHORING_VERSION_HISTORY_LIMIT,
+        },
       ),
     ),
   listSkills: async ({ agentId }) => (await service.listAgentSkills(agentId)).map(toSummary),
@@ -93,6 +102,7 @@ export const createSkillAuthoringService = (
     name,
     note,
     origin,
+    summary,
   }) =>
     withUrl(
       service,
@@ -104,6 +114,7 @@ export const createSkillAuthoringService = (
         files,
         note: withChangeType(changeType, note),
         origin,
+        summary,
         target: { id, name },
       }),
     ),

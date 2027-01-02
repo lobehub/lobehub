@@ -35,7 +35,7 @@ export interface AssembleSkillPoolOptions {
    * skill matching one is auto-activated and its content injected directly.
    */
   enabledPluginIds?: readonly string[];
-  /** Builtins implicitly offered by a legacy Auto profile. */
+  /** Builtins on by default for this run, without an entry in the agent's plugins. */
   implicitBuiltinSkillIds?: readonly string[];
   /**
    * Identifiers a share configuration allows. `undefined` means the run is not
@@ -73,7 +73,7 @@ export const assembleSkillPool = (
 ): OperationSkillSet => {
   const enabledPluginIds = new Set(options.enabledPluginIds ?? []);
   const turnSkillIds = new Set(options.turnSkillIds ?? []);
-  // Profile-managed skills are opt-in. A legacy pin and explicit auto both
+  // Library skills are opt-in per agent. A legacy pin and explicit auto both
   // make a skill discoverable, even on agents with the old manual setting.
   const on = new Set([...enabledPluginIds, ...turnSkillIds, ...(options.autoSkillIds ?? [])]);
   const offered = (skills: readonly SkillMeta[] = []) =>

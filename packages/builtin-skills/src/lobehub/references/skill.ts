@@ -28,6 +28,7 @@ Manage agent skills (reusable prompt+resource bundles).
 
 ## Tips
 
+- \`create\`, \`edit\`, \`install\`, \`push\` and \`view\` print the skill's page (\`url\` in \`--json\`, also in \`list\` and \`search\`). When you tell the user about a skill, link it by its readable name with that URL, \`[Title](url)\`, which opens the skill; its slug in backticks opens nothing
 - Skills can be installed from GitHub repos, URLs, or the marketplace
 - Use \`resources\` and \`read-resource\` to inspect skill reference files
 `;

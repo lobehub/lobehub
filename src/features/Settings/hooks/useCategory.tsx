@@ -12,7 +12,6 @@ import {
   ChartPieIcon,
   CodeXmlIcon,
   ContainerIcon,
-  CreditCard,
   Database,
   EthernetPort,
   FlaskConical,
@@ -25,6 +24,7 @@ import {
   MessagesSquareIcon,
   MonitorSmartphoneIcon,
   PaletteIcon,
+  ShieldCheckIcon,
   Sparkles,
   Stethoscope,
   TagIcon,
@@ -42,6 +42,7 @@ import {
   MARKETPLACE_INSTALLED_MCP_PATH,
   MARKETPLACE_INSTALLED_SKILLS_PATH,
 } from '@/features/Marketplace/paths';
+import { useAdvancedSecurityFeature } from '@/features/Settings/advanced-security/useAdvancedSecurityFeature';
 import { type SettingsScope } from '@/features/SettingsSwitch/settingsScope';
 import { useElectronStore } from '@/store/electron';
 import { electronSyncSelectors } from '@/store/electron/selectors';
@@ -89,13 +90,12 @@ export const useCategory = () => {
   const { t: tLabs } = useTranslation('labs');
   const { t: tSubscription } = useTranslation('subscription');
   const mobile = useServerConfigStore((s) => s.isMobile);
-  const { hideDocs, showApiKeyManage, showProvider } = useServerConfigStore(featureFlagsSelectors);
+  const { hideDocs, showProvider } = useServerConfigStore(featureFlagsSelectors);
   const [avatar, username] = useUserStore((s) => [
     userProfileSelectors.userAvatar(s),
     userProfileSelectors.nickName(s),
   ]);
   const remoteServerUrl = useElectronStore(electronSyncSelectors.remoteServerUrl);
-  const enableWebhook = useServerConfigStore(serverConfigSelectors.enableWebhook);
 
   const avatarUrl = useMemo(() => {
     if (!avatar) return undefined;
@@ -106,6 +106,7 @@ export const useCategory = () => {
   }, [avatar, remoteServerUrl]);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
   const codingPlansTab = useCodingPlansTab();
+  const { enabled: advancedSecurity } = useAdvancedSecurityFeature();
   const categoryGroups: CategoryGroup[] = useMemo(() => {
     const groups: CategoryGroup[] = [];
 
@@ -137,10 +138,11 @@ export const useCategory = () => {
         key: SettingsTabs.Notification,
         label: t('tab.notification'),
       },
-      enableBusinessFeatures && {
-        icon: Gift,
-        key: SettingsTabs.Referral,
-        label: tSubscription('tab.referral'),
+      // Device security so far, which gives this computer a key and a security code.
+      advancedSecurity && {
+        icon: ShieldCheckIcon,
+        key: SettingsTabs.AdvancedSecurity,
+        label: t('advancedSecurity.title'),
       },
     ].filter(Boolean) as CategoryItem[];
 
@@ -163,13 +165,14 @@ export const useCategory = () => {
           key: SettingsTabs.CodingPlans,
           label: codingPlansTab.label,
         },
-        // One entry for usage and balance: `/settings/credits` redirects into it.
+        // One entry for usage, balance and invoices: `/settings/credits` and
+        // `/settings/invoices` redirect into it.
         {
           icon: ChartPieIcon,
           key: SettingsTabs.Usage,
           label: tSubscription('tab.usage'),
         },
-        { icon: CreditCard, key: SettingsTabs.Billing, label: tSubscription('tab.billing') },
+        { icon: Gift, key: SettingsTabs.Referral, label: tSubscription('tab.referral') },
       ].filter(Boolean) as CategoryItem[];
 
       groups.push({
@@ -271,13 +274,13 @@ export const useCategory = () => {
       },
       // What connectors fire on their own: the event subscriptions agents made
       // through them. Connectors themselves are managed in the Marketplace.
-      enableWebhook && {
+      {
         icon: ZapIcon,
         key: SettingsTabs.Automations,
         label: t('tab.automations'),
       },
       // URLs outside systems call to wake an agent; made on each agent's page, managed here too.
-      enableWebhook && {
+      {
         icon: WebhookIcon,
         key: SettingsTabs.Webhooks,
         label: t('tab.webhooks'),
@@ -294,7 +297,7 @@ export const useCategory = () => {
       });
 
     // Data & developer group — what the space stores and spent, and the keys
-    // that act on it. API Key has a single home whichever flag turned it on.
+    // and OAuth apps that act on it. Both API Keys and OAuth apps are space-scoped.
     const dataItems: CategoryItem[] = [
       {
         icon: ChartColumnBigIcon,
@@ -311,10 +314,15 @@ export const useCategory = () => {
         key: SettingsTabs.Trash,
         label: t('tab.trash'),
       },
-      showApiKeyManage && {
+      {
         icon: KeyIcon,
         key: SettingsTabs.APIKey,
         label: tAuth('tab.apikey'),
+      },
+      {
+        icon: AppWindowIcon,
+        key: SettingsTabs.OAuthApps,
+        label: tAuth('tab.oauthApps'),
       },
     ].filter(Boolean) as CategoryItem[];
 
@@ -347,11 +355,6 @@ export const useCategory = () => {
         label: t('tab.diagnostics'),
       },
       {
-        icon: AppWindowIcon,
-        key: SettingsTabs.OAuthApps,
-        label: tAuth('tab.oauthApps'),
-      },
-      {
         icon: FlaskConical,
         key: SettingsTabs.Labs,
         label: tLabs('title'),
@@ -379,11 +382,10 @@ export const useCategory = () => {
     tSubscription,
     enableBusinessFeatures,
     codingPlansTab,
+    advancedSecurity,
     hideDocs,
     mobile,
-    showApiKeyManage,
     showProvider,
-    enableWebhook,
     avatarUrl,
     username,
   ]);

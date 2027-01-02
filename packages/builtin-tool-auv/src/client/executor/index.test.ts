@@ -38,6 +38,22 @@ describe('auvExecutor', () => {
       success: true,
     });
   });
+  it('returns the picture the desktop app attached to a capture', async () => {
+    const command = { argv: ['invoke', 'display.capture'], exitCode: 0, output: {} };
+    const images = [{ fileId: 'file-1', mediaType: 'image/webp', url: 'https://app/f/file-1' }];
+    runCommandMock.mockResolvedValue({ ...command, images });
+
+    const result = await auvExecutor.invoke(
+      AuvApiName.runCommand,
+      { argv: command.argv },
+      { messageId: 'capture' },
+    );
+
+    expect(result.state).toEqual({ ...command, images });
+    expect(result.content).toContain('is attached to this result');
+    expect(result.content).not.toContain('https://');
+  });
+
   it('preserves a nonzero CLI result as a failed tool call', async () => {
     const invocation = {
       argv: ['invoke', 'input.typeText'],

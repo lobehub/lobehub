@@ -15,6 +15,7 @@ import { deviceSystemInfo } from './deviceSystemInfo';
 import { edgeConfig } from './edgeConfig';
 import { ephemeralSandbox } from './ephemeralSandbox';
 import { gitHubRefs } from './gitHubRefs';
+import { heteroActivity } from './heteroActivity';
 import { heteroCallerTools } from './heteroCallerTools';
 import { heteroControl } from './heteroControl';
 import { heteroTraceLog } from './heteroTraceLog';
@@ -23,9 +24,13 @@ import { linear } from './linear';
 import {
   managedCredentialCommand,
   managedCredentialRun,
+  managedHandExecEnv,
+  ownCredentialCommand,
   ownCredentialRun,
+  ownHandExecEnv,
 } from './managedCredentialCommand';
 import { mcpDeviceRelay } from './mcpDeviceRelay';
+import { modelWait } from './modelWait';
 import { openapi } from './openapi';
 import { pageCollab } from './pageCollab';
 import { qqPassive } from './qqPassive';
@@ -35,6 +40,8 @@ import { skillTools } from './skillTools';
 import { steerQueue } from './steerQueue';
 import { taskRunDelivery } from './taskRunDelivery';
 import { threadStartFence } from './threadStartFence';
+import { topicSummaryBreaker } from './topicSummaryBreaker';
+import { topicSummaryLease } from './topicSummaryLease';
 import { tweets } from './tweets';
 import { workspaceRescan } from './workspaceRescan';
 
@@ -57,6 +64,7 @@ export const redisService = {
   edgeConfig,
   ephemeralSandbox,
   gitHubRefs,
+  heteroActivity,
   heteroCallerTools,
   heteroControl,
   heteroTraceLog,
@@ -64,9 +72,13 @@ export const redisService = {
   linear,
   managedCredentialCommand,
   managedCredentialRun,
+  managedHandExecEnv,
   mcpDeviceRelay,
+  modelWait,
   openapi,
+  ownCredentialCommand,
   ownCredentialRun,
+  ownHandExecEnv,
   pageCollab,
   qqPassive,
   sandboxContext,
@@ -75,6 +87,8 @@ export const redisService = {
   steerQueue,
   taskRunDelivery,
   threadStartFence,
+  topicSummaryBreaker,
+  topicSummaryLease,
   tweets,
   workspaceRescan,
 };

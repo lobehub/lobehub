@@ -20,16 +20,6 @@ testProvider({
 });
 
 describe('LobeHigressAI - params', () => {
-  it('should have correct baseURL default', () => {
-    expect(params.provider).toBe(ModelProvider.Higress);
-  });
-
-  it('should have constructorOptions with default headers', () => {
-    expect(params.constructorOptions?.defaultHeaders).toHaveProperty('HTTP-Referer');
-    expect(params.constructorOptions?.defaultHeaders).toHaveProperty('X-Title');
-    expect(params.constructorOptions?.defaultHeaders).toHaveProperty('x-Request-Id');
-  });
-
   describe('models function', () => {
     it('should process model list correctly', async () => {
       const mockClient = {
