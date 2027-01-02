@@ -9,11 +9,7 @@ import { authEnv } from '@/envs/auth';
 import { translation } from '@/libs/i18n/serverTranslation';
 import { withShareNoIndexHeader } from '@/libs/next/shareRoutes';
 import { getServerAuthConfig } from '@/server/globalConfig/getServerAuthConfig';
-import {
-  type AuthSPAServerConfig,
-  type SPABootstrap,
-  type SPAServerConfig,
-} from '@/types/spaServerConfig';
+import { type AuthSPAServerConfig, type SPAServerConfig } from '@/types/spaServerConfig';
 
 import { buildAnalyticsConfig } from './analytics';
 import { buildSeoMeta as buildAuthSeoMeta } from './authSeoMeta';
@@ -55,12 +51,9 @@ const brandCardMeta = async (locale: string, ogType: 'article' | 'website') => {
 };
 
 export const renderMainShell = async ({
-  bootstrap,
   isMobile,
   locale,
 }: {
-  /** See `renderSpaHtml`: resolves to `undefined` when there is none, never rejects. */
-  bootstrap?: Promise<SPABootstrap | undefined>;
   isMobile: boolean;
   locale: string;
 }): Promise<Response> => {
@@ -84,7 +77,9 @@ export const renderMainShell = async ({
 
   const serverConfig: SPAServerConfig = { ...(await buildMainSpaConfig()), isMobile };
 
-  return renderSpaHtml(template, { bootstrap, seoMeta, serverConfig });
+  const response = renderSpaHtml(template, { seoMeta, serverConfig });
+  response.headers.set('Cache-Control', 'private, no-store');
+  return response;
 };
 
 export const renderAuthShell = async ({

@@ -15,6 +15,7 @@ import useSWR, { useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { localDatabase } from '@/libs/localDatabase';
+import { accountKey } from '@/libs/swr/accountKey';
 
 import QueryProvider from './Query';
 
@@ -91,6 +92,22 @@ describe('QueryProvider SWR cache', () => {
 
     expect(await localDatabase.entriesByPrefix('swr-cache', '')).toEqual([]);
     expect(Object.keys(localStorage).filter((key) => key.includes('swr-cache'))).toEqual([]);
+  });
+
+  it('keeps the current account list through workspace activation and drops it on account change', async () => {
+    const fetcher = vi
+      .fn<() => Promise<string[]>>()
+      .mockResolvedValueOnce(['team'])
+      .mockImplementation(() => new Promise(() => {}));
+    const { result } = renderHook(() => useSWR(accountKey('workspace/list', 'u1'), fetcher).data, {
+      wrapper: QueryProvider,
+    });
+    await waitFor(() => expect(result.current).toEqual(['team']));
+    act(() => scopeStore.set('u1:team'));
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(result.current).toEqual(['team']);
+    act(() => scopeStore.set('u2:personal'));
+    await waitFor(() => expect(result.current).toBeUndefined());
   });
 
   it('drops cached values when the scope changes, so the previous scope never repaints', async () => {

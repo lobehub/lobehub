@@ -6,7 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { type FC } from 'react';
 import { Suspense } from 'react';
 import { HotkeysProvider } from 'react-hotkeys-hook';
-import { Outlet } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
 
 import WorkspaceContextSlot from '@/business/client/WorkspaceContextSlot';
 import RouteSegmentSkeleton from '@/components/Skeleton/RouteSegment';
@@ -14,6 +14,8 @@ import { isDesktop } from '@/const/version';
 import { BANNER_HEIGHT } from '@/features/AlertBanner/CloudBanner';
 import DesktopLayoutContainer from '@/features/DesktopLayoutContainer';
 import AuthRequiredModal from '@/features/Electron/AuthRequiredModal';
+import { isHomePathname } from '@/features/Home/bootDraft';
+import HomeBootComposer from '@/features/Home/HomeBootComposer';
 import HotkeyHelperPanel from '@/features/HotkeyHelperPanel';
 import NavPanelShell from '@/features/NavPanel/Shell';
 import { DndContextWrapper } from '@/features/ResourceManager/DndContextWrapper';
@@ -42,12 +44,15 @@ const WhatsNew = dynamic(() => import('@/features/WhatsNew'));
 const Layout: FC = () => {
   const { isPWA } = usePlatform();
   const { showCloudPromotion } = useServerConfigStore(featureFlagsSelectors);
+  const { pathname } = useLocation();
+  // Home is writable while the workspace context resolves; other routes wait.
+  const bootComposer = !isDesktop && isHomePathname(pathname) ? <HomeBootComposer /> : undefined;
 
   return (
     <HotkeysProvider initiallyActiveScopes={[HotkeyScopeEnum.Global]}>
       {isDesktop && <DesktopAutoOidcOnFirstOpen />}
       {isDesktop && <AuthRequiredModal />}
-      <WorkspaceContextSlot fallback={<AppShellSkeleton />}>
+      <WorkspaceContextSlot fallback={<AppShellSkeleton composer={bootComposer} />}>
         <RouteMetaBridge />
         <Suspense fallback={null}>{showCloudPromotion && <CloudBanner />}</Suspense>
         <DndContextWrapper>

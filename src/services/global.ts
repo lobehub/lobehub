@@ -2,7 +2,6 @@ import { isDesktop } from '@lobechat/const';
 import { type PartialDeep } from 'type-fest';
 
 import { BusinessGlobalService } from '@/business/client/services/BusinessGlobalService';
-import { takeSpaBootstrap } from '@/libs/spaBootstrap';
 import { lambdaClient } from '@/libs/trpc/client';
 import { type VersionResponseData } from '@/server/routeHandlers/api/version/route';
 import { getElectronStoreState } from '@/store/electron';
@@ -75,9 +74,8 @@ class GlobalService extends BusinessGlobalService {
     return data.version;
   };
 
-  /** The first call of the page answers from the server-rendered bootstrap when there is one. */
   getGlobalConfig = async (): Promise<GlobalRuntimeConfig> => {
-    return takeSpaBootstrap('globalConfig') ?? lambdaClient.config.getGlobalConfig.query();
+    return lambdaClient.config.getGlobalConfig.query();
   };
 
   getDefaultAgentConfig = async (): Promise<PartialDeep<LobeAgentConfig>> => {
