@@ -29,7 +29,7 @@ import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { snapshotStore } from '../start/snapshots';
 import { turnClient } from '../turn/client';
-import type { HostOperation } from './operation';
+import { documentsAgentOf, type HostOperation } from './operation';
 import type { ContextLook, LookAgain, MergeMaterials } from './refresh';
 import type { ToolRunFacts, ToolStepFacts } from './runtime';
 import { SealError } from './seal';
@@ -258,7 +258,7 @@ export function answerUnkept(services: UnkeptServices, unkept: Omit<InternalCall
 }
 
 const documentAccess = ({ db, operation, run }: UnkeptCall) => ({
-  agentId: operation.appContext?.editingAgentId ?? operation.agentId ?? undefined,
+  agentId: documentsAgentOf(operation),
   db,
   shareVisitor: run.principal?.actor?.shareVisitor,
   topicId: operation.topicId ?? undefined,

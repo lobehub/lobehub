@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
+import { SourceCheck_By } from '@lobechat/proto/agent-runtime/input';
 import { StartRequestSchema } from '@lobechat/proto/agent-runtime/turn';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -140,6 +141,54 @@ describe('launch', () => {
         parts: expect.anything(),
       }),
     );
+  });
+
+  describe('who judges what the turn may still read', () => {
+    const handed = async (turn: object, fields: object = {}, state: object = {}) => {
+      mocks.buildRunState.mockResolvedValue(state);
+      const operation = await accept(0, turn);
+      await launch(db, deployment, { ...operation, ...fields }, source);
+      return mocks.buildStartRequest.mock.calls[0][0].sourceCheck;
+    };
+
+    it('is this server alone unless the turn says otherwise', async () => {
+      expect(await handed({})).toBeUndefined();
+    });
+
+    it.each([
+      ['compared', SourceCheck_By.HOST_COMPARED],
+      ['engine', SourceCheck_By.ENGINE],
+    ])('is %s', async (sourceCheckBy, by) => {
+      expect(await handed({ sourceCheckBy })).toEqual({ agentId: ids.agent, by });
+    });
+
+    it('names the agent that a builder edits', async () => {
+      const appContext = { editingAgentId: 'agt_edited', scope: 'agent_builder' };
+      expect(await handed({ sourceCheckBy: 'engine' }, { appContext })).toMatchObject({
+        agentId: 'agt_edited',
+      });
+    });
+
+    it('is this server for the visitor of a shared agent', async () => {
+      const principal = { actor: { shareVisitor: { shareId: 'share' } } };
+      expect(await handed({ sourceCheckBy: 'engine' }, {}, { principal })).toBeUndefined();
+    });
+
+    it.each([
+      [undefined, 'host'],
+      [SourceCheck_By.HOST_COMPARED, 'compared'],
+      [SourceCheck_By.ENGINE, 'engine'],
+    ])('is logged (%s)', async (by, sourceCheckBy) => {
+      const log = vi.spyOn(turnLog, 'info');
+      mocks.buildStartRequest.mockResolvedValue(
+        create(StartRequestSchema, { context: { sourceCheck: { by } }, toolset: {}, turnId }),
+      );
+      await launch(db, deployment, await accept(), source);
+      expect(log).toHaveBeenCalledWith(
+        'A turn was handed over',
+        expect.objectContaining({ sourceCheckBy }),
+      );
+    });
   });
 
   it('repeats the same request until the engine answers', async () => {

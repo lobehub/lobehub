@@ -61,7 +61,7 @@ const ask = async (asker: Asker, apiName: string, ids: string[]) => {
       step: {} as never,
     },
   );
-  return (result as { state: Record<string, any> }).state;
+  return (result as unknown as { state: Record<string, any> }).state;
 };
 
 const answer = async (asker: Asker) => {
