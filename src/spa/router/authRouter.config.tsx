@@ -7,12 +7,61 @@ import { Outlet, useRouteError } from 'react-router';
 import Loading from '@/components/Loading/BrandTextLoading';
 import AuthShell from '@/features/AuthShell';
 import { isChunkLoadError, notifyChunkError } from '@/utils/chunkError';
+import { createPreloadableComponent } from '@/utils/preloadableLazy';
 
 // Local helper on purpose: @/utils/router's dynamicElement would pull SPAGlobalProvider/global store into the auth bundle
 const lazyElement = (importFn: () => Promise<{ default: ComponentType }>): ReactElement => {
   const LazyComponent = lazy(importFn);
 
   return <LazyComponent />;
+};
+
+const createPreloadableElement = (importFn: () => Promise<{ default: ComponentType }>) => {
+  const { Component, preload } = createPreloadableComponent(importFn);
+
+  return { element: <Component />, preload };
+};
+
+const signInRoute = createPreloadableElement(() => import('@/routes/auth/signin'));
+const signUpRoute = createPreloadableElement(() => import('@/routes/auth/signup'));
+
+/**
+ * Cap how long `entry.auth.tsx` waits for the initial `/signin` or `/signup`
+ * chunk before mounting React: fast networks resolve directly with zero
+ * fallback flash (0 CLS), while slow networks render `<AuthShell>` plus the
+ * compact placeholder instead of staying blank indefinitely.
+ */
+export const INITIAL_AUTH_PRELOAD_TIMEOUT_MS = 150;
+
+export const preloadInitialAuthRoute = (): Promise<unknown> | undefined => {
+  if (typeof window === 'undefined') return undefined;
+  const { pathname } = window.location;
+  if (pathname === '/signin') return signInRoute.preload();
+  if (pathname === '/signup') return signUpRoute.preload();
+  return undefined;
+};
+
+export const scheduleInitialAuthRender = (
+  render: () => void,
+  preloadPromise: Promise<unknown> | undefined,
+  timeoutMs = INITIAL_AUTH_PRELOAD_TIMEOUT_MS,
+) => {
+  if (!preloadPromise) {
+    render();
+    return;
+  }
+
+  let rendered = false;
+
+  const commit = () => {
+    if (rendered) return;
+    rendered = true;
+    clearTimeout(timerId);
+    render();
+  };
+
+  const timerId = setTimeout(commit, timeoutMs);
+  void preloadPromise.then(commit, commit);
 };
 
 const buttonStyle: CSSProperties = {
@@ -75,7 +124,7 @@ export const authRoutes: RouteObject[] = [
   {
     children: [
       {
-        element: lazyElement(() => import('@/routes/auth/signin')),
+        element: signInRoute.element,
         path: 'signin',
       },
       {
@@ -83,7 +132,7 @@ export const authRoutes: RouteObject[] = [
         path: 'signin/:app',
       },
       {
-        element: lazyElement(() => import('@/routes/auth/signup')),
+        element: signUpRoute.element,
         path: 'signup',
       },
       {
@@ -141,7 +190,7 @@ export const authRoutes: RouteObject[] = [
     ],
     element: (
       <AuthShell>
-        <Suspense fallback={<Loading debugId="AuthRoutes" />}>
+        <Suspense fallback={<Loading debugId="AuthRoutes" fullScreen={false} />}>
           <Outlet />
         </Suspense>
       </AuthShell>

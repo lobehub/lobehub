@@ -19,8 +19,8 @@ const mocks = vi.hoisted(() => ({
   resolveDefaultChannelDelivery: vi.fn(),
   capability: vi.fn(),
   create: vi.fn(),
-  enabled: vi.fn(),
   fresh: vi.fn(),
+  limits: vi.fn(),
   links: vi.fn(),
   listEvents: vi.fn(),
   publicConnector: vi.fn(),
@@ -30,6 +30,9 @@ const mocks = vi.hoisted(() => ({
   rows: new Map<string, InboundWebhookView>(),
   subscribe: vi.fn(),
   topic: vi.fn(),
+}));
+vi.mock('@/business/server/inboundWebhookLimits', () => ({
+  getInboundWebhookLimits: mocks.limits,
 }));
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
@@ -56,8 +59,10 @@ vi.mock('@/database/models/workspaceAuditLog', () => ({
 }));
 vi.mock('@/database/models/inboundWebhook', () => ({
   InboundWebhookLimitError: class extends Error {
-    constructor(scope: string) {
-      super(`Limit reached: ${scope}`);
+    readonly code: string;
+    constructor(reason: { code?: string }) {
+      super('Limit reached');
+      this.code = reason.code ?? 'limit_reached';
     }
   },
   InboundWebhookModel: class {
@@ -116,9 +121,6 @@ vi.mock('@/server/services/connector/sync', () => ({
 vi.mock('@/server/services/connector/tokens', () => ({
   ensureFreshConnectorToken: mocks.fresh,
   ensureFreshLinkToken: async (_connector: unknown, link: unknown) => link,
-}));
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
-  isWebhookEnabled: mocks.enabled,
 }));
 vi.mock('@/server/services/mcp', () => ({
   mcpService: {
@@ -191,11 +193,11 @@ beforeEach(() => {
   mocks.rows.clear();
   mocks.agentExists.mockResolvedValue(true);
   mocks.topic.mockResolvedValue({ id: 'topic', agentId: 'agent' });
-  mocks.enabled.mockResolvedValue(true);
   mocks.resolve.mockResolvedValue([connector()]);
   mocks.resolveAll.mockResolvedValue([connector()]);
   mocks.publicConnector.mockResolvedValue(connector());
   mocks.fresh.mockImplementation(async (value) => value);
+  mocks.limits.mockResolvedValue(null);
   mocks.links.mockResolvedValue([]);
   mocks.capability.mockResolvedValue({ supported: true });
   mocks.listEvents.mockResolvedValue([
@@ -227,23 +229,6 @@ afterEach(() => {
 });
 
 describe('MCP event subscription service scope', () => {
-  it('rejects every API while the feature is disabled', async () => {
-    mocks.enabled.mockResolvedValue(false);
-    await expect(
-      service().listEventTypes({ agentId: 'agent', topicId: 'topic' }),
-    ).rejects.toMatchObject({
-      code: 'feature_disabled',
-    });
-    await expect(service().subscribeEvent(args)).rejects.toMatchObject({
-      code: 'feature_disabled',
-    });
-    await expect(service().listSubscriptions(args)).rejects.toMatchObject({
-      code: 'feature_disabled',
-    });
-    expect(mocks.resolve).not.toHaveBeenCalled();
-    expect(mocks.subscribe).not.toHaveBeenCalled();
-  });
-
   it('rejects an inaccessible agent or a topic owned by another agent', async () => {
     mocks.agentExists.mockResolvedValueOnce(false);
     await expect(
@@ -297,6 +282,7 @@ describe('MCP event subscription service scope', () => {
           config: expect.objectContaining({ delivery: expected }),
           topicId: 'topic',
         }),
+        null,
       );
       expect(result.subscription.deliversTo).toBe(expected.threadId ? 'thread' : 'channel');
     },
@@ -347,6 +333,7 @@ describe('MCP event subscription service scope', () => {
       expect.objectContaining({
         config: expect.objectContaining({ delivery: { channelId: 'chn_direct' } }),
       }),
+      null,
     );
   });
 
@@ -373,13 +360,17 @@ describe('MCP event subscription service scope', () => {
 
   it('names the subscription as the user asked, or after its event', async () => {
     const titled = await service().subscribeEvent({ ...args, title: '  Web bugs  ' });
-    expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Web bugs' }));
+    expect(mocks.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: 'Web bugs' }),
+      null,
+    );
     expect(titled.subscription.name).toBe('Web bugs');
 
     mocks.rows.clear();
     await service().subscribeEvent(args);
     expect(mocks.create).toHaveBeenLastCalledWith(
       expect.objectContaining({ name: 'issue.created' }),
+      null,
     );
   });
 
@@ -466,12 +457,28 @@ describe('creating an event subscription', () => {
     },
   );
 
-  it('returns a quota error without calling the remote server or leaving a row', async () => {
-    mocks.create.mockRejectedValueOnce(new InboundWebhookLimitError('topic'));
-    await expect(service().subscribeEvent(args)).rejects.toMatchObject({ code: 'limit_reached' });
-    expect(mocks.subscribe).not.toHaveBeenCalled();
-    expect(mocks.rows.size).toBe(0);
+  it('creates the subscription under the limits of its scope', async () => {
+    const limits = { topic: 1, user: 2, workspace: 3 };
+    mocks.limits.mockResolvedValueOnce(limits);
+    await service().subscribeEvent(args);
+    expect(mocks.limits).toHaveBeenCalledWith({ userId: 'user', workspaceId: undefined });
+    expect(mocks.create).toHaveBeenCalledWith(expect.anything(), limits);
   });
+
+  // Only what the plan refuses may offer an upgrade; a full topic is a different limit.
+  it.each([
+    ['limit_reached', { limit: 10, scope: 'topic' }],
+    ['plan_limit_reached', { code: 'plan_limit_reached', limit: 3, scope: 'user' }],
+    ['plan_unavailable', { code: 'plan_unavailable', limit: 0, scope: 'user' }],
+  ] as const)(
+    'returns %s without calling the remote server or leaving a row',
+    async (code, reason) => {
+      mocks.create.mockRejectedValueOnce(new InboundWebhookLimitError(reason));
+      await expect(service().subscribeEvent(args)).rejects.toMatchObject({ code });
+      expect(mocks.subscribe).not.toHaveBeenCalled();
+      expect(mocks.rows.size).toBe(0);
+    },
+  );
 
   it.each([
     'http://lobehub.example.com',
@@ -628,6 +635,7 @@ describe('OAuth connectors with accounts', () => {
       expect.objectContaining({
         config: { arguments: { team: 'web' }, eventName: 'issue.created', linkId: 'lnk_a' },
       }),
+      null,
     );
   });
 

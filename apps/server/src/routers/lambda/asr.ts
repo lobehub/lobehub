@@ -1,5 +1,6 @@
 import { hasApiKeyScope, isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
 import { RequestTrigger } from '@lobechat/types';
+import { toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -14,6 +15,8 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { FileTooLargeError } from '@/server/modules/S3';
 import { FileService } from '@/server/services/file';
+
+import { createRuntimeRefusalTRPCError } from './_helpers/runtimeTRPCError';
 
 // Transcription spends provider quota — workspace viewers (read-only, no model
 // invoke permission) are gated out; personal mode passes through unrestricted.
@@ -39,6 +42,23 @@ interface ResolvedAudio {
   fileName: string;
   mimeType?: string;
 }
+
+/**
+ * What `transcribe` throws for a failed model call. Model-runtime errors are
+ * plain payloads, which tRPC would answer as a 500 with an empty message.
+ *
+ * A refusal the caller can act on (no budget, an invalid or missing key, a
+ * retired model, a format the provider rejects) answers its own 4xx. An
+ * upstream fault stays a 500, but names its error type.
+ */
+const toTranscriptionError = (error: unknown): unknown => {
+  const refusal = createRuntimeRefusalTRPCError(error);
+  if (refusal) return refusal;
+
+  const errorType = toRecord(error)?.errorType;
+  if (typeof errorType !== 'string') return error;
+  return new TRPCError({ cause: error, code: 'INTERNAL_SERVER_ERROR', message: errorType });
+};
 
 export const asrRouter = router({
   /**
@@ -107,32 +127,37 @@ export const asrRouter = router({
 
       const { bytes, fileName, mimeType } = await resolveAudio(ctx, input, workspaceId);
 
-      // Resolve the user's provider config (key + baseURL) from the database,
-      // falling back to server env keys, exactly like chat/embeddings do.
-      const runtime = await initModelRuntimeFromDB(
-        ctx.serverDB,
-        ctx.userId,
-        input.provider,
-        workspaceId,
-      );
-
       // `Uint8Array` is a valid BlobPart at runtime; the cast sidesteps the
       // `Uint8Array<ArrayBufferLike>` vs BlobPart generic mismatch in lib.dom.
       const file = new File([bytes as BlobPart], fileName, {
         type: mimeType || 'application/octet-stream',
       });
 
-      const result = await runtime.transcribe(
-        {
-          file,
-          fileName,
-          language: input.language,
-          model: input.model,
-          prompt: input.prompt,
-          responseFormat: input.responseFormat,
-        },
-        { metadata: { trigger: RequestTrigger.Asr }, user: ctx.userId },
-      );
+      let result: { text: string } | undefined;
+      try {
+        // Resolve the user's provider config (key + baseURL) from the database,
+        // falling back to server env keys, exactly like chat/embeddings do.
+        const runtime = await initModelRuntimeFromDB(
+          ctx.serverDB,
+          ctx.userId,
+          input.provider,
+          workspaceId,
+        );
+
+        result = await runtime.transcribe(
+          {
+            file,
+            fileName,
+            language: input.language,
+            model: input.model,
+            prompt: input.prompt,
+            responseFormat: input.responseFormat,
+          },
+          { metadata: { trigger: RequestTrigger.Asr }, user: ctx.userId },
+        );
+      } catch (error) {
+        throw toTranscriptionError(error);
+      }
 
       if (!result) {
         throw new TRPCError({

@@ -2,7 +2,7 @@ import type { ModelPricingContext, RouterRuntimeRequestContext } from '@lobechat
 import { AgentRuntimeErrorType } from '@lobechat/types';
 import debug from 'debug';
 
-import type { VideoPollingRoute } from '../../types';
+import type { ChatMethodOptions, ChatStreamPayload, VideoPollingRoute } from '../../types';
 import { AgentRuntimeError } from '../../utils/createError';
 import { getDurationMs } from '../../utils/timing';
 import type { ApiType } from './apiTypes';
@@ -38,6 +38,34 @@ export interface RouteAttemptContext {
   toolsCount?: number;
   user?: string;
 }
+
+const RAW_AUDIO_API_TYPES = new Set<ApiType>(['google', 'openai', 'vertexai', 'xiaomimimo']);
+export const CLONE_VOICE_API_TYPES = new Set<ApiType>([
+  'elevenlabs',
+  'fal',
+  'fishaudio',
+  'minimax',
+  'qwen',
+]);
+
+const hasRawAudioInput = (payload: ChatStreamPayload) =>
+  payload.messages.some(
+    (message) =>
+      Array.isArray(message.content) && message.content.some((part) => part.type === 'audio_url'),
+  );
+
+/** What decides the router and channels of one chat request. */
+export const createChatRouteContext = (
+  payload: ChatStreamPayload,
+  options?: ChatMethodOptions,
+): RouteAttemptContext => ({
+  allowedApiTypes: hasRawAudioInput(payload) ? RAW_AUDIO_API_TYPES : undefined,
+  metadata: options?.metadata,
+  method: 'chat',
+  pricingContext: options?.pricingContext,
+  toolsCount: payload.tools?.length ?? 0,
+  user: options?.user,
+});
 
 /**
  * Resolve routers configuration and validate
@@ -82,11 +110,15 @@ export const resolveMatchedRouter = async (
   model: string,
   pricingContext?: ModelPricingContext,
   metadata?: Record<string, unknown>,
+  method?: RouterRuntimeMethod,
 ): Promise<RouterInstance> => {
   const startedAt = Date.now();
   const resolvedRouters = await resolveRouters(deps, {
     model,
     ...(metadata ? { metadata } : {}),
+    // Only include `method` for voice cloning so existing dynamic routers that inspect
+    // request context for chat/image/video/tts keep the exact shape they expect.
+    ...(method === 'cloneVoice' ? { method } : {}),
     ...(pricingContext ? { pricingContext } : {}),
   });
   const baseURL = deps.options.baseURL;
@@ -263,11 +295,29 @@ export const selectRouteOptions = async (
   const { allowedApiTypes, metadata, method, pinnedRoute, pricingContext } = routeContext;
   const pinned = await resolvePinnedRoute(deps, model, pinnedRoute);
   const matchedRouter =
-    pinned?.router ?? (await resolveMatchedRouter(deps, model, pricingContext, metadata));
-  const eligibleByApiType = normalizeRouterOptions(deps, matchedRouter).filter(
-    (option) => !allowedApiTypes || allowedApiTypes.has(option.apiType ?? matchedRouter.apiType),
-  );
+    pinned?.router ?? (await resolveMatchedRouter(deps, model, pricingContext, metadata, method));
+  const eligibleByApiType = normalizeRouterOptions(deps, matchedRouter).filter((option) => {
+    if (!allowedApiTypes) return true;
+    const resolvedApiType = option.apiType ?? matchedRouter.apiType;
+    // A router carrying an explicit runtime class (e.g. MiniMax's speech router with
+    // `apiType: 'openai'` and `runtime: LobeMinimaxSpeechAI`) checks cloneVoice on the runtime.
+    if (
+      method === 'cloneVoice' &&
+      matchedRouter.runtime &&
+      resolvedApiType === matchedRouter.apiType
+    ) {
+      return true;
+    }
+    return allowedApiTypes.has(resolvedApiType);
+  });
   if (eligibleByApiType.length === 0) {
+    if (method === 'cloneVoice') {
+      throw AgentRuntimeError.chat({
+        error: new Error(`No provider route supports ${method} for model ${model}`),
+        errorType: AgentRuntimeErrorType.CapabilityNotSupported,
+        provider: deps.id,
+      });
+    }
     throw new TypeError(`No provider route supports raw audio input for model ${model}`);
   }
   const eligibleRouterOptions = pinned

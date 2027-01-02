@@ -1,6 +1,8 @@
 // @vitest-environment node
+import { getHTTPStatusCodeFromError } from '@trpc/server/http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { FileTooLargeError } from '@/server/modules/S3';
 
 import { asrRouter, MAX_FILE_AUDIO_BYTES } from '../asr';
@@ -138,6 +140,70 @@ describe('asrRouter.transcribe', () => {
     await expect(caller.transcribe({ fileId: 'file_x', model: 'whisper-1' })).rejects.toThrow(
       /no longer available/i,
     );
+  });
+
+  describe('a failed model call', () => {
+    const transcribe = () =>
+      caller.transcribe({
+        audioBase64: Buffer.from('x').toString('base64'),
+        model: 'whisper-1',
+      });
+
+    it.each([
+      [
+        'an exhausted budget',
+        { errorType: 'InsufficientBudgetForModel' },
+        'InsufficientBudgetForModel',
+      ],
+      ['a retired model', { errorType: 'LobeHubModelDeprecated' }, 'LobeHubModelDeprecated'],
+      [
+        'a request the provider rejects',
+        Object.assign(new Error('Invalid file format'), { status: 400 }),
+        'Invalid file format',
+      ],
+    ])('answers %s with a 4xx and its reason', async (_, failure, message) => {
+      transcribeMock.mockRejectedValue(failure);
+
+      const error = await transcribe().catch((e) => e);
+
+      expect(error.message).toBe(message);
+      expect(getHTTPStatusCodeFromError(error)).toBeGreaterThanOrEqual(400);
+      expect(getHTTPStatusCodeFromError(error)).toBeLessThan(500);
+    });
+
+    it('answers a missing provider key without a 401, which would sign the user out', async () => {
+      vi.mocked(initModelRuntimeFromDB).mockRejectedValueOnce({
+        errorType: 'InvalidProviderAPIKey',
+      });
+
+      await expect(transcribe()).rejects.toMatchObject({
+        code: 'PRECONDITION_FAILED',
+        message: 'InvalidProviderAPIKey',
+      });
+    });
+
+    it('keeps an upstream fault a 500 that names its type', async () => {
+      transcribeMock.mockRejectedValue({
+        error: { message: 'upstream down' },
+        errorType: 'ProviderBizError',
+      });
+
+      // The public API reads the payload from `cause`.
+      await expect(transcribe()).rejects.toMatchObject({
+        cause: { error: { message: 'upstream down' }, errorType: 'ProviderBizError' },
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'ProviderBizError',
+      });
+    });
+
+    it('leaves an unknown error as it is', async () => {
+      transcribeMock.mockRejectedValue(new Error('boom'));
+
+      await expect(transcribe()).rejects.toMatchObject({
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'boom',
+      });
+    });
   });
 
   it('answers PAYLOAD_TOO_LARGE when the stored file is over the cap', async () => {

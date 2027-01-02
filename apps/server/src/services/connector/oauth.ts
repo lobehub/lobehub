@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { BRANDING_NAME } from '@lobechat/business-const';
 import type {
   AuthorizationServerMetadata,
@@ -22,49 +24,32 @@ import {
 import debug from 'debug';
 
 import type { OIDCConfig } from '@/database/schemas';
-import { appEnv } from '@/envs/app';
 import { mcpSsrfSafeFetch } from '@/libs/mcp/ssrf';
 import { isPublicHttpsUrl } from '@/server/utils/publicHttpsUrl';
 
+import { type ConnectorOAuthIdentity, getAppConnectorOAuthIdentity } from './oauthIdentity';
+
 const log = debug('lobe-server:connector:oauth');
 
-export const CONNECTOR_OAUTH_CALLBACK_PATH = '/oauth/connector/callback';
-export const CONNECTOR_CLIENT_METADATA_PATH = '/oauth/connector/client-metadata.json';
-
-const appUrl = (path: string): string => {
-  const base = appEnv.APP_URL;
-  if (!base) {
-    throw new Error('APP_URL is not configured; cannot build connector OAuth URLs');
-  }
-  return new URL(path, base).toString();
+/**
+ * LobeHub's OAuth Client ID Metadata Document at `APP_URL` (CIMD, SEP-991).
+ * Its URL is also the client_id: authorization servers that support CIMD fetch
+ * it to learn the client instead of requiring registration.
+ */
+export const buildConnectorClientMetadata = (): OAuthClientMetadata & { client_id: string } => {
+  const { clientMetadataUrl, redirectUri } = getAppConnectorOAuthIdentity();
+  return {
+    client_id: clientMetadataUrl,
+    client_name: BRANDING_NAME,
+    client_uri: new URL('/', clientMetadataUrl).toString(),
+    grant_types: ['authorization_code', 'refresh_token'],
+    logo_uri: new URL('/app-icons/icon-192x192.png', clientMetadataUrl).toString(),
+    redirect_uris: [redirectUri],
+    response_types: ['code'],
+    // A metadata document cannot carry a secret: CIMD clients are public PKCE clients.
+    token_endpoint_auth_method: 'none',
+  };
 };
-
-/**
- * Fixed redirect URI for all custom-connector OAuth flows. Pre-registration
- * users must register this exact URI with their OAuth app; DCR sends it as a
- * redirect_uri at registration time.
- */
-export const getConnectorRedirectUri = (): string => appUrl(CONNECTOR_OAUTH_CALLBACK_PATH);
-
-/**
- * URL of LobeHub's OAuth Client ID Metadata Document (CIMD, SEP-991). It is
- * also the client_id: authorization servers that support CIMD fetch it to
- * learn the client instead of requiring registration.
- */
-export const getConnectorClientMetadataUrl = (): string => appUrl(CONNECTOR_CLIENT_METADATA_PATH);
-
-/** The document served at {@link getConnectorClientMetadataUrl}. */
-export const buildConnectorClientMetadata = (): OAuthClientMetadata & { client_id: string } => ({
-  client_id: getConnectorClientMetadataUrl(),
-  client_name: BRANDING_NAME,
-  client_uri: appUrl('/'),
-  grant_types: ['authorization_code', 'refresh_token'],
-  logo_uri: appUrl('/app-icons/icon-192x192.png'),
-  redirect_uris: [getConnectorRedirectUri()],
-  response_types: ['code'],
-  // A metadata document cannot carry a secret: CIMD clients are public PKCE clients.
-  token_endpoint_auth_method: 'none',
-});
 
 /**
  * Whether an external authorization server can fetch the metadata document.
@@ -282,18 +267,18 @@ export interface ConnectorClient {
  * DCR), then a Client ID Metadata Document when the authorization server
  * supports it, then RFC 7591 dynamic registration.
  *
- * A CIMD client_id is derived from APP_URL, so it is re-derived on every run
- * instead of being reused, and drops to DCR if the server stops supporting it.
+ * A CIMD client_id comes from the identity of the run, which follows APP_URL
+ * when it moves, and drops to DCR if the server stops supporting it.
  * Errors are configuration problems the user must fix on their side.
  */
 export const resolveConnectorClient = async (params: {
   authorizationServerUrl: string;
   existing: OIDCConfig;
+  identity: Pick<ConnectorOAuthIdentity, 'clientMetadataUrl' | 'redirectUri'>;
   metadata: AuthorizationServerMetadata;
-  redirectUri: string;
   scopes?: string[];
 }): Promise<ConnectorClient> => {
-  const { existing, metadata } = params;
+  const { existing, identity, metadata } = params;
   // A stored client belongs to the authorization server it was used with.
   const serverChanged =
     !!existing.issuer && !isSameAuthorizationServer(existing.issuer, params.authorizationServerUrl);
@@ -320,7 +305,7 @@ export const resolveConnectorClient = async (params: {
     };
   }
 
-  const clientMetadataUrl = getConnectorClientMetadataUrl();
+  const { clientMetadataUrl, redirectUri } = identity;
   const supportsCimd = metadata.client_id_metadata_document_supported === true;
   if (supportsCimd && isClientMetadataUrlReachable(clientMetadataUrl)) {
     return {
@@ -337,12 +322,14 @@ export const resolveConnectorClient = async (params: {
         : 'This server supports neither Client ID Metadata Documents nor dynamic registration. Provide the OAuth Client ID you registered with this server.',
     );
   }
-  const registration = await registerDynamicClient(params).catch((error: unknown) => {
-    throw new Error(
-      `Dynamic client registration failed: ${(error as Error)?.message ?? String(error)}`,
-      { cause: error },
-    );
-  });
+  const registration = await registerDynamicClient({ ...params, redirectUri }).catch(
+    (error: unknown) => {
+      throw new Error(
+        `Dynamic client registration failed: ${(error as Error)?.message ?? String(error)}`,
+        { cause: error },
+      );
+    },
+  );
   return {
     clientId: registration.client_id,
     clientSecret: registration.client_secret ?? undefined,
@@ -371,17 +358,60 @@ export const registeredAuthMethod = (
     : selectRegistrationAuthMethod(metadata);
 };
 
+/** Add `prompt` to the ones the SDK already put on the authorization URL. */
+const withPrompt = (authorizationUrl: URL, prompt: string): URL => {
+  const url = new URL(authorizationUrl);
+  const prompts = url.searchParams.getAll('prompt').join(' ').split(/\s+/).filter(Boolean);
+  url.searchParams.set('prompt', [...new Set([...prompts, prompt])].join(' '));
+  return url;
+};
+
+const PROMPT_PROBE_TIMEOUT_MS = 3000;
+
+/**
+ * Whether the authorization server refuses this authorization request outright.
+ *
+ * `prompt_values_supported` cannot be trusted: better-auth's OAuth provider
+ * always advertises `select_account` but answers it with its own error page
+ * unless the operator configured an account picker. The user is then stranded
+ * there, and the callback never learns about it. Asking once without a session
+ * shows the refusal before the user is sent over. An inconclusive probe (time
+ * out, bot protection) is not a refusal.
+ */
+const isAuthorizationRefused = async (authorizationUrl: URL): Promise<boolean> => {
+  const url = new URL(authorizationUrl);
+  // The real `state` is single-use and must only travel with the user's browser.
+  url.searchParams.set('state', randomUUID());
+  try {
+    const res = await connectorFetch(url, {
+      headers: { accept: 'text/html' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(PROMPT_PROBE_TIMEOUT_MS),
+    });
+    await res.body?.cancel().catch(() => {});
+    if (res.status === 400) return true;
+    const location = res.headers.get('location');
+    return !!location && new URL(location, url).searchParams.has('error');
+  } catch (error) {
+    log('authorization prompt probe failed: %O', error);
+    return false;
+  }
+};
+
 /**
  * Build the authorization-code redirect URL (with PKCE). Returns the URL to
  * open in the popup plus the `codeVerifier` that must be stashed (server-side,
  * single-use) until the callback exchanges the code.
+ *
+ * `promptCandidates` are optional extra prompts in order of preference: the
+ * first one the authorization server does not refuse is used, or none.
  */
 export const buildAuthorizationUrl = async (params: {
   authorizationServerUrl: string;
   clientInformation: OAuthClientInformationMixed;
   metadata: AuthorizationServerMetadata;
+  promptCandidates?: string[];
   redirectUri: string;
-  prompt?: string;
   resource?: string;
   scopes?: string[];
   state: string;
@@ -397,16 +427,11 @@ export const buildAuthorizationUrl = async (params: {
       state: params.state,
     },
   );
-  if (params.prompt) {
-    const prompts = authorizationUrl.searchParams
-      .getAll('prompt')
-      .join(' ')
-      .split(/\s+/)
-      .filter(Boolean);
-    authorizationUrl.searchParams.set(
-      'prompt',
-      [...new Set([...prompts, ...params.prompt.split(/\s+/)])].join(' '),
-    );
+  for (const prompt of params.promptCandidates ?? []) {
+    const candidate = withPrompt(authorizationUrl, prompt);
+    if (!(await isAuthorizationRefused(candidate)))
+      return { authorizationUrl: candidate.toString(), codeVerifier };
+    log('authorization server refused prompt=%s', prompt);
   }
   return { authorizationUrl: authorizationUrl.toString(), codeVerifier };
 };

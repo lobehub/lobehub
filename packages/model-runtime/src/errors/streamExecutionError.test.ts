@@ -37,4 +37,28 @@ describe('createStreamExecutionError', () => {
 
     expect((error as { errorType?: string }).errorType).toBeUndefined();
   });
+
+  it('preserves numeric ChatErrorType codes such as 403 Forbidden and their body', () => {
+    const forbidden = {
+      body: {
+        message: 'This workspace plan requires Auto or a top-up package.',
+        model: 'deepseek-flash',
+        plan: 'free',
+        provider: 'lobehub',
+        tier: 'standard',
+      },
+      message: 'Forbidden',
+      type: ChatErrorType.Forbidden,
+    };
+
+    const formatted = normalizeChatMessageError(createStreamExecutionError(forbidden));
+
+    expect(formatted.type).toBe(ChatErrorType.Forbidden);
+    expect(formatted.body).toMatchObject({
+      model: 'deepseek-flash',
+      plan: 'free',
+      provider: 'lobehub',
+      tier: 'standard',
+    });
+  });
 });

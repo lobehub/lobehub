@@ -1,3 +1,5 @@
+import type { ChannelRunTopic } from '@lobechat/types';
+
 import { createReplicaState, type ReplicaPagedData, type ReplicaState } from '@/libs/replica';
 import { type ChatTopic, type TopicQuerySortBy } from '@/types/topic';
 
@@ -80,6 +82,9 @@ export interface ChatTopicState {
    * whether all topics drawer is open
    */
   allTopicsDrawerOpen: boolean;
+  /** An Agent's Channel run topics by agent id, written only through their replica. */
+  channelRunTopicsMap: Record<string, ChannelRunTopic[]>;
+  channelRunTopicsReplica: ReplicaState<ChannelRunTopic[]>;
   creatingTopic: boolean;
   /**
    * Ids of client-minted topics whose server row does not exist yet (the
@@ -163,6 +168,8 @@ export const initialTopicState: ChatTopicState = {
   activeTopicId: null as any,
   agentTopicsViewMap: {},
   agentTopicsViewReplica: createReplicaState<TopicData>(),
+  channelRunTopicsMap: {},
+  channelRunTopicsReplica: createReplicaState<ChannelRunTopic[]>(),
   creatingTopicIds: [],
   allTopicsDrawerOpen: false,
   creatingTopic: false,

@@ -1,7 +1,7 @@
+import { HttpsProxyAgent } from 'https-proxy-agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GatewayClient } from './client';
-import { HttpsProxyAgent } from 'https-proxy-agent';
 
 // Flag to control mock WS behavior
 let mockWsShouldThrow = false;
@@ -1057,9 +1057,9 @@ describe('GatewayClient', () => {
       handler(JSON.stringify({ type: 'auth_success' }));
       expect(reconnectClient.connectionStatus).toBe('connected');
 
-      // Advance 4 heartbeat intervals without any ack (30s × 4 = 120s)
-      // After 3 missed, the 4th tick triggers forced reconnect
-      await vi.advanceTimersByTimeAsync(30_000 * 4);
+      // Advance past one heartbeat interval (30s), its ACK timeout (10s), and the
+      // confirmation probe timeout (5s) -> forced reconnect at 45s instead of 120s.
+      await vi.advanceTimersByTimeAsync(45_000);
 
       expect(reconnectClient.connectionStatus).toBe('reconnecting');
       expect(reconnectingCb).toHaveBeenCalled();
@@ -1080,11 +1080,11 @@ describe('GatewayClient', () => {
       const handler = (reconnectClient as any).handleMessage;
       handler(JSON.stringify({ type: 'auth_success' }));
 
-      // 2 heartbeats without ack
-      await vi.advanceTimersByTimeAsync(30_000 * 2);
-      expect((reconnectClient as any).missedHeartbeats).toBe(2);
+      // 1 periodic heartbeat sent at 30s without ack yet
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect((reconnectClient as any).missedHeartbeats).toBe(1);
 
-      // Receive ack — counter resets
+      // Receive ack before the ACK timeout — counter resets and socket stays connected
       handler(JSON.stringify({ type: 'heartbeat_ack' }));
       expect((reconnectClient as any).missedHeartbeats).toBe(0);
 

@@ -1,15 +1,17 @@
 interface TimePlacementInput {
-  compact: boolean;
   hasHeaderAddon: boolean;
   isUser: boolean;
   showAvatar: boolean;
   showTitle: boolean;
 }
 
+/**
+ * A user header with nothing but the time in it is an empty line above the bubble
+ * until hover, so the time joins the actions row instead, at every density.
+ */
 export const shouldInlineTimeInActions = ({
-  compact,
   hasHeaderAddon,
   isUser,
   showAvatar,
   showTitle,
-}: TimePlacementInput) => compact && isUser && !showAvatar && !showTitle && !hasHeaderAddon;
+}: TimePlacementInput) => isUser && !showAvatar && !showTitle && !hasHeaderAddon;

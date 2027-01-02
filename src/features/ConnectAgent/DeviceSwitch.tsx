@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
+import { SelectActionRow, SelectRowIcon } from '@/features/DeviceManager/SelectRow';
 
 import { getScanDeviceOption } from './deviceListState';
 import type { ScanTarget } from './useAgentScan';
@@ -51,7 +52,9 @@ export const DeviceSwitch = memo<DeviceSwitchProps>(
         disabled: option.disabled,
         label: (
           <Flexbox horizontal align={'center'} gap={8}>
-            {isCloud ? <Icon icon={CloudIcon} /> : getDeviceIcon(device.platform, '1em')}
+            <SelectRowIcon>
+              {isCloud ? <Icon icon={CloudIcon} /> : getDeviceIcon(device.platform, '1em')}
+            </SelectRowIcon>
             <span>{deviceLabel(device)}</span>
             {!device.online && (
               <Text fontSize={12} type={'secondary'}>
@@ -75,7 +78,13 @@ export const DeviceSwitch = memo<DeviceSwitchProps>(
             {
               label: (
                 <Flexbox horizontal align={'center'} gap={8}>
-                  {localRow ? getDeviceIcon(localRow.platform, '1em') : <Icon icon={LaptopIcon} />}
+                  <SelectRowIcon>
+                    {localRow ? (
+                      getDeviceIcon(localRow.platform, '1em')
+                    ) : (
+                      <Icon icon={LaptopIcon} />
+                    )}
+                  </SelectRowIcon>
                   <span>{localLabel}</span>
                   <Tag size={'small'} style={{ flex: 'none' }}>
                     {t('picker.thisDevice', { ns: 'device' })}
@@ -89,11 +98,13 @@ export const DeviceSwitch = memo<DeviceSwitchProps>(
               ? [
                   {
                     label: (
-                      <OfflineDevicesToggle
-                        count={offline.length}
-                        expanded={offlineExpanded}
-                        onToggle={() => setShowOffline((v) => !v)}
-                      />
+                      <SelectActionRow>
+                        <OfflineDevicesToggle
+                          count={offline.length}
+                          expanded={offlineExpanded}
+                          onToggle={() => setShowOffline((v) => !v)}
+                        />
+                      </SelectActionRow>
                     ),
                     options: offlineExpanded ? offline.map(deviceOption) : [],
                   },

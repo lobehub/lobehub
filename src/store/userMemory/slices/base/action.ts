@@ -12,7 +12,11 @@ import { setNamespace } from '@/utils/storeDebug';
 
 import { type UserMemoryStore, useUserMemoryStore } from '../../store';
 import { userMemoryCacheKey } from '../../utils/cacheKey';
-import { clearUserReplicas, userMemoryIdentityScope } from '../../utils/replica';
+import {
+  clearRetiredTopicMemories,
+  clearUserReplicas,
+  userMemoryIdentityScope,
+} from '../../utils/replica';
 import { createMemorySearchParams } from '../../utils/searchParams';
 import {
   type MemoryDetailDisplay,
@@ -192,12 +196,12 @@ export class BaseActionImpl {
     const replicaPurges: boolean[] = [
       // One line per replica-backed slice.
       await this.#get().internal_clearMemoryReplicas(user),
-      await this.#get().internal_clearTopicMemories(user),
       await this.#get().internal_clearHomeReplicas(user),
       await this.#get().internal_clearActivityList(user),
       await this.#get().internal_clearContextList(user),
       await this.#get().internal_clearIdentityList(user),
       await this.#get().internal_clearPreferenceList(user),
+      await clearRetiredTopicMemories(),
     ];
     const purgeFailed = !replicaPurges.every(Boolean);
 
@@ -223,8 +227,7 @@ export class BaseActionImpl {
     // `clear()` does not refetch: revalidate every mounted read so the views
     // settle on the server's (now empty) answer. The lists, the retrieve map,
     // the detail and the home reads adopt their legacy SWR keys as sync keys;
-    // identities (and the topic memories, see `internal_clearTopicMemories`)
-    // sync under the replica's own keys.
+    // identities sync under the replica's own keys.
     await Promise.all([
       ...[
         userMemoryKeys.activities.root,

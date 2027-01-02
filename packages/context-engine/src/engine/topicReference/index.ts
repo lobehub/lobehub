@@ -5,6 +5,7 @@ export type {
 } from './resolveTopicReferences';
 export {
   mentionsTopic,
+  messagesAfterSummary,
   parseReferTopicTags,
   resolveTopicReferences,
 } from './resolveTopicReferences';

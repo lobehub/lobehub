@@ -30,46 +30,6 @@ describe('MessagesEngine', () => {
     ...overrides,
   });
 
-  describe('constructor', () => {
-    it('should initialize with required parameters', () => {
-      const params = createBasicParams();
-      const engine = new MessagesEngine(params);
-      expect(engine).toBeInstanceOf(MessagesEngine);
-    });
-
-    it('should initialize with all optional parameters', () => {
-      const params = createBasicParams({
-        agentBuilderContext: { config: { model: 'gpt-4' } },
-        capabilities: {
-          isCanUseFC: () => true,
-          isCanUseVideo: () => false,
-          isCanUseVision: () => true,
-        },
-        enableHistoryCount: true,
-        fileContext: { enabled: true, includeFileUrl: false },
-        formatHistorySummary: (s) => `<summary>${s}</summary>`,
-        historyCount: 10,
-        historySummary: 'Previous conversation summary',
-        inputTemplate: '{{text}}',
-        knowledge: {
-          fileContents: [{ content: 'test', fileId: 'f1', filename: 'test.txt' }],
-          knowledgeBases: [{ id: 'kb1', name: 'Knowledge Base 1' }],
-        },
-        systemRole: 'You are a helpful assistant',
-        toolsConfig: {
-          manifests: [],
-          tools: ['tool1'],
-        },
-        variableGenerators: {
-          date: () => '2024-01-01',
-        },
-      });
-
-      const engine = new MessagesEngine(params);
-      expect(engine).toBeInstanceOf(MessagesEngine);
-    });
-  });
-
   describe('process', () => {
     describe('agent identity', () => {
       it('appends the agent identity after the system role', async () => {
@@ -646,17 +606,6 @@ describe('MessagesEngine', () => {
       expect(userContent).toContain('use an available visual-analysis tool before answering');
       expect(userContent).toMatch(/ref=\\"msg_[^"]+\.image_1\\"/);
     });
-
-    it('should default to true for isCanUseFC when not provided', async () => {
-      const params = createBasicParams({
-        toolsConfig: { tools: ['tool1'] },
-      });
-      const engine = new MessagesEngine(params);
-
-      // Should not throw
-      const result = await engine.process();
-      expect(result).toBeDefined();
-    });
   });
 
   describe('knowledge injection', () => {
@@ -726,20 +675,6 @@ describe('MessagesEngine', () => {
   });
 
   describe('file context', () => {
-    it('should use provided file context config', async () => {
-      const params = createBasicParams({
-        fileContext: {
-          enabled: true,
-          includeFileUrl: false,
-        },
-      });
-      const engine = new MessagesEngine(params);
-
-      // Should not throw
-      const result = await engine.process();
-      expect(result).toBeDefined();
-    });
-
     it('should default to enabled with file URLs', async () => {
       const params = createBasicParams({
         messages: [
@@ -814,7 +749,7 @@ describe('MessagesEngine', () => {
 
       it('names readAttachment when the final tool set carries it', async () => {
         const text = await userText(
-          oversizedParams({ toolsConfig: { tools: ['lobe-attachments'] } }),
+          oversizedParams({ toolsConfig: { tools: ['builtin-attachments'] } }),
         );
 
         expect(text).toContain('call readAttachment with fileId="big-file" and offset=401');
@@ -835,7 +770,7 @@ describe('MessagesEngine', () => {
         const text = await userText(
           oversizedParams({
             capabilities: { isCanUseFC: () => false },
-            toolsConfig: { tools: ['lobe-attachments'] },
+            toolsConfig: { tools: ['builtin-attachments'] },
           }),
         );
 
@@ -876,17 +811,6 @@ describe('MessagesEngine', () => {
       const systemMessage = result.messages.find((msg) => msg.role === 'system');
       expect(systemMessage).toBeDefined();
       expect(systemMessage!.content).toContain('Tool 1');
-    });
-
-    it('should skip tool system role provider when no tools', async () => {
-      const params = createBasicParams({
-        toolsConfig: { tools: [] },
-      });
-      const engine = new MessagesEngine(params);
-
-      // Should not throw
-      const result = await engine.process();
-      expect(result).toBeDefined();
     });
   });
 
@@ -979,7 +903,7 @@ describe('MessagesEngine', () => {
             {
               function: {
                 arguments: '{}',
-                name: 'lobe-page-agent____modifyNodes',
+                name: 'builtin-page-agent____modifyNodes',
               },
               id: 'call_1',
               type: 'function',
@@ -1007,7 +931,7 @@ describe('MessagesEngine', () => {
       const params = createBasicParams({
         messages,
         toolsConfig: {
-          disabledToolIdentifiers: ['lobe-page-agent'],
+          disabledToolIdentifiers: ['builtin-page-agent'],
           tools: ['lobe-agent-documents'],
         },
       });
@@ -1019,7 +943,8 @@ describe('MessagesEngine', () => {
       expect(
         result.messages.some(
           (m) =>
-            m.role === 'assistant' && JSON.stringify(m).includes('lobe-page-agent____modifyNodes'),
+            m.role === 'assistant' &&
+            JSON.stringify(m).includes('builtin-page-agent____modifyNodes'),
         ),
       ).toBe(false);
       expect(result.metadata.disabledToolCallFilter).toEqual({

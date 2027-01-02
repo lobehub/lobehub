@@ -1,4 +1,12 @@
-import { Button, createStaticStyles, Flexbox, Highlighter, Spin, Text } from '@lobehub/ui';
+import {
+  Button,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- Highlighter has no slot for the <pre> it renders
+  createStaticStyles,
+  Flexbox,
+  Highlighter,
+  Spin,
+  Text,
+} from '@lobehub/ui';
 import { Ban, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,7 +16,7 @@ import GuideActions from '../GuideActions';
 import GuideShell from '../GuideShell';
 import type { HeterogeneousAgentGuideStateProps } from '../types';
 
-const styles = createStaticStyles(({ css }) => ({
+const fallback = createStaticStyles(({ css }) => ({
   errorDetails: css`
     && pre {
       padding: ${densityVars.contentGap};
@@ -89,7 +97,7 @@ const OverloadedState = ({
           <Highlighter
             wrap
             actionIconSize={'small'}
-            classNames={{ content: styles.errorDetails }}
+            classNames={{ content: fallback.errorDetails }}
             language={'log'}
             style={{ maxHeight: 200, overflow: 'auto' }}
             variant={'outlined'}

@@ -2,7 +2,7 @@
 export interface PublishingSessionInfo {
   id: string;
   /** What is streamed; undefined while the viewer is still choosing. */
-  source?: { kind: 'display' } | { kind: 'simulator' | 'window'; name: string };
+  source?: { kind: 'display' } | { kind: 'android' | 'simulator' | 'window'; name: string };
   startedAt: number;
   viewerName: string;
 }
@@ -48,11 +48,27 @@ export class PublishingPresence {
       now?: () => number;
       onDisconnect: (sessionId: string) => void;
       power: { start: () => number; stop: (id: number) => void };
+      /**
+       * Settles once `labels` can be read. The native helper reports sessions it kept across a
+       * relaunch as soon as it connects, which can be before the main-process i18n is ready.
+       */
+      whenLabelsReady?: () => Promise<unknown>;
     },
   ) {}
 
   update(sessions: PublishingSessionInfo[]) {
     this.sessions = sessions;
+    const { whenLabelsReady } = this.deps;
+    if (!whenLabelsReady) {
+      this.apply();
+      return;
+    }
+    // Applies the latest sessions, whichever update scheduled it.
+    void whenLabelsReady().then(() => this.apply());
+  }
+
+  private apply() {
+    const { sessions } = this;
     if (sessions.length === 0) {
       this.clear();
       return;

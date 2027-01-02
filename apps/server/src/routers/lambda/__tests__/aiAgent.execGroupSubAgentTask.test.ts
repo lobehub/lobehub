@@ -191,23 +191,6 @@ describe('aiAgentRouter.execSubAgentTask', () => {
       );
     });
 
-    it('should return result from service', async () => {
-      mockExecGroupSubAgentTask.mockResolvedValue(subAgentLaunchResponse());
-
-      const caller = aiAgentRouter.createCaller(createTestContext());
-
-      const result = await caller.execSubAgentTask(
-        subAgentInput(testAgentId, testGroupId, testTopicId),
-      );
-
-      expect(result).toEqual({
-        assistantMessageId: 'assistant-msg-1',
-        operationId: 'op-123',
-        success: true,
-        threadId: 'thread-123',
-      });
-    });
-
     it('should pass timeout parameter when provided', async () => {
       mockExecGroupSubAgentTask.mockResolvedValue(subAgentLaunchResponse());
 

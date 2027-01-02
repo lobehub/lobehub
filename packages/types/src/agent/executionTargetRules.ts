@@ -75,6 +75,13 @@ export const isDeviceLockedPlan = (plan: ExecutionPlan): boolean =>
   (plan.kind === 'device-unrouted' && plan.reason === 'bound-device-offline');
 
 /**
+ * Browser calls of the run go to the conversation's sandbox: it has none of the user's machines to
+ * open a page on. A run that is waking a cloud device waits for that one instead.
+ */
+export const usesSandboxBrowser = (plan: ExecutionPlan): boolean =>
+  plan.kind === 'sandbox' || plan.kind === 'device-unrouted';
+
+/**
  * What the model is told when it reaches for the remote-device picker on a
  * locked run. The picker is walled off (see {@link isDeviceLockedPlan}), so
  * without this it only looks missing ("Not found", "no available tool") and

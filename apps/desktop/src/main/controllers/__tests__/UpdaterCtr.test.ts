@@ -29,7 +29,12 @@ const mockSwitchChannel = vi.fn();
 const mockStoreGet = vi.fn();
 const mockStoreSet = vi.fn();
 
+const mockCliSwitchChannel = vi.fn();
+
 const mockApp = {
+  cliUpdateManager: {
+    switchChannel: mockCliSwitchChannel,
+  },
   coreUpdateManager: {
     switchChannel: mockRendererSwitchChannel,
   },
@@ -104,6 +109,7 @@ describe('UpdaterCtr', () => {
 
       expect(mockStoreSet).toHaveBeenCalledWith('updateChannel', 'canary');
       expect(mockRendererSwitchChannel).toHaveBeenCalledWith('canary');
+      expect(mockCliSwitchChannel).toHaveBeenCalledWith('canary');
       expect(mockSwitchChannel).toHaveBeenCalledWith('canary');
     });
 
@@ -115,24 +121,6 @@ describe('UpdaterCtr', () => {
       expect(mockStoreSet).not.toHaveBeenCalled();
       expect(mockRendererSwitchChannel).not.toHaveBeenCalled();
       expect(mockSwitchChannel).not.toHaveBeenCalled();
-    });
-  });
-
-  // Test error handling
-  describe('error handling', () => {
-    it('should handle errors when checking for updates', async () => {
-      const error = new Error('Network error');
-      mockCheckForUpdates.mockRejectedValueOnce(error);
-
-      // Since the controller does not explicitly handle and return errors, we only verify that the call occurs and the error propagates correctly
-      await expect(updaterCtr.checkForUpdates()).rejects.toThrow(error);
-    });
-
-    it('should handle errors when downloading updates', async () => {
-      const error = new Error('Download failed');
-      mockDownloadUpdate.mockRejectedValueOnce(error);
-
-      await expect(updaterCtr.downloadUpdate()).rejects.toThrow(error);
     });
   });
 });

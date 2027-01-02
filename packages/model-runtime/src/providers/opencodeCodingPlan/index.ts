@@ -10,6 +10,7 @@ import type {
   GenerateObjectOptions,
   GenerateObjectPayload,
 } from '../../types';
+import { stripBaseURLPath } from '../../utils/baseURL';
 import { processMultiProviderModelList } from '../../utils/modelParse';
 import { pickNonEmptyString } from '../../utils/object';
 import {
@@ -455,7 +456,7 @@ const LobeOpenCodeCodingPlanOpenAI = createOpenAICompatibleRuntime({
 });
 
 // Anthropic SDK auto-appends /v1/messages to baseURL, so strip trailing /v1
-const stripV1 = (url?: string) => url?.replace(/\/v1$/, '');
+const stripV1 = (url: string) => stripBaseURLPath(url, /\/v1$/);
 
 // ============================================================================
 // Provider Export

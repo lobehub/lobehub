@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CHANNELS_HIDDEN_BY_DEFAULT,
   GENERATION_IN_MORE_BY_DEFAULT,
+  MEMORY_IN_MORE_BY_DEFAULT,
+  SKILLS_IN_MORE_BY_DEFAULT,
 } from '@/store/global/selectors/systemStatus';
 
 import { useSidebarSectionMenuItems } from './useSidebarSectionMenuItems';
@@ -121,6 +123,8 @@ describe('useSidebarSectionMenuItems', () => {
       'recents',
       CHANNELS_HIDDEN_BY_DEFAULT,
       GENERATION_IN_MORE_BY_DEFAULT,
+      SKILLS_IN_MORE_BY_DEFAULT,
+      MEMORY_IN_MORE_BY_DEFAULT,
     ];
 
     const hide = find(itemsFor('favorites'), 'hideSection');
@@ -131,6 +135,8 @@ describe('useSidebarSectionMenuItems', () => {
         'recents',
         CHANNELS_HIDDEN_BY_DEFAULT,
         GENERATION_IN_MORE_BY_DEFAULT,
+        SKILLS_IN_MORE_BY_DEFAULT,
+        MEMORY_IN_MORE_BY_DEFAULT,
         'favorites',
       ],
     });

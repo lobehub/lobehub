@@ -1,5 +1,7 @@
 {
+  "apps.add": "Add",
   "apps.addMcp": "Custom",
+  "apps.addMcpServer": "Add MCP server",
   "apps.back": "Back",
   "apps.category.automation": "Automation",
   "apps.category.coding": "Developer tools",

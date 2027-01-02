@@ -9,7 +9,7 @@ import { resolveNavPanelKey } from './routeKey';
 export const useActiveNavKey = () => {
   const url = useDisplayedTabUrl() ?? '/';
   const activeWorkspaceSlug = useActiveWorkspaceSlug();
-  const pathname = url.split(/[#?]/)[0] || '/';
+  const { pathname, search } = new URL(url, 'http://tab');
 
-  return resolveNavPanelKey(pathname, activeWorkspaceSlug);
+  return resolveNavPanelKey(pathname, activeWorkspaceSlug, search);
 };

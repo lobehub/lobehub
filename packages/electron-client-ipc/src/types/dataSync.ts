@@ -12,3 +12,8 @@ export interface DataSyncConfig {
   remoteServerUrl?: string;
   storageMode: StorageMode;
 }
+
+/**
+ * `authorizationFailed.error` when macOS keeps LobeHub off the local network the server is on.
+ */
+export const AUTHORIZATION_LOCAL_NETWORK_DENIED = 'local_network_denied';

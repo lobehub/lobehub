@@ -44,8 +44,16 @@ const PendingUploadActions = memo<PendingUploadActionsProps>(({ imageList, messa
   );
   const uploadingLabel = t('pendingUpload.status.uploading', { progress: uploadState.progress });
 
+  // Keep space for the error indicator and both recovery actions next to inline time.
   return (
-    <Flexbox horizontal align={'center'} gap={4} height={ACTION_ROW_HEIGHT}>
+    <Flexbox
+      horizontal
+      align={'center'}
+      gap={4}
+      height={ACTION_ROW_HEIGHT}
+      justify={'flex-end'}
+      width={72}
+    >
       {indicator === 'failed' && (
         <Tooltip title={failedLabel}>
           <Icon

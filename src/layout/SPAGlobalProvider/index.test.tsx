@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useLayoutEffect } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAppPainted, setAppPainted, setPostRenderReady } from '@/spa/atoms/app';
+import type { SPABootstrap } from '@/types/spaServerConfig';
 import { setDevDockUnlocked } from '@/utils/devDockUnlock';
 
 import type SPAGlobalProviderComponent from './index';
@@ -13,11 +14,14 @@ import { type DevDockLayout as DevDockLayoutComponent } from './index';
 
 let SPAGlobalProvider: typeof SPAGlobalProviderComponent;
 let DevDockLayout: typeof DevDockLayoutComponent;
-const { canAccessDevDock, devDockRenderError, initializeBuiltin } = vi.hoisted(() => ({
-  canAccessDevDock: vi.fn(() => false),
-  devDockRenderError: { current: null as Error | null },
-  initializeBuiltin: vi.fn(() => null),
-}));
+const { canAccessDevDock, devDockRenderError, initializeBuiltin, latestRuntimeConfig } = vi.hoisted(
+  () => ({
+    canAccessDevDock: vi.fn(() => false),
+    devDockRenderError: { current: null as Error | null },
+    initializeBuiltin: vi.fn(() => null),
+    latestRuntimeConfig: { current: undefined as unknown },
+  }),
+);
 
 vi.mock('@lobehub/ui', async (importOriginal) => {
   const React = await import('react');
@@ -62,6 +66,14 @@ vi.mock('@/features/DevDock', async () => {
       if (devDockRenderError.current) throw devDockRenderError.current;
       return React.createElement('div', { 'data-testid': 'dev-dock' });
     },
+  };
+});
+
+vi.mock('@/features/TaskDock', async () => {
+  const React = await import('react');
+
+  return {
+    default: () => React.createElement('div', { 'data-testid': 'task-dock' }),
   };
 });
 
@@ -136,8 +148,16 @@ vi.mock('@/store/serverConfig/Provider', async () => {
   const React = await import('react');
 
   return {
-    ServerConfigStoreProvider: ({ children }: { children?: ReactNode }) =>
-      React.createElement(React.Fragment, null, children),
+    ServerConfigStoreProvider: ({
+      children,
+      runtimeConfig,
+    }: {
+      children?: ReactNode;
+      runtimeConfig?: unknown;
+    }) => {
+      latestRuntimeConfig.current = runtimeConfig;
+      return React.createElement(React.Fragment, null, children);
+    },
   };
 });
 
@@ -167,6 +187,7 @@ describe('SPAGlobalProvider', () => {
     setAppPainted(false);
     canAccessDevDock.mockReturnValue(false);
     devDockRenderError.current = null;
+    latestRuntimeConfig.current = undefined;
     setDevDockUnlocked(false);
     Reflect.deleteProperty(window, '__SERVER_CONFIG__');
     setPostRenderReady(false);
@@ -359,5 +380,64 @@ describe('SPAGlobalProvider', () => {
     );
 
     expect(screen.queryByTestId('dynamic-favicon')).not.toBeInTheDocument();
+  });
+
+  it('mounts TaskDock on normal working routes even before post-render completes, and omits it on /onboarding', async () => {
+    window.history.pushState({}, '', '/');
+    const { unmount } = render(
+      <SPAGlobalProvider>
+        <div />
+      </SPAGlobalProvider>,
+    );
+
+    expect(await screen.findByTestId('task-dock')).toBeInTheDocument();
+    unmount();
+
+    window.history.pushState({}, '', '/onboarding');
+    try {
+      setPostRenderReady(true);
+      render(
+        <SPAGlobalProvider>
+          <div />
+        </SPAGlobalProvider>,
+      );
+
+      expect(screen.queryByTestId('task-dock')).not.toBeInTheDocument();
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+  });
+
+  it('preloads identity and runtimeConfig from window.__SPA_BOOTSTRAP__ in browser', async () => {
+    const globalConfig = {
+      serverConfig: { telemetry: {} },
+      serverFeatureFlags: {},
+    } as SPABootstrap['globalConfig'];
+    window.__SPA_BOOTSTRAP__ = {
+      globalConfig,
+      userState: { userId: 'user_bootstrapped' } as SPABootstrap['userState'],
+    };
+
+    try {
+      vi.resetModules();
+      const { useUserStore } = await import('@/store/user');
+      const { default: BootstrappedProvider } = await import('./index');
+
+      expect(useUserStore.getState()).toMatchObject({
+        isLoaded: true,
+        isSignedIn: true,
+        user: { id: 'user_bootstrapped' },
+      });
+
+      render(
+        <BootstrappedProvider>
+          <div />
+        </BootstrappedProvider>,
+      );
+
+      expect(latestRuntimeConfig.current).toBe(globalConfig);
+    } finally {
+      Reflect.deleteProperty(window, '__SPA_BOOTSTRAP__');
+    }
   });
 });

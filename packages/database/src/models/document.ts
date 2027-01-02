@@ -1,4 +1,10 @@
-import { AGENT_ARTIFACT_SOURCE_TYPES } from '@lobechat/const';
+import {
+  AGENT_ARTIFACT_SOURCE_TYPES,
+  AUTHORED_DOCUMENT_SOURCE_TYPES,
+  EXCLUDED_AUTHORED_DOCUMENT_FILE_TYPES,
+  isCountedAuthoredDocument,
+  type PageCollabCrdt,
+} from '@lobechat/const';
 import type { DocumentAccessScope, FileAccessScope } from '@lobechat/types';
 import {
   ordinaryDocumentAccessScope,
@@ -41,6 +47,16 @@ import {
   works,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import {
+  copiedDocumentBody,
+  type DocumentBodyCopyOptions,
+  inlineDocumentBody,
+} from '../utils/documentBody';
+import {
+  keepStoredCollabCrdt,
+  withCollabCrdt,
+  withoutCollabCrdt,
+} from '../utils/documentCollabCrdt';
 import { documentMatchesAccessScope } from '../utils/documentVisibility';
 import { notFileBackedPlaceholder } from '../utils/fileBackedPlaceholder';
 import {
@@ -379,6 +395,16 @@ export class DocumentModel {
     return document;
   };
 
+  /** Whether the caller can read the document: `findById`'s visibility, reading only the id. */
+  canRead = async (id: string): Promise<boolean> => {
+    const [row] = await this.db
+      .select({ id: documents.id })
+      .from(documents)
+      .where(and(this.readScope(), eq(documents.id, id)))
+      .limit(1);
+    return Boolean(row);
+  };
+
   findByIds = async (ids: string[]): Promise<DocumentItem[]> => {
     if (ids.length === 0) return [];
     return this.db
@@ -557,14 +583,35 @@ export class DocumentModel {
     const [row] = await this.db
       .update(documents)
       .set({
+        // A body written without a key is inline; a key left behind would win.
+        ...(patch.editorData !== undefined && !('bodyKey' in patch)
+          ? inlineDocumentBody(patch.editorData)
+          : {}),
         ...patch,
-        ...(metadata !== undefined && { metadata: this.scopeMetadata(metadata) }),
+        ...(metadata !== undefined && {
+          metadata: keepStoredCollabCrdt(this.scopeMetadata(withoutCollabCrdt(metadata))),
+        }),
         updatedAt: nextDocumentUpdatedAt(),
       })
       .where(and(this.readScope(), eq(documents.id, id)))
       .returning({ updatedAt: documents.updatedAt });
 
     return row?.updatedAt;
+  };
+
+  /**
+   * Records which CRDT the page's collaboration room runs on. Not a body change,
+   * so the stored version (`updatedAt`) stays: a writer that read the page
+   * before still writes at its version.
+   */
+  setCollabCrdt = async (id: string, crdt: PageCollabCrdt) => {
+    const [row] = await this.db
+      .update(documents)
+      // `updatedAt` updates itself unless set.
+      .set({ metadata: withCollabCrdt(crdt), updatedAt: sql`${documents.updatedAt}` })
+      .where(and(this.readScope(), eq(documents.id, id)))
+      .returning({ id: documents.id });
+    return !!row;
   };
 
   /**
@@ -741,6 +788,17 @@ export class DocumentModel {
       );
 
     return parseInt(result[0]?.totalSize ?? '0') || 0;
+  };
+
+  /**
+   * Count live authored documents inside `rootId` and its descendant tree.
+   */
+  countAuthoredDocumentsInSubtree = async (
+    rootId: string,
+    runner: LobeChatDatabase = this.db,
+  ): Promise<number> => {
+    const subtree = await this.collectSubtree(rootId, runner);
+    return subtree.filter(isCountedAuthoredDocument).length;
   };
 
   /**
@@ -939,6 +997,7 @@ export class DocumentModel {
     targetWorkspaceId: string | null,
     targetUserId: string,
     targetVisibility?: 'private' | 'public',
+    options?: DocumentBodyCopyOptions,
   ): Promise<{ rootId: string }> => {
     return this.db.transaction(async (trx) => {
       const scopedTrx = new DocumentModel(trx as LobeChatDatabase, this.userId, this.workspaceId);
@@ -981,10 +1040,10 @@ export class DocumentModel {
         const inserted = (await (trx as LobeChatDatabase)
           .insert(documents)
           .values({
+            ...(await copiedDocumentBody(original, options)),
             accessedAt: original.accessedAt,
             clientId: null,
             content: original.content,
-            editorData: original.editorData,
             fileId: null,
             fileType: original.fileType,
             filename: original.filename,
@@ -1049,5 +1108,27 @@ export class DocumentModel {
     }
     // Fallback: append timestamp to guarantee uniqueness
     return `${baseSlug}-${Date.now()}`;
+  };
+
+  /**
+   * Count live personal authored documents (Pages and Notebook documents),
+   * excluding folders, runtime plan/agent/verify rows, skill entries, uploaded
+   * file parses, web-crawl cache and workspace documents.
+   */
+  countPersonalAuthoredDocuments = async (): Promise<number> => {
+    const [result] = await this.db
+      .select({ count: count(documents.id) })
+      .from(documents)
+      .where(
+        and(
+          buildWorkspaceWhere({ userId: this.userId }, documents),
+          inArray(documents.sourceType, [...AUTHORED_DOCUMENT_SOURCE_TYPES]),
+          notInArray(documents.fileType, [...EXCLUDED_AUTHORED_DOCUMENT_FILE_TYPES]),
+          sql`${documents.fileType} NOT LIKE 'skills/%'`,
+          sql`${documents.fileType} NOT LIKE 'skill/%'`,
+        ),
+      );
+
+    return Number(result?.count ?? 0);
   };
 }

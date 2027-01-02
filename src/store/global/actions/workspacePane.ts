@@ -4,7 +4,11 @@ import { produce } from 'immer';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { INBOX_SESSION_ID } from '@/const/session';
 import type { GlobalStore } from '@/store/global';
-import type { ModelDetailPanelExpandedKey, WorkingSidebarTab } from '@/store/global/initialState';
+import type {
+  CommandMenuOpenOptions,
+  ModelDetailPanelExpandedKey,
+  WorkingSidebarTab,
+} from '@/store/global/initialState';
 import { MODEL_DETAIL_PANEL_EXPANDABLE_KEYS } from '@/store/global/initialState';
 import { readOverridableField, systemStatusSelectors } from '@/store/global/selectors/systemStatus';
 import type { StoreSetter } from '@/store/types';
@@ -12,6 +16,7 @@ import { getStableNavigate } from '@/utils/stableNavigate';
 import { setNamespace } from '@/utils/storeDebug';
 
 const n = setNamespace('w');
+const DEFAULT_NAV_PANEL_FOLD_OWNER = Symbol('navPanelFold');
 
 type Setter = StoreSetter<GlobalStore>;
 export const globalWorkspaceSlice = (set: Setter, get: () => GlobalStore, _api?: unknown) =>
@@ -48,10 +53,16 @@ export class GlobalWorkspacePaneActionImpl {
     );
   };
 
-  toggleCommandMenu = (visible?: boolean): void => {
+  toggleCommandMenu = (visible?: boolean, options?: CommandMenuOpenOptions): void => {
     const currentVisible = this.#get().status.showCommandMenu;
+    const nextVisible = typeof visible === 'boolean' ? visible : !currentVisible;
+    this.#set(
+      { commandMenuOpenOptions: nextVisible ? options : undefined },
+      false,
+      n('toggleCommandMenu'),
+    );
     this.#get().updateSystemStatus({
-      showCommandMenu: typeof visible === 'boolean' ? visible : !currentVisible,
+      showCommandMenu: nextVisible,
     });
   };
 
@@ -83,9 +94,53 @@ export class GlobalWorkspacePaneActionImpl {
     this.#get().updateSystemStatus({ expandSessionGroupKeys: nextExpandSessionGroup });
   };
 
+  /**
+   * Temporarily fold the left nav panel while a side portal is open, without
+   * mutating the persisted `status.showLeftPanel` preference. Pass a per-caller
+   * symbol `owner` so overlapping surfaces (e.g. split panes or route swaps)
+   * release only their own fold lock.
+   */
+  setNavPanelFolded = (folded: boolean, owner: symbol = DEFAULT_NAV_PANEL_FOLD_OWNER): void => {
+    const owners = this.#get().navPanelFoldOwners ?? [];
+
+    if (folded) {
+      if (owners.includes(owner)) return;
+
+      const nextOwners = [...owners, owner];
+      this.#set(
+        owners.length === 0
+          ? { navPanelFoldOwners: nextOwners, navPanelOverride: false }
+          : { navPanelFoldOwners: nextOwners },
+        false,
+        n('setNavPanelFolded', true),
+      );
+      return;
+    }
+
+    if (!owners.includes(owner)) return;
+
+    const nextOwners = owners.filter((item) => item !== owner);
+    this.#set(
+      nextOwners.length === 0
+        ? { navPanelFoldOwners: [], navPanelOverride: undefined }
+        : { navPanelFoldOwners: nextOwners },
+      false,
+      n('setNavPanelFolded', false),
+    );
+  };
+
   toggleLeftPanel = (newValue?: boolean): void => {
     const showLeftPanel =
-      typeof newValue === 'boolean' ? newValue : !this.#get().status.showLeftPanel;
+      typeof newValue === 'boolean' ? newValue : !systemStatusSelectors.showLeftPanel(this.#get());
+
+    // While a side portal is holding the panel folded, toggling only changes the
+    // session override (opening it as a temporary overlay or closing it back) so
+    // the user's persisted sidebar preference returns untouched when the portal closes.
+    if (this.#get().navPanelOverride !== undefined) {
+      this.#set({ navPanelOverride: showLeftPanel }, false, n('toggleLeftPanel', newValue));
+      return;
+    }
+
     this.#get().updateSystemStatus({ showLeftPanel }, n('toggleLeftPanel', newValue));
   };
 

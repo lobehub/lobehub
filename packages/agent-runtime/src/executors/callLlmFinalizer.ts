@@ -29,6 +29,7 @@ import {
   updateToolCallBudget,
   updateToolCallRepeatGuard,
 } from '../utils/toolCallRepeatGuard';
+import { findStuckToolError, findStuckToolNoop } from '../utils/toolErrorStreak';
 
 export const VISIBLE_OUTPUT_END_PUBLISHED_STEP_INDEX_METADATA_KEY =
   'visibleOutputEndPublishedStepIndex';
@@ -371,8 +372,19 @@ export const finalizeCallLlmTurn = async ({
   const overBudgetRounds =
     rejectedCalls.length > 0 ? (state.toolCallRepeatGuard?.overBudgetRounds ?? 0) + 1 : 0;
   const budgetIgnored = hasIgnoredToolCallBudget(overBudgetRounds);
+  // An API that kept failing or returning no-op while arguments varied: the
+  // counts above key on arguments and never see it.
+  const stuckError = findStuckToolError(state.toolCallRepeatGuard, output.toolsCalling);
+  const stuckNoop = findStuckToolNoop(state.toolCallRepeatGuard, output.toolsCalling);
   const stoppedByRepeatLimit =
-    output.finishReason !== 'abort' && (repeated || burst || budgetIgnored);
+    output.finishReason !== 'abort' &&
+    (repeated ||
+      burst ||
+      !!stuckError ||
+      !!stuckNoop ||
+      !!staleGuard.crossCompressionRepeat ||
+      !!staleGuard.stuckActionKey ||
+      budgetIgnored);
   // Carried on the state so the terminal reason can name this stop. Sticky once
   // set: later turns emit no tool calls, and `updateToolCallRepeatGuard` resets
   // its counts on those, which would otherwise erase the only trace of why the
@@ -380,6 +392,13 @@ export const finalizeCallLlmTurn = async ({
   const toolCallRepeatGuard = {
     ...repeatCounts,
     ...(Object.keys(budget.apiCalls).length > 0 && { apiCalls: budget.apiCalls }),
+    ...(state.toolCallRepeatGuard?.errorStreaks && {
+      errorStreaks: state.toolCallRepeatGuard.errorStreaks,
+    }),
+    ...(staleGuard.imageEpoch > 0 && { imageEpoch: staleGuard.imageEpoch }),
+    ...(state.toolCallRepeatGuard?.noopStreaks && {
+      noopStreaks: state.toolCallRepeatGuard.noopStreaks,
+    }),
     ...(overBudgetRounds > 0 && { overBudgetRounds }),
     ...(staleGuard.novelResults > 0 && { novelResults: staleGuard.novelResults }),
     ...(Object.keys(staleGuard.staleResults).length > 0 && {
@@ -399,9 +418,19 @@ export const finalizeCallLlmTurn = async ({
           ? `Stopped after the same tool call was requested ${TOOL_CALL_REPEAT_LIMIT} consecutive times.`
           : burst
             ? `Stopped after ${output.toolsCalling.length} tool calls were requested in one turn (limit ${TOOL_CALL_BURST_LIMIT}).`
-            : rejectedCalls[0].kind === 'stale'
-              ? `Stopped after ${rejectedCalls[0].toolCalling.apiName} kept being called with the same arguments although it returned the same result each time.`
-              : `Stopped after ${rejectedCalls[0].toolCalling.apiName} kept being called past its limit of ${rejectedCalls[0].limit} calls.`,
+            : stuckError
+              ? stuckError.sameError
+                ? `Stopped after ${stuckError.apiName} failed ${stuckError.count} times in a row with the same error.`
+                : `Stopped after ${stuckError.apiName} failed ${stuckError.count} times in a row.`
+              : stuckNoop
+                ? `Stopped after ${stuckNoop.apiName} succeeded ${stuckNoop.count} times in a row without changing anything.`
+                : staleGuard.crossCompressionRepeat
+                  ? `Stopped after ${staleGuard.crossCompressionRepeat.apiName} was re-run ${staleGuard.crossCompressionRepeat.count} times across context compressions with the same result.`
+                  : staleGuard.stuckActionKey
+                    ? `Stopped after ${staleGuard.stuckActionKey.apiName} repeated the same action ${staleGuard.stuckActionKey.count} times without changing the outcome.`
+                    : rejectedCalls[0].kind === 'stale'
+                      ? `Stopped after ${rejectedCalls[0].toolCalling.apiName} kept being called with the same arguments although it returned the same result each time.`
+                      : `Stopped after ${rejectedCalls[0].toolCalling.apiName} kept being called past its limit of ${rejectedCalls[0].limit} calls.`,
         finishReason: 'tool_call_repeat_limit',
         toolCalls: [],
         toolsCalling: [],

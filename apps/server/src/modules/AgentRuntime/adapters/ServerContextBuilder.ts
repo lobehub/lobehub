@@ -5,7 +5,6 @@ import type {
 } from '@lobechat/agent-runtime';
 import { tryCountRequestPayloadTokens } from '@lobechat/context-engine';
 
-import { revokedContextSources } from '@/server/services/contextReplay';
 import { recordStepSubPhases } from '@/server/utils/agentLoopObservation';
 import { createPhaseTimer } from '@/server/utils/phaseTimer';
 
@@ -67,23 +66,6 @@ export class ServerContextBuilder implements ContextBuilder {
     }
 
     return {
-      ...(result.contextReplaySnapshot && {
-        beforeDispatch: async () => {
-          const revoked = await revokedContextSources(
-            {
-              db: this.ctx.serverDB,
-              userId: this.ctx.userId!,
-              workspaceId: this.ctx.workspaceId,
-              agentId: input.state.origin?.editingAgentId ?? input.state.origin?.agentId,
-              shareVisitor:
-                input.state.principal?.actor?.shareVisitor ?? this.ctx.agentShareVisitor,
-              topicId: this.ctx.topicId ?? input.state.origin?.topicId,
-            },
-            result.contextReplaySnapshot!.sourceIds,
-          );
-          if (revoked.length) throw new Error('Context source access revoked before dispatch');
-        },
-      }),
       contextAccounting,
       messages: result.processedMessages,
       contextReplaySnapshot: result.contextReplaySnapshot,

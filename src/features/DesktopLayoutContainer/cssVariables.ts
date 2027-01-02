@@ -26,5 +26,6 @@ export const getInnerCssVariables = ({ isDark }: { isDark: boolean }): Record<st
     '--container-border-bottom-right-radius': borderBottomRightRadius,
     '--container-border-color': isDark ? cssVar.colorBorderSecondary : cssVar.colorBorder,
     '--container-border-radius': borderRadius,
+    '--conversation-viewport-bg': cssVar.colorBgContainer,
   };
 };

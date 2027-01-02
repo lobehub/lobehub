@@ -270,6 +270,44 @@ describe('LocalSystemExecutor.runCommand', () => {
     );
   });
 
+  it('hands a code snippet over like a command', async () => {
+    await localSystemExecutor.executeCode(
+      { code: 'print(1)', description: 'Print', sandboxRoot: '/Users/me' } as never,
+      {
+        agentId: 'agt',
+        localSandbox: true,
+        messageId: 'm-1',
+        topicId: 'tpc',
+        workingDirectory: '/repo',
+      },
+    );
+
+    const args = runCommandMock.mock.calls[0][0];
+    expect(args).toMatchObject({
+      agentId: 'agt',
+      cwd: '/repo',
+      sandbox: true,
+      sandboxNetwork: false,
+      topicId: 'tpc',
+    });
+    expect(args.sandboxRoot).toBeUndefined();
+  });
+
+  it('returns a structured error when rejecting an oversized snippet', async () => {
+    const result = await localSystemExecutor.executeCode({
+      code: 'x'.repeat(16_001),
+      description: 'Huge snippet',
+    });
+
+    expect(runCommandMock).not.toHaveBeenCalled();
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('writeFile');
+    expect(result.error).toMatchObject({
+      message: result.content,
+      type: 'PluginServerError',
+    });
+  });
+
   it('leaves an unfenced command without either sandbox field', async () => {
     // The historical path must not shift for agents that never opted in.
     await localSystemExecutor.runCommand(

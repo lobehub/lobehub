@@ -1,14 +1,18 @@
 'use client';
 
 import { agentDisplayName } from '@lobechat/types';
-import { createStaticStyles, Flexbox, Icon } from '@lobehub/ui';
+import { Flexbox, Icon } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronLeftIcon } from 'lucide-react';
-import { memo, type MouseEvent } from 'react';
+import { memo, type MouseEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { isDesktop } from '@/const/version';
-import AgentDocumentsGroup from '@/features/Conversation/WorkingSidebar/ResourcesSection/AgentDocumentsGroup';
+import AgentDocumentsGroup, {
+  type ResourceFilter,
+} from '@/features/Conversation/WorkingSidebar/ResourcesSection/AgentDocumentsGroup';
 import { appNavigate } from '@/features/Electron/navigation/appNavigate';
 import SideBarLayout from '@/features/NavPanel/SideBarLayout';
 import ToggleLeftPanelButton from '@/features/NavPanel/ToggleLeftPanelButton';
@@ -20,47 +24,43 @@ import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirecto
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  backLink: css`
-    display: flex;
-    gap: 2px;
-    align-items: center;
+import { useAgentChatPath } from '../useAgentChatPath';
 
-    width: fit-content;
-    padding-block: 3px;
-    padding-inline: 4px 6px;
-    border-radius: 6px;
-
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-    text-decoration: none;
-
-    background: transparent;
-
-    transition:
-      color 150ms ease,
-      background 150ms ease;
-
-    &:hover {
-      color: ${cssVar.colorTextSecondary};
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  body: css`
-    overflow-y: auto;
-    height: 100%;
-  `,
-}));
+const styles = stylex.create({
+  backLink: {
+    display: 'flex',
+    gap: '2px',
+    alignItems: 'center',
+    width: 'fit-content',
+    paddingBlock: '3px',
+    paddingInlineStart: '4px',
+    paddingInlineEnd: '6px',
+    borderRadius: '6px',
+    fontSize: '12px',
+    color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorTextSecondary },
+    textDecoration: 'none',
+    backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
+    backgroundImage: { 'default': 'none', ':hover': 'none' },
+    transition: 'color 150ms ease, background 150ms ease',
+  },
+  body: { overflowY: 'auto', height: '100%' },
+});
 
 const AgentDocumentSidebarContent = memo(() => {
   const { t } = useTranslation('chat');
   const activeWorkspaceSlug = useActiveWorkspaceSlug();
-  const { aid: agentId = '' } = useActiveRouteParams<{
+  const { aid: agentId = '', skillId } = useActiveRouteParams<{
     aid?: string;
+    skillId?: string;
   }>();
+  // The route picks the tab (a skill page opens on Skills, a document on
+  // Documents); clicking a tab only switches the list until the route changes.
+  const routeFilter: ResourceFilter = skillId ? 'skills' : 'documents';
+  const [filter, setFilter] = useState<ResourceFilter>(routeFilter);
+  useEffect(() => setFilter(routeFilter), [routeFilter]);
   const agentMeta = useAgentStore(agentSelectors.getAgentMetaById(agentId));
   const agentTitle = agentDisplayName(agentMeta, t('untitledAgent'));
-  const agentPath = buildWorkspaceAwarePath(`/agent/${agentId}`, activeWorkspaceSlug);
+  const agentPath = buildWorkspaceAwarePath(useAgentChatPath(agentId), activeWorkspaceSlug);
   const isHetero = useAgentStore(agentByIdSelectors.isAgentHeterogeneousById(agentId));
   const workingDirectory = useEffectiveWorkingDirectory(agentId);
   const agencyConfig = useAgentStore((s) =>
@@ -97,7 +97,7 @@ const AgentDocumentSidebarContent = memo(() => {
       justify={'space-between'}
       padding={'8px 6px'}
     >
-      <a className={styles.backLink} href={agentPath} onClick={handleBack}>
+      <a {...stylex.props(styles.backLink)} href={agentPath} onClick={handleBack}>
         <Icon icon={ChevronLeftIcon} />
         {t('agentDocument.backToAgent', { name: agentTitle })}
       </a>
@@ -106,15 +106,16 @@ const AgentDocumentSidebarContent = memo(() => {
   );
 
   const body = (
-    <Flexbox className={styles.body} width={'100%'}>
+    <Flexbox className={stylex.props(styles.body).className} paddingInline={8} width={'100%'}>
       <AgentDocumentsGroup
-        activeFilter="documents"
+        pageMode
+        activeFilter={filter}
         deviceId={remoteDeviceId}
         openMode="route"
-        showFilterTabs={false}
         showLocalProjectSkills={false}
         style={{ flex: 1, minHeight: 0 }}
         workingDirectory={workingDirectory}
+        onFilterChange={setFilter}
       />
     </Flexbox>
   );

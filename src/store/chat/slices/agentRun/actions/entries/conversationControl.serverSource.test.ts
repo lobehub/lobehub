@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { lambdaClient } from '@/libs/trpc/client';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
+import {
+  getStagedToolArguments,
+  stageToolArguments,
+} from '@/store/chat/slices/agentRun/stagedToolArguments';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import { useChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -305,6 +309,28 @@ describe('server-origin intervention with client-configured agent after reload',
     },
   );
 
+  it.each(
+    (['approve', 'reject', 'rejectContinue'] as const).flatMap((action) => [
+      { action, state: 'claimed', success: true },
+      { action, state: 'already_resolved', success: true },
+      { action, success: false },
+    ]),
+  )(
+    'drops the staged edits once $action has landed ($state)',
+    async ({ action, ...resolution }) => {
+      const store = seed();
+      vi.mocked(store.isGatewayModeEnabled).mockReturnValue(true);
+      stageToolArguments(toolMessageId, { path: 'edited' });
+      sourceMutation().mockRejectedValueOnce(new Error('offline'));
+      await expect(actions[action]()).rejects.toThrow('offline');
+      expect(getStagedToolArguments()).toEqual({ [toolMessageId]: { path: 'edited' } });
+
+      sourceMutation().mockResolvedValue({ contractVersion: 2, ...resolution } as never);
+      await actions[action]();
+      expect(getStagedToolArguments()).toEqual({});
+    },
+  );
+
   it('applies staged approval edits before the client fallback executes', async () => {
     const store = seed();
     sourceMutation().mockResolvedValue({ success: false } as never);
@@ -395,6 +421,55 @@ describe('server-origin intervention with client-configured agent after reload',
       expect(sourceMutation()).not.toHaveBeenCalled();
       expect(store.executeClientAgent).toHaveBeenCalledOnce();
       expect(store.optimisticUpdateMessagePlugin).toHaveBeenCalled();
+    },
+  );
+});
+
+describe('a card a run of Go left behind where Go is not deployed', () => {
+  const leaveCard = (gatewayMode: boolean) => {
+    const store = seed();
+    vi.mocked(store.isGatewayModeEnabled).mockReturnValue(gatewayMode);
+    store.internal_dispatchMessage(
+      {
+        id: toolMessageId,
+        type: 'updateMessage',
+        value: {
+          pluginIntervention: {
+            batchId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef:1',
+            operationId: 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef',
+            runtimeType: 'server',
+            status: 'pending',
+          },
+        },
+      },
+      { context },
+    );
+    return store;
+  };
+
+  it.each([
+    ['approve', { resumeApproval: { decision: 'approved' } }],
+    ['approveAll', { resumeApprovals: [{ decision: 'approved' }] }],
+    ['rejectContinue', { resumeApproval: { decision: 'rejected_continue' } }],
+    ['answer', { resumeToolResult: { outcome: 'submitted' } }],
+    ['skip', { resumeToolResult: { outcome: 'skipped' } }],
+  ] as const)('sends %s as a resume of the previous engine', async (action, request) => {
+    const store = leaveCard(true);
+    await actions[action]();
+    expect(sourceMutation()).not.toHaveBeenCalled();
+    expect(store.executeGatewayAgent).toHaveBeenCalledOnce();
+    expect(vi.mocked(store.executeGatewayAgent).mock.calls[0][0]).toMatchObject(request);
+    expect(store.executeClientAgent).not.toHaveBeenCalled();
+  });
+
+  it.each(['approve', 'rejectContinue', 'answer', 'skip'] as const)(
+    'goes on in the browser after %s when the previous engine runs there',
+    async (action) => {
+      const store = leaveCard(false);
+      await actions[action]();
+      expect(sourceMutation()).not.toHaveBeenCalled();
+      expect(store.executeClientAgent).toHaveBeenCalledOnce();
+      expect(store.executeGatewayAgent).not.toHaveBeenCalled();
     },
   );
 });

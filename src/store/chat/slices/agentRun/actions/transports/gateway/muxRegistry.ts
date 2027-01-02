@@ -1,17 +1,18 @@
-import { GatewayMuxClient } from '@lobechat/agent-gateway-client';
+import { GatewayMuxClient, GO_LLM_RELAY_CAPABILITY } from '@lobechat/agent-gateway-client';
+import type { AgentHarness } from '@lobechat/types';
 
+import { issueGatewayUserToken } from '@/services/gatewayToken';
 import { getLlmRelayClientId } from '@/services/llmRelay/clientId';
-import { shareChatService } from '@/services/shareChat';
 
 export interface GatewayMuxIdentity {
-  /**
-   * Present on the agent-share visitor surface. The visitor's socket is
-   * authenticated with a share-scoped user token, so it must not be shared
-   * with the owner-scoped socket of the same page.
-   */
-  agentShareId?: string;
+  /** Isolate credentials even when a reverse proxy fronts both engines. */
+  engine?: AgentHarness;
   /** Gateway URL base (e.g. https://agent-gateway.lobehub.com). */
   gatewayUrl: string;
+  /** Workspace observers receive a ticket restricted to this operation. */
+  observedOperationId?: string;
+  /** Where to ask for an observer's ticket. The ticket of an owner covers every workspace. */
+  workspaceId?: string | null;
 }
 
 const registry = new Map<string, GatewayMuxClient>();
@@ -25,35 +26,42 @@ const registry = new Map<string, GatewayMuxClient>();
  */
 const unavailableIdentities = new Set<string>();
 
-const identityKey = ({ agentShareId, gatewayUrl }: GatewayMuxIdentity): string =>
-  `${gatewayUrl}|${agentShareId ?? 'owner'}`;
+const identityKey = ({
+  engine = 'legacy',
+  gatewayUrl,
+  observedOperationId,
+  workspaceId,
+}: GatewayMuxIdentity): string =>
+  JSON.stringify([engine, gatewayUrl, observedOperationId, workspaceId]);
 
 /**
  * `getToken` is invoked before EVERY dial (initial connect, backoff retry,
  * 4401 refresh), so the mux never needs the v1 `auth_expired` → `updateToken`
- * round trip. Owners mint a user-level token; share visitors mint one scoped
- * to the share.
+ * round trip.
  */
 const buildGetToken =
-  ({ agentShareId }: GatewayMuxIdentity): (() => Promise<string>) =>
+  ({
+    engine,
+    observedOperationId,
+    workspaceId,
+    gatewayUrl,
+  }: GatewayMuxIdentity): (() => Promise<string>) =>
   async () => {
-    const { token } = agentShareId
-      ? await shareChatService.issueGatewayUserToken(agentShareId)
-      : await // Lazy: the agent service pulls the model-bank catalog and the relay
-        // through this module, which every realtime-aware page imports.
-        (
-          await import('@/services/aiAgent')
-        ).aiAgentService.issueGatewayUserToken();
-    return token;
+    if (engine !== 'go-v1') return (await issueGatewayUserToken()).token;
+    const ticket = await issueGatewayUserToken(engine, observedOperationId, workspaceId);
+    // A rolled-back host may ignore the engine selector and mint a legacy user JWT.
+    // Never send that credential, or a reissued ticket, to a stale gateway address.
+    if (ticket.engine !== 'go-v1' || !ticket.gatewayUrl || ticket.gatewayUrl !== gatewayUrl) {
+      throw new Error('Gateway changed');
+    }
+    return ticket.token;
   };
 
 /**
- * One `GatewayMuxClient` per `${gatewayUrl}|${agentShareId ?? 'owner'}` for
- * the lifetime of the page. Every operation on the same identity multiplexes
- * over that single socket (protocol v2). The socket is dialed on app entry by
- * `warmupGatewayMux` (or lazily on the first `subscribe` if that never ran)
- * and is kept up across runs — `keepAlive` so a drop is redialed even while
- * nothing is subscribed.
+ * A mux is shared by operations on one engine, gateway and identity. It stays
+ * up for the lifecycle notices of runs started elsewhere, except on Go with a
+ * ticket for one operation: that socket carries no notices, so it closes after
+ * its last subscription leaves.
  */
 export const getGatewayMux = (identity: GatewayMuxIdentity): GatewayMuxClient => {
   const key = identityKey(identity);
@@ -62,10 +70,13 @@ export const getGatewayMux = (identity: GatewayMuxIdentity): GatewayMuxClient =>
     mux = new GatewayMuxClient({
       // The owner socket uses the id this tab declares as its LLM executor,
       // so the hub can hand `llm_execute` to the tab that started the run.
-      ...(!identity.agentShareId && { clientId: getLlmRelayClientId() }),
+      clientId: getLlmRelayClientId(),
+      // The first clients on Go ignored `llm_execute`, so the hub hands it only to one that says so.
+      ...(identity.engine === 'go-v1' &&
+        !identity.observedOperationId && { capabilities: [GO_LLM_RELAY_CAPABILITY] }),
       gatewayUrl: identity.gatewayUrl,
       getToken: buildGetToken(identity),
-      keepAlive: true,
+      keepAlive: identity.engine !== 'go-v1' || !identity.observedOperationId,
     });
     registry.set(key, mux);
   }

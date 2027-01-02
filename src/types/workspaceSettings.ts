@@ -12,6 +12,7 @@ export enum WorkspaceSettingsTabs {
   Appearance = 'appearance',
   AuditLog = 'audit-log',
   Automations = 'automations',
+  /** @deprecated Use Invoices or Plans instead */
   Billing = 'billing',
   Budget = 'budget',
   /** Optional business tab; listed only where `useCodingPlansTab` supplies it. */
@@ -24,6 +25,7 @@ export enum WorkspaceSettingsTabs {
   Environments = 'environments',
   General = 'general',
   Hotkey = 'hotkey',
+  Invoices = 'invoices',
   Labels = 'labels',
   Labs = 'labs',
   Mcp = 'mcp',

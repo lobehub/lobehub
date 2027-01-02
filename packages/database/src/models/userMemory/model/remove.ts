@@ -1,6 +1,11 @@
 import { and, eq, inArray } from 'drizzle-orm';
 
-import { userMemories, userMemoriesContexts, userMemoriesPreferences } from '../../../schemas';
+import {
+  userMemories,
+  userMemoriesActivities,
+  userMemoriesContexts,
+  userMemoriesPreferences,
+} from '../../../schemas';
 import type { UserMemoryModelContext } from './context';
 
 export const removeContextEntry = async (
@@ -16,10 +21,13 @@ export const removeContextEntry = async (
       return false;
     }
 
-    // Delete associated user memories if any
-    const memoryIds = Array.isArray(context.userMemoryIds)
-      ? (context.userMemoryIds as string[])
-      : [];
+    // Delete the base memory: the single parent plus any listed in the legacy id list.
+    const memoryIds = [
+      ...new Set([
+        ...(context.userMemoryId ? [context.userMemoryId] : []),
+        ...(Array.isArray(context.userMemoryIds) ? (context.userMemoryIds as string[]) : []),
+      ]),
+    ];
 
     // Delete the authorized child while its live-parent guard still matches.
     await tx
@@ -56,6 +64,31 @@ export const removePreferenceEntry = async (
     await tx
       .delete(userMemories)
       .where(and(eq(userMemories.id, preference.userMemoryId), ctx.memoryWhere(userMemories)));
+
+    return true;
+  });
+};
+
+export const removeActivityEntry = async (
+  ctx: UserMemoryModelContext,
+  activityId: string,
+): Promise<boolean> => {
+  return ctx.db.transaction(async (tx) => {
+    const activity = await tx.query.userMemoriesActivities.findFirst({
+      where: and(
+        eq(userMemoriesActivities.id, activityId),
+        ctx.memoryWhere(userMemoriesActivities),
+      ),
+    });
+
+    if (!activity || !activity.userMemoryId) {
+      return false;
+    }
+
+    // Delete the base user memory (cascade will handle the activity)
+    await tx
+      .delete(userMemories)
+      .where(and(eq(userMemories.id, activity.userMemoryId), ctx.memoryWhere(userMemories)));
 
     return true;
   });

@@ -12,13 +12,14 @@ import type {
   AgentState,
   Cost,
   GeneralAgentCallToolsBatchResultPayload,
+  HumanApprovedToolPayload,
   InstructionExecutor,
   RuntimeConfig,
   ToolRegistry,
   ToolsCalling,
   Usage,
 } from '../types';
-import { getLlmAttemptCount } from '../utils/llmCalls';
+import { getLlmAttemptCount, isLastLlmCall } from '../utils/llmCalls';
 import { isBlockedStatus } from '../utils/status';
 import { UsageCounter } from './UsageCounter';
 
@@ -115,6 +116,14 @@ export class AgentRuntime {
           newState.forceFinishReason = 'step_limit';
         }
       }
+      // Same wrap-up when only one LLM call is left, which has to be the answer.
+      if (
+        !newState.forceFinish &&
+        isLastLlmCall({ llmCalls: llmCallsBeforeStep, maxLlmCalls: newState.maxLlmCalls })
+      ) {
+        newState.forceFinish = true;
+        newState.forceFinishReason = 'step_limit';
+      }
       // Same wrap-up once the wall-clock budget is spent. Checked only at step
       // start: a step already running finishes its tools first, like maxSteps.
       if (
@@ -134,20 +143,7 @@ export class AgentRuntime {
 
       // Handle human approved tool calls
       if (runtimeContext.phase === 'human_approved_tool') {
-        const approvedPayload = runtimeContext.payload as {
-          approvedToolCall?: ChatToolPayload;
-          /**
-           * Batch approval — every tool the user approved in ONE action.
-           * Present instead of `approvedToolCall` when the client resolved the
-           * whole pending batch at once.
-           */
-          approvedToolCalls?: ChatToolPayload[];
-          assistantMessageId?: string;
-          parentMessageId: string;
-          skipCreateToolMessage?: boolean;
-          /** `tool_call_id → pending tool message id`, batch path only. */
-          toolMessageIds?: Record<string, string>;
-        };
+        const approvedPayload = runtimeContext.payload as HumanApprovedToolPayload;
 
         // The resume seeded an assistant placeholder (assistantMessageId) for
         // this operation, but the first instruction here is a tool execution —

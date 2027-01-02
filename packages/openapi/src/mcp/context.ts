@@ -1,3 +1,4 @@
+import { ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
@@ -7,6 +8,7 @@ import { RbacModel } from '@/database/models/rbac';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { ERROR_NAME_TO_STATUS, TRPC_CODE_TO_STATUS } from '../common/base.controller';
+import { isWorkspaceBoundCredential } from '../middleware/workspace';
 
 /**
  * Who is calling the MCP endpoint, resolved by the same `userAuthMiddleware` and
@@ -20,6 +22,11 @@ export interface McpCallContext {
    */
   apiKeyScopes: string[] | null | undefined;
   authType: string | null;
+  /**
+   * Whether each call may name a workspace: the credential is not bound to one, and the request
+   * names none. Many MCP clients cannot send `X-Workspace-Id`.
+   */
+  choosesWorkspace: boolean;
   db: LobeChatDatabase;
   /** Aborts when the client disconnects. */
   signal?: AbortSignal;
@@ -30,6 +37,8 @@ export interface McpCallContext {
 export const mcpContextFromHono = (c: Context, db: LobeChatDatabase): McpCallContext => ({
   apiKeyScopes: c.get('apiKeyScopes'),
   authType: c.get('authType') ?? null,
+  choosesWorkspace:
+    ENABLE_BUSINESS_FEATURES && !c.get('workspaceId') && !isWorkspaceBoundCredential(c),
   db,
   signal: c.req.raw.signal,
   userId: c.get('userId'),

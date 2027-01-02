@@ -1,9 +1,18 @@
 'use client';
 
 import type { AgentModelSelectionPolicy, AgentTopicSharePolicy } from '@lobechat/types';
-import { Alert, createStaticStyles, Empty, Icon } from '@lobehub/ui';
+import { Alert, Empty, Icon } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
-import { Bot, InfoIcon, LockIcon, MonitorSmartphone, Share2, UsersIcon } from 'lucide-react';
+import * as stylex from '@stylexjs/stylex';
+import {
+  Bot,
+  FolderLock,
+  InfoIcon,
+  LockIcon,
+  MonitorSmartphone,
+  Share2,
+  UsersIcon,
+} from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -13,21 +22,14 @@ import { FORM_STYLE } from '@/const/layoutTokens';
 import PolicySelect, { type PolicyOption } from '@/features/ResourcePermission/PolicySelect';
 import { getSelectionPolicyLabelKeys } from '@/features/ResourcePermission/selectionPolicyLabels';
 import { useAccessLevelOptions } from '@/features/ResourcePermission/useAccessLevelOptions';
+import { useWorkingDirectoryPolicyOptions } from '@/features/ResourcePermission/useWorkingDirectoryPolicyOptions';
 
 import { useAgentPermission } from './useAgentPermission';
 import { useSharingGroup } from './useSharingGroup';
 
-const styles = createStaticStyles(({ css }) => ({
-  // FormTitle centres the avatar against title+description; a one-line icon
-  // should sit on the title instead, so pin it to the top and centre it inside
-  // a box the height of the title's own line (`line-height: 1`, inherited size).
-  rowIcon: css`
-    display: flex;
-    align-items: center;
-    align-self: flex-start;
-    height: 1em;
-  `,
-}));
+const styles = stylex.create({
+  rowIcon: { display: 'flex', alignItems: 'center', alignSelf: 'flex-start', height: '1em' },
+});
 
 interface PermissionFormProps {
   agentId: string;
@@ -52,7 +54,10 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
     setExecutionTargetPolicy,
     setModelPolicy,
     setTopicSharePolicy,
+    setWorkingDirectoryPolicy,
     topicSharePolicy,
+    workingDirectoryFixBlocker,
+    workingDirectoryPolicy,
   } = useAgentPermission(agentId);
   const form = useForm();
   const sharingGroup = useSharingGroup(agentId);
@@ -135,6 +140,11 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
     [canFixExecutionTarget, labelKeys, t],
   );
 
+  const workingDirectoryPolicyOptions = useWorkingDirectoryPolicyOptions({
+    blocker: workingDirectoryFixBlocker,
+    isPrivate,
+  });
+
   if (!isWorkspaceAgent) {
     return (
       <Empty
@@ -151,7 +161,7 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
         children: [
           {
             avatar: (
-              <span className={styles.rowIcon}>
+              <span {...stylex.props(styles.rowIcon)}>
                 <Icon icon={UsersIcon} size={ICON_SIZE.md} />
               </span>
             ),
@@ -181,7 +191,7 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
           // exactly what the access row above already promises to describe.
           {
             avatar: (
-              <span className={styles.rowIcon}>
+              <span {...stylex.props(styles.rowIcon)}>
                 <Icon icon={Share2} size={ICON_SIZE.md} />
               </span>
             ),
@@ -207,7 +217,7 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
     children: [
       {
         avatar: (
-          <span className={styles.rowIcon}>
+          <span {...stylex.props(styles.rowIcon)}>
             <Icon icon={Bot} size={ICON_SIZE.md} />
           </span>
         ),
@@ -226,7 +236,7 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
       },
       {
         avatar: (
-          <span className={styles.rowIcon}>
+          <span {...stylex.props(styles.rowIcon)}>
             <Icon icon={MonitorSmartphone} size={ICON_SIZE.md} />
           </span>
         ),
@@ -242,6 +252,25 @@ const PermissionForm = memo<PermissionFormProps>(({ agentId }) => {
           ? t('permission.page.devicePolicyDesc')
           : t('permission.noManagePermission'),
         label: t('settingAgent.devicePolicy.title'),
+      },
+      {
+        avatar: (
+          <span {...stylex.props(styles.rowIcon)}>
+            <Icon icon={FolderLock} size={ICON_SIZE.md} />
+          </span>
+        ),
+        children: (
+          <PolicySelect
+            disabled={policiesDisabled}
+            options={workingDirectoryPolicyOptions}
+            value={workingDirectoryPolicy}
+            onChange={setWorkingDirectoryPolicy}
+          />
+        ),
+        desc: canEditPolicies
+          ? t('permission.page.workingDirectoryPolicyDesc')
+          : t('permission.noManagePermission'),
+        label: t('settingAgent.workingDirectoryPolicy.title'),
       },
     ],
     title: t('permission.page.configGroup'),

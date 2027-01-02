@@ -171,6 +171,18 @@ describe('ConnectorModel coverage edges', () => {
         status: 'connected',
       });
     });
+
+    it('returns a plain reference for a Composio row that holds no account', async () => {
+      const model = new ConnectorModel(serverDB, userId);
+      const empty = await insertBaseRow({
+        identifier: 'gmail',
+        metadata: { composio: { appSlug: 'gmail' } },
+      });
+
+      expect(await model.queryComposioReferencesByIdentifiers(['gmail'])).toEqual([
+        { id: empty.id, isEnabled: true, status: 'connected' },
+      ]);
+    });
   });
 
   describe('evaluation connections', () => {

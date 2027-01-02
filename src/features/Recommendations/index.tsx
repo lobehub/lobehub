@@ -1,4 +1,5 @@
 import { Button, Flexbox, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { RefreshCw } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,7 +17,7 @@ import { systemStatusSelectors } from '@/store/global/selectors';
 
 import { useEligibleActions } from './hooks/useEligibleActions';
 import { RecommendationCard } from './RecommendationCard';
-import { spinHoldMs } from './spinHold';
+import { SPIN_TURN_MS, spinHoldMs } from './spinHold';
 import { styles } from './style';
 
 const isTaskTemplatesVisible = (state: DailyBriefRecommendationsUIState): boolean =>
@@ -89,7 +90,10 @@ const Recommendations = memo<RecommendationsProps>(({ variant = 'default' }) => 
       title={tCommon('taskTemplate.action.refresh.button')}
       variant={'ghost'}
       icon={
-        <RefreshCw className={isRefreshing ? styles.refreshSpin : undefined} size={ICON_SIZE.xs} />
+        <RefreshCw
+          size={ICON_SIZE.xs}
+          {...stylex.props(isRefreshing && styles.refreshSpin(`${SPIN_TURN_MS}ms`))}
+        />
       }
       onClick={handleRefresh}
     />
@@ -137,7 +141,7 @@ const Recommendations = memo<RecommendationsProps>(({ variant = 'default' }) => 
   return (
     <Flexbox gap={12}>
       <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-        <Text className={styles.subtitle} fontSize={12}>
+        <Text className={stylex.props(styles.subtitle).className} fontSize={12}>
           {t('recommendations.subtitle')}
         </Text>
         {taskTemplatesState.mode === 'cards' && (

@@ -19,6 +19,12 @@ export {
   parseBrowserMcpApi,
 } from './Inspector/browserMcpLabels';
 export {
+  HAND_MCP_PREFIX,
+  type HandMcpToolDescriptor,
+  parseHandMcpTool,
+  resolveHandMcpBuiltinLabel,
+} from './Inspector/handMcpLabels';
+export {
   capitalize,
   formatLinearMcpShortLabel,
   getLinearToolSuffix,

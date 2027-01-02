@@ -15,7 +15,6 @@
     "vite.config.rr.mts",
     "react-router.config.ts",
     "../../src/types/global.d.ts",
-    "../../packages/agent-templates/src/templates/claw/raw.d.ts",
     "../../packages/builtin-skills/src/raw.d.ts"
   ]
 }

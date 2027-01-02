@@ -121,39 +121,34 @@ interface SavedBlob {
   stateRevision: string;
 }
 
-/** How a save lays out the persisted blob; both default off. */
+/** How a save lays out the persisted blob. */
 interface PersistLayout {
   /**
-   * Store the fixed parts by hash (see `stateParts.ts`): runtime flag
-   * `agent_runtime_state_parts`, overridden by `AGENT_RUNTIME_STATE_PARTS`. A
-   * flag of its own, so a deployment that already slims does not switch to a
-   * layout an older instance cannot load while the new code rolls out.
+   * Store the fixed parts by hash (see `stateParts.ts`). On, unless
+   * `AGENT_RUNTIME_STATE_PARTS=0` keeps them inline.
    */
   parts: boolean;
   /**
    * Leave out the copies `slimStateForPersist` drops (see `slimAgentState.ts`):
    * runtime flag `agent_runtime_slim_state`, overridden by
-   * `AGENT_RUNTIME_SLIM_STATE`.
+   * `AGENT_RUNTIME_SLIM_STATE`. Off by default.
    */
   slim: boolean;
 }
 
 /**
  * Each env override is `0` (kill switch) or `1` (force on). The load path
- * restores both layouts unconditionally, so flipping either flag is safe for
- * operations in flight, and turning one on only after every instance runs this
- * load path keeps an older instance from loading a blob it cannot read.
+ * restores both layouts unconditionally, so flipping either is safe for
+ * operations in flight.
  *
- * The flags are resolved per operation owner and cached here for a few seconds
- * on top of the runtime-config provider's own snapshot cache, so a publish
- * still lands within seconds without a redeploy and a save pays no per-owner
- * lookup. If resolution fails, the blob keeps the legacy layout rather than
- * failing the save.
+ * The slim flag is resolved per operation owner and cached here for a few
+ * seconds on top of the runtime-config provider's own snapshot cache, so a
+ * publish still lands within seconds without a redeploy and a save pays no
+ * per-owner lookup. If resolution fails, the blob is saved unslimmed rather
+ * than failing the save.
  */
-const LAYOUT_CACHE_TTL_MS = 5000;
-const LAYOUT_CACHE_MAX = 1024;
-
-const LEGACY_LAYOUT: PersistLayout = { parts: false, slim: false };
+const SLIM_CACHE_TTL_MS = 5000;
+const SLIM_CACHE_MAX = 1024;
 
 const envOverride = (name: string): boolean | undefined => {
   const value = process.env[name];
@@ -172,52 +167,46 @@ const envOverride = (name: string): boolean | undefined => {
  * whose owner has no override. This cache bounds the lookup to once per owner
  * per TTL.
  */
-const layoutCache = new Map<string, { expiresAt: number; value: PersistLayout }>();
+const slimCache = new Map<string, { expiresAt: number; value: boolean }>();
 
-/** Clear the persist-layout flag resolution cache (for testing). */
+/** Clear the slim flag resolution cache (for testing). */
 export const resetSlimAgentStateCache = () => {
-  layoutCache.clear();
+  slimCache.clear();
 };
 
-const resolveLayoutFlags = async (userId?: string): Promise<PersistLayout> => {
+const resolveSlimFlag = async (userId?: string): Promise<boolean> => {
   // Owners without a user id all resolve the global value, so they share a key.
   const cacheKey = userId ?? '';
-  const cached = layoutCache.get(cacheKey);
+  const cached = slimCache.get(cacheKey);
   if (cached) {
     if (cached.expiresAt > Date.now()) return cached.value;
-    layoutCache.delete(cacheKey);
+    slimCache.delete(cacheKey);
   }
 
   try {
     const flags = await getServerFeatureFlagsStateFromRuntimeConfig(userId);
-    const value: PersistLayout = {
-      parts: flags.enableAgentStateParts === true,
-      slim: flags.enableSlimAgentState === true,
-    };
+    const value = flags.enableSlimAgentState === true;
 
     // Evict the oldest entry instead of growing with the number of owners.
-    if (layoutCache.size >= LAYOUT_CACHE_MAX) {
-      const oldestKey = layoutCache.keys().next().value;
-      if (oldestKey !== undefined) layoutCache.delete(oldestKey);
+    if (slimCache.size >= SLIM_CACHE_MAX) {
+      const oldestKey = slimCache.keys().next().value;
+      if (oldestKey !== undefined) slimCache.delete(oldestKey);
     }
-    layoutCache.set(cacheKey, { expiresAt: Date.now() + LAYOUT_CACHE_TTL_MS, value });
+    slimCache.set(cacheKey, { expiresAt: Date.now() + SLIM_CACHE_TTL_MS, value });
 
     return value;
   } catch (error) {
-    // Deliberately not cached: a transient read failure must not pin the flags
+    // Deliberately not cached: a transient read failure must not pin the flag
     // off for a whole TTL.
-    log('Failed to resolve agent state layout flags, keeping the legacy layout: %O', error);
-    return LEGACY_LAYOUT;
+    log('Failed to resolve the slim agent state flag, saving the state unslimmed: %O', error);
+    return false;
   }
 };
 
-const resolveLayout = async (userId?: string): Promise<PersistLayout> => {
-  const slim = envOverride('AGENT_RUNTIME_SLIM_STATE');
-  const parts = envOverride('AGENT_RUNTIME_STATE_PARTS');
-  if (slim !== undefined && parts !== undefined) return { parts, slim };
-  const flags = await resolveLayoutFlags(userId);
-  return { parts: parts ?? flags.parts, slim: slim ?? flags.slim };
-};
+const resolveLayout = async (userId?: string): Promise<PersistLayout> => ({
+  parts: envOverride('AGENT_RUNTIME_STATE_PARTS') ?? true,
+  slim: envOverride('AGENT_RUNTIME_SLIM_STATE') ?? (await resolveSlimFlag(userId)),
+});
 
 /** What a save replaced. */
 export interface SaveStateResult {

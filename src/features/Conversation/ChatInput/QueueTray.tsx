@@ -1,44 +1,55 @@
 'use client';
 
 import type { FollowUpBehavior } from '@lobechat/types';
-import { ActionIcon, Flexbox, Icon, Image, toast, Tooltip } from '@lobehub/ui';
+import { ActionIcon, Flexbox, Icon, Image, Tooltip, useMotionComponent } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ArrowUp, Info, ListEnd, Pencil, Trash2 } from 'lucide-react';
-import { memo, useCallback, useMemo, useState } from 'react';
+import { useReducedMotion } from 'motion/react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
 import { ICON_SIZE } from '@/const/iconSize';
-import { useSingleton } from '@/hooks/useSingleton';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
-import { sendQueuedMessageNow } from '@/store/chat/slices/agentRun/actions/lifecycle/sendQueuedNow';
 import { canSteerClientRun } from '@/store/chat/slices/agentRun/actions/transports/client/clientSteer';
-import { withdrawLocalSteer } from '@/store/chat/slices/agentRun/actions/transports/hetero/localSteer';
-import {
-  isServerDeliveringQueuedMessage,
-  type QueuedFile,
-  type QueuedMessage,
-  reconstructUploadFilesFromQueue,
-} from '@/store/chat/slices/operation/types';
-import { messageMapKey } from '@/store/chat/utils/messageMapKey';
-import { useFileStore } from '@/store/file';
+import type { QueuedFile, QueuedMessage } from '@/store/chat/slices/operation/types';
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 import { densityTokens } from '@/styles/density.stylex';
 
 import { useConversationResourceAccess } from '../hooks/useConversationResourceAccess';
+import { useQueuedMessageActions } from '../hooks/useQueuedMessageActions';
+import { useQueueView } from '../hooks/useQueueView';
 import { useConversationStore } from '../store';
-import { createQueueSendNowGate, getQueuedHintKey, putQueuedMessageInEditor } from './utils';
+import { dissolveQueueRow } from './dissolveQueueRow';
+import { getQueuedHintKey, isLocalHeteroRunInContext } from './utils';
 
 const PREVIEW_SIZE = 28;
+
+const ROW_SPRING = { damping: 38, stiffness: 560, type: 'spring' } as const;
 
 const NARROW = '@container (max-width: 480px)';
 
 const styles = stylex.create({
-  container: {
+  content: {
+    overflow: 'hidden',
+    flexGrow: '0',
+    flexShrink: '1',
+    flexBasis: 'auto',
+    minWidth: 0,
+  },
+  row: {
+    position: 'relative',
     containerType: 'inline-size',
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'center',
+    paddingBlock: '6px',
+    paddingInlineStart: densityTokens['--lobe-density-content-gap'],
+    paddingInlineEnd: '8px',
+    fontSize: '13px',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorFillSecondary,
@@ -106,25 +117,28 @@ const styles = stylex.create({
     boxShadow: 'none',
   },
   imageThumbImage: { width: '28px', height: '28px', objectFit: 'cover' },
-  item: {
-    paddingBlock: '6px',
-    paddingInlineStart: densityTokens['--lobe-density-content-gap'],
-    paddingInlineEnd: '8px',
-    fontSize: '13px',
-  },
   itemDivider: {
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorFillTertiary,
+    borderStartStartRadius: 0,
+    borderStartEndRadius: 0,
   },
+  spacer: { flexGrow: 1 },
   text: {
     overflow: 'hidden',
+    flexGrow: '0',
+    flexShrink: '1',
+    flexBasis: 'auto',
     minWidth: 0,
     fontSize: '13px',
     lineHeight: 1.4,
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
+  // Clip only below the tray. When sending a middle row the rows above
+  // it start outside the new bounds and slide down into the gap.
+  tray: { clipPath: 'inset(-100% 0 0)' },
 });
 
 const isImageFile = (f: QueuedFile) => f.mimeType.startsWith('image') && !!f.url;
@@ -150,10 +164,6 @@ const QueuedFilePreview = memo<QueuedFilePreviewProps>(({ file }) => {
           image: stylex.props(styles.imageThumbImage).className,
           wrapper: stylex.props(styles.imageThumb).className,
         }}
-        styles={{
-          image: { height: PREVIEW_SIZE, width: PREVIEW_SIZE },
-          wrapper: { height: PREVIEW_SIZE, width: PREVIEW_SIZE },
-        }}
       />
     );
   }
@@ -174,149 +184,64 @@ const QueuedFilePreview = memo<QueuedFilePreviewProps>(({ file }) => {
 
 QueuedFilePreview.displayName = 'QueuedFilePreview';
 
+interface Deletion {
+  index: number;
+  message: QueuedMessage;
+}
+
+// The real queue can be empty before the last row finishes dissolving.
+// Keep only its visual slot alive, never reinsert it in the store.
 const QueueTray = memo(() => {
+  const { tray } = useQueueView();
+  const [deletions, setDeletions] = useState<Deletion[]>([]);
+  if (!tray.length && !deletions.length) return null;
+
+  const rows = [...tray];
+  for (const { index, message } of deletions) {
+    if (!rows.some((row) => row.id === message.id)) rows.splice(index, 0, message);
+  }
+
+  return (
+    <QueueRows
+      deletions={deletions}
+      queuedMessages={rows}
+      onRelease={(id) => setDeletions((items) => items.filter((item) => item.message.id !== id))}
+      onRetain={(item) => setDeletions((items) => [...items, item])}
+    />
+  );
+});
+
+interface QueueRowsProps {
+  deletions: Deletion[];
+  onRelease: (id: string) => void;
+  onRetain: (item: Deletion) => void;
+  queuedMessages: QueuedMessage[];
+}
+
+const QueueRows = ({ deletions, onRelease, onRetain, queuedMessages }: QueueRowsProps) => {
+  const m = useMotionComponent();
+  const reduceMotion = useReducedMotion();
   const { canUseResource } = useConversationResourceAccess();
   const { t } = useTranslation('chat');
   const context = useConversationStore((s) => s.context);
+  const { edit, isSending, remove, sendNow, withdrawing } = useQueuedMessageActions();
 
-  // Key off the FULL context (threadId / scope / documentId / ...) so remove /
-  // edit / send-now target the same bucket the queue is stored under and
-  // getQueuedMessages reads from. A reduced agentId/groupId/topicId key would
-  // operate on the wrong bucket for thread / page / group_agent conversations.
-  // Pass the fields explicitly (not the `context` object, which may be a fresh
-  // ref each render) so the memo deps stay stable primitives.
-  const contextKey = useMemo(
-    () =>
-      messageMapKey({
-        agentId: context.agentId,
-        documentId: context.documentId,
-        groupId: context.groupId,
-        isNew: context.isNew,
-        scope: context.scope,
-        subAgentId: context.subAgentId,
-        threadId: context.threadId,
-        topicId: context.topicId,
-      }),
-    [
-      context.agentId,
-      context.documentId,
-      context.groupId,
-      context.isNew,
-      context.scope,
-      context.subAgentId,
-      context.threadId,
-      context.topicId,
-    ],
-  );
-
-  const queuedMessages = useChatStore((s) => operationSelectors.getQueuedMessages(context)(s));
   const waitsForRunEnd = useChatStore(operationSelectors.isQueueDrainedAtRunEnd(context));
+  const isLocalHeteroRun = useChatStore(isLocalHeteroRunInContext(context));
   const followUpMode = useUserStore(userGeneralSettingsSelectors.followUpBehavior);
   const restartUnsteerableRun = useUserStore(userGeneralSettingsSelectors.restartUnsteerableRun);
   const steerUnsupported = useChatStore(operationSelectors.isRunSteerUnsupported(context));
-  const serverRunWithdraws = useChatStore(operationSelectors.isClaudeCodeServerRun(context));
-  const withdrawQueuedMessage = useChatStore((s) => s.withdrawQueuedMessage);
-  const dispatchChatUploadFileList = useFileStore((s) => s.dispatchChatUploadFileList);
-  const editor = useConversationStore((s) => s.editor);
-  const sendNowGate = useSingleton(createQueueSendNowGate);
 
-  // Edit: restore both the text content AND the attached files back to the
-  // input area, so the user can tweak the message and re-send. Without the
-  // file restore, images attached to a queued message would silently disappear
-  // when the user clicks the pencil.
-  // A follow-up queued on the server may already be on its way into the run;
-  // then it is neither edited nor sent again.
-  // Still in the tray: a run took it and the agent has not read it yet.
-  // Gone: it already landed in the conversation.
-  const toastAlreadyDelivered = useCallback(
-    (id: string) => {
-      const pending = useChatStore
-        .getState()
-        .queuedMessages[contextKey]?.find((queued) => queued.id === id);
-      toast.info(
-        t(
-          pending && isServerDeliveringQueuedMessage(pending)
-            ? 'inputQueue.alreadyDelivering'
-            : 'inputQueue.alreadyDelivered',
-        ),
-      );
-    },
-    [contextKey, t],
-  );
+  const deleteRow = async (row: HTMLElement, message: QueuedMessage, index: number) => {
+    if (reduceMotion) return remove(message);
+    onRetain({ index, message });
+    try {
+      if (await remove(message)) await dissolveQueueRow(row);
+    } finally {
+      onRelease(message.id);
+    }
+  };
 
-  const [withdrawing, setWithdrawing] = useState<{ action: 'delete' | 'edit'; id: string }>();
-  const withdraw = useCallback(
-    async (msg: QueuedMessage, action: 'delete' | 'edit') => {
-      setWithdrawing({ action, id: msg.id });
-      const taking =
-        msg.localSteer === 'delivering'
-          ? withdrawLocalSteer(msg.id)
-          : withdrawQueuedMessage(
-              contextKey,
-              msg.id,
-              serverRunWithdraws ? { cancelDelivery: true } : undefined,
-            );
-      const withdrawn = await taking
-        .catch((error) => {
-          console.error('[QueueTray] withdrawing a queued message failed:', error);
-          toast.error(t('inputQueue.withdrawFailed'));
-          return undefined;
-        })
-        .finally(() => setWithdrawing(undefined));
-      if (withdrawn === false) toastAlreadyDelivered(msg.id);
-      return !!withdrawn;
-    },
-    [contextKey, serverRunWithdraws, t, toastAlreadyDelivered, withdrawQueuedMessage],
-  );
-
-  const handleEdit = useCallback(
-    async (msg: QueuedMessage) => {
-      if (!(await withdraw(msg, 'edit'))) return;
-      if (editor) putQueuedMessageInEditor(editor, msg);
-      editor?.focus();
-      if (msg.filesPreview?.length) {
-        const restored = reconstructUploadFilesFromQueue(msg.filesPreview);
-        dispatchChatUploadFileList(contextKey, { files: restored, type: 'addFiles' });
-      }
-    },
-    [contextKey, dispatchChatUploadFileList, editor, withdraw],
-  );
-
-  // "Send now": cancel the currently running agent run for this context, then
-  // immediately fire a fresh sendMessage with this queued item's payload. The
-  // remaining queue (if any) stays in place — the new turn's onComplete drain
-  // will pick them up after it finishes. Reads chatStore inline so we don't
-  // re-subscribe the whole tray to the operations map.
-  // The row shows it is on its way at once: stopping a CLI agent waits for the
-  // device to confirm, which can take seconds.
-  const [sendingId, setSendingId] = useState<string>();
-  const handleSendNow = useCallback(
-    async (msg: QueuedMessage) => {
-      await sendNowGate
-        .run(async () => {
-          setSendingId(msg.id);
-          try {
-            const outcome = await sendQueuedMessageNow({
-              context,
-              contextKey,
-              getChat: useChatStore.getState,
-              msg,
-              withdraw: (queued) => withdrawQueuedMessage(contextKey, queued.id),
-            });
-            if (outcome === 'delivered') toastAlreadyDelivered(msg.id);
-          } finally {
-            setSendingId(undefined);
-          }
-        })
-        .catch((error) => {
-          console.error('[QueueTray] sendNow failed:', error);
-          toast.error(t('inputQueue.sendNowFailed'));
-        });
-    },
-    [context, contextKey, sendNowGate, t, toastAlreadyDelivered, withdrawQueuedMessage],
-  );
-
-  if (queuedMessages.length === 0) return null;
   // Defense-in-depth: normally a view-only member can't enqueue at all, but a
   // mid-session access downgrade could leave items behind — never offer
   // "send now" then.
@@ -325,66 +250,56 @@ const QueueTray = memo(() => {
   // The queue drains as one take-all and is merged into a single send, so a
   // multi-item queue has to say "merges" instead of "sends". A heterogeneous
   // CLI run only drains once the whole run ends, not after the current step.
-  // One a run already took is no longer part of that merge: it says where it
-  // is instead and offers nothing to do with it.
+  // One that joins the running turn is not here: it shows in the conversation.
   // A message can be sent with the other behavior than the setting
   // (Cmd/Ctrl+Enter). The queue keeps its order: rows up to the first one sent
   // to queue steer; from it on, every row waits for the run end.
-  const waiting = queuedMessages.filter(
-    (msg) => !isServerDeliveringQueuedMessage(msg) && !msg.localSteer,
+  const waiting = queuedMessages.filter((msg) => !msg.localSteer);
+  const isBlockedOnLocalRun = (msg: QueuedMessage) =>
+    isLocalHeteroRun && !waitsForRunEnd && !canSteerClientRun(msg);
+  const firstHeld = waiting.findIndex(
+    (msg) => (msg.followUpMode ?? followUpMode) === 'queue' || isBlockedOnLocalRun(msg),
   );
-  const firstQueued = waiting.findIndex((msg) => (msg.followUpMode ?? followUpMode) === 'queue');
-  const steering = new Set(firstQueued === -1 ? waiting : waiting.slice(0, firstQueued));
+  const steering = new Set(firstHeld === -1 ? waiting : waiting.slice(0, firstHeld));
+  const held = firstHeld === -1 ? [] : waiting.slice(firstHeld);
+  const heldHasExplicitQueue = held.some((msg) => (msg.followUpMode ?? followUpMode) === 'queue');
   const modeOf = (msg: QueuedMessage): FollowUpBehavior => (steering.has(msg) ? 'steer' : 'queue');
-  const hintTextOf = (mode: FollowUpBehavior) =>
-    t(
-      getQueuedHintKey({
-        count: mode === 'steer' ? steering.size : waiting.length - steering.size,
-        mode,
-        restartsRun: mode === 'steer' && restartUnsteerableRun && steerUnsupported,
-        waitsForRunEnd,
-      }),
-    );
+  const hintTextOf = (mode: FollowUpBehavior) => {
+    const key = getQueuedHintKey({
+      count: mode === 'steer' ? steering.size : heldHasExplicitQueue ? held.length : 1,
+      mode,
+      restartsRun: mode === 'steer' && restartUnsteerableRun && steerUnsupported,
+      steerUnsupported,
+      waitsForRunEnd,
+    });
+    return key ? t(key) : undefined;
+  };
 
   return (
-    <Flexbox {...stylex.props(styles.container)} gap={0}>
+    <Flexbox {...stylex.props(styles.tray)} gap={0}>
       {queuedMessages.map((msg, index) => {
         const previews = msg.filesPreview ?? [];
-        // A "send now" in progress keeps its row as is: it is interrupting the
-        // run to take this message back, and shows that with its spinner.
-        const delivering =
-          (isServerDeliveringQueuedMessage(msg) || msg.localSteer === 'delivering') &&
-          sendingId !== msg.id;
-        const withdrawable =
-          !delivering ||
-          (msg.localSteer === 'delivering'
-            ? !!msg.localSteerWithdrawable
-            : isServerDeliveringQueuedMessage(msg) && serverRunWithdraws);
-        const busy = sendingId === msg.id || withdrawing?.id === msg.id;
-        const rowHint = delivering
-          ? t('inputQueue.deliveringHint')
-          : msg.localSteer === 'unknown'
+        const deleting = deletions.some(({ message }) => message.id === msg.id);
+        const busy = withdrawing?.id === msg.id || deleting;
+        const rowHint =
+          msg.localSteer === 'unknown'
             ? t('inputQueue.steerDeliveryUnknownHint')
             : // An attachment or selection cannot join a running turn; it starts the next one.
               modeOf(msg) === 'steer' && !waitsForRunEnd && !canSteerClientRun(msg)
               ? t('inputQueue.queuedHint')
               : hintTextOf(modeOf(msg));
         return (
-          <Flexbox
-            horizontal
-            align="center"
-            {...stylex.props(styles.item, index > 0 && styles.itemDivider)}
-            gap={8}
+          <m.div
+            {...stylex.props(styles.row, index > 0 && styles.itemDivider)}
+            animate={{ opacity: 1, y: 0 }}
+            inert={deleting}
+            initial={reduceMotion ? false : { opacity: 0, y: 32 }}
             key={msg.id}
+            layout={reduceMotion ? false : 'position'}
+            transition={ROW_SPRING}
           >
             <Icon {...stylex.props(styles.icon)} icon={ListEnd} />
-            <Flexbox
-              horizontal
-              align={'center'}
-              flex={'0 1 auto'}
-              gap={8}
-              style={{ minWidth: 0, overflow: 'hidden' }}
-            >
+            <Flexbox horizontal align={'center'} {...stylex.props(styles.content)} gap={8}>
               {previews.length > 0 && (
                 <Flexbox horizontal flex={'none'} gap={4}>
                   {previews.map((file) => (
@@ -392,67 +307,59 @@ const QueueTray = memo(() => {
                   ))}
                 </Flexbox>
               )}
-              {msg.content && (
-                <Flexbox {...stylex.props(styles.text)} flex={'0 1 auto'}>
-                  {msg.content}
-                </Flexbox>
-              )}
+              {msg.content && <Flexbox {...stylex.props(styles.text)}>{msg.content}</Flexbox>}
             </Flexbox>
             {/* The send timing is this message's own caption, so it rides the
                 message row right after the content instead of taking a line.
                 Several queued messages are merged into a single send on drain,
-                so the wording changes with the queue size. */}
-            <span {...stylex.props(styles.hint)}>
-              {/* Collapsed form. It is display:none while the sentence fits, so
-                  it adds no tab stop there; when it shows it is a real
-                  focusable control carrying the wording as its name. */}
-              <Tooltip title={rowHint}>
-                <button aria-label={rowHint} {...stylex.props(styles.hintGlyph)} type={'button'}>
-                  <Icon icon={Info} size={ICON_SIZE.xs} />
-                </button>
-              </Tooltip>
-              <span {...stylex.props(styles.hintText)}>{rowHint}</span>
-            </span>
-            <div style={{ flex: 1 }} />
-            {withdrawable && (
-              <>
-                <ActionIcon
-                  aria-label={t('inputQueue.edit')}
-                  disabled={busy}
-                  icon={Pencil}
-                  loading={withdrawing?.id === msg.id && withdrawing.action === 'edit'}
-                  size="small"
-                  title={t('inputQueue.edit')}
-                  onClick={() => handleEdit(msg)}
-                />
-                {!delivering && (
-                  <ActionIcon
-                    aria-label={t('inputQueue.sendNow')}
-                    disabled={!!sendingId || withdrawing?.id === msg.id}
-                    icon={ArrowUp}
-                    loading={sendingId === msg.id}
-                    size="small"
-                    title={t('inputQueue.sendNow')}
-                    onClick={() => handleSendNow(msg)}
-                  />
-                )}
-                <ActionIcon
-                  aria-label={t('inputQueue.delete')}
-                  disabled={busy}
-                  icon={Trash2}
-                  loading={withdrawing?.id === msg.id && withdrawing.action === 'delete'}
-                  size="small"
-                  title={t('inputQueue.delete')}
-                  onClick={() => withdraw(msg, 'delete')}
-                />
-              </>
+                so the wording changes with the queue size. Omitted while a
+                runtime-dependent agent's steer capability is still unknown. */}
+            {rowHint && (
+              <span {...stylex.props(styles.hint)}>
+                {/* Collapsed form. It is display:none while the sentence fits, so
+                    it adds no tab stop there; when it shows it is a real
+                    focusable control carrying the wording as its name. */}
+                <Tooltip title={rowHint}>
+                  <button aria-label={rowHint} {...stylex.props(styles.hintGlyph)} type={'button'}>
+                    <Icon icon={Info} size={ICON_SIZE.xs} />
+                  </button>
+                </Tooltip>
+                <span {...stylex.props(styles.hintText)}>{rowHint}</span>
+              </span>
             )}
-          </Flexbox>
+            <div {...stylex.props(styles.spacer)} />
+            <ActionIcon
+              aria-label={t('inputQueue.edit')}
+              disabled={busy}
+              icon={Pencil}
+              loading={withdrawing?.id === msg.id && withdrawing.action === 'edit'}
+              size="small"
+              title={t('inputQueue.edit')}
+              onClick={() => edit(msg)}
+            />
+            <ActionIcon
+              aria-label={t('inputQueue.sendNow')}
+              disabled={isSending || busy}
+              icon={ArrowUp}
+              size="small"
+              title={t('inputQueue.sendNow')}
+              onClick={(event) => sendNow([msg], event.currentTarget)}
+            />
+            <ActionIcon
+              aria-label={t('inputQueue.delete')}
+              disabled={busy}
+              icon={Trash2}
+              loading={withdrawing?.id === msg.id && withdrawing.action === 'delete'}
+              size="small"
+              title={t('inputQueue.delete')}
+              onClick={(event) => deleteRow(event.currentTarget.parentElement!, msg, index)}
+            />
+          </m.div>
         );
       })}
     </Flexbox>
   );
-});
+};
 
 QueueTray.displayName = 'QueueTray';
 

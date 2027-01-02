@@ -1,12 +1,14 @@
 'use client';
 
-import { Center, Spin } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
+
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 
 /** Fills the slot a lazily loaded view will occupy, so the frame never goes blank. */
 const DeferredFallback = () => (
-  <Center height={'100%'} style={{ minHeight: 240 }} width={'100%'}>
-    <Spin size="large" />
-  </Center>
+  <Flexbox height={'100%'} style={{ minHeight: 240 }} width={'100%'}>
+    <ArticleSketch />
+  </Flexbox>
 );
 
 export default DeferredFallback;

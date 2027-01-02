@@ -31,6 +31,30 @@ describe('AimdController', () => {
     expect(controller.update(rising, 200)).toBe(6_800_000);
   });
 
+  it('drops to a lower ceiling at once and climbs no further', () => {
+    const controller = new AimdController({
+      initial: 40_000_000,
+      max: 100_000_000,
+      min: 2_000_000,
+    });
+    controller.setLimits({ initial: 5_000_000, max: 5_000_000, min: 2_000_000 });
+    expect(controller.current).toBe(5_000_000);
+    expect(controller.update(clean, 100)).toBe(5_000_000);
+  });
+
+  it('starts over when the ceiling, not the network, held the rate back', () => {
+    const controller = new AimdController({ initial: 2_000_000, max: 2_000_000, min: 1_000_000 });
+    controller.setLimits({ initial: 12_000_000, max: 25_000_000, min: 1_000_000 });
+    expect(controller.current).toBe(12_000_000);
+  });
+
+  it('keeps a rate the network brought down when the ceiling is raised', () => {
+    const controller = new AimdController({ initial: 8_000_000, max: 10_000_000, min: 1_000_000 });
+    controller.update({ ...clean, lost: 10, receivedPackets: 90 }, 100);
+    controller.setLimits({ initial: 12_000_000, max: 25_000_000, min: 1_000_000 });
+    expect(controller.current).toBe(6_800_000);
+  });
+
   it('never goes below the floor', () => {
     const controller = new AimdController({ initial: 1_200_000, max: 20_000_000, min: 1_000_000 });
     let bitrate = 0;

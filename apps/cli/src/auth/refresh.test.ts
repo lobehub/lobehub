@@ -1,3 +1,4 @@
+import { resolveOidcBaseUrl } from '@lobechat/utils/oidcBaseUrl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cliClientHeaders } from '../constants/clientIdentity';
@@ -6,6 +7,9 @@ import type { StoredCredentials } from './credentials';
 import { loadCredentials, saveCredentials } from './credentials';
 import { describeTokenLookup, getValidToken } from './refresh';
 
+vi.mock('@lobechat/utils/oidcBaseUrl', () => ({
+  resolveOidcBaseUrl: vi.fn(async (serverUrl: string) => `${serverUrl}/oidc`),
+}));
 vi.mock('./credentials', () => ({
   loadCredentials: vi.fn(),
   saveCredentials: vi.fn(),
@@ -283,6 +287,20 @@ describe('getValidToken', () => {
 
       await expect(getValidToken()).resolves.toMatchObject({ status: 'refused' });
     });
+  });
+
+  it('renews at the address that the server names for it', async () => {
+    vi.mocked(loadCredentials).mockReturnValue(expiredCredentials('my-refresh-token'));
+    vi.mocked(resolveOidcBaseUrl).mockResolvedValueOnce('https://id.test');
+    vi.mocked(fetch).mockResolvedValue(Response.json({ access_token: 'new-token' }));
+
+    await expect(getValidToken()).resolves.toMatchObject({ status: 'ok' });
+
+    expect(resolveOidcBaseUrl).toHaveBeenLastCalledWith(
+      'https://app.lobehub.com',
+      expect.any(Function),
+    );
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('https://id.test/token', expect.anything());
   });
 
   it('should send correct request to refresh endpoint', async () => {

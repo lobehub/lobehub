@@ -1,9 +1,11 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import { MessageModel } from '@/database/models/message';
+import { MessageModel, type TopicTranscriptMessage } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
 import { TopicReferenceService } from '@/server/services/topicReference';
+
+import { redactTopicMetadata } from './topicMetadataAccess';
 
 export const topicTranscriptInput = z.object({
   includeMessages: z.boolean().default(true),
@@ -23,24 +25,27 @@ export type TopicTranscriptInput = z.infer<typeof topicTranscriptInput>;
  */
 export const readTopicTranscript = async (
   scope: { db: LobeChatDatabase; userId: string; workspaceId?: string },
-  input: TopicTranscriptInput,
+  input: TopicTranscriptInput & { includeFiles?: boolean },
 ) => {
   // `lh topic view` from a workspace run may be given one of the user's personal topic ids.
-  const topic = await new TopicReferenceService(
+  const found = await new TopicReferenceService(
     scope.db,
     scope.userId,
     scope.workspaceId,
   ).findTopic(input.topicId);
 
-  if (!topic) {
+  if (!found) {
     throw new TRPCError({
       code: 'NOT_FOUND',
       message: `Topic not found: ${input.topicId}`,
     });
   }
 
+  const [topic] = await redactTopicMetadata({ ...scope, workspaceId: found.workspaceId }, [found]);
+
   if (!input.includeMessages) {
-    return { items: [], topic, total: null };
+    const items: TopicTranscriptMessage[] = [];
+    return { items, topic, total: null };
   }
 
   const transcript = await new MessageModel(
@@ -48,6 +53,7 @@ export const readTopicTranscript = async (
     scope.userId,
     topic.workspaceId ?? undefined,
   ).queryTopicTranscript({
+    ...(input.includeFiles && { includeFiles: true }),
     limit: input.limit,
     offset: input.offset,
     topicId: input.topicId,

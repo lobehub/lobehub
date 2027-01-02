@@ -1,3 +1,4 @@
+import { isAlwaysThinkingClaudeModel } from '@lobechat/model-runtime/providers/anthropic/modelId';
 import { cssVar, Flexbox, Popover, Select, Switch, Tag, Text } from '@lobehub/ui';
 import { type ExtendParamsType } from 'model-bank';
 import { memo, type ReactNode, type SyntheticEvent, useMemo } from 'react';
@@ -32,10 +33,6 @@ const EXTEND_PARAMS_OPTIONS: ExtendParamsOption[] = [
   {
     hintKey: 'providerModels.item.modelConfig.extendParams.options.enableAdaptiveThinking.hint',
     key: 'enableAdaptiveThinking',
-  },
-  {
-    hintKey: 'providerModels.item.modelConfig.extendParams.options.preserveThinking.hint',
-    key: 'preserveThinking',
   },
   {
     hintKey: 'providerModels.item.modelConfig.extendParams.options.reasoningBudgetToken.hint',
@@ -115,11 +112,6 @@ const PREVIEW_META: Partial<Record<ExtendParamsType, PreviewMeta>> = {
   imageAspectRatio2: { labelSuffix: ' (Nano Banana 2)', previewWidth: 350, tag: 'aspect_ratio' },
   imageResolution: { labelSuffix: '', previewWidth: 250, tag: 'resolution' },
   imageResolution2: { labelSuffix: ' (512px+)', previewWidth: 280, tag: 'resolution' },
-  preserveThinking: {
-    labelSuffix: ' (Qwen3.6+ / GLM-4.7+)',
-    previewWidth: 460,
-    tag: 'preserve_thinking',
-  },
   reasoningMode: { labelSuffix: ' (GPT-5.6)', previewWidth: 280, tag: 'reasoning.mode' },
   reasoningBudgetToken: { previewWidth: 350, tag: 'thinking.budget_tokens' },
   reasoningBudgetToken32k: {
@@ -149,9 +141,25 @@ type ExtendParamsDefinition = {
 };
 
 interface ExtendParamsSelectProps {
+  /** The id of the model being configured. */
+  model?: string;
   onChange?: (value: ExtendParamsType[]) => void;
   value?: ExtendParamsType[];
 }
+
+/**
+ * Whether the picker lists a param for the model. The reasoning switch cannot turn thinking
+ * off on a Claude model that always thinks, so it is not offered there; one declared earlier
+ * stays listed so it can be removed.
+ */
+export const isExtendParamOffered = (
+  key: ExtendParamsType,
+  { model, value }: { model?: string; value?: ExtendParamsType[] },
+): boolean =>
+  key !== 'enableReasoning' ||
+  !model ||
+  !isAlwaysThinkingClaudeModel(model) ||
+  !!value?.includes(key);
 
 export const normalizeExtendParamsValue = (
   value: ExtendParamsType[] | undefined,
@@ -239,7 +247,7 @@ const PreviewContent = ({
   );
 };
 
-const ExtendParamsSelect = memo<ExtendParamsSelectProps>(({ value, onChange }) => {
+const ExtendParamsSelect = memo<ExtendParamsSelectProps>(({ model, value, onChange }) => {
   const { t } = useTranslation('modelProvider');
   const { t: tChat } = useTranslation('chat');
 
@@ -249,7 +257,6 @@ const ExtendParamsSelect = memo<ExtendParamsSelectProps>(({ value, onChange }) =
       disableContextCaching: <Switch checked disabled />,
       enableAdaptiveThinking: <Switch checked disabled />,
       enableReasoning: <Switch checked disabled />,
-      preserveThinking: <Switch checked disabled />,
       imageAspectRatio: <ImageAspectRatioSelect value="1:1" />,
       imageAspectRatio2: <ImageAspectRatio2Select value="1:1" />,
       imageResolution: <ImageResolutionSlider value="1K" />,
@@ -338,16 +345,20 @@ const ExtendParamsSelect = memo<ExtendParamsSelectProps>(({ value, onChange }) =
 
   const options = useMemo(
     () =>
-      definitions.map((item) => ({
-        label: item.label,
-        value: item.key,
-      })),
-    [definitions],
+      definitions
+        .filter((item) => isExtendParamOffered(item.key, { model, value }))
+        .map((item) => ({
+          label: item.label,
+          value: item.key,
+        })),
+    [definitions, model, value],
   );
 
   const placeholder = String(t('providerModels.item.modelConfig.extendParams.placeholder'));
   const handleChange = (val: ExtendParamsType[]) => {
-    onChange?.(normalizeExtendParamsValue(val, definitionMap));
+    const picked = normalizeExtendParamsValue(val, definitionMap);
+    // Not picked here any more, but a model that declared it keeps its switch.
+    onChange?.(value?.includes('preserveThinking') ? [...picked, 'preserveThinking'] : picked);
   };
 
   return (
@@ -359,7 +370,8 @@ const ExtendParamsSelect = memo<ExtendParamsSelectProps>(({ value, onChange }) =
         placeholder={placeholder}
         popupMatchSelectWidth={false}
         style={{ width: '100%' }}
-        value={value}
+        // Saved lists may still name a param that is no longer picked here.
+        value={value && normalizeExtendParamsValue(value, definitionMap)}
         optionRender={(option) => {
           const def = definitionMap.get(option.value as ExtendParamsType);
           if (!def) return option.label;

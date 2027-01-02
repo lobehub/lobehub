@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { symlink } from 'node:fs/promises';
+import { rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -63,6 +63,38 @@ const shareDependencies = async (repo: string, root: string) => {
   }
 };
 
+/** Submodule paths declared in the revision's .gitmodules; none when it has no such file. */
+export const submodulePaths = async (root: string) => {
+  if (!existsSync(path.join(root, '.gitmodules'))) return [];
+  const { stdout } = await git(root, [
+    'config',
+    '--file',
+    '.gitmodules',
+    '--get-regexp',
+    String.raw`^submodule\..*\.path$`,
+  ]).catch(() => ({ stdout: '' }));
+  return stdout
+    .split('\n')
+    .map((line) => line.split(' ').slice(1).join(' ').trim())
+    .filter(Boolean);
+};
+
+/**
+ * A host repo that overlays a submodule and builds it needs that
+ * submodule at the revision's own gitlink. Borrow the local checkout's objects
+ * instead of cloning, and share its node_modules like the host's.
+ */
+const checkoutSubmodules = async (repo: string, root: string, share: boolean) => {
+  for (const submodule of await submodulePaths(root)) {
+    const reference = path.join(repo, submodule);
+    const referenceArgs = existsSync(path.join(reference, '.git'))
+      ? ['--reference', reference]
+      : [];
+    await git(root, ['submodule', 'update', '--init', ...referenceArgs, '--', submodule]);
+    if (share) await shareDependencies(reference, path.join(root, submodule));
+  }
+};
+
 export const prepareRevisions = async ({
   base,
   head,
@@ -72,8 +104,14 @@ export const prepareRevisions = async ({
 }: PrepareOptions): Promise<PreparedRevisions> => {
   const created: string[] = [];
   const cleanup = async () => {
-    for (const directory of created.splice(0).reverse())
-      await git(repo, ['worktree', 'remove', '--force', directory]).catch(() => undefined);
+    for (const directory of created.splice(0).reverse()) {
+      // git refuses to remove a worktree that holds an initialized submodule.
+      const removed = await git(repo, ['worktree', 'remove', '--force', directory]).then(
+        () => true,
+        () => false,
+      );
+      if (!removed) await rm(directory, { force: true, recursive: true });
+    }
     await git(repo, ['worktree', 'prune']).catch(() => undefined);
   };
   try {
@@ -91,6 +129,7 @@ export const prepareRevisions = async ({
       ? 'isolated'
       : 'shared';
     for (const side of Object.values(sides)) {
+      await checkoutSubmodules(repo, side.root, dependencyMode === 'shared');
       if (dependencyMode === 'shared') await shareDependencies(repo, side.root);
       else await install(side.root);
     }

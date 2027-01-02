@@ -128,8 +128,6 @@ vi.mock('@/store/serverConfig', () => ({
     serverConfig: { enableMultimodalUnderstanding: serverConfigMock.enableMultimodalUnderstanding },
   }),
   serverConfigSelectors: {
-    // Tool name resolution reads it once a run snapshot is passed; these runs keep MCP Apps off
-    enableMcpApps: () => false,
     enableMultimodalUnderstanding: () => !!serverConfigMock.enableMultimodalUnderstanding,
   },
 }));
@@ -1231,12 +1229,12 @@ describe('StreamingExecutor actions', () => {
         agentConfig: createMockAgentConfig(),
         chatConfig: createMockChatConfig(),
         isBuiltinAgent: false,
-        plugins: ['lobe-page-agent'],
+        plugins: ['builtin-page-agent'],
       });
       vi.spyOn(toolEngineering, 'createAgentToolsEngine').mockReturnValue({
         generateToolsDetailed: vi.fn().mockReturnValue({
           enabledManifests: [],
-          enabledToolIds: ['lobe-page-agent'],
+          enabledToolIds: ['builtin-page-agent'],
           tools: [],
         }),
       } as any);
@@ -1481,7 +1479,7 @@ describe('StreamingExecutor actions', () => {
       'keeps the activator and skill loader callable with $skillActivateMode preferences (builtin: $isBuiltinAgent)',
       ({ isBuiltinAgent, skillActivateMode }) => {
         const chatConfig = createMockChatConfig({ skillActivateMode });
-        const plugins = ['lobe-skill-store'];
+        const plugins = ['builtin-skill-store'];
         vi.spyOn(agentConfigResolver, 'resolveAgentConfig').mockReturnValue({
           agentConfig: createMockAgentConfig({ plugins }),
           chatConfig,
@@ -1496,7 +1494,7 @@ describe('StreamingExecutor actions', () => {
           parentMessageId: userMessage.id,
           uninstalledBuiltinTools: [],
         });
-        expect(agentConfig.enabledToolIds).toContain('lobe-skill-store');
+        expect(agentConfig.enabledToolIds).toContain('builtin-skill-store');
         expect(agentConfig.enabledToolIds).toContain('builtin-skills');
         expect(agentConfig.enabledToolIds).toContain('lobe-activator');
       },

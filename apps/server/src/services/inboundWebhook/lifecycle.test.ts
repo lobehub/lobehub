@@ -17,16 +17,12 @@ import {
 } from './lifecycle';
 
 const boundary = vi.hoisted(() => ({
-  enabled: vi.fn(),
   unsubscribe: vi.fn(),
   subscribe: vi.fn(),
   gateKeeper: {
     encrypt: async (value: string) => `cipher:${value}`,
     decrypt: async (value: string) => ({ plaintext: value.slice(7) }),
   },
-}));
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
-  isWebhookEnabled: boundary.enabled,
 }));
 const scheduled = vi.hoisted(() => [] as Array<() => unknown>);
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({
@@ -66,7 +62,6 @@ const seed = (patch: Partial<CreateInboundWebhook> = {}) =>
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  boundary.enabled.mockResolvedValue(true);
   vi.spyOn(console, 'error').mockImplementation(() => {});
   boundary.unsubscribe.mockResolvedValue({});
   boundary.subscribe.mockResolvedValue({ id: 'remote-refreshed', refreshBefore: null });
@@ -98,12 +93,8 @@ afterEach(async () => {
 });
 
 describe('inbound webhook lifecycle', () => {
-  it('does not re-register after credentials change while disabled, but allows lifecycle teardown', async () => {
+  it('tears the subscriptions of a removed connector down', async () => {
     const row = await seed();
-    boundary.enabled.mockResolvedValue(false);
-    await refreshByConnector(db, scope, connectorId);
-    expect(boundary.subscribe).not.toHaveBeenCalled();
-    expect(await model.findById(row.id)).toEqual(row);
     await removeByConnector(db, scope, connectorId);
     expect(boundary.unsubscribe).toHaveBeenCalledOnce();
     expect(await model.findById(row.id)).toBeUndefined();
@@ -112,7 +103,6 @@ describe('inbound webhook lifecycle', () => {
   it("renews a connector's subscriptions only after the response", async () => {
     scheduled.length = 0;
     await seed();
-    boundary.enabled.mockResolvedValue(true);
     scheduleRefreshByConnector(db, scope, connectorId);
     expect(boundary.subscribe).not.toHaveBeenCalled();
     expect(scheduled).toHaveLength(1);

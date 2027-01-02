@@ -80,6 +80,12 @@ export const parseSkillMarkdownFrontmatter = (content?: string | null): SkillMar
   };
 };
 
+/** The readable name an author gives a skill: the `# ` heading its body starts with. */
+export const readSkillMarkdownTitle = (content?: string | null): string | undefined =>
+  parseSkillMarkdownFrontmatter(content)
+    .body.match(/^(?:[ \t]*\r?\n)* {0,3}#[ \t]+(\S.*)/)?.[1]
+    .trim();
+
 export const composeSkillMarkdown = (frontmatter: string | undefined, body: string): string => {
   if (!frontmatter) return body;
 
@@ -93,6 +99,8 @@ const stringifyMetadataValue = (value: unknown): string => {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value) && value.every((item) => typeof item !== 'object'))
+    return value.join(', ');
 
   return JSON.stringify(value);
 };

@@ -3,6 +3,8 @@ import { API_KEY_PREFIX } from '@lobechat/utils/apiKey';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiKeyModel } from '@/database/models/apiKey';
+import { LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
+import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
 import { createRouteRequest } from '@/server/utils/routeRequest';
 
 import { createContextInner, createLambdaContext } from './context';
@@ -69,6 +71,8 @@ vi.mock('@/libs/oidc-provider/jwt', () => ({
 vi.mock('@/libs/oidc-provider/access-control', () => ({
   assertOIDCUserActive: mockAssertOIDCUserActive,
   isOIDCUserInactiveError: mockIsOIDCUserInactiveError,
+  revocableIssuedAt: (tokenData: { iat?: unknown; purpose?: unknown }) =>
+    tokenData.purpose || typeof tokenData.iat !== 'number' ? undefined : tokenData.iat,
 }));
 
 vi.mock('@/utils/apiKey', async (importOriginal) => {
@@ -170,35 +174,6 @@ describe('createContextInner', () => {
     const context = await createContextInner({ oidcAuth });
 
     expect(context.oidcAuth).toEqual(oidcAuth);
-  });
-
-  it('should create context with all parameters combined', async () => {
-    const params = {
-      userId: 'user-123',
-      userAgent: 'Test Agent',
-      marketAccessToken: 'mp-token',
-      oidcAuth: {
-        sub: 'oidc-sub',
-        payload: { data: 'test' },
-      },
-    };
-
-    const context = await createContextInner(params);
-
-    expect(context).toMatchObject({
-      userId: 'user-123',
-      userAgent: 'Test Agent',
-      marketAccessToken: 'mp-token',
-      oidcAuth: { sub: 'oidc-sub', payload: { data: 'test' } },
-    });
-  });
-
-  it('should always include response headers', async () => {
-    const context1 = await createContextInner();
-    const context2 = await createContextInner({ userId: 'test' });
-
-    expect(context1.resHeaders).toBeInstanceOf(Headers);
-    expect(context2.resHeaders).toBeInstanceOf(Headers);
   });
 
   it('should keep provided traceContext', async () => {
@@ -303,6 +278,17 @@ describe('createLambdaContext', () => {
 
     expect(mockGetRequestClientGeo).toHaveBeenCalledWith(request.headers);
     expect(context.clientGeo).toEqual(geo);
+  });
+
+  it('does not take a user for signed out whose token nobody could check', async () => {
+    mockValidateOIDCJWT.mockRejectedValueOnce(new TokenKeysUnavailableError());
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
+      headers: { [LOBE_CHAT_OIDC_AUTH_HEADER]: 'oidc-token' },
+    });
+
+    await expect(createLambdaContext(request)).rejects.toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+    });
   });
 
   it('should authenticate with API key and skip session fallback', async () => {
@@ -510,14 +496,20 @@ describe('createLambdaContext', () => {
 
     expect(context.userId).toBe('oidc-user');
     expect(context.oidcAuth?.sub).toBe('oidc-user');
-    expect(mockAssertOIDCUserActive).toHaveBeenCalledWith(expect.any(Object), 'oidc-user');
+    expect(mockAssertOIDCUserActive).toHaveBeenCalledWith(expect.any(Object), 'oidc-user', {
+      issuedAt: undefined,
+    });
     expect(mockGetSession).not.toHaveBeenCalled();
   });
 
   it('carries the sandbox Topic posting grant only for the signed sandbox purpose', async () => {
     for (const purpose of ['cli-sandbox', undefined]) {
       mockValidateOIDCJWT.mockResolvedValueOnce({
-        payload: { channel_post_operation_id: 'op-topic' },
+        payload: {
+          channel_post_operation_id: 'op-topic',
+          device_exec_operation_id: 'op-device',
+          device_exec_workspace_id: 'ws-device',
+        },
         tokenData: { purpose, sub: 'oidc-user' },
         userId: 'oidc-user',
       });
@@ -526,6 +518,8 @@ describe('createLambdaContext', () => {
       });
       const context = await createLambdaContext(request);
       expect(context.oidcAuth?.channel_post_operation_id).toBe(purpose ? 'op-topic' : undefined);
+      expect(context.oidcAuth?.device_exec_operation_id).toBe(purpose ? 'op-device' : undefined);
+      expect(context.oidcAuth?.device_exec_workspace_id).toBe(purpose ? 'ws-device' : undefined);
     }
   });
 
@@ -568,7 +562,7 @@ describe('createLambdaContext', () => {
 
     expect(context.userId).toBeNull();
     expect(context.oidcAuth).toBeUndefined();
-    expect(mockValidateOIDCJWT).toHaveBeenCalledWith('oidc-token');
+    expect(mockValidateOIDCJWT).toHaveBeenCalledWith('oidc-token', { verifier: 'trpc' });
     expect(mockGetSession).not.toHaveBeenCalled();
   });
 

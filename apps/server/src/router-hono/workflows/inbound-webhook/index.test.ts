@@ -62,9 +62,15 @@ describe('inbound webhook workflow routes', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ outcome: 'processed', processed: 2 });
     expect(mocks.wake).toHaveBeenCalledOnce();
-    expect(mocks.wake).toHaveBeenCalledWith(mocks.db, ID);
+    expect(mocks.wake).toHaveBeenCalledWith(mocks.db, ID, {}, {});
     expect(mocks.verify.mock.calls[0][1]).toBe(JSON.stringify({ id: ID }));
     expect(mocks.sweep).not.toHaveBeenCalled();
+  });
+
+  it('wakes only the group, and looks at the batch, a wake was asked for', async () => {
+    const target = { check: 'token', group: 'group' };
+    expect((await post('/wake', { id: ID, ...target })).status).toBe(200);
+    expect(mocks.wake).toHaveBeenCalledWith(mocks.db, ID, {}, target);
   });
 
   it('returns retryable 503 for a busy topic', async () => {

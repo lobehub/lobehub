@@ -4,6 +4,7 @@ import { UsageCounter } from '../core';
 import type {
   AgentRuntimeHost,
   ToolRunContext,
+  ToolRunExecution,
   ToolRunResult,
   ToolWorkRegistration,
 } from '../transport';
@@ -23,16 +24,29 @@ import {
   redactResultForEvents,
 } from '../utils';
 import {
+  getCredentialInjectionBlock,
+  isCredentialInjectionCall,
+  updateFailedCredentialInjections,
+} from '../utils/credentialInjectionGuard';
+import {
   applyAgentFileDiscovery,
   createAgentFileBatchSeen,
   hasSkillsTool,
 } from '../utils/discoveredAgentFiles';
 import { hasNonPersistedMessage } from '../utils/messagePersistence';
 import { selectEffectiveToolManifestMap, selectToolSourceMap } from '../utils/operationToolSet';
+import { updateToolErrorStreaks, withRepeatedToolErrorNote } from '../utils/toolErrorStreak';
 import { settleAbortedToolRows } from './abortedToolRows';
+import {
+  planBatchLanes,
+  shouldDeferClientToolForGuard,
+  splitCredentialInjectBatch,
+} from './batchLanes';
 import { persistActivatedTools } from './persistActivatedTools';
+import { rereadMessages } from './rereadMessages';
 import { resetUnresolvedToolFeedback } from './resolveTools';
 import {
+  createInMemoryToolMessage,
   createToolMessage,
   isBlockedBeforeExecution,
   isPersistFatal,
@@ -73,6 +87,10 @@ const requireToolTransport = (host: AgentRuntimeHost) => {
   return tools;
 };
 
+/** Refused by a policy or the user, so it says nothing about the call itself. */
+const isRefusedCall = (execution: ToolRunExecution) =>
+  execution.resultBlocked === true || isBlockedBeforeExecution(execution.result);
+
 const toolNameOf = (tool: ChatToolPayload) => `${tool.identifier}/${tool.apiName}`;
 
 const resolveToolSource = (state: AgentState, tool: ChatToolPayload): string | undefined =>
@@ -98,69 +116,6 @@ const parseToolArgs = (tool: ChatToolPayload): Record<string, unknown> => {
 
 const buildEffectiveManifestMap = (state: AgentState): Record<string, any> =>
   selectEffectiveToolManifestMap(state);
-/**
- * Resource an API call mutates, read from the argument its manifest names in
- * `serializeBy`. Undefined when the API declares none or the argument is not a
- * non-empty string.
- */
-const readSerializeKey = (tool: ChatToolPayload, argName: string): string | undefined => {
-  try {
-    const value = JSON.parse(tool.arguments || '{}')?.[argName];
-    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-/**
- * Split a batch into lanes. Calls within a lane run one after another in
- * emission order; lanes run concurrently. The flags live on the manifest API
- * entry, so they are read from the same effective map the run context exposes
- * to executors.
- *
- * - every call to an API marked `ordered` shares one lane, and so does every
- *   todo mutation (each must read the list the previous one produced);
- * - calls to one tool that name the same resource through `serializeBy` (the
- *   same file path) share a lane, across that tool's APIs;
- * - everything else gets a lane of its own.
- */
-const planBatchLanes = (
-  state: AgentState,
-  toolsCalling: ChatToolPayload[],
-): ChatToolPayload[][] => {
-  const manifestMap = buildEffectiveManifestMap(state);
-  const ordered: ChatToolPayload[] = [];
-  const serialized = new Map<string, ChatToolPayload[]>();
-  const lanes: ChatToolPayload[][] = [ordered];
-
-  for (const tool of toolsCalling) {
-    const apis = manifestMap[tool.identifier]?.api as
-      Array<{ name?: string; ordered?: boolean; serializeBy?: string }> | undefined;
-    const api = apis?.find((item) => item.name === tool.apiName);
-
-    if (api?.ordered === true || isTodoMutationCall(tool.identifier, tool.apiName)) {
-      ordered.push(tool);
-      continue;
-    }
-
-    const resource = api?.serializeBy ? readSerializeKey(tool, api.serializeBy) : undefined;
-    if (resource === undefined) {
-      lanes.push([tool]);
-      continue;
-    }
-
-    const key = `${tool.identifier}\u0000${resource}`;
-    const lane = serialized.get(key);
-    if (lane) lane.push(tool);
-    else {
-      const created = [tool];
-      serialized.set(key, created);
-      lanes.push(created);
-    }
-  }
-
-  return lanes.filter((lane) => lane.length > 0);
-};
 
 const resolveCallIndex = (state: AgentState, toolName: string) => {
   const existingToolStats = state.usage?.tools?.byTool?.find((tool) => tool.name === toolName);
@@ -171,7 +126,7 @@ const createRunContext = ({
   host,
   mode,
   parentMessageId,
-  reuseExistingMessage,
+  assistantMessageId = parentMessageId,
   state,
   stepContext,
   tool,
@@ -180,7 +135,7 @@ const createRunContext = ({
   host: AgentRuntimeHost;
   mode: ToolRunContext['mode'];
   parentMessageId: string;
-  reuseExistingMessage?: boolean;
+  assistantMessageId?: string;
   state: AgentState;
   stepContext?: AgentRuntimeContext['stepContext'];
   tool: ChatToolPayload;
@@ -195,7 +150,7 @@ const createRunContext = ({
     abortSignal: host.operation.abortSignal,
     activatedSkills: extractActivatedSkillsFromMessages(state.messages),
     agentId: host.operation.agentId ?? state.origin?.agentId,
-    assistantMessageId: parentMessageId,
+    assistantMessageId,
     callIndex: resolveCallIndex(state, toolName),
     // Todo state is reconstructed from message history for the same reason the
     // prompt side does it (`serverCallLlmContextBuilder`): the plan document is
@@ -210,7 +165,7 @@ const createRunContext = ({
     operationId: host.operation.operationId,
     parentMessageId,
     parsedArgs: parseToolArgs(tool),
-    reuseExistingMessage,
+    reuseExistingMessage: !!toolMessageId,
     state,
     stepIndex: host.operation.stepIndex,
     stepContext,
@@ -434,7 +389,7 @@ export const callTool =
       host,
       mode: 'single',
       parentMessageId: payload.parentMessageId,
-      reuseExistingMessage: !!replay.toolMessageId,
+      assistantMessageId: replay.assistantMessageId,
       state,
       stepContext: runtimeContext?.stepContext,
       tool,
@@ -448,8 +403,12 @@ export const callTool =
     });
 
     try {
+      const credentialBlock = !replay.execution
+        ? getCredentialInjectionBlock(state.failedCredentialInjections, tool)
+        : undefined;
       const intercepted =
         replay.execution ??
+        credentialBlock ??
         (await raceToolAbort(
           () => tools.beforeToolCall?.(tool, runContext) ?? Promise.resolve(undefined),
           host.operation.abortSignal,
@@ -510,11 +469,17 @@ export const callTool =
         });
       }
 
-      const executionResult = applyAgentFileDiscovery(execution.result, {
-        blocked: execution.resultBlocked,
-        seen: createAgentFileBatchSeen(),
-        skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
-      });
+      const countsAsError = !isRefusedCall(execution);
+      const executionResult = applyAgentFileDiscovery(
+        countsAsError && !replay.execution
+          ? withRepeatedToolErrorNote(state, tool, execution.result)
+          : execution.result,
+        {
+          blocked: execution.resultBlocked,
+          seen: createAgentFileBatchSeen(),
+          skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
+        },
+      );
       const executionTime = executionResult.executionTime ?? 0;
       const isSuccess = executionResult.success;
 
@@ -567,11 +532,20 @@ export const callTool =
       }
 
       if (execution.resultPersisted && !replay.execution) {
-        await persistToolResultMetadata(host, toolMessageId, executionResult);
+        await persistToolResultMetadata(host, toolMessageId, executionResult, execution.result);
       }
       const newState = structuredClone(state);
+      if (countsAsError) {
+        newState.toolCallRepeatGuard = updateToolErrorStreaks(newState.toolCallRepeatGuard, [
+          { outcome: executionResult.success ? executionResult : execution.result, tool },
+        ]);
+      }
+      newState.failedCredentialInjections = updateFailedCredentialInjections(
+        newState.failedCredentialInjections,
+        [{ outcome: execution.result, tool }],
+      );
       if (execution.resultPersisted) {
-        newState.messages = await host.transports.messages.query({
+        newState.messages = await rereadMessages(host, state, {
           agentId: runContext.agentId,
           groupId: runContext.groupId,
           threadId: runContext.threadId,
@@ -584,14 +558,7 @@ export const callTool =
          * and an id-less tool result makes that safety gate keep the stale
          * snapshot instead.
          */
-        const toolMessage = {
-          content: executionResult.content,
-          id: toolMessageId,
-          plugin: tool,
-          pluginState: executionResult.state,
-          role: 'tool',
-          tool_call_id: tool.id,
-        };
+        const toolMessage = createInMemoryToolMessage(toolMessageId, tool, executionResult);
         const existingIndex = newState.messages.findIndex(
           (message) => message.id === toolMessageId,
         );
@@ -759,6 +726,7 @@ export const callToolsBatch =
       if (
         !replays.get(tool.id)?.execution &&
         !tools.beforeToolCall &&
+        !shouldDeferClientToolForGuard(state, toolsCalling, tool) &&
         resolveToolSource(state, tool) === 'client' &&
         !tools.canRunClientTools
       )
@@ -810,6 +778,8 @@ export const callToolsBatch =
     }
 
     const toolResults: ToolResultEntry[] = [];
+    /** Results as the tools returned them, for the repeated-error streaks. */
+    const outcomes: Parameters<typeof updateToolErrorStreaks>[1] = [];
     const agentFileSeen = createAgentFileBatchSeen();
     /**
      * Calls this batch could not settle because the operation was aborted
@@ -828,6 +798,7 @@ export const callToolsBatch =
     // lane, so each reads the list (and streak) the previous one left behind —
     // through both `currentTodos` (server) and `stepContext.todos`, which the
     // client transport hands to the lobe-agent client executor.
+    let batchFailedCreds = state.failedCredentialInjections;
     let batchTodos: ReturnType<typeof normalizeTodosState>;
     // Streak per todo call in emission order: todo siblings before it extend
     // the history streak, any other call before it resets it.
@@ -852,7 +823,6 @@ export const callToolsBatch =
         host,
         mode: 'batch',
         parentMessageId,
-        reuseExistingMessage: !!existingMessageId,
         state,
         stepContext: runtimeContext?.stepContext,
         tool,
@@ -874,8 +844,12 @@ export const callToolsBatch =
       });
 
       try {
+        const credentialBlock = !replays.get(tool.id)?.execution
+          ? getCredentialInjectionBlock(batchFailedCreds, tool)
+          : undefined;
         const intercepted =
           replays.get(tool.id)?.execution ??
+          credentialBlock ??
           (await raceToolAbort(
             () => tools.beforeToolCall?.(tool, runContext) ?? Promise.resolve(undefined),
             host.operation.abortSignal,
@@ -902,13 +876,31 @@ export const callToolsBatch =
           return;
         }
 
-        const executionResult = applyAgentFileDiscovery(execution.result, {
-          blocked: execution.resultBlocked,
-          seen: agentFileSeen,
-          skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
-        });
+        const replayed = !!replays.get(tool.id)?.execution;
+        const countsAsError = !isRefusedCall(execution);
+        const executionResult = applyAgentFileDiscovery(
+          countsAsError && !replayed
+            ? withRepeatedToolErrorNote(state, tool, execution.result)
+            : execution.result,
+          {
+            blocked: execution.resultBlocked,
+            seen: agentFileSeen,
+            skillsToolAvailable: hasSkillsTool(runContext.effectiveManifestMap),
+          },
+        );
+        if (countsAsError) {
+          outcomes.push({
+            outcome: executionResult.success ? executionResult : execution.result,
+            tool,
+          });
+        }
         const executionTime = executionResult.executionTime ?? 0;
         const isSuccess = executionResult.success;
+        if (isCredentialInjectionCall(tool)) {
+          batchFailedCreds = updateFailedCredentialInjections(batchFailedCreds, [
+            { outcome: execution.result, tool },
+          ]);
+        }
         if (isTodoCall) {
           const todos = normalizeTodosState(executionResult.state?.todos, nowIso());
           if (todos) batchTodos = todos;
@@ -966,7 +958,7 @@ export const callToolsBatch =
         }
 
         if (execution.resultPersisted && !replays.get(tool.id)?.execution) {
-          await persistToolResultMetadata(host, toolMessageId, executionResult);
+          await persistToolResultMetadata(host, toolMessageId, executionResult, execution.result);
         }
 
         // `sourceMessageId` + `workRegistration` are carried so the
@@ -1025,11 +1017,16 @@ export const callToolsBatch =
     // snapshot and keep only the last write, while each call reports success.
     // Each chain runs alongside everything else, so a read-only sibling never
     // waits on it.
-    await Promise.all(
-      planBatchLanes(state, toolsToExecute).map(async (lane) => {
-        for (const tool of lane) await runOne(tool);
-      }),
-    );
+    const { credentialInjectCalls, remainingCalls } = splitCredentialInjectBatch(toolsToExecute);
+    for (const tool of credentialInjectCalls) await runOne(tool);
+
+    if (remainingCalls.length > 0) {
+      await Promise.all(
+        planBatchLanes(state, remainingCalls).map(async (lane) => {
+          for (const tool of lane) await runOne(tool);
+        }),
+      );
+    }
 
     // Allowed client tools are waiting for the pause below to hand them to the
     // client; they have not launched any work. Once the operation
@@ -1053,6 +1050,8 @@ export const callToolsBatch =
     }
 
     const newState = structuredClone(state);
+    newState.toolCallRepeatGuard = updateToolErrorStreaks(newState.toolCallRepeatGuard, outcomes);
+    newState.failedCredentialInjections = batchFailedCreds;
     // Work-registration intents produced by the tool executions, paired with
     // the cumulative cost as of their tool call so the version is inserted ONCE.
     const workRegistrations: ToolWorkRegistration[] = [];
@@ -1125,7 +1124,9 @@ export const callToolsBatch =
     if (skipRead) {
       newState.messagesStale = true;
     } else {
-      newState.messages = await host.transports.messages.query(
+      newState.messages = await rereadMessages(
+        host,
+        state,
         {
           agentId: state.origin?.agentId,
           groupId: state.origin?.groupId,

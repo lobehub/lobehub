@@ -1,4 +1,5 @@
 import {
+  AGENT_SIGNAL_SKILL_CURATOR_IDENTIFIER,
   AGENT_SIGNAL_SKILL_MANAGEMENT_IDENTIFIER,
   AGENT_SIGNAL_SKILL_MANAGEMENT_TOOL_API_NAMES,
 } from '@lobechat/builtin-tool-agent-signal';
@@ -16,11 +17,12 @@ import type { ServerRuntimeRegistration } from './types';
  * CAS replaces) — no memory, no proposal/idea recorders. Evidence is embedded in
  * the agent's prompt, so there is no collector.
  */
-export const agentSignalSkillManagementRuntime: ServerRuntimeRegistration = {
-  factory: (context) => {
+const createSkillToolRuntime =
+  (identifier: string): ServerRuntimeRegistration['factory'] =>
+  (context) => {
     const { agentId, operationId, serverDB, userId, workspaceId } = context;
     if (!agentId || !userId || !serverDB) {
-      throw new Error('agent-signal-skill-management requires agentId, userId and serverDB');
+      throw new Error(`${identifier} requires agentId, userId and serverDB`);
     }
 
     const service = createResourceRuntimePrimitives({
@@ -37,6 +39,18 @@ export const agentSignalSkillManagementRuntime: ServerRuntimeRegistration = {
       apiNames: AGENT_SIGNAL_SKILL_MANAGEMENT_TOOL_API_NAMES,
       service,
     });
-  },
+  };
+
+export const agentSignalSkillManagementRuntime: ServerRuntimeRegistration = {
+  factory: createSkillToolRuntime(AGENT_SIGNAL_SKILL_MANAGEMENT_IDENTIFIER),
   identifier: AGENT_SIGNAL_SKILL_MANAGEMENT_IDENTIFIER,
+};
+
+/**
+ * The skill curator (self-evolution) has its own tool identifier, so its instructions stay
+ * apart from skill-management's, over the same skill read/write primitives.
+ */
+export const agentSignalSkillCuratorRuntime: ServerRuntimeRegistration = {
+  factory: createSkillToolRuntime(AGENT_SIGNAL_SKILL_CURATOR_IDENTIFIER),
+  identifier: AGENT_SIGNAL_SKILL_CURATOR_IDENTIFIER,
 };

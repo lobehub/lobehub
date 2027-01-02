@@ -1,5 +1,10 @@
 import type { AgentState } from '@lobechat/agent-runtime';
-import { MemoryApiName, MemoryIdentifier } from '@lobechat/builtin-tool-memory';
+import {
+  isMemoryIdentifier,
+  LegacyMemoryIdentifier,
+  MemoryApiName,
+  MemoryIdentifier,
+} from '@lobechat/builtin-tool-memory';
 import { LayersEnum } from '@lobechat/types';
 import { isRecord, pickTrimmedString } from '@lobechat/utils';
 
@@ -40,12 +45,21 @@ const MEMORY_WRITE_API_NAMES = [
   MemoryApiName.addContextMemory,
   MemoryApiName.addIdentityMemory,
   MemoryApiName.addPreferenceMemory,
+  MemoryApiName.removeActivityMemory,
+  MemoryApiName.removeContextMemory,
   MemoryApiName.removeIdentityMemory,
+  MemoryApiName.removePreferenceMemory,
+  MemoryApiName.updateActivityMemory,
+  MemoryApiName.updateContextMemory,
   MemoryApiName.updateIdentityMemory,
+  MemoryApiName.updatePreferenceMemory,
 ] as const;
 
 const MEMORY_WRITE_TOOL_NAMES = new Set(
-  MEMORY_WRITE_API_NAMES.map((apiName) => `${MemoryIdentifier}/${apiName}`),
+  MEMORY_WRITE_API_NAMES.flatMap((apiName) => [
+    `${MemoryIdentifier}/${apiName}`,
+    `${LegacyMemoryIdentifier}/${apiName}`,
+  ]),
 );
 
 const MEMORY_WRITE_API_NAME_SET = new Set<string>(MEMORY_WRITE_API_NAMES);
@@ -78,9 +92,39 @@ const MEMORY_WRITE_TARGET_BY_API_NAME: Record<
     layer: LayersEnum.Identity,
     operation: 'remove',
   },
+  [MemoryApiName.removeContextMemory]: {
+    idKey: 'contextId',
+    layer: LayersEnum.Context,
+    operation: 'remove',
+  },
+  [MemoryApiName.removePreferenceMemory]: {
+    idKey: 'preferenceId',
+    layer: LayersEnum.Preference,
+    operation: 'remove',
+  },
+  [MemoryApiName.removeActivityMemory]: {
+    idKey: 'activityId',
+    layer: LayersEnum.Activity,
+    operation: 'remove',
+  },
   [MemoryApiName.updateIdentityMemory]: {
     idKey: 'identityId',
     layer: LayersEnum.Identity,
+    operation: 'update',
+  },
+  [MemoryApiName.updateContextMemory]: {
+    idKey: 'contextId',
+    layer: LayersEnum.Context,
+    operation: 'update',
+  },
+  [MemoryApiName.updatePreferenceMemory]: {
+    idKey: 'preferenceId',
+    layer: LayersEnum.Preference,
+    operation: 'update',
+  },
+  [MemoryApiName.updateActivityMemory]: {
+    idKey: 'activityId',
+    layer: LayersEnum.Activity,
     operation: 'update',
   },
 };
@@ -208,7 +252,7 @@ const isMemoryWriteToolCall = (
 ): toolCall is MemoryToolCallSnapshot & { apiName: string } => {
   if (!toolCall.apiName || !MEMORY_WRITE_API_NAME_SET.has(toolCall.apiName)) return false;
 
-  return !toolCall.identifier || toolCall.identifier === MemoryIdentifier;
+  return !toolCall.identifier || isMemoryIdentifier(toolCall.identifier);
 };
 
 const getToolMessageCallId = (message: unknown) => {

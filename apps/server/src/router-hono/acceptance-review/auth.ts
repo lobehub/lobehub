@@ -14,7 +14,7 @@ import {
 } from '@/server/services/acceptanceReview/projectAccess';
 import { findSiteByAcceptanceId, findSiteForOrigin } from '@/server/services/projectReview/sites';
 
-import { reviewError } from './errors';
+import { reviewError, tokenError } from './errors';
 
 export interface ReviewEnv {
   Variables: {
@@ -47,8 +47,8 @@ export const reviewAuth: MiddlewareHandler<ReviewEnv> = async (c, next) => {
   let claims: Awaited<ReturnType<typeof verifyAcceptanceReviewJWT>>;
   try {
     claims = await verifyAcceptanceReviewJWT(token);
-  } catch {
-    return reviewError(c, 401, 'UNAUTHORIZED', 'Invalid token');
+  } catch (error) {
+    return tokenError(c, error);
   }
 
   // The token outlives a visibility change, so read access is re-checked on

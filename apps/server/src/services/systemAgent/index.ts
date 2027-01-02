@@ -20,6 +20,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { initModelRuntimeForRequest } from '@/server/modules/AgentRuntime/llmRelay/oneShot';
 
 import { resolveSystemAgentModelConfig } from './modelConfig';
+import { resolveWorkspaceModel } from './workspaceModel';
 
 const log = debug('lobe-server:system-agent-service');
 
@@ -175,7 +176,8 @@ export class SystemAgentService {
 
   /**
    * Get the model/provider config for a specific systemAgent task type.
-   * Falls back to DEFAULT_SYSTEM_AGENT_CONFIG when user has no custom settings.
+   * Falls back to DEFAULT_SYSTEM_AGENT_CONFIG when user has no custom settings,
+   * or when this workspace has no key for the provider they picked.
    */
   private async getTaskModelConfig(
     taskKey: UserSystemAgentConfigKey,
@@ -185,7 +187,14 @@ export class SystemAgentService {
     const systemAgent = settings?.systemAgent as Partial<UserSystemAgentConfig> | undefined;
 
     const taskConfig = systemAgent?.[taskKey];
-    return resolveSystemAgentModelConfig({ taskConfig, taskKey });
+    const config = await resolveSystemAgentModelConfig({ taskConfig, taskKey });
+    return resolveWorkspaceModel({
+      ...config,
+      db: this.db,
+      taskKey,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
   }
 
   /**

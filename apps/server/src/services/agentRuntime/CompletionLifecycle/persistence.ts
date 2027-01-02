@@ -3,7 +3,12 @@
  * running mark, and the topic usage rollup.
  */
 import { getLlmCallCount, isParkedStatus } from '@lobechat/agent-runtime';
-import { type AgentOperationStatus, isAgentOperationInFlight, ThreadStatus } from '@lobechat/types';
+import {
+  type AgentOperationStatus,
+  isAgentOperationInFlight,
+  parseBotNoReplyToken,
+  ThreadStatus,
+} from '@lobechat/types';
 import debug from 'debug';
 
 import type { ChildUsageRollup } from '@/database/models/agentOperation';
@@ -13,6 +18,7 @@ import { recomputeTopicUsage } from '@/database/models/topicUsage';
 import { buildFinalSnapshotKey } from '@/server/modules/AgentTracing';
 
 import { formatErrorForMetadata } from '../AgentRuntimeService/utils';
+import { isCappedCompletionReason } from '../completionReason';
 import type { CompletionLifecycleDeps } from './types';
 
 const log = debug('lobe-server:completion-lifecycle');
@@ -161,9 +167,7 @@ export async function persistCompletion(
 ): Promise<false | { transition?: CompletionTransition }> {
   const completionReason: any = settledAsAbandoned
     ? 'lease_expired'
-    : reason === 'max_steps' ||
-        reason === 'cost_limit' ||
-        reason === 'tool_call_repeat_limit' ||
+    : isCappedCompletionReason(reason) ||
         reason === 'waiting_for_human' ||
         reason === 'waiting_for_async_tool' ||
         reason === 'waiting_for_client'
@@ -390,5 +394,23 @@ export async function sumChildUsage(
   } catch (error) {
     log('[%s] Failed to sum child operation usage (non-fatal): %O', operationId, error);
     return undefined;
+  }
+}
+
+/**
+ * A run that ends with nothing but `NO_REPLY` decided there is nothing to say, so it must not put
+ * its topic in the user's unread list. Runs of both engines settle the topic before they get here.
+ * Best-effort: a mark that stays only costs the user a look.
+ */
+export async function clearSilentRunUnread(
+  deps: CompletionLifecycleDeps,
+  operationId: string,
+  answer: string | undefined,
+): Promise<void> {
+  if (!parseBotNoReplyToken(answer)) return;
+  try {
+    await TopicModel.clearRunUnread(deps.serverDB, operationId);
+  } catch (error) {
+    log('[%s] Failed to clear the unread mark of a silent run: %O', operationId, error);
   }
 }

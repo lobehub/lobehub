@@ -33,8 +33,8 @@ const result = (overrides: Partial<TopicAnalysisResult> = {}): TopicAnalysisResu
 
 const T1 = new Date('2026-10-30T10:00:00Z');
 const T2 = new Date('2026-10-30T11:00:00Z');
-const snapshot = { lastMessageId: 'msg_1', lastMessageUpdatedAt: T1 };
-const newerSnapshot = { lastMessageId: 'msg_2', lastMessageUpdatedAt: T2 };
+const snapshot = { lastMessageId: 'msg_1', lastMessageUpdatedAt: T1.toISOString() };
+const newerSnapshot = { lastMessageId: 'msg_2', lastMessageUpdatedAt: T2.toISOString() };
 
 /** A newer reply on the personal topic; msg_1 is seeded in beforeEach. */
 const addNewerMessage = () =>
@@ -200,7 +200,7 @@ describe('TopicAnalysisModel', () => {
   it('scopes reads to the owner and workspace', async () => {
     await workspaceModel.save({
       lastMessageId: 'msg_ws',
-      lastMessageUpdatedAt: T1,
+      lastMessageUpdatedAt: T1.toISOString(),
       result: result(),
       topicId: workspaceTopicId,
     });
@@ -329,7 +329,7 @@ describe('TopicAnalysisModel', () => {
     it('finds an analysis without an owner scope', async () => {
       await workspaceModel.save({
         lastMessageId: 'msg_ws',
-        lastMessageUpdatedAt: T1,
+        lastMessageUpdatedAt: T1.toISOString(),
         result: result(),
         topicId: workspaceTopicId,
       });
@@ -436,7 +436,7 @@ describe('TopicAnalysisModel', () => {
     it('is removed with its reviews when the topic, user or workspace goes', async () => {
       await workspaceModel.save({
         lastMessageId: 'msg_ws',
-        lastMessageUpdatedAt: T1,
+        lastMessageUpdatedAt: T1.toISOString(),
         result: result(),
         topicId: workspaceTopicId,
       });

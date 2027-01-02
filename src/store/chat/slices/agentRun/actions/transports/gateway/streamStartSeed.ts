@@ -3,6 +3,7 @@ import type { ConversationContext } from '@lobechat/types';
 
 import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
 import type { OperationMetadata } from '@/store/chat/slices/operation/types';
+import { topicSelectors } from '@/store/chat/slices/topic/selectors';
 import type { ChatStore } from '@/store/chat/store';
 
 /**
@@ -143,8 +144,8 @@ export const streamStartOperationMetadata = (
   const liveSteer = data && 'liveSteer' in data ? data.liveSteer : undefined;
   return {
     visibleLoadingDone: false,
-    ...(liveSteer === true && { liveSteer: true }),
-    ...(liveSteer === false && { steerUnsupported: true }),
+    ...(liveSteer === true && { liveSteer: true, steerUnsupported: false }),
+    ...(liveSteer === false && { liveSteer: false, steerUnsupported: true }),
   };
 };
 
@@ -160,6 +161,36 @@ export const applyStreamStartMetadata = (
 ) => {
   const metadata = streamStartOperationMetadata(data);
   get().updateOperationMetadata(operationId, metadata);
+  if (typeof metadata.liveSteer === 'boolean') {
+    const liveSteer = metadata.liveSteer;
+    const state = get();
+    const heteroType = state.operations?.[operationId]?.metadata?.heteroType;
+    const topicMetadata =
+      context.topicId && state.topicDataMap
+        ? topicSelectors.getTopicById(context.topicId)(state)?.metadata
+        : undefined;
+    void Promise.all([import('@/store/agent'), import('@/store/user'), import('./steerCapability')])
+      .then(
+        ([
+          { getAgentStoreState },
+          { useUserStore },
+          { recordRuntimeSteerCapability, resolveRuntimeSteerScope },
+        ]) => {
+          const agentConfig = getAgentStoreState?.()?.agentMap?.[context.agentId];
+          const scope = resolveRuntimeSteerScope({
+            agentConfig,
+            agentId: context.agentId,
+            codexAppServer: Boolean(
+              useUserStore?.getState?.()?.preference?.lab?.enableCodexAppServer,
+            ),
+            heteroType,
+            topicMetadata,
+          });
+          recordRuntimeSteerCapability(scope, liveSteer);
+        },
+      )
+      .catch(() => {});
+  }
   if (!metadata.steerUnsupported) return;
   import('../../lifecycle/steerRestart')
     .then(({ watchSteerRestart }) => watchSteerRestart({ context, get, operationId }))

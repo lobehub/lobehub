@@ -93,6 +93,8 @@ AgentRoutes.post(
   '/',
   routeDoc({
     data: AgentSchema,
+    description:
+      'An agent that creates another one is recorded as `createdByAgentId` when the request names its run in the `x-operation-id` header (`LOBEHUB_OPERATION_ID` inside a run), or itself in `x-agent-id` (`LOBEHUB_AGENT_ID`).',
     requestExample: example(CreateAgentRequestSchema, CREATE_AGENT_EXAMPLE),
     responseExample: AGENT_EXAMPLE,
     summary: 'Create an agent',

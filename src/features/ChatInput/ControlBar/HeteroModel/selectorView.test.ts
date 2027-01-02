@@ -3,6 +3,7 @@ import { applyHeteroSelection, getHeteroSelectorCapability } from '@lobechat/typ
 import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
 
+import { groupAntigravityModels } from './antigravityModels';
 import type { ModelCapability } from './selectorView';
 import {
   buildSelectorView,
@@ -46,6 +47,62 @@ const viewOf = (provider: HeterogeneousProviderConfig) =>
 const dimensionKeys = (provider: HeterogeneousProviderConfig) =>
   viewOf(provider).dimensions.map((dimension) => dimension.key);
 
+describe('named defaults', () => {
+  const tn = ((key: string, options?: { name?: string }) =>
+    options?.name ? `${key}:${options.name}` : key) as unknown as TFunction<'chat'>;
+  const catalog = [
+    {
+      defaultEffort: 'medium' as const,
+      effortLevels: ['low', 'medium', 'max'] as const,
+      id: 'gpt-6.3-astra',
+      isDefault: true,
+      label: 'GPT-6.3 Astra',
+      modelId: 'gpt-6.3-astra',
+      providerId: 'codex',
+    },
+    {
+      defaultEffort: 'low' as const,
+      id: 'gpt-6.1-sol',
+      label: 'GPT-6.1 Sol',
+      modelId: 'gpt-6.1-sol',
+      providerId: 'codex',
+    },
+  ];
+  const view = (provider: HeterogeneousProviderConfig) =>
+    buildSelectorView({
+      capability: selectorCapabilityOf('codex'),
+      models: catalog,
+      provider,
+      t: tn,
+    });
+
+  it('names the model and level that Default routes to', () => {
+    const v = view({ type: 'codex' });
+    const reasoning = v.dimensions.find((dimension) => dimension.key === 'reasoning');
+
+    expect(v.defaultModelOption).toEqual({
+      desc: 'heteroAgent.modelSelector.default',
+      label: 'GPT-6.3 Astra',
+      routed: true,
+      value: 'default',
+    });
+    expect(reasoning?.options[0]).toMatchObject({
+      label: 'heteroAgent.modelSelector.reasoning.medium',
+      routed: true,
+    });
+    expect(v.triggerLabel).toEqual({
+      secondaryText: 'heteroAgent.modelSelector.reasoning.medium',
+      text: 'GPT-6.3 Astra',
+    });
+  });
+
+  it('names the default level of the picked model, not of the default one', () => {
+    const v = view({ args: ['--model', 'gpt-6.1-sol'], type: 'codex' });
+
+    expect(v.triggerLabel.secondaryText).toBe('heteroAgent.modelSelector.reasoning.light');
+  });
+});
+
 describe('resolveSelectorShape', () => {
   it('renders nothing for providers with no selector', () => {
     expect(resolveSelectorShape({ type: 'openclaw' }, true).kind).toBe('none');
@@ -73,6 +130,79 @@ describe('resolveSelectorShape', () => {
   it('gives static providers the full menu', () => {
     expect(resolveSelectorShape({ type: 'amp' }, true).kind).toBe('menu');
     expect(resolveSelectorShape({ type: 'claude-code' }, true).kind).toBe('menu');
+  });
+});
+
+describe('Antigravity reasoning selection', () => {
+  const capability = capabilityOf('antigravity');
+  const model = 'gemini-4-neon';
+  const models = groupAntigravityModels(
+    ['None', 'High', 'XHigh'].map((level) => {
+      const id = `${model}-${level.toLowerCase()}`;
+      return { id, label: `Gemini 4 Neon (${level})`, modelId: id, providerId: 'antigravity' };
+    }),
+  );
+
+  it.each(['high', 'none'] as const)(
+    'keeps an explicit %s over a legacy model tier when displaying and migrating the pick',
+    (effort) => {
+      const view = buildSelectorView({
+        capability,
+        models,
+        provider: { effort, model: `${model}-xhigh`, type: 'antigravity' },
+        t,
+        topicPin: { effort },
+        topicScoped: true,
+      });
+      expect(view.model).toBe(model);
+      expect(view.triggerLabel.secondaryText).toBe(`heteroAgent.modelSelector.reasoning.${effort}`);
+      expect(view.dimensions[0]).toMatchObject({
+        current: effort,
+        source: 'heteroAgent.modelSelector.source.topic',
+      });
+      expect(view.dimensions[0].options.map(({ value }) => value)).toEqual([
+        'default',
+        'none',
+        'high',
+        'xhigh',
+      ]);
+      expect(view.legacyEffort).toBe(effort);
+    },
+  );
+
+  it.each(['max', 'default'] as const)(
+    'falls back from %s to the confirmed model suffix, then the CLI default',
+    (effort) => {
+      const read = (id: string) =>
+        buildSelectorView({
+          capability,
+          models,
+          provider: { effort, model: id, type: 'antigravity' },
+          t,
+          topicPin: { effort },
+          topicScoped: true,
+        }).dimensions[0];
+      expect(read(`${model}-xhigh`)).toMatchObject({
+        current: 'xhigh',
+        source: 'heteroAgent.modelSelector.source.inherited',
+      });
+      expect(read(model).current).toBe('default');
+    },
+  );
+
+  it('preserves a native override before the device catalog arrives', () => {
+    const view = buildSelectorView({
+      capability,
+      provider: {
+        args: ['--effort=none'],
+        effort: 'high',
+        model: `${model}-xhigh`,
+        type: 'antigravity',
+      },
+      t,
+    });
+    expect(view.model).toBe(`${model}-xhigh`);
+    expect(view.dimensions[0].current).toBe('none');
   });
 });
 
@@ -267,6 +397,21 @@ describe('current value surfaced on each dimension', () => {
     });
   });
 
+  it('shows the Codex catalog name alongside the configured effort', () => {
+    const model = 'gpt-6.3-astra';
+    const view = buildSelectorView({
+      capability: selectorCapabilityOf('codex'),
+      models: [{ id: model, label: 'GPT-6.3-Astra', modelId: model, providerId: 'codex' }],
+      provider: { effort: 'medium', model, type: 'codex' },
+      t,
+    });
+
+    expect(view.triggerLabel).toEqual({
+      secondaryText: 'heteroAgent.modelSelector.reasoning.medium',
+      text: 'GPT-6.3-Astra',
+    });
+  });
+
   it('keeps the effort in its own half so a long model name cannot truncate it', () => {
     expect(viewOf({ effort: 'xhigh', model: 'gpt-5.6-sol', type: 'codex' }).triggerLabel).toEqual({
       secondaryText: 'heteroAgent.modelSelector.reasoning.xhigh',
@@ -397,6 +542,14 @@ describe('resolveModelSwitchSelection', () => {
       resolveModelSwitchSelection({
         capability: capabilityOf('codex'),
         effort: 'ultra',
+        models: [
+          {
+            effortLevels: ['low', 'medium', 'high', 'xhigh'],
+            id: 'gpt-5.4',
+            modelId: 'gpt-5.4',
+            providerId: 'codex',
+          },
+        ],
         speed: 'default',
         value: 'gpt-5.4',
       }),

@@ -71,12 +71,12 @@ describe('resolveInvocationToolIds', () => {
 describe('initialToolSelection', () => {
   it('keeps core capabilities while deferring memory in agent mode', () => {
     const selection = initialToolSelection(
-      ['lobe-web-browsing', 'lobe-user-memory', CloudSandboxManifest.identifier, 'my-plugin'],
+      ['lobe-web-browsing', 'builtin-user-memory', CloudSandboxManifest.identifier, 'my-plugin'],
       { enableAgentMode: true },
     );
 
     expect(selection.excludeDefaultToolIds).not.toContain('lobe-web-browsing');
-    expect(selection.excludeDefaultToolIds).toContain('lobe-user-memory');
+    expect(selection.excludeDefaultToolIds).toContain('builtin-user-memory');
     expect(selection.excludeDefaultToolIds).not.toContain(CloudSandboxManifest.identifier);
     expect(selection.toolIds).toEqual([
       'lobe-web-browsing',
@@ -86,32 +86,32 @@ describe('initialToolSelection', () => {
   });
 
   it('does not defer capabilities in custom mode or when skipDefaultTools is true, while normalizing legacy enableAgentMode=false', () => {
-    const legacyChatSelection = initialToolSelection(['lobe-web-browsing', 'lobe-user-memory'], {
+    const legacyChatSelection = initialToolSelection(['lobe-web-browsing', 'builtin-user-memory'], {
       enableAgentMode: false,
     });
-    expect(legacyChatSelection.excludeDefaultToolIds).toContain('lobe-user-memory');
+    expect(legacyChatSelection.excludeDefaultToolIds).toContain('builtin-user-memory');
 
-    const customSelection = initialToolSelection(['lobe-web-browsing', 'lobe-user-memory'], {
+    const customSelection = initialToolSelection(['lobe-web-browsing', 'builtin-user-memory'], {
       toolMode: 'custom',
     });
     expect(customSelection.excludeDefaultToolIds).toBeUndefined();
-    expect(customSelection.toolIds).toEqual(['lobe-web-browsing', 'lobe-user-memory']);
+    expect(customSelection.toolIds).toEqual(['lobe-web-browsing', 'builtin-user-memory']);
 
     const exclusiveSelection = initialToolSelection(
-      ['lobe-web-browsing', 'lobe-user-memory'],
+      ['lobe-web-browsing', 'builtin-user-memory'],
       { enableAgentMode: true },
       true,
     );
     expect(exclusiveSelection.excludeDefaultToolIds).toBeUndefined();
     expect(exclusiveSelection.skipDefaultTools).toBe(true);
-    expect(exclusiveSelection.toolIds).toEqual(['lobe-web-browsing', 'lobe-user-memory']);
+    expect(exclusiveSelection.toolIds).toEqual(['lobe-web-browsing', 'builtin-user-memory']);
   });
 });
 
 describe('resolveDiscoveryPool', () => {
   it.each([
     ['lobe-agent', 'createTodos'],
-    ['lobe-skill-store', 'searchSkill'],
+    ['builtin-skill-store', 'searchSkill'],
   ])('makes %s discoverable and exposes its functions on the step after activation', (id, api) => {
     const pool = resolveDiscoveryPool(request({ builtinTools, enabledManifests: new Map() }));
     const operation = { ...pool, enabledToolIds: [], tools: [] };

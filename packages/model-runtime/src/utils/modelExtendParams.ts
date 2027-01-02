@@ -11,7 +11,10 @@ import {
   resolveReasoningEffortLevel,
 } from 'model-bank/aiModel';
 
-import { isAdaptiveThinkingDefaultOnModel } from '../providers/anthropic/modelId';
+import {
+  isAdaptiveThinkingDefaultOnModel,
+  isAlwaysThinkingClaudeModel,
+} from '../providers/anthropic/modelId';
 
 export interface ResolveEffectiveReasoningChatConfigContext {
   /**
@@ -58,6 +61,8 @@ export const resolveEffectiveReasoningChatConfig = (
  * Extended parameters for model runtime
  */
 export interface ModelExtendParams {
+  /** Let Claude drop replayed thinking that fails its prefix check. */
+  dropMismatchedThinking?: boolean;
   enabledContextCaching?: boolean;
   imageAspectRatio?: string;
   imageResolution?: string;
@@ -139,6 +144,7 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
     extendParams: modelExtendParams = [],
     chatConfig,
     imageResolutions,
+    model,
     preserveThinking,
     reasoningEffort,
   } = ctx;
@@ -169,7 +175,10 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
 
       thinking.budget_tokens = budgetTokens;
       extendParams.thinking = thinking;
-    } else {
+    } else if (enableReasoning === false || !isAlwaysThinkingClaudeModel(model)) {
+      // An unset switch means off, so a model that can run without thinking does not start
+      // paying for it. A Claude model that always thinks has no off: `disabled` only hides its
+      // reasoning text, so it is sent for an explicit opt-out and never for an unset switch.
       extendParams.thinking = {
         budget_tokens: 0,
         type: 'disabled',
@@ -203,7 +212,7 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
     } else if (
       Object.hasOwn(chatConfig, 'enableAdaptiveThinking') &&
       chatConfig.enableAdaptiveThinking === false &&
-      !modelExtendParams.includes('enableReasoning')
+      (!modelExtendParams.includes('enableReasoning') || !extendParams.thinking)
     ) {
       // Claude 5 and later default adaptive thinking on; fresh configs used to
       // serialize as `{ thinking: { type: 'disabled' } }` and override that.
@@ -219,8 +228,8 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
     extendParams.enabledContextCaching = false;
   }
 
-  // Preserve historical thinking content (provider support required)
-  if (modelExtendParams.includes('preserveThinking') && typeof preserveThinking === 'boolean') {
+  // The caller already decided whether the choice applies to the model.
+  if (typeof preserveThinking === 'boolean') {
     extendParams.preserveThinking = preserveThinking;
   }
 

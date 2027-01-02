@@ -3,20 +3,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useGlobalStore } from '@/store/global';
 
-import { useShowLeftPanel } from './useShowLeftPanel';
+import { useIsLeftPanelDocked, useIsNavPanelOverlay, useShowLeftPanel } from './useShowLeftPanel';
 
 let pathname = '/';
 
 vi.mock('react-router', () => ({
-  useLocation: () => ({ pathname }),
+  useLocation: () => ({ pathname, search: '' }),
 }));
 
 vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
   useActiveWorkspaceSlug: () => 'lobe-team',
 }));
 
-const setShowLeftPanel = (showLeftPanel: boolean) =>
-  useGlobalStore.setState((s) => ({ status: { ...s.status, showLeftPanel } }));
+const setShowLeftPanel = (showLeftPanel: boolean, navPanelOverride?: boolean) =>
+  useGlobalStore.setState((s) => ({
+    navPanelFoldOwners: [],
+    navPanelOverride,
+    status: { ...s.status, showLeftPanel },
+  }));
 
 describe('useShowLeftPanel', () => {
   beforeEach(() => {
@@ -34,11 +38,27 @@ describe('useShowLeftPanel', () => {
     expect(result.current).toBe(false);
   });
 
-  it('hides the panel on an artboard page without changing the preference', () => {
-    pathname = '/lobe-team/artboards/art-1';
-    const { result } = renderHook(() => useShowLeftPanel());
+  it.each(['/lobe-team/artboards/art-1', '/lobe-team/resource/file/file_1'])(
+    'hides the panel on %s without changing the preference',
+    (path) => {
+      pathname = path;
+      const { result } = renderHook(() => useShowLeftPanel());
 
-    expect(result.current).toBe(false);
-    expect(useGlobalStore.getState().status.showLeftPanel).toBe(true);
+      expect(result.current).toBe(false);
+      expect(useGlobalStore.getState().status.showLeftPanel).toBe(true);
+    },
+  );
+
+  it('treats a manually reopened portal-folded panel as an overlay rather than docked', () => {
+    pathname = '/lobe-team/topic/tpc_1';
+    setShowLeftPanel(true, true);
+
+    const { result } = renderHook(() => ({
+      docked: useIsLeftPanelDocked(),
+      overlay: useIsNavPanelOverlay(),
+      shown: useShowLeftPanel(),
+    }));
+
+    expect(result.current).toEqual({ docked: false, overlay: true, shown: true });
   });
 });

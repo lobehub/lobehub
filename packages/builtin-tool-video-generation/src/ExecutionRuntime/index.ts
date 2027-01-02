@@ -33,6 +33,8 @@ const MIN_WAIT_TIMEOUT_MS = 1000;
 const WAIT_TIMEOUT_BUFFER_MS = 5000;
 const WAIT_POLL_INTERVAL_MS = 3000;
 const MAX_GENERATION_TOPIC_TITLE_LENGTH = 100;
+/** Bounds the user request a model may echo back; the manifest asks for at most 200 characters. */
+const MAX_USER_REQUEST_LENGTH = 500;
 const MAX_ESTIMATED_DURATION_MS = 600_000;
 
 export interface GenerateVideoRuntimeContext {
@@ -556,6 +558,7 @@ export class VideoGenerationExecutionRuntime {
     context: GenerateVideoRuntimeContext = {},
   ): Promise<BuiltinServerRuntimeOutput> {
     const prompt = args.prompt?.trim();
+    const userRequest = args.userRequest?.trim().slice(0, MAX_USER_REQUEST_LENGTH) || undefined;
     if (!prompt) {
       return errorOutput('InvalidToolArguments', '`prompt` is required.');
     }
@@ -615,7 +618,7 @@ export class VideoGenerationExecutionRuntime {
     try {
       const generationTopicId = await this.service.createGenerationTopic(
         'video',
-        formatGenerationTopicTitle(prompt),
+        formatGenerationTopicTitle(userRequest || prompt),
       );
       const result = await this.service.createVideo({
         generationTopicId,

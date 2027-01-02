@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openQuotaCalendarModal } from '@/features/AgentQuotaCalendar';
 
 import HeteroControlBar from '.';
+import PlanModeSwitch from './PlanMode';
 import { codexSnapshot, kimiCodeSnapshot } from './QuotaMenu/testUtils';
 
 const mockService = vi.hoisted(() => ({
@@ -69,8 +70,9 @@ vi.mock('@/features/ChatInput/ControlBar/HeteroDeviceSwitcher', () => ({
 vi.mock('./PermissionMode', () => ({
   default: () => <div data-testid="hetero-permission-mode" />,
 }));
-vi.mock('./PlanMode', () => ({
-  default: () => <div data-testid="hetero-plan-mode" />,
+const plan = vi.hoisted(() => ({ enabled: true, nextTurnPending: false }));
+vi.mock('./PlanMode/usePlanMode', () => ({
+  usePlanMode: () => plan,
 }));
 vi.mock('@/features/AgentQuotaCalendar', () => ({
   openQuotaCalendarModal: vi.fn(),
@@ -154,6 +156,7 @@ vi.mock('@/services/agentQuota', () => ({ agentQuotaService: mockQuotaService })
 // target the exact i18n key + params a snapshot should produce.
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: { language: 'en-US' },
     t: translate,
   }),
 }));
@@ -209,6 +212,7 @@ vi.mock('@lobehub/ui', async (importOriginal) => {
 });
 
 beforeEach(() => {
+  plan.nextTurnPending = false;
   effectiveAgencyConfig.current = {
     boundDeviceId: 'personal-device',
     executionTarget: 'local',
@@ -323,7 +327,7 @@ describe('HeteroControlBar', () => {
     };
     const { unmount } = render(<HeteroControlBar />);
     expect(screen.getByTestId('hetero-permission-mode')).toBeTruthy();
-    expect(screen.queryByTestId('hetero-plan-mode')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'heteroAgent.planMode.label' })).toBeNull();
     unmount();
 
     effectiveAgencyConfig.current = {
@@ -331,8 +335,20 @@ describe('HeteroControlBar', () => {
       heterogeneousProvider: { authMode: 'api', command: 'codex', type: 'codex' },
     };
     render(<HeteroControlBar />);
-    expect(screen.getByTestId('hetero-plan-mode')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'heteroAgent.planMode.label' })).toBeTruthy();
     expect(screen.queryByTestId('hetero-permission-mode')).toBeNull();
+  });
+
+  it('describes the delayed Plan change on the same toggle until the run ends', () => {
+    plan.nextTurnPending = true;
+    const view = render(<PlanModeSwitch agentId="agent" topicId="topic" />);
+    const button = screen.getByRole('button', { name: 'heteroAgent.planMode.label' });
+    expect(button).toHaveAccessibleDescription('heteroAgent.planMode.nextTurn');
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+
+    plan.nextTurnPending = false;
+    view.rerender(<PlanModeSwitch agentId="agent" topicId="topic" />);
+    expect(button).not.toHaveAccessibleDescription('heteroAgent.planMode.nextTurn');
   });
 
   it('shows platform credits instead of Codex quota in API mode', () => {

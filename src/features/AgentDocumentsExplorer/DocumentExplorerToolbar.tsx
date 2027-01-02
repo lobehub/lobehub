@@ -1,54 +1,56 @@
+import { ActionIcon, type DropdownItem, DropdownMenu, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
-  ActionIcon,
-  createStaticStyles,
-  cx,
-  type DropdownItem,
-  DropdownMenu,
-  Flexbox,
-  Icon,
-  Text,
-} from '@lobehub/ui';
-import { ArrowDownUpIcon, FilePlusIcon, FileUp, FolderPlusIcon, PlusIcon } from 'lucide-react';
+  ArrowDownUpIcon,
+  FilePlusIcon,
+  FileUp,
+  FolderPlusIcon,
+  LibraryBigIcon,
+  PlusIcon,
+} from 'lucide-react';
 import { memo, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useOpenAgentLibrary } from '@/features/LibraryGallery/useAgentLibrary';
 import type { AgentDocumentSort } from '@/store/global/initialState';
+import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { sidebarRow } from '@/styles/density.stylex';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  toolbar: css`
+const styles = stylex.create({
+  toolbar: {
     /* Title on the column of the panel tabs' icons; the + stays on the row edge. */
-    padding-inline-start: 10px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  title: css`
-    font-size: 11px;
-    font-weight: 500;
-  `,
-  compactToolbar: css`
-    flex-shrink: 0;
-    gap: 4px;
-    height: ${sidebarRow.toolbarHeight};
-    padding-inline: ${sidebarRow.toolbarPaddingInlineStart} ${sidebarRow.toolbarPaddingInlineEnd};
-  `,
-  compactTitle: css`
-    overflow: hidden;
-    flex: 1;
-
-    min-width: 0;
-
-    font-size: ${sidebarRow.labelFontSize};
-    font-weight: ${sidebarRow.labelFontWeight};
-    color: ${cssVar.colorTextTertiary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-}));
+    paddingInlineStart: '10px',
+    color: cssVar.colorTextSecondary,
+  },
+  title: {
+    fontSize: '11px',
+    fontWeight: 500,
+  },
+  compactToolbar: {
+    flexShrink: 0,
+    gap: '4px',
+    height: sidebarRow.toolbarHeight,
+    paddingInlineStart: sidebarRow.toolbarPaddingInlineStart,
+    paddingInlineEnd: sidebarRow.toolbarPaddingInlineEnd,
+  },
+  compactTitle: {
+    overflow: 'hidden',
+    flex: '1',
+    minWidth: 0,
+    fontSize: sidebarRow.labelFontSize,
+    fontWeight: sidebarRow.labelFontWeight,
+    color: cssVar.colorTextTertiary,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
 
 const SORT_FIELDS = ['name', 'createdAt', 'updatedAt'] as const;
 const SORT_ORDERS = ['asc', 'desc'] as const;
 
 interface Props {
+  agentId: string;
   compact?: boolean;
   onCreateDocument: () => void;
   onCreateFolder: () => void;
@@ -58,8 +60,17 @@ interface Props {
 }
 
 const DocumentExplorerToolbar = memo<Props>(
-  ({ compact, onCreateDocument, onCreateFolder, onSortChange, onUploadFiles, sort }) => {
+  ({ agentId, compact, onCreateDocument, onCreateFolder, onSortChange, onUploadFiles, sort }) => {
     const { t } = useTranslation('chat');
+    const agentLibraryEnabled = useServerConfigStore(
+      serverConfigSelectors.enableAgentKnowledgeSpace,
+    );
+    const { open: openLibrary, opening } = useOpenAgentLibrary();
+    const title = t(
+      agentLibraryEnabled
+        ? 'workingPanel.resources.filter.library'
+        : 'workingPanel.resources.filter.documents',
+    );
     const fileInputRef = useRef<HTMLInputElement>(null);
     const createMenuItems = useMemo<DropdownItem[]>(
       () => [
@@ -129,19 +140,26 @@ const DocumentExplorerToolbar = memo<Props>(
       <Flexbox
         horizontal
         align={'center'}
-        className={cx(styles.toolbar, compact && styles.compactToolbar)}
+        className={stylex.props(styles.toolbar, compact && styles.compactToolbar).className}
         distribution={'space-between'}
       >
         {compact ? (
-          <span className={styles.compactTitle}>
-            {t('workingPanel.resources.filter.documents')}
-          </span>
+          <span {...stylex.props(styles.compactTitle)}>{title}</span>
         ) : (
-          <Text className={styles.title} type={'secondary'}>
-            {t('workingPanel.resources.filter.documents')}
+          <Text className={stylex.props(styles.title).className} type={'secondary'}>
+            {title}
           </Text>
         )}
         <Flexbox horizontal align={'center'} gap={compact ? 4 : undefined}>
+          {agentLibraryEnabled && (
+            <ActionIcon
+              icon={LibraryBigIcon}
+              loading={opening}
+              size={'small'}
+              title={t('workingPanel.resources.openLibrary')}
+              onClick={() => void openLibrary({ agentId })}
+            />
+          )}
           <DropdownMenu items={sortMenuItems} placement={'bottomRight'}>
             <ActionIcon
               icon={ArrowDownUpIcon}

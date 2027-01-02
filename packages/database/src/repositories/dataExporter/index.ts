@@ -336,8 +336,7 @@ export class DataExporterRepos {
       // Plain select builder instead of `db.query...findMany` whenever a
       // share-visitor predicate is involved: the relational query API
       // re-qualifies raw SQL fragments to the outer table alias, which breaks
-      // the `topics`-referencing NOT EXISTS inside the shared helpers (same
-      // caveat as `MessageModel.queryBySessionId`).
+      // the `topics`-referencing NOT EXISTS inside the shared helpers.
       const result = shareVisitorWhere
         ? await this.db.select().from(tableObj).where(where)
         : // @ts-expect-error query

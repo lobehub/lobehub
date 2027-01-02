@@ -17,7 +17,7 @@ interface EditorCanvasProps {
 installTableObserverTeardownFix();
 
 const EDITOR_PLUGINS = [
-  ...createChatInputRichPlugins({ linkPlugin: ReactLinkPlugin }),
+  ...createChatInputRichPlugins({ inputSlots: true, linkPlugin: ReactLinkPlugin }),
   ReactTablePlugin,
 ];
 

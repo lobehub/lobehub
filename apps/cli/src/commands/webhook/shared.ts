@@ -153,6 +153,7 @@ export const agentOf = (item: InboundWebhookItem) =>
 export const singleChannelTargetOf = (item: InboundWebhookItem) => {
   const delivery = item.source.delivery;
   if (!delivery) return;
+  if (item.channel?.isDirect) return 'Direct channel';
   const channel = item.channel?.title || delivery.channelId;
   const threadId = item.channel?.threadId ?? delivery.threadId;
   return threadId
@@ -160,10 +161,39 @@ export const singleChannelTargetOf = (item: InboundWebhookItem) => {
     : `Channel ${channel}`;
 };
 
-/** Where results go: active routes, a single Channel target or the Topic. */
+/** Where results go: active branches/routes, a single Channel target or the Topic. */
 export const targetOf = (item: InboundWebhookItem) => {
-  const active = item.routes?.filter((route) => route.enabled).length ?? 0;
-  if (active) return `${active} active Channel route${active === 1 ? '' : 's'}`;
+  const seen = new Set<string>();
+  const active: Array<{
+    channelId: string;
+    channelTitle: string | null;
+    isDirect?: boolean;
+    threadId: string | null;
+    threadTitle: string | null;
+  }> = [];
+  if (item.branches?.length) {
+    for (const branch of item.branches) {
+      if (!branch.enabled) continue;
+      for (const target of branch.targets) {
+        if (target.enabled === false) continue;
+        const key = target.threadId ? `${target.channelId}:${target.threadId}` : target.channelId;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        active.push(target);
+      }
+    }
+  }
+  const total = active.length + (item.hiddenRouteCount ?? 0);
+  if (total > 1) return `${total} active Channel routes`;
+  if (active.length === 1) {
+    const route = active[0];
+    if (route.isDirect) return 'Direct channel';
+    const channel = route.channelTitle || route.channelId;
+    return route.threadId
+      ? `Channel ${channel} · Thread ${route.threadTitle || route.threadId}`
+      : `Channel ${channel}`;
+  }
+  if (total === 1) return '(hidden channel)';
   const delivery = singleChannelTargetOf(item);
   if (delivery) return delivery;
   if (item.source.kind === 'generic') {

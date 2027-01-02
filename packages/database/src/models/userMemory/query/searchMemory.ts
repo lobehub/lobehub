@@ -12,6 +12,26 @@ import type {
 } from './types';
 import { normalizeUserMemorySearchQueries, shouldRunUserMemoryLexicalSearch } from './utils';
 
+/**
+ * Evidence activities filed under one dossier describe the same matter: keep the best match only,
+ * so a long-running matter cannot fill the whole result. A question about a period still gets
+ * every event in it.
+ */
+const onePerDossier = <T extends { dossierId: string | null }>(
+  items: RankedSearchCandidate<T>[],
+): RankedSearchCandidate<T>[] => {
+  const seen = new Set<string>();
+
+  return [...items]
+    .sort((left, right) => right.score.final - left.score.final)
+    .filter(({ item }) => {
+      if (!item.dossierId) return true;
+      if (seen.has(item.dossierId)) return false;
+      seen.add(item.dossierId);
+      return true;
+    });
+};
+
 const createEmptySearchLayerMeta = (): Record<SearchLayerKey, HybridSearchLayerMeta> => ({
   activities: { hasMore: false, returned: 0, total: 0 },
   contexts: { hasMore: false, returned: 0, total: 0 },
@@ -114,7 +134,10 @@ export const searchMemory = async (
   };
 
   return {
-    activities: finalizeLayer('activities', activities),
+    activities: finalizeLayer(
+      'activities',
+      params.timeRange ? activities : onePerDossier(activities),
+    ),
     contexts: finalizeLayer('contexts', contexts),
     identities: finalizeLayer('identities', identities),
     meta: {

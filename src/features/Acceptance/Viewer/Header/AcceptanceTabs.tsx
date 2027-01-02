@@ -5,6 +5,8 @@ import * as stylex from '@stylexjs/stylex';
 import { ListChecks, MessagesSquare, Paperclip, Route } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import SkeletonBar from '@/components/Skeleton/Bar';
+
 export type AcceptanceTabKey = 'checks' | 'discussion' | 'resources' | 'flow';
 
 const styles = stylex.create({
@@ -20,8 +22,11 @@ const listClassName = stylex.props(styles.list).className;
 interface AcceptanceTabsProps {
   active: AcceptanceTabKey;
   checkCount: number;
-  /** Visible contributions: round notes, comments and replies, excluding status events. */
-  discussionCount: number;
+  /**
+   * Visible contributions: round notes, comments and replies, excluding status events.
+   * Undefined while they load.
+   */
+  discussionCount?: number;
   flowCount?: number;
   onChange: (key: AcceptanceTabKey) => void;
   resourceCount: number;
@@ -81,7 +86,11 @@ const AcceptanceTabs = ({
           label: (
             <Flexbox horizontal align={'center'} gap={6}>
               {tab.label}
-              <Tag shape={'round'}>{tab.count}</Tag>
+              {tab.count === undefined ? (
+                <SkeletonBar height={22} radius={11} width={27} />
+              ) : (
+                <Tag shape={'round'}>{tab.count}</Tag>
+              )}
             </Flexbox>
           ),
         }))}

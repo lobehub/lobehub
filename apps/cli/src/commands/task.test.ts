@@ -68,6 +68,54 @@ describe('task create', () => {
     );
   });
 
+  it('sends a schedule and a device pin in the create call', async () => {
+    mockCreateTask.mockResolvedValue({
+      data: { id: 'task_3', identifier: 'T-3', name: 'Daily' },
+      success: true,
+    });
+
+    await run(
+      '--instruction',
+      'Daily check',
+      '--cron',
+      '0 9 * * *',
+      '--timezone',
+      'Asia/Singapore',
+      '--device',
+      'dev_1',
+    );
+
+    expect(mockCreateTask).toHaveBeenCalledWith({
+      automationMode: 'schedule',
+      config: { execution: { boundDeviceId: 'dev_1' } },
+      instruction: 'Daily check',
+      priority: 0,
+      schedulePattern: '0 9 * * *',
+      scheduleTimezone: 'Asia/Singapore',
+    });
+  });
+
+  it('sends a heartbeat interval in the create call', async () => {
+    mockCreateTask.mockResolvedValue({
+      data: { id: 'task_4', identifier: 'T-4', name: 'Patrol' },
+      success: true,
+    });
+
+    await run('--instruction', 'Patrol', '--heartbeat-interval', '28800');
+
+    expect(mockCreateTask).toHaveBeenCalledWith(
+      expect.objectContaining({ automationMode: 'heartbeat', heartbeatInterval: 28_800 }),
+    );
+  });
+
+  it('refuses an incomplete schedule before calling the server', async () => {
+    await run('--instruction', 'Daily check', '--automation', 'schedule');
+
+    expect(mockCreateTask).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    process.exitCode = undefined;
+  });
+
   it('prints a clickable workspace task URL in human output', async () => {
     mockResolveWorkspaceId.mockReturnValue('ws-1');
     mockGetWorkspace.mockResolvedValue({ id: 'ws-1', slug: 'lobehub' });
@@ -132,6 +180,53 @@ describe('task edit', () => {
 
     expect(mockUpdateStatus).toHaveBeenCalledWith({ id: 'task_1', status: 'paused' });
     expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('patches only the device axis of the execution pin', async () => {
+    await run('task_1', '--device', 'dev_2', '--model', 'gpt-5');
+
+    expect(mockUpdate).toHaveBeenCalledWith({
+      configPatch: { execution: { boundDeviceId: 'dev_2' }, model: 'gpt-5', provider: null },
+      id: 'task_1',
+    });
+  });
+
+  it('clears the device pin with --device none', async () => {
+    await run('task_1', '--device', 'none');
+
+    expect(mockUpdate).toHaveBeenCalledWith({
+      configPatch: { execution: { boundDeviceId: null } },
+      id: 'task_1',
+    });
+  });
+
+  it('sends automation columns and can start the schedule in one call', async () => {
+    await run(
+      'task_1',
+      '--automation',
+      'schedule',
+      '--cron',
+      '0 */8 * * *',
+      '--timezone',
+      'UTC',
+      '--status',
+      'scheduled',
+    );
+
+    expect(mockUpdate).toHaveBeenCalledWith({
+      automationMode: 'schedule',
+      id: 'task_1',
+      schedulePattern: '0 */8 * * *',
+      scheduleTimezone: 'UTC',
+      status: 'scheduled',
+    });
+    expect(mockUpdateStatus).not.toHaveBeenCalled();
+  });
+
+  it('turns automation off with --automation none', async () => {
+    await run('task_1', '--automation', 'none');
+
+    expect(mockUpdate).toHaveBeenCalledWith({ automationMode: null, id: 'task_1' });
   });
 
   it('keeps field-only edits off the lifecycle API', async () => {

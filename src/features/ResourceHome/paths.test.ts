@@ -6,6 +6,7 @@ import {
   docsFilePath,
   docsPagePath,
   driveCategoryPath,
+  isDocsPath,
   resolveDocsSection,
   resolveResourceRoute,
 } from './paths';
@@ -49,6 +50,17 @@ describe('resolveResourceRoute', () => {
     expect(route('/resource/works', 'works=task')).toEqual({ galleryKey: 'task', kind: 'works' });
   });
 
+  it('resolves 附件与生成 and its tab, falling back to 全部', () => {
+    expect(route('/team/resource/attachments', 'tab=channel')).toEqual({
+      kind: 'attachments',
+      tab: 'channel',
+    });
+    expect(route('/resource/attachments', 'tab=bogus')).toEqual({
+      kind: 'attachments',
+      tab: 'all',
+    });
+  });
+
   it.each([
     ['/resource/all', '/resource/drive'],
     ['/resource/sandbox-storage', '/resource/drive'],
@@ -90,6 +102,7 @@ describe('resolveDocsSection', () => {
     ['/resource/library', 'library'],
     ['/resource/library/kb-1/folder', 'library'],
     ['/resource/works', 'works'],
+    ['/team/resource/attachments', 'attachments'],
   ])('maps %s to %s', (pathname, section) => {
     expect(resolveDocsSection(pathname)).toBe(section);
   });
@@ -134,5 +147,14 @@ describe('resolveResourceRoute — opened items', () => {
 
   it('keeps the bare legacy /resource/page going home', () => {
     expect(route('/resource/page')).toEqual({ kind: 'redirect', to: '/resource' });
+  });
+});
+
+describe('isDocsPath', () => {
+  it('matches the page and what is under it, with or without a workspace prefix', () => {
+    expect(isDocsPath('/resource/reports', '/resource/reports')).toBe(true);
+    expect(isDocsPath('/team/resource/reports/1/', '/resource/reports')).toBe(true);
+    expect(isDocsPath('/resource/reports-old', '/resource/reports')).toBe(false);
+    expect(isDocsPath('/reports', '/resource/reports')).toBe(false);
   });
 });

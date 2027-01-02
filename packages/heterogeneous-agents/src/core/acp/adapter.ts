@@ -1,5 +1,6 @@
 import { isRecord } from '@lobechat/utils/object';
 
+import { buildHeterogeneousAgentAuthRequiredError, isLocalHeterogeneousType } from '../../config';
 import type {
   AgentEventAdapter,
   HeterogeneousAgentEvent,
@@ -403,6 +404,12 @@ export class AcpSessionAdapter implements AgentEventAdapter {
   private fail(message: string, details: unknown): HeterogeneousAgentEvent[] {
     if (this.terminal) return [];
     this.terminal = true;
+    // A signed-out agent carries the sign-in guide; its own words stay as the diagnostic.
+    const authRequired =
+      isRecord(details) &&
+      details.kind === 'auth_required' &&
+      isLocalHeterogeneousType(this.provider) &&
+      buildHeterogeneousAgentAuthRequiredError({ agentType: this.provider, stderr: message });
     return [
       ...this.closePending(),
       ...this.stream.closeStream(),
@@ -412,6 +419,7 @@ export class AcpSessionAdapter implements AgentEventAdapter {
         ...(isRecord(details) && { details }),
         error: message,
         message,
+        ...authRequired,
       }),
     ];
   }

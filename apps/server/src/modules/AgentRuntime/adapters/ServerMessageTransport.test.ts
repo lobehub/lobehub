@@ -26,6 +26,21 @@ const createUniqueViolation = (constraint: string) => {
 };
 
 describe('ServerMessageTransport', () => {
+  it('does not restore private history during an isolated executor re-read', async () => {
+    const query = vi.fn().mockResolvedValue([
+      { content: 'hello', id: 'user', imageList: [{ url: 'owner-file' }], role: 'user' },
+      { content: 'old output', id: 'tool', role: 'tool' },
+    ]);
+    const transport = new ServerMessageTransport({ query } as unknown as MessageModel, {
+      isolatedOperationId: 'current',
+      postProcessUrl: vi.fn(),
+    });
+
+    const messages = await transport.query({ topicId: 'topic' }, { resolveAssetUrls: true });
+    expect(messages).toEqual([{ content: 'hello', id: 'user', role: 'user' }]);
+    expect(query.mock.calls[0][1].postProcessUrl).toBeUndefined();
+  });
+
   it('persists the server origin alongside the shared intervention identity', async () => {
     const create = vi.fn().mockResolvedValue({ id: 'tool-1' });
     const transport = new ServerMessageTransport({ create } as unknown as MessageModel);
@@ -139,6 +154,16 @@ describe('ServerMessageTransport', () => {
       clientId: options.idempotencyKey,
     });
     expect(messageModel.findByClientId).toHaveBeenCalledWith(options.idempotencyKey);
+  });
+
+  it('does not swallow an update failure from MessageModel.update', async () => {
+    const messageModel = {
+      update: vi.fn().mockResolvedValue({ success: false }),
+    } as unknown as MessageModel;
+    const transport = new ServerMessageTransport(messageModel);
+    await expect(transport.update('assistant-1', { content: 'hi' })).rejects.toThrow(
+      'Failed to update message',
+    );
   });
 
   it('does not allow a denied result into model context when its durable replacement failed', async () => {

@@ -198,17 +198,13 @@ export const resolveWorkflowExpandLevel = (
 /**
  * One turn's segments as the group lays them out once its process may fold:
  * the final answer, the process steps that fold, and the views lifted out
- * between the fold and the answer. With the `mcp_apps` flag off, an MCP App
- * view folds with the rest of the process; drawn cards and boards still lift.
+ * between the fold and the answer.
  */
-export const splitProcessForFold = (
-  segments: GroupRenderSegment[],
-  { enableMcpApps }: { enableMcpApps: boolean },
-) => {
+export const splitProcessForFold = (segments: GroupRenderSegment[]) => {
   const split = splitAssistantGroupFinalAnswer(segments);
   const { folded, lifted } = liftViewSegments(
     split.processSegments,
-    enableMcpApps ? (tool) => isViewTool(tool) || isMcpAppTool(tool) : isViewTool,
+    (tool) => isViewTool(tool) || isMcpAppTool(tool),
   );
 
   return { ...split, liftedSegments: lifted, processSegments: folded };

@@ -7,6 +7,7 @@ import type {
 } from '@lobechat/types';
 
 import { normalizeDisplayPath } from '@/features/ChatInput/ControlBar/worktreeHelpers';
+import { usageLevel } from '@/features/DeviceManager/DeviceHealth/format';
 
 /** macOS aliases `/tmp` & `/var` onto `/private/...`; git reports the real path
  * while the picked working directory keeps the alias, so strip the prefix
@@ -143,4 +144,60 @@ export const worktreeRefreshInterval = (
   )
     return WORKTREE_POLL_MS;
   return 0;
+};
+
+interface UsageReading {
+  cpuPercent?: number | null;
+  diskPercent?: number | null;
+  memoryPercent?: number | null;
+}
+
+export interface UsageAlert {
+  level: 'critical' | 'high';
+  metric: 'cpu' | 'disk' | 'memory';
+  percent: number;
+}
+
+/**
+ * The one resource worth flagging on the collapsed device row: the fullest of CPU, memory and
+ * disk once it crosses the meters' own "high" line. Normal readings say nothing.
+ */
+export const pickUsageAlert = (
+  latest: UsageReading | null | undefined,
+  reportsDisk: boolean,
+): UsageAlert | undefined => {
+  if (!latest) return;
+  const readings: [UsageAlert['metric'], number | null | undefined][] = [
+    ['cpu', latest.cpuPercent],
+    ['memory', latest.memoryPercent],
+    ...(reportsDisk
+      ? [['disk', latest.diskPercent] as [UsageAlert['metric'], number | null | undefined]]
+      : []),
+  ];
+  let alert: UsageAlert | undefined;
+  for (const [metric, value] of readings) {
+    const level = usageLevel(value);
+    if (level !== 'high' && level !== 'critical') continue;
+    if (!alert || value! > alert.percent) alert = { level, metric, percent: Math.round(value!) };
+  }
+  return alert;
+};
+
+const normalizePullRequestUrl = (url: string) =>
+  url
+    .replace(/[#?].*$/, '')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+
+/**
+ * Outputs without the pull requests the Overview already lists with their CI state, so one PR
+ * is not shown twice.
+ */
+export const withoutListedPullRequests = <T extends { url?: string | null }>(
+  works: readonly T[],
+  pullRequests: readonly { url: string }[] | undefined,
+): T[] => {
+  if (!pullRequests?.length) return [...works];
+  const listed = new Set(pullRequests.map((pr) => normalizePullRequestUrl(pr.url)));
+  return works.filter((work) => !work.url || !listed.has(normalizePullRequestUrl(work.url)));
 };

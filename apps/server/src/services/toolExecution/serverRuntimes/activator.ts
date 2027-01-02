@@ -1,10 +1,32 @@
+import { AcceptanceEvidenceManifest } from '@lobechat/builtin-tool-acceptance-evidence';
 import { LobeActivatorIdentifier } from '@lobechat/builtin-tool-activator';
 import {
   ActivatorExecutionRuntime,
   type ActivatorRuntimeService,
   type ToolManifestInfo,
 } from '@lobechat/builtin-tool-activator/executionRuntime';
+import { AgentBuilderManifest } from '@lobechat/builtin-tool-agent-builder';
+import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
+import { AuvManifest } from '@lobechat/builtin-tool-auv';
+import { BriefManifest } from '@lobechat/builtin-tool-brief';
+import { BrowserManifest } from '@lobechat/builtin-tool-browser';
+import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
+import { GoalReportManifest, GoalSupervisorManifest } from '@lobechat/builtin-tool-goal';
+import { GroupAgentBuilderManifest } from '@lobechat/builtin-tool-group-agent-builder';
+import { LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
+import { MessageManifest } from '@lobechat/builtin-tool-message';
+import { PageAgentManifest } from '@lobechat/builtin-tool-page-agent';
+import { ProjectManifest } from '@lobechat/builtin-tool-project';
 import { type SkillsExecutionRuntime } from '@lobechat/builtin-tool-skills/executionRuntime';
+import { TaskManifest } from '@lobechat/builtin-tool-task';
+import { VerifyToolManifest } from '@lobechat/builtin-tool-verify';
+import { WebhookDeliveryManifest } from '@lobechat/builtin-tool-webhook';
+import {
+  alwaysOnToolIds,
+  builtinTools,
+  groupSupervisorToolIds,
+  isBuiltinToolIdentifier,
+} from '@lobechat/builtin-tools';
 import { describeLockedDevicePicker } from '@lobechat/types';
 
 import {
@@ -13,6 +35,7 @@ import {
 } from '@/server/services/agentSignal/procedure';
 import { redisPolicyStateStore } from '@/server/services/agentSignal/store/adapters/redis/policyStateStore';
 
+import type { ToolExecutionContext } from '../types';
 import { REMOTE_DEVICE_TOOL_IDENTIFIER } from './noActiveDevice';
 import { createSkillActivationRuntime } from './skillActivation';
 import { type ServerRuntimeRegistration } from './types';
@@ -22,6 +45,126 @@ import { type ServerRuntimeRegistration } from './types';
  * only needs the leading sentence that says what went wrong.
  */
 const MAX_ERROR_REASON_LENGTH = 200;
+
+const DEVICE_EXECUTION_TOOLS = new Set([
+  AuvManifest.identifier,
+  BrowserManifest.identifier,
+  LocalSystemManifest.identifier,
+]);
+
+// Device tools set `discoverable: isDesktop`, which evaluates to `false` on the
+// server even though gateway-routed sessions inject them dynamically. Keep them
+// out of the internal-tool bucket so they receive device-specific explanations
+// instead of being misreported as internal system tools.
+const NON_DISCOVERABLE_INTERNAL_TOOLS = new Set(
+  builtinTools
+    .filter((tool) => tool.discoverable === false && !DEVICE_EXECUTION_TOOLS.has(tool.identifier))
+    .map((tool) => tool.identifier),
+);
+
+const VERIFICATION_INTERNAL_TOOLS = new Set([
+  AcceptanceEvidenceManifest.identifier,
+  VerifyToolManifest.identifier,
+]);
+
+const EDITOR_INTERNAL_TOOLS = new Set([
+  AgentBuilderManifest.identifier,
+  GroupAgentBuilderManifest.identifier,
+  PageAgentManifest.identifier,
+]);
+
+const GOAL_INTERNAL_TOOLS = new Set([
+  BriefManifest.identifier,
+  GoalReportManifest.identifier,
+  GoalSupervisorManifest.identifier,
+]);
+
+/**
+ * Explain why a known builtin tool is absent from `context.toolManifestMap` so
+ * the model gets an actionable reason instead of a bare "Not found".
+ *
+ * Unknown identifiers (typos, uninstalled MCP plugins, non-existent skills)
+ * return `undefined` so they still surface under "Not found".
+ */
+const explainUnavailableBuiltinTool = (
+  identifier: string,
+  context: ToolExecutionContext,
+): string | undefined => {
+  // A device-locked run walls the picker off, so activating it can only fail;
+  // say why, so the model sends the user to the device selector instead.
+  if (identifier === REMOTE_DEVICE_TOOL_IDENTIFIER) {
+    return context.executionPlan ? describeLockedDevicePicker(context.executionPlan) : undefined;
+  }
+
+  if (!isBuiltinToolIdentifier(identifier)) return undefined;
+
+  if (context.agentShareVisitor) {
+    return 'This tool is not available in shared conversations.';
+  }
+
+  if (groupSupervisorToolIds.includes(identifier)) {
+    return 'This tool is only available to the supervisor agent of a group conversation and cannot be activated in this session.';
+  }
+
+  if (identifier === ProjectManifest.identifier) {
+    return 'This tool is only available inside project conversations and cannot be manually activated.';
+  }
+
+  if (VERIFICATION_INTERNAL_TOOLS.has(identifier)) {
+    return 'This internal tool is restricted to dedicated verification and acceptance runs and cannot be activated in this session.';
+  }
+
+  if (EDITOR_INTERNAL_TOOLS.has(identifier)) {
+    return 'This internal tool is only available to its dedicated built-in editor agent and cannot be activated in this session.';
+  }
+
+  if (GOAL_INTERNAL_TOOLS.has(identifier)) {
+    return 'This internal tool is restricted to goal orchestration runs and cannot be activated in this session.';
+  }
+
+  if (identifier === WebhookDeliveryManifest.identifier) {
+    return 'This internal tool is only injected during routed webhook runs and cannot be manually activated.';
+  }
+
+  if (identifier === AttachmentsManifest.identifier) {
+    return 'This internal tool is automatically enabled only when oversized file attachments are present and cannot be manually activated.';
+  }
+
+  if (alwaysOnToolIds.includes(identifier)) {
+    return 'This core runtime tool is managed automatically by the platform and cannot be activated via activateTools.';
+  }
+
+  if (NON_DISCOVERABLE_INTERNAL_TOOLS.has(identifier)) {
+    return 'This is an internal system tool and cannot be activated in this session.';
+  }
+
+  if (identifier === MessageManifest.identifier && !context.botContext) {
+    return 'This tool is only available in bot/IM conversations and cannot be activated in this session.';
+  }
+
+  if (
+    identifier === CloudSandboxManifest.identifier &&
+    context.executionPlan &&
+    context.executionPlan.kind !== 'sandbox' &&
+    context.executionPlan.target !== 'auto'
+  ) {
+    return "Cloud Sandbox is not available under this session's current execution target.";
+  }
+
+  if (
+    DEVICE_EXECUTION_TOOLS.has(identifier) &&
+    context.executionPlan &&
+    (context.executionPlan.kind === 'sandbox' || context.executionPlan.kind === 'none')
+  ) {
+    return 'This device tool is not available because this session has no local device execution target.';
+  }
+
+  if (identifier === TaskManifest.identifier) {
+    return 'Task management (lobe-task) is not enabled in this conversation context (it may be disabled for this agent, gated off, or restricted by the current session mode). Only tools listed in <available_tools> can be activated.';
+  }
+
+  return 'This built-in tool is not enabled or available in the current conversation context. Only tools listed in <available_tools> can be activated.';
+};
 
 /**
  * Tools Activator Server Runtime
@@ -136,12 +279,7 @@ export const activatorRuntime: ServerRuntimeRegistration = {
             return result;
           }
         : undefined,
-      // A device-locked run walls the picker off, so activating it can only fail;
-      // say why, so the model sends the user to the device selector instead.
-      explainNotFound: (identifier) =>
-        identifier === REMOTE_DEVICE_TOOL_IDENTIFIER && context.executionPlan
-          ? describeLockedDevicePicker(context.executionPlan)
-          : undefined,
+      explainNotFound: (identifier) => explainUnavailableBuiltinTool(identifier, context),
       getActivatedToolIds: () => [...activatedIds],
       getToolManifests: async (identifiers: string[]): Promise<ToolManifestInfo[]> => {
         // Note: context.toolManifestMap should only contain discoverable tools.

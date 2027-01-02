@@ -23,6 +23,8 @@ export interface RunAccountPlanAccount {
 export interface RunAccountInput {
   deviceId?: string;
   devicePlan?: DeviceRunPlan | null;
+  /** The login LobeHub keeps for the run's owner, when the run was sent on it. */
+  hostedAccountId?: string;
   plan?: RunAccountPlanAccount;
   sandbox?: boolean;
   scheduledAt: Date;
@@ -34,7 +36,10 @@ export const buildRunAccountRecord = (input: RunAccountInput): RunAccountRecord 
     ...(input.deviceId && { deviceId: input.deviceId }),
     scheduledAt: input.scheduledAt.toISOString(),
   };
-  if (input.sandbox) return { scheduledAt: base.scheduledAt, source: 'sandbox' };
+  if (input.sandbox)
+    return input.hostedAccountId
+      ? { ...base, accountId: input.hostedAccountId, source: 'hosted-login' }
+      : { ...base, source: 'sandbox' };
 
   if (plan?.applied)
     return {
@@ -49,6 +54,8 @@ export const buildRunAccountRecord = (input: RunAccountInput): RunAccountRecord 
     ...(devicePlan?.skipped ?? []),
   ];
   const withSkipped = { ...base, ...(skipped.length > 0 && { skipped }) };
+  if (input.hostedAccountId)
+    return { ...withSkipped, accountId: input.hostedAccountId, source: 'hosted-login' };
   const routing = devicePlan?.routing;
 
   if (routing?.mode === 'pinned')

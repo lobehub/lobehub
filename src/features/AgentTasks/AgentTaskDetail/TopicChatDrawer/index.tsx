@@ -1,7 +1,7 @@
 'use client';
 
 import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
-import type { ConversationContext, TaskDetailActivity } from '@lobechat/types';
+import type { ContextSelection, ConversationContext, TaskDetailActivity } from '@lobechat/types';
 import type { DropdownItem } from '@lobehub/ui';
 import {
   ActionIcon,
@@ -17,14 +17,17 @@ import {
   toast,
 } from '@lobehub/ui';
 import {
+  Braces,
   Copy,
   ExternalLink,
+  Hash,
   Maximize2,
   Minimize2,
   MoreHorizontal,
   Share2,
   Trash,
 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -53,6 +56,7 @@ import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 import { electronStylish } from '@/styles/electron';
 import { isForbiddenError } from '@/utils/forbiddenError';
+import { isMobileSurface } from '@/utils/mobileSurface';
 import { openTrustedExternalUrl } from '@/utils/openTrustedExternalUrl';
 
 import AssigneeAvatar from '../../features/AssigneeAvatar';
@@ -70,14 +74,28 @@ const EXPANDED_PANEL_WIDTH = 'min(960px, calc(100vw - 16px))';
 export interface TopicChatDrawerBodyProps {
   /** The assignee that owns this Topic's messages and runtime. */
   agentId: string;
+  /** Optional external context selections (e.g. picked DOM elements) attached to the next message. */
+  contextSelections?: ContextSelection[];
   /** Whether the follow-up composer starts expanded. @default false */
   defaultInputExpanded?: boolean;
   /** Whether to hide the collapse action once the composer is expanded. @default false */
   disableInputCollapse?: boolean;
+  /** Extra action controls rendered in the composer's bottom-left action bar. */
+  extraComposerActions?: ReactNode;
   /** Expand and focus the reply composer whenever this changes — bumped when the
       drawer is opened with conversational intent (e.g. the brief's "Continue
       chat"). */
   inputFocusRequest?: number;
+  /** Called once external `contextSelections` have been submitted with a message. */
+  onContextSelectionsConsumed?: () => void;
+  /** Called when hovering or leaving an external context selection chip. */
+  onHoverContextSelection?: (id: string | null) => void;
+  /** Called once `pendingFiles` have been inserted into the editor. */
+  onPendingFilesConsumed?: () => void;
+  /** Called when the user dismisses an external context selection chip. */
+  onRemoveContextSelection?: (id: string) => void;
+  /** Files queued by the host (e.g. element screenshots) to insert into the editor. */
+  pendingFiles?: File[];
   /**
    * The run to resume streaming from. Hosts that embed the body outside the
    * drawer pass it themselves; the drawer falls back to its own topic's run.
@@ -102,9 +120,16 @@ export interface TopicChatDrawerBodyProps {
 export const TopicChatDrawerBody = memo<TopicChatDrawerBodyProps>(
   ({
     agentId,
+    contextSelections,
     defaultInputExpanded,
     disableInputCollapse,
+    extraComposerActions,
     inputFocusRequest,
+    onContextSelectionsConsumed,
+    onHoverContextSelection,
+    onPendingFilesConsumed,
+    onRemoveContextSelection,
+    pendingFiles,
     runningOperation,
     topicId,
   }) => {
@@ -154,9 +179,16 @@ export const TopicChatDrawerBody = memo<TopicChatDrawerBodyProps>(
                 runningOperation={currentRunningOperation}
               />
               <FeedbackInput
+                contextSelections={contextSelections}
                 defaultExpanded={defaultInputExpanded}
                 disableCollapse={disableInputCollapse}
+                extraLeftActions={extraComposerActions}
                 focusRequest={inputFocusRequest}
+                pendingFiles={pendingFiles}
+                onContextSelectionsConsumed={onContextSelectionsConsumed}
+                onHoverContextSelection={onHoverContextSelection}
+                onPendingFilesConsumed={onPendingFilesConsumed}
+                onRemoveContextSelection={onRemoveContextSelection}
               />
             </Flexbox>
           </Flexbox>
@@ -290,8 +322,30 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
     });
   }, [closeTopicDrawer, deleteTopic, t, topicId]);
 
-  const menuItems = useMemo<DropdownItem[]>(
-    () => [
+  const menuItems = useMemo<DropdownItem[]>(() => {
+    const mobile = isMobileSurface();
+    const copyItems: DropdownItem[] = [
+      {
+        disabled: !topicId,
+        icon: Hash,
+        key: 'copyTopicId',
+        label: mobile
+          ? t('taskDetail.topicMenu.copyId', { defaultValue: 'Copy Topic ID' })
+          : t('taskDetail.topicMenu.copyMenu.topicId', { defaultValue: 'Topic ID' }),
+        onClick: handleCopyTopicId,
+      },
+      {
+        disabled: !activity?.operationId,
+        icon: Braces,
+        key: 'copyOperationId',
+        label: mobile
+          ? t('taskDetail.topicMenu.copyOperationId', { defaultValue: 'Copy Operation ID' })
+          : t('taskDetail.topicMenu.copyMenu.operationId', { defaultValue: 'Operation ID' }),
+        onClick: handleCopyOperationId,
+      },
+    ];
+
+    return [
       {
         disabled: !agentId || !topicId,
         icon: ExternalLink,
@@ -300,20 +354,17 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
         onClick: handleOpenAgentTopic,
       },
       { type: 'divider' },
-      {
-        disabled: !topicId,
-        icon: Copy,
-        key: 'copyTopicId',
-        label: t('taskDetail.topicMenu.copyId', { defaultValue: 'Copy Topic ID' }),
-        onClick: handleCopyTopicId,
-      },
-      {
-        disabled: !activity?.operationId,
-        icon: Copy,
-        key: 'copyOperationId',
-        label: t('taskDetail.topicMenu.copyOperationId', { defaultValue: 'Copy Operation ID' }),
-        onClick: handleCopyOperationId,
-      },
+      ...(mobile
+        ? copyItems
+        : [
+            {
+              children: copyItems,
+              disabled: !topicId && !activity?.operationId,
+              icon: Copy,
+              key: 'copy',
+              label: t('copy', { ns: 'common' }),
+            },
+          ]),
       { type: 'divider' },
       {
         danger: true,
@@ -330,20 +381,19 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
         label: t('taskDetail.topicMenu.delete', { defaultValue: 'Delete Run' }),
         onClick: handleDelete,
       },
-    ],
-    [
-      activity?.operationId,
-      activity?.status,
-      agentId,
-      canEditTask,
-      handleCopyOperationId,
-      handleCopyTopicId,
-      handleDelete,
-      handleOpenAgentTopic,
-      t,
-      topicId,
-    ],
-  );
+    ];
+  }, [
+    activity?.operationId,
+    activity?.status,
+    agentId,
+    canEditTask,
+    handleCopyOperationId,
+    handleCopyTopicId,
+    handleDelete,
+    handleOpenAgentTopic,
+    t,
+    topicId,
+  ]);
 
   const title = (
     <Flexbox

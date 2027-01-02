@@ -15,22 +15,33 @@ import type { HeterogeneousRateLimitInfo } from '../types';
 const CLI_CREDIT_REMEDY_PATTERNS = [/\/usage-credits\b/i] as const;
 
 export const CLI_CREDIT_LIMIT_PATTERNS = [
-  /you'?ve reached your .{0,40}\blimit\b/i,
+  /you['’]?ve reached your .{0,40}\blimit\b/i,
+  /credit balance is too low/i,
+  /balance cannot cover this request/i,
+  /insufficient balance/i,
+  /\bcredit limit exceeded\b/i,
+  /\bspending limit covers only\b/i,
+  /预扣费额度失败/,
   ...CLI_CREDIT_REMEDY_PATTERNS,
 ] as const;
 
 export const CLI_USER_RATE_LIMIT_PATTERNS = [
-  /you'?ve hit your limit/i,
+  /you['’]?ve hit your limit/i,
   // CC names the window in the wording it actually ships — `You've hit your
   // session limit · resets 6:30pm (Asia/Shanghai)` and `You've hit your weekly
   // limit · resets Jul 3 at 1pm`. Without these the bare `you've hit your
   // limit` pattern misses every real message, leaving the 429 to fall through
   // to the overloaded (retry) guide.
-  /you'?ve hit your \S+ limit/i,
+  /you['’]?ve hit your \S+ limit/i,
   ...CLI_CREDIT_LIMIT_PATTERNS,
   /\b(?:individual|third-party) quota reached\b/i,
   /usage limit reached/i,
   /\blimit reached\b/i,
+  // Anthropic's OAuth subscription 429 wording when relayed without a
+  // structured `rate_limit_event`, e.g. `API Error: Request rejected (429) ·
+  // This request would exceed your account's rate limit. Please try again
+  // later.` (org-level per-minute API limits say "organization's rate limit").
+  /\bexceed your account'?s rate limit\b/i,
   // Gateways/proxies in front of the API localize the same quota rejection,
   // e.g. `API Error: Request rejected (429) · [1234][已达到 5 小时使用上限，
   // 2026-06-19 22:00:00 后可继续使用。…]`. English-only patterns classified

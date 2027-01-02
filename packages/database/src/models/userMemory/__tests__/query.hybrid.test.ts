@@ -29,6 +29,7 @@ const createContext = (
   const { filters = false, lexical = [], limit = 20, runSemantic = true, semantic = [] } = options;
 
   const context = {
+    getSearchLimit: vi.fn(() => Math.floor(limit / 3)),
     getSearchOverfetchLimit: vi.fn(() => limit),
     hasSearchFilters: vi.fn(() => filters),
     loadBaseSignals: vi.fn(async () => new Map()),
@@ -258,5 +259,38 @@ describe('userMemory hybrid retrieval', () => {
       expect(ids(activities)).toEqual(['row']);
       expect(ids(contexts)).toEqual(['row']);
     });
+  });
+
+  describe('several queries', () => {
+    it.each([
+      ['activities', searchHybridActivities, 'searchActivitiesLexical'],
+      ['contexts', searchHybridContexts, 'searchContextsLexical'],
+      ['identities', searchHybridIdentities, 'searchIdentitiesLexical'],
+      ['preferences', searchHybridPreferences, 'searchPreferencesLexical'],
+    ] as const)(
+      'matches each %s query on its own and unions the hits',
+      async (_, search, spyName) => {
+        const { context, spies } = createContext({ runSemantic: false });
+        spies[spyName].mockImplementation(async (query?: string) =>
+          query === 'AI 公益培训网站' ? [{ id: 'fresh' }] : [],
+        );
+
+        const result = await search(context, {
+          embeddings: [],
+          lexicalSearch: true,
+          params: searchParams,
+          queries: ['下沉市场 品牌命名', 'AI 公益培训网站', '学分互认 人岗匹配'],
+        });
+
+        expect(spies[spyName]).toHaveBeenCalledTimes(3);
+        expect(spies[spyName]).toHaveBeenCalledWith('AI 公益培训网站', 20, searchParams);
+        expect(spies[spyName]).not.toHaveBeenCalledWith(
+          '下沉市场 品牌命名 AI 公益培训网站 学分互认 人岗匹配',
+          20,
+          searchParams,
+        );
+        expect(ids(result)).toEqual(['fresh']);
+      },
+    );
   });
 });

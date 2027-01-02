@@ -73,6 +73,11 @@ export interface ToolRuleRequest {
    */
   isGroupSupervisor?: boolean;
   /**
+   * Documents and knowledge bases are one tool for this run; decided by the host with
+   * `areLibraryToolsMerged` so that the manifests and the rules agree.
+   */
+  libraryToolsMerged?: boolean;
+  /**
    * Local tools can actually run for a `local` target: the routed device is
    * online and auto-activated (gateway), or the host itself is the local
    * machine (desktop client runtime).
@@ -93,6 +98,11 @@ export interface ToolRuleRequest {
    * group or page scope); enabled like pinned plugins in agent mode.
    */
   runtimePluginIds?: readonly string[];
+  /**
+   * The run has no device and its browser calls can run in the conversation's sandbox instead.
+   * Only the server can offer this.
+   */
+  sandboxBrowserReady?: boolean;
   /** The application's web-browsing tool should serve search for this model. */
   useApplicationBuiltinSearchTool?: boolean;
 }

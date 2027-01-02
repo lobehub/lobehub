@@ -5,12 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { mergeSearchParams } from '@/features/RouteMeta/params';
 import { type RouteMeta } from '@/spa/router/routeMeta';
 
-import {
-  FALLBACK_ICON,
-  guardedMergeCache,
-  matchRouteMeta,
-  pickMeaningful,
-} from './resolveRouteMeta';
+import { guardedMergeCache, matchRouteMeta, pickMeaningful } from './resolveRouteMeta';
 
 const agentMeta: RouteMeta = {
   icon: MessageSquare,
@@ -119,11 +114,5 @@ describe('pickMeaningful', () => {
 
   it('returns undefined for undefined', () => {
     expect(pickMeaningful(undefined)).toBeUndefined();
-  });
-});
-
-describe('FALLBACK_ICON', () => {
-  it('is exported as the generic fallback', () => {
-    expect(FALLBACK_ICON).toBeDefined();
   });
 });

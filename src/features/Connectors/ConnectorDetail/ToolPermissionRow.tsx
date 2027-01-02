@@ -1,4 +1,6 @@
-import { createStaticStyles, Tooltip } from '@lobehub/ui';
+import { Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { BanIcon, CheckIcon, HandIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,81 +8,94 @@ import { useTranslation } from 'react-i18next';
 import { ICON_SIZE } from '@/const/iconSize';
 import { ConnectorToolPermission } from '@/database/schemas';
 import type { ConnectorTool } from '@/store/tool/slices/connector';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  btn: css`
-    cursor: pointer;
+const styles = stylex.create({
+  btn: {
+    cursor: 'pointer',
 
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
 
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
+    width: '28px',
+    height: '28px',
+    borderRadius: '6px',
 
-    color: ${cssVar.colorTextQuaternary};
+    color: {
+      'default': cssVar.colorTextQuaternary,
+      ':hover': cssVar.colorText,
+    },
 
-    transition:
-      color 0.15s,
-      background 0.15s;
+    backgroundColor: {
+      'default': null,
+      ':hover': cssVar.colorFillSecondary,
+    },
 
-    &:hover {
-      color: ${cssVar.colorText};
-      background: ${cssVar.colorFillSecondary};
-    }
-  `,
-  btnActive: css`
-    color: ${cssVar.colorPrimary};
-    background: ${cssVar.colorPrimaryBg};
+    transition: 'color 0.15s, background 0.15s',
+  },
+  btnActive: {
+    color: {
+      'default': cssVar.colorPrimary,
+      ':hover': cssVar.colorPrimary,
+    },
+    backgroundColor: {
+      'default': cssVar.colorPrimaryBg,
+      ':hover': cssVar.colorPrimaryBgHover,
+    },
+  },
+  btnDisabled: {
+    pointerEvents: 'none',
+  },
+  description: {
+    overflow: 'hidden',
 
-    &:hover {
-      color: ${cssVar.colorPrimary};
-      background: ${cssVar.colorPrimaryBgHover};
-    }
-  `,
-  description: css`
-    overflow: hidden;
+    fontSize: '11px',
+    lineHeight: 1.4,
+    color: cssVar.colorTextTertiary,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  nameCell: {
+    overflow: 'hidden',
+    flex: '1',
+    minWidth: 0,
+  },
+  row: {
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'center',
 
-    font-size: 11px;
-    line-height: 1.4;
-    color: ${cssVar.colorTextTertiary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  nameCell: css`
-    overflow: hidden;
-    flex: 1;
-    min-width: 0;
-  `,
-  row: css`
-    display: flex;
-    gap: 8px;
-    align-items: center;
+    paddingBlock: '8px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderBlockEndWidth: {
+      'default': '1px',
+      ':last-child': 'medium',
+    },
+    borderBlockEndStyle: {
+      'default': 'solid',
+      ':last-child': 'none',
+    },
+    borderBlockEndColor: {
+      'default': cssVar.colorBorderSecondary,
+      ':last-child': 'currentcolor',
+    },
 
-    padding-block: 8px;
-    padding-inline: ${densityVars.contentGap};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
+    backgroundColor: {
+      'default': null,
+      ':hover': cssVar.colorFillQuaternary,
+    },
+  },
+  toolName: {
+    overflow: 'hidden',
 
-    &:last-child {
-      border-block-end: none;
-    }
-
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
-  toolName: css`
-    overflow: hidden;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 13px;
-    color: ${cssVar.colorText};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-}));
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '13px',
+    color: cssVar.colorText,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
 
 interface ToolPermissionRowProps {
   /** Read-only mode — the caller lacks the manage permission for this connector. */
@@ -91,8 +106,12 @@ interface ToolPermissionRowProps {
 
 const ToolPermissionRow = memo<ToolPermissionRowProps>(({ disabled, tool, onPermissionChange }) => {
   const { t } = useTranslation('tool');
-  const btnClass = (permission: ConnectorToolPermission) =>
-    tool.permission === permission ? `${styles.btn} ${styles.btnActive}` : styles.btn;
+  const btnProps = (permission: ConnectorToolPermission) =>
+    stylex.props(
+      styles.btn,
+      tool.permission === permission && styles.btnActive,
+      disabled && styles.btnDisabled,
+    );
 
   const handleChange = (permission: ConnectorToolPermission) => {
     if (disabled) return;
@@ -100,12 +119,12 @@ const ToolPermissionRow = memo<ToolPermissionRowProps>(({ disabled, tool, onPerm
   };
 
   return (
-    <div className={styles.row}>
-      <div className={styles.nameCell}>
-        <div className={styles.toolName}>{tool.toolName}</div>
+    <div {...stylex.props(styles.row)}>
+      <div {...stylex.props(styles.nameCell)}>
+        <div {...stylex.props(styles.toolName)}>{tool.toolName}</div>
         {tool.description && (
           <Tooltip mouseEnterDelay={0.5} title={tool.description}>
-            <div className={styles.description}>{tool.description}</div>
+            <div {...stylex.props(styles.description)}>{tool.description}</div>
           </Tooltip>
         )}
       </div>
@@ -118,24 +137,21 @@ const ToolPermissionRow = memo<ToolPermissionRowProps>(({ disabled, tool, onPerm
         }}
       >
         <div
-          className={btnClass(ConnectorToolPermission.auto)}
-          style={disabled ? { pointerEvents: 'none' } : undefined}
+          {...btnProps(ConnectorToolPermission.auto)}
           title={t('connector.permission.auto')}
           onClick={() => handleChange(ConnectorToolPermission.auto)}
         >
           <CheckIcon size={ICON_SIZE.sm} />
         </div>
         <div
-          className={btnClass(ConnectorToolPermission.needs_approval)}
-          style={disabled ? { pointerEvents: 'none' } : undefined}
+          {...btnProps(ConnectorToolPermission.needs_approval)}
           title={t('connector.permission.needsApproval')}
           onClick={() => handleChange(ConnectorToolPermission.needs_approval)}
         >
           <HandIcon size={ICON_SIZE.sm} />
         </div>
         <div
-          className={btnClass(ConnectorToolPermission.disabled)}
-          style={disabled ? { pointerEvents: 'none' } : undefined}
+          {...btnProps(ConnectorToolPermission.disabled)}
           title={t('connector.permission.disabled')}
           onClick={() => handleChange(ConnectorToolPermission.disabled)}
         >

@@ -163,6 +163,12 @@ describe('lh artboard', () => {
     expect(output).toHaveBeenCalledWith({
       artboard: board,
       changedIds: ['brd-1'],
+      check: {
+        errors: [{ boardId: 'brd-1', code: 'missing_check' }],
+        pending: [],
+        status: 'issues',
+        warnings: [],
+      },
       id: 'art_8f2k',
       url: 'https://app.test/acme/artboards/art_8f2k',
     });
@@ -253,14 +259,28 @@ describe('lh artboard', () => {
     write.mockRestore();
   });
 
-  it('refuses to print a binary file', async () => {
+  it('saves a binary file with --output', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'artboard-read-'));
+    const target = path.join(dir, 'a.png');
+    readFile.mockResolvedValue({
+      base64: 'iVBORw==',
+      contentType: 'image/png',
+      path: 'shots/a.png',
+    });
+    await run(['artboard', 'files', 'read', 'art_8f2k', 'shots/a.png', '--output', target]);
+
+    expect(fs.readFileSync(target)).toEqual(Buffer.from([137, 80, 78, 71]));
+    fs.rmSync(dir, { force: true, recursive: true });
+  });
+
+  it('refuses to print a binary file and names the way to save it', async () => {
     readFile.mockResolvedValue({
       base64: 'iVBORw==',
       contentType: 'image/png',
       path: 'shots/a.png',
     });
     await expect(run(['artboard', 'files', 'read', 'art_8f2k', 'shots/a.png'])).rejects.toThrow(
-      'shots/a.png is binary',
+      'shots/a.png is binary (image/png): save it with --output <file>',
     );
   });
 
@@ -385,6 +405,68 @@ describe('lh artboard', () => {
     expect(writeFiles).toHaveBeenCalledWith({
       files: { deletes: ['pages/a.html', 'shots/b.png'] },
       id: 'art_8f2k',
+    });
+  });
+  describe('check', () => {
+    const originalExitCode = process.exitCode;
+    afterEach(() => {
+      process.exitCode = originalExitCode;
+    });
+
+    const checked = {
+      ...board,
+      content: {
+        ...board.content,
+        boards: [{ ...board.content.boards[0], expected: '看到接入入口' }],
+      },
+    };
+
+    it('prints the errors and exits 3 while the journey cannot be finalized', async () => {
+      read.mockResolvedValue({ artboard: board, files: [] });
+      await run(['artboard', 'check', 'art_8f2k']);
+
+      expect(read).toHaveBeenCalledWith({ id: 'art_8f2k' });
+      expect(log).toHaveBeenCalledWith(
+        'check: issues · 1 errors · 0 warnings · 0 waiting on the user',
+      );
+      expect(log).toHaveBeenCalledWith(
+        '- error: journey board brd-1 "空项目" has no acceptance check: set its expected result',
+      );
+      expect(process.exitCode).toBe(3);
+    });
+
+    it('exits 0 on a clean board', async () => {
+      read.mockResolvedValue({ artboard: checked, files: [] });
+      await run(['artboard', 'check', 'art_8f2k']);
+
+      expect(log).toHaveBeenCalledWith(
+        'check: clean · 0 errors · 0 warnings · 0 waiting on the user',
+      );
+      expect(process.exitCode).toBe(originalExitCode);
+    });
+
+    it('prints the report as JSON on request', async () => {
+      read.mockResolvedValue({ artboard: checked, files: [] });
+      await run(['artboard', 'check', 'art_8f2k', '--json']);
+
+      expect(output).toHaveBeenCalledWith({
+        errors: [],
+        id: 'art_8f2k',
+        pending: [],
+        status: 'clean',
+        warnings: [],
+      });
+    });
+
+    it('saves an edit that leaves the journey broken and prints what to fix', async () => {
+      update.mockResolvedValue({ artboard: board, changedIds: ['brd-1'] });
+      await run(['artboard', 'edit', 'art_8f2k', '--revision', '1', '--ops', '[]']);
+
+      expect(log).toHaveBeenCalledWith('artboard art_8f2k · revision 2 · 1 groups · 1 boards');
+      expect(log).toHaveBeenCalledWith(
+        'check: issues · 1 errors · 0 warnings · 0 waiting on the user',
+      );
+      expect(process.exitCode).toBe(originalExitCode);
     });
   });
 });

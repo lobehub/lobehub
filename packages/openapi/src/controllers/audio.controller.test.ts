@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const cloneVoiceMock = vi.fn();
 const synthesizeMock = vi.fn();
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn(async () => ({})) }));
@@ -26,12 +27,15 @@ vi.mock('@/server/services/tts', async () => {
   }
   return {
     INLINE_TTS_AUDIO_FORMATS: ['mp3', 'opus', 'aac'],
+    MAX_VOICE_CLONE_AUDIO_BYTES: 20 * 1024 * 1024,
     resolveTTSModelRef: (model: string, provider?: string) =>
       provider
         ? { model, provider }
         : model.startsWith('lobehub/')
           ? { model: model.slice('lobehub/'.length), provider: 'lobehub' }
           : { model, provider: 'openai' },
+    resolveVoiceCloneTarget: (provider?: string, model?: string) =>
+      provider ? { ...(model ? { model } : {}), provider } : { ...(model ? { model } : {}), provider: 'minimax' },
     TTSProviderError,
     TTSRequestError,
     TTSService: class {
@@ -40,6 +44,7 @@ vi.mock('@/server/services/tts', async () => {
         readonly userId: string,
         readonly workspaceId?: string,
       ) {}
+      cloneVoice = cloneVoiceMock;
       synthesize = synthesizeMock;
     },
   };
@@ -54,6 +59,7 @@ app.use('*', async (c, next) => {
   await next();
 });
 app.post('/speech', (c) => new AudioController().handleSpeech(c));
+app.post('/voices/clone', (c) => new AudioController().handleVoiceClone(c));
 
 const speech = (body: unknown) =>
   app.request('/speech', {
@@ -63,6 +69,13 @@ const speech = (body: unknown) =>
   });
 
 beforeEach(() => {
+  cloneVoiceMock.mockReset();
+  cloneVoiceMock.mockResolvedValue({
+    model: 'speech-2.8-turbo',
+    name: 'Character Voice',
+    provider: 'minimax',
+    voiceId: 'lobe0_1234567890abcdef',
+  });
   synthesizeMock.mockReset();
   synthesizeMock.mockResolvedValue({
     audio: new Uint8Array([7, 8, 9]).buffer,
@@ -251,5 +264,58 @@ describe('AudioController.handleSpeech', () => {
 
     expect(res.status).toBe(402);
     expect((await res.json()).error.message).toBe('Insufficient balance');
+  });
+});
+
+describe('AudioController.handleVoiceClone', () => {
+  it('uploads multipart audio and returns the cloned voice', async () => {
+    const form = new FormData();
+    form.append('name', 'Character Voice');
+    form.append('provider', 'fishaudio');
+    form.append('text', '你好');
+    form.append('file', new File([new Uint8Array([1, 2, 3])], 'sample.mp3', { type: 'audio/mpeg' }));
+
+    const res = await app.request('/voices/clone', { body: form, method: 'POST' });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      model: 'speech-2.8-turbo',
+      name: 'Character Voice',
+      provider: 'minimax',
+      voiceId: 'lobe0_1234567890abcdef',
+    });
+    expect(cloneVoiceMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fileName: 'sample.mp3',
+        mimeType: 'audio/mpeg',
+        name: 'Character Voice',
+        provider: 'fishaudio',
+        text: '你好',
+      }),
+    );
+  });
+
+  it('rejects requests without a file', async () => {
+    const form = new FormData();
+    form.append('name', 'Missing Audio');
+
+    const res = await app.request('/voices/clone', { body: form, method: 'POST' });
+
+    expect(res.status).toBe(400);
+    expect(cloneVoiceMock).not.toHaveBeenCalled();
+  });
+
+  it('returns 501 when the provider does not support voice cloning', async () => {
+    cloneVoiceMock.mockRejectedValueOnce(
+      new TTSRequestError('Provider "openai" does not support voice cloning.', 'unsupported_provider'),
+    );
+    const form = new FormData();
+    form.append('name', 'Unsupported');
+    form.append('provider', 'openai');
+    form.append('file', new File([new Uint8Array([1, 2, 3])], 'sample.mp3', { type: 'audio/mpeg' }));
+
+    const res = await app.request('/voices/clone', { body: form, method: 'POST' });
+
+    expect(res.status).toBe(501);
   });
 });

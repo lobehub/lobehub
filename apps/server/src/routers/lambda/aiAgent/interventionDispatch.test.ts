@@ -8,6 +8,7 @@ import {
   deriveAgentInterventionQueueDeduplicationId,
 } from '@/business/server/agent-run/agentInterventionIdentity';
 import type * as MessageModelModule from '@/database/models/message';
+import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 import { InterventionController } from '@/server/services/aiAgent/intervention/InterventionController';
 import {
   ForeignLiveRunError,
@@ -16,6 +17,10 @@ import {
 } from '@/server/services/aiAgent/topicStartReservation';
 
 import { dispatchClaimedAgentIntervention } from './interventionDispatch';
+
+const go = vi.hoisted(() => ({ dispatchTurnResolution: vi.fn() }));
+vi.mock('@/server/services/goAgentRuntime/turn/decide', () => go);
+vi.mock('@/server/services/goAgentRuntime/turn/services', () => ({ turnServices: vi.fn() }));
 
 const businessV2 = vi.hoisted(() => ({
   onAgentInterventionResolutionPublished: vi.fn(),
@@ -212,5 +217,36 @@ describe('dispatchClaimedAgentIntervention', () => {
     expect(retirePendingApprovalOperation).not.toHaveBeenCalled();
     expect(businessV2.rollbackAgentInterventionResolution).not.toHaveBeenCalled();
     expect(businessV2.onAgentInterventionResolutionPublished).not.toHaveBeenCalled();
+  });
+});
+
+describe('an answer to a turn of the Go engine', () => {
+  useGoDeployment();
+  const operationId = 'op_1798459200000_agt_a_tpc_1_go_0123456789abcdef';
+  const answer = (shareGate?: { visitorUserId: string }) =>
+    dispatchClaimedAgentIntervention(
+      { ...resolution, runtimeAction: { ...resolution.runtimeAction, operationId } },
+      {
+        aiAgentService: {
+          signStreamToken: async (visitor = OWNER) => `jwt of ${visitor}`,
+        } as never,
+        serverDB: {} as never,
+        shareGate: shareGate as never,
+        userId: shareGate?.visitorUserId ?? OWNER,
+      },
+    );
+
+  it('gives whoever answered a token of their own to go on watching', async () => {
+    go.dispatchTurnResolution.mockResolvedValue({ execution: { operationId }, status: 'approved' });
+    expect(await answer()).toEqual({
+      execution: { operationId, token: `jwt of ${OWNER}` },
+      status: 'approved',
+    });
+    expect((await answer({ visitorUserId: 'visitor' })).execution?.token).toBe('jwt of visitor');
+  });
+
+  it('gives none when the turn ended', async () => {
+    go.dispatchTurnResolution.mockResolvedValue({ status: 'cancelled' });
+    expect(await answer()).toEqual({ status: 'cancelled' });
   });
 });

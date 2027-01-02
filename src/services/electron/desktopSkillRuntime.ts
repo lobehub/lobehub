@@ -4,20 +4,34 @@ import { agentSkillService } from '@/services/skill';
 
 import { localFileService } from './localFileService';
 
+const canMaterializeZip = (skill?: {
+  content?: string | null;
+  resources?: Record<string, unknown> | null;
+  zipFileHash?: string | null;
+}) =>
+  Boolean(
+    skill?.zipFileHash ||
+    skill?.content ||
+    (skill?.resources && Object.keys(skill.resources).length > 0),
+  );
+
 class DesktopSkillRuntimeService {
   private async prepareSkillDirectoryForSkill(skill?: {
+    content?: string | null;
     id: string;
     name: string;
+    resources?: Record<string, unknown> | null;
     zipFileHash?: string | null;
   }) {
-    if (!skill?.zipFileHash) return undefined;
+    if (!canMaterializeZip(skill) || !skill) return undefined;
 
     const zipUrl = await agentSkillService.getZipUrl(skill.id);
-    if (!zipUrl.url) return undefined;
+    const zipHash = zipUrl.zipHash ?? skill.zipFileHash;
+    if (!zipUrl.url || !zipHash) return undefined;
 
     const prepared = await localFileService.prepareSkillDirectory({
       url: zipUrl.url,
-      zipHash: skill.zipFileHash,
+      zipHash,
     });
 
     if (!prepared.success) {
@@ -44,7 +58,7 @@ class DesktopSkillRuntimeService {
     // "last resolvable skill wins the cwd" semantics.
     for (const activated of [...activatedSkills].reverse()) {
       const skill = await this.resolveSkill({ id: activated.id, name: activated.name });
-      if (!skill?.zipFileHash) continue;
+      if (!canMaterializeZip(skill)) continue;
 
       return this.prepareSkillDirectoryForSkill(skill);
     }
@@ -58,15 +72,16 @@ class DesktopSkillRuntimeService {
     skillName?: string;
   }): Promise<string | undefined> {
     const skill = await this.resolveSkill({ id: params.skillId, name: params.skillName });
-    if (!skill?.zipFileHash) return undefined;
+    if (!canMaterializeZip(skill) || !skill) return undefined;
 
     const zipUrl = await agentSkillService.getZipUrl(skill.id);
-    if (!zipUrl.url) return undefined;
+    const zipHash = zipUrl.zipHash ?? skill.zipFileHash;
+    if (!zipUrl.url || !zipHash) return undefined;
 
     const resolved = await localFileService.resolveSkillResourcePath({
       path: params.path,
       url: zipUrl.url,
-      zipHash: skill.zipFileHash,
+      zipHash,
     });
 
     if (!resolved.success) {

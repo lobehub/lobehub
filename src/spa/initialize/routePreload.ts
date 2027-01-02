@@ -1,4 +1,7 @@
+import { AGENT_RESOURCE_PRELOAD_ID } from '@/spa/router/agentResourcePreload';
 import { preloadRegisteredRoute } from '@/spa/router/routePreloadRegistry';
+
+import { isOnboardingPathname } from './routeLocation';
 
 type RoutePreloadPriority = 'high' | 'low' | 'medium';
 
@@ -57,6 +60,12 @@ const createWebRoutePreloadTasks = (): RoutePreloadTask[] => [
     idleDelay: 1500,
     matches: matchesRoute('agents'),
     priority: 'high',
+  }),
+  createTask({
+    id: AGENT_RESOURCE_PRELOAD_ID,
+    idleDelay: 2500,
+    matches: matchesRoute('agent/[^/]+/(?:docs|skills/[^/]+)'),
+    priority: 'medium',
   }),
   createTask({
     id: 'tasks',
@@ -179,6 +188,8 @@ const getConnection = (targetWindow: Window): NetworkInformationLike | undefined
   );
 };
 
+export { isOnboardingPathname } from './routeLocation';
+
 export const shouldSkipRoutePreload = (targetWindow: Window) => {
   const connection = getConnection(targetWindow);
 
@@ -238,8 +249,8 @@ export const createRoutePreloadScheduler = (
   const pendingIdleTasks = () =>
     sortedTasks.filter((task) => !completed.has(task.id) && Number.isFinite(task.idleDelay));
 
-  const scheduleNextIdleTask = () => {
-    if (idleScheduled || targetDocument.hidden) return;
+  const scheduleNextIdleTask = (pathname = targetWindow.location.pathname) => {
+    if (idleScheduled || targetDocument.hidden || isOnboardingPathname(pathname)) return;
 
     const pending = pendingIdleTasks();
     if (pending.length === 0) return;
@@ -248,7 +259,7 @@ export const createRoutePreloadScheduler = (
     const dueTask = pending.find((task) => task.idleDelay <= elapsed);
     if (!dueTask) {
       const wait = Math.max(0, Math.min(...pending.map((task) => task.idleDelay - elapsed)));
-      targetWindow.setTimeout(scheduleNextIdleTask, wait);
+      targetWindow.setTimeout(() => scheduleNextIdleTask(), wait);
       return;
     }
 
@@ -257,12 +268,12 @@ export const createRoutePreloadScheduler = (
       idleScheduled = false;
 
       if (!deadline.didTimeout && deadline.timeRemaining() < 8) {
-        targetWindow.setTimeout(scheduleNextIdleTask, 500);
+        targetWindow.setTimeout(() => scheduleNextIdleTask(), 500);
         return;
       }
 
       void preload(dueTask).finally(() => {
-        targetWindow.setTimeout(scheduleNextIdleTask, 500);
+        targetWindow.setTimeout(() => scheduleNextIdleTask(), 500);
       });
     });
   };
@@ -282,13 +293,22 @@ export const createRoutePreloadScheduler = (
     if (url.origin !== targetWindow.location.origin) return;
     const task = sortedTasks.find((candidate) => candidate.matches(url.pathname));
     if (task) void preload(task);
+
+    // If the app booted on `/onboarding`, idle preloading was deferred; resume
+    // once the user navigates into the main app and interacts with links.
+    scheduleNextIdleTask();
   };
 
   const resumeWhenVisible = () => {
     if (!targetDocument.hidden) scheduleNextIdleTask();
   };
 
+  const resumeOnNavigation = (pathname?: string) => {
+    scheduleNextIdleTask(pathname);
+  };
+
   return {
+    resume: resumeOnNavigation,
     start: () => {
       if (started || shouldSkipRoutePreload(targetWindow)) return;
       started = true;
@@ -300,6 +320,7 @@ export const createRoutePreloadScheduler = (
         passive: true,
       });
       targetDocument.addEventListener('visibilitychange', resumeWhenVisible);
+      targetWindow.addEventListener('popstate', () => resumeOnNavigation());
 
       scheduleNextIdleTask();
     },
@@ -307,11 +328,17 @@ export const createRoutePreloadScheduler = (
 };
 
 let routePreloadStarted = false;
+let activeRoutePreloadScheduler: ReturnType<typeof createRoutePreloadScheduler> | undefined;
+
+export const notifyRoutePreloadLocationChange = (pathname?: string) => {
+  activeRoutePreloadScheduler?.resume(pathname);
+};
 
 export const startRoutePreload = () => {
   if (routePreloadStarted || typeof window === 'undefined') return;
   routePreloadStarted = true;
 
   const tasks = __MOBILE__ ? createMobileRoutePreloadTasks() : createWebRoutePreloadTasks();
-  createRoutePreloadScheduler(tasks).start();
+  activeRoutePreloadScheduler = createRoutePreloadScheduler(tasks);
+  activeRoutePreloadScheduler.start();
 };

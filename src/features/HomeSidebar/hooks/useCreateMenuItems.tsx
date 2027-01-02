@@ -23,6 +23,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { usePermission } from '@/hooks/usePermission';
 import type { GroupMemberConfig } from '@/services/chatGroup';
 import { chatGroupService } from '@/services/chatGroup';
+import { isDocumentCountLimitError } from '@/services/document/countLimit';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { useHomeStore } from '@/store/home';
 import { pageActions } from '@/store/page';
@@ -355,7 +356,9 @@ export const useCreateMenuItems = () => {
       navigate(docsPagePath(newPageId));
     } catch (error) {
       console.error('Failed to create page:', error);
-      toast.error(tFile('pageList.createFailed'));
+      if (!isDocumentCountLimitError(error)) {
+        toast.error(tFile('pageList.createFailed'));
+      }
     }
   }, [canCreate, tFile, navigate]);
 

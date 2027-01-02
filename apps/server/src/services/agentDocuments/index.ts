@@ -16,11 +16,11 @@ import type {
   AgentDocumentContextPayload,
   AgentDocumentListItem,
   AgentDocumentListSourceType,
+  AgentDocumentModel,
   AgentDocumentWithRules,
   ToolUpdateLoadRule,
 } from '@/database/models/agentDocuments';
 import {
-  AgentDocumentModel,
   buildDocumentFilename,
   deriveAgentDocumentFields,
   extractMarkdownH1Title,
@@ -32,9 +32,14 @@ import { isUuid } from '@/database/utils/uuid';
 import { AgentDocumentVfsError } from '../agentDocumentVfs/errors';
 import { isManagedSkillDocument } from '../agentDocumentVfs/mounts/skills/providers/providerSkillsAgentDocumentUtils';
 import { DocumentService } from '../document';
-import { assertDocumentWriteWithinLimit } from '../document/writeLimit';
+import {
+  assertDocumentWriteWithinSizeLimit,
+  documentBodyBytes,
+  type MeasuredDocumentBody,
+} from '../document/writeLimit';
 import { FileService } from '../file';
 import { TOOL_RESULTS_DIR_NAME } from '../toolExecution/constants';
+import { AgentDocModel } from './agentDocModel';
 import { excludeArchivedToolResults } from './archivedToolResults';
 import {
   type AgentDocumentBodyWriter,
@@ -43,11 +48,7 @@ import {
 } from './bodyWrite';
 import { isRawTextAgentDocument } from './contentFormat';
 import { toAgentDocumentContextPayload } from './contextPayload';
-import {
-  attachEmptyParseShellLiteXML,
-  isEmptyParseShellDocument,
-  projectEmptyParseShell,
-} from './emptyParseShell';
+import { attachEmptyParseShellLiteXML, isEmptyParseShellDocument } from './emptyParseShell';
 import {
   appendFilenameSuffix,
   appendSpacedFilenameSuffix,
@@ -60,7 +61,22 @@ import {
   createMarkdownEditorSnapshot,
   exportEditorDataSnapshot,
 } from './headlessEditor';
+import { assertLoadModeChangeAllowed } from './loadRuleGuard';
 import { mapInEventLoopTurns } from './mapInEventLoopTurns';
+import { parentNotFoundMessage } from './missingDocument';
+import { projectDocumentContent } from './projectContent';
+import type {
+  CreateAgentDocumentOptions,
+  CreateAgentFolderResult,
+  MoveAgentDocumentResult,
+  UpsertDocumentParams,
+} from './types';
+
+export type {
+  CreateAgentFolderResult,
+  MoveAgentDocumentResult,
+  MoveAgentDocumentStatus,
+} from './types';
 
 /** Guards the ancestor walk against a corrupt parent cycle. */
 const MAX_TREE_DEPTH = 64;
@@ -75,54 +91,7 @@ const canHoldChildren = (doc: AgentDocument) =>
   !doc.fileType.startsWith('skills/') &&
   doc.sourceType !== WEB_DOCUMENT_SOURCE_TYPE;
 
-export type MoveAgentDocumentStatus = 'failed' | 'moved' | 'unchanged';
-
-export interface MoveAgentDocumentResult {
-  documentId?: string;
-  error?: string;
-  /** The agent-document row id when resolved, otherwise the reference the caller passed. */
-  id: string;
-  status: MoveAgentDocumentStatus;
-  title?: string;
-}
-
-export interface CreateAgentFolderResult {
-  /** False when a folder with the same name already existed under the same parent. */
-  created: boolean;
-  folder: AgentDocument;
-}
-
-interface UpsertDocumentParams {
-  agentId: string;
-  content: string;
-  createdAt?: Date;
-  filename: string;
-  loadPosition?: DocumentLoadPosition;
-  loadRules?: DocumentLoadRules;
-  metadata?: Record<string, any>;
-  policy?: AgentDocumentPolicy;
-  policyLoad?: PolicyLoad;
-  /**
-   * Who asked for the write. Defaults to `user` (the upsert API); templates,
-   * onboarding and clones pass `system` to skip the per-document character limit.
-   */
-  source?: DocumentWriteSource;
-  templateId?: string;
-  updatedAt?: Date;
-}
-
-interface CreateAgentDocumentOptions {
-  hintIsSkill?: boolean;
-  parentId?: string;
-  /** Defaults to `agent`: these entry points are the agent document tools. */
-  source?: DocumentWriteSource;
-}
-
 type AgentDocumentWithLiteXML = AgentDocument & { litexml?: string };
-type ProjectableAgentDocument = Pick<
-  AgentDocument,
-  'content' | 'editorData' | 'fileType' | 'templateId'
->;
 
 /**
  * Service for managing agent documents with reusable template sets.
@@ -143,7 +112,7 @@ export class AgentDocumentsService {
     callerAgentVisibility?: 'private' | 'public' | null,
     documentAccessScope: DocumentAccessScope = ordinaryDocumentAccessScope,
   ) {
-    this.agentDocumentModel = new AgentDocumentModel(db, userId, workspaceId, documentAccessScope);
+    this.agentDocumentModel = new AgentDocModel(db, userId, workspaceId, documentAccessScope);
     // Public-agent gate flows through DocumentService → DocumentModel so
     // agentDocuments list / attach / read cannot see the caller's own
     // private documents when the invoking agent itself is workspace-public.
@@ -165,44 +134,11 @@ export class AgentDocumentsService {
     return (this.fileServiceInstance ??= new FileService(this.db, this.userId, this.workspaceId));
   }
 
-  private async projectDocumentContent<T extends ProjectableAgentDocument>(doc: T): Promise<T>;
-  private async projectDocumentContent<T extends ProjectableAgentDocument>(
-    doc: T | undefined,
-  ): Promise<T | undefined>;
-  private async projectDocumentContent<T extends ProjectableAgentDocument>(
-    doc: T | undefined,
-  ): Promise<T | undefined> {
-    if (!doc?.editorData) return doc;
-    if (doc.fileType === DOCUMENT_FOLDER_TYPE) return doc;
-    if (isManagedSkillDocument(doc)) return doc;
-    // An empty-parse shell hydrates to an empty Lexical state, which throws
-    // Lexical error #38 on every editorData load. Project it as the empty
-    // document it is instead of re-entering the editor.
-    if (isEmptyParseShellDocument(doc)) return projectEmptyParseShell(doc);
-
-    try {
-      const snapshot = await exportEditorDataSnapshot({
-        editorData: doc.editorData,
-        fallbackContent: doc.content,
-      });
-
-      const content =
-        snapshot.content.trim().length === 0 && doc.content.trim().length > 0
-          ? doc.content
-          : snapshot.content;
-
-      return { ...doc, content };
-    } catch (error) {
-      console.error('[AgentDocumentsService] Failed to project editorData to Markdown:', error);
-      return doc;
-    }
-  }
-
   private async projectDocuments<T extends AgentDocument | AgentDocumentWithRules>(
     docs: T[],
   ): Promise<T[]> {
     return mapInEventLoopTurns(docs, async (doc) => {
-      const projected = await this.projectDocumentContent(doc);
+      const projected = await projectDocumentContent(doc);
       return { ...projected, ...deriveAgentDocumentFields(projected) };
     });
   }
@@ -264,6 +200,7 @@ export class AgentDocumentsService {
     title: string,
     content: string,
     params?: {
+      createdByAgentId?: string;
       loadPosition?: DocumentLoadPosition;
       loadRules?: DocumentLoadRules;
       metadata?: Record<string, unknown>;
@@ -297,7 +234,7 @@ export class AgentDocumentsService {
     }
 
     const snapshot = await createAgentMarkdownSnapshot(content);
-    await this.assertWithinCharLimit(snapshot.content.length, 0, source ?? 'agent');
+    await this.assertWithinSizeLimit(snapshot, undefined, source ?? 'agent');
 
     return this.agentDocumentModel.create(agentId, filename, snapshot.content, {
       ...createParams,
@@ -307,17 +244,19 @@ export class AgentDocumentsService {
   }
 
   /**
-   * Refuses a write that would leave a document over the plan's character limit,
-   * before anything is persisted. A write that does not grow the document passes.
+   * Refuses a write that would grow a document past the plan's size limit and
+   * its grace, before anything is persisted. A write that does not grow it passes.
    */
-  private assertWithinCharLimit(
-    charCount: number,
-    previousCharCount: number,
+  private assertWithinSizeLimit(
+    next: MeasuredDocumentBody,
+    previous: MeasuredDocumentBody | null | undefined,
     source: DocumentWriteSource,
   ) {
-    return assertDocumentWriteWithinLimit({
-      charCount,
-      previousCharCount,
+    return assertDocumentWriteWithinSizeLimit({
+      bodyBytes: documentBodyBytes(next),
+      contentLength: next.content?.length,
+      previousBytes: documentBodyBytes(previous),
+      previousContentLength: previous?.content?.length ?? 0,
       source,
       userId: this.userId,
       workspaceId: this.workspaceId,
@@ -329,7 +268,7 @@ export class AgentDocumentsService {
    */
   async initializeFromTemplate(
     agentId: string,
-    templateId: keyof typeof DOCUMENT_TEMPLATES = 'claw',
+    templateId: keyof typeof DOCUMENT_TEMPLATES = 'custom',
   ) {
     const templateSet = getDocumentTemplate(templateId);
 
@@ -394,15 +333,31 @@ export class AgentDocumentsService {
     agentId: string,
     options?: Parameters<AgentDocumentModel['findContextByAgent']>[1],
   ): Promise<AgentDocumentContextPayload[]> {
-    const docs = excludeArchivedToolResults(
+    return this.projectContextRows(await this.findAgentContextRows(agentId, options));
+  }
+
+  /**
+   * What `getAgentContextDocuments` is made from. Converting the text of a long
+   * document takes hundreds of milliseconds of the main thread, so a caller that
+   * reads them often can first see whether any of this changed.
+   */
+  async findAgentContextRows(
+    agentId: string,
+    options?: Parameters<AgentDocumentModel['findContextByAgent']>[1],
+  ) {
+    return excludeArchivedToolResults(
       await this.agentDocumentModel.findContextByAgent(agentId, options),
     );
+  }
 
+  async projectContextRows(
+    docs: Awaited<ReturnType<AgentDocumentsService['findAgentContextRows']>>,
+  ): Promise<AgentDocumentContextPayload[]> {
     const projectedDocs = await Promise.all(
       docs.map(async (doc) => {
         if (doc.policyLoad !== PolicyLoad.ALWAYS) return doc;
 
-        const projected = await this.projectDocumentContent(doc);
+        const projected = await projectDocumentContent(doc);
         return { ...projected, ...deriveAgentDocumentFields(projected) };
       }),
     );
@@ -473,14 +428,14 @@ export class AgentDocumentsService {
 
   async getDocument(agentId: string, filename: string) {
     const doc = await this.agentDocumentModel.findByFilename(agentId, filename);
-    return this.projectDocumentContent(doc);
+    return projectDocumentContent(doc);
   }
 
   async getDocumentById(id: string, expectedAgentId?: string) {
     const doc = await this.findReadableDocumentById(id, expectedAgentId);
     if (!doc) return undefined;
 
-    return this.projectDocumentContent(doc);
+    return projectDocumentContent(doc);
   }
 
   /**
@@ -497,7 +452,7 @@ export class AgentDocumentsService {
   async getReaderDocument(agentId: string, documentId: string) {
     const doc = await this.agentDocumentModel.findByDocumentId(agentId, documentId);
 
-    return this.projectDocumentContent(doc);
+    return projectDocumentContent(doc);
   }
 
   async getDocumentSnapshotById(id: string, expectedAgentId?: string) {
@@ -539,7 +494,7 @@ export class AgentDocumentsService {
     if (!doc) return undefined;
     if (expectedAgentId && doc.agentId !== expectedAgentId) return undefined;
 
-    return this.projectDocumentContent(doc);
+    return projectDocumentContent(doc);
   }
 
   async upsertDocument({
@@ -560,11 +515,7 @@ export class AgentDocumentsService {
 
     if (source !== 'system') {
       const existing = await this.agentDocumentModel.findByFilename(agentId, filename);
-      await this.assertWithinCharLimit(
-        snapshot.content.length,
-        existing?.content?.length ?? 0,
-        source,
-      );
+      await this.assertWithinSizeLimit(snapshot, existing, source);
     }
 
     return this.agentDocumentModel.upsert(agentId, filename, snapshot.content, {
@@ -682,6 +633,7 @@ export class AgentDocumentsService {
     return this.createWithUniqueFilename(agentId, finalTitle, finalContent, {
       ...(metadata ? { metadata } : {}),
       ...(parentId ? { parentId } : {}),
+      createdByAgentId: options.createdByAgentId,
       source: options.source ?? 'agent',
     });
   }
@@ -695,7 +647,7 @@ export class AgentDocumentsService {
    */
   async resolveParent(agentId: string, parentRef: string): Promise<AgentDocument> {
     const parent = await this.findReadableDocumentById(parentRef, agentId);
-    if (!parent) throw new AgentDocumentVfsError(`Parent not found: ${parentRef}`, 'NOT_FOUND');
+    if (!parent) throw new AgentDocumentVfsError(parentNotFoundMessage(parentRef), 'NOT_FOUND');
     if (!canHoldChildren(parent)) {
       throw new AgentDocumentVfsError(
         `"${parent.title}" cannot contain other documents (skills and web clips cannot be parents).`,
@@ -723,6 +675,7 @@ export class AgentDocumentsService {
     agentId: string,
     title: string,
     parentRef?: string | null,
+    options: Pick<CreateAgentDocumentOptions, 'createdByAgentId'> = {},
   ): Promise<CreateAgentFolderResult> {
     const name = typeof title === 'string' ? title.trim() : '';
     if (!name || /[\\/]/.test(name)) {
@@ -744,6 +697,7 @@ export class AgentDocumentsService {
     }
 
     const folder = await this.agentDocumentModel.create(agentId, name, '', {
+      createdByAgentId: options.createdByAgentId,
       fileType: DOCUMENT_FOLDER_TYPE,
       parentId,
       title: name,
@@ -821,8 +775,7 @@ export class AgentDocumentsService {
     for (let depth = 0; parentId && depth < MAX_TREE_DEPTH; depth += 1) {
       if (lineage.has(parentId)) break;
       lineage.add(parentId);
-      parentId =
-        (await this.agentDocumentModel.findByDocumentId(agentId, parentId))?.parentId ?? null;
+      parentId = await this.agentDocumentModel.findParentDocumentId(agentId, parentId);
     }
 
     return lineage;
@@ -856,6 +809,15 @@ export class AgentDocumentsService {
   ): Promise<boolean> {
     const doc = await this.getDocumentByIdInAgent(documentId, expectedAgentId);
     if (!doc) return false;
+
+    // Deleting past them would leave them under a deleted parent, and deleting them would let a
+    // group remove what it may not even see.
+    if (await this.agentDocumentModel.hasHiddenDescendants(doc.agentId, doc.documentId)) {
+      throw new AgentDocumentVfsError(
+        `"${doc.title}" cannot be removed from this conversation: it contains documents that are not available here. The owner can remove it in LobeHub.`,
+        'CONFLICT',
+      );
+    }
 
     // A parent document carries its nested records (e.g. a workflow and its runs).
     // Removing only the parent would strand them under a deleted row, so the
@@ -1040,7 +1002,7 @@ export class AgentDocumentsService {
 
   async getDocumentByFilename(agentId: string, filename: string) {
     const doc = await this.agentDocumentModel.findByFilename(agentId, filename);
-    return this.projectDocumentContent(doc);
+    return projectDocumentContent(doc);
   }
 
   /**
@@ -1056,7 +1018,7 @@ export class AgentDocumentsService {
     filename: string;
   }) {
     const existing = await this.agentDocumentModel.findByFilename(agentId, filename);
-    const projectedExisting = await this.projectDocumentContent(existing);
+    const projectedExisting = await projectDocumentContent(existing);
     const snapshot = await createAgentMarkdownSnapshot(content);
 
     if (existing && projectedExisting?.content !== snapshot.content) {
@@ -1087,8 +1049,7 @@ export class AgentDocumentsService {
     const target = { agentDocumentId: documentId, documentId: doc.documentId };
     const recordHistory = doc.content !== snapshot.content;
     await writeAgentDocumentBody(this.bodyWriter, target, snapshot, {
-      beforeRowWrite: () =>
-        this.assertWithinCharLimit(snapshot.content.length, doc.content?.length ?? 0, source),
+      beforeRowWrite: () => this.assertWithinSizeLimit(snapshot, doc, source),
       recordHistory,
       writeSource: source,
     });
@@ -1114,8 +1075,7 @@ export class AgentDocumentsService {
     const target = { agentDocumentId: documentId, documentId: doc.documentId };
     const { previousEditorData } = snapshot;
     await writeAgentDocumentBody(this.bodyWriter, target, snapshot, {
-      beforeRowWrite: () =>
-        this.assertWithinCharLimit(snapshot.content.length, doc.content?.length ?? 0, source),
+      beforeRowWrite: () => this.assertWithinSizeLimit(snapshot, doc, source),
       previousEditorData,
       writeSource: source,
     });
@@ -1150,7 +1110,12 @@ export class AgentDocumentsService {
     return this.agentDocumentModel.rename(documentId, trimmedTitle, { filename });
   }
 
-  async copyDocumentById(documentId: string, newTitle?: string, expectedAgentId?: string) {
+  async copyDocumentById(
+    documentId: string,
+    newTitle?: string,
+    expectedAgentId?: string,
+    options?: Pick<CreateAgentDocumentOptions, 'createdByAgentId'>,
+  ) {
     const doc = await this.getDocumentByIdInAgent(documentId, expectedAgentId);
     if (!doc) return undefined;
     if (isManagedSkillDocument(doc)) {
@@ -1161,12 +1126,13 @@ export class AgentDocumentsService {
     }
 
     // A copy has the length of its source, so it is exempt from the character limit.
-    return this.agentDocumentModel.copy(documentId, newTitle);
+    return this.agentDocumentModel.copy(documentId, newTitle, options);
   }
 
   async updateLoadRuleById(documentId: string, rule: ToolUpdateLoadRule, expectedAgentId?: string) {
     const doc = await this.getDocumentByIdInAgent(documentId, expectedAgentId);
     if (!doc) return undefined;
+    assertLoadModeChangeAllowed(doc, rule);
 
     return this.agentDocumentModel.updateToolLoadRule(documentId, rule);
   }

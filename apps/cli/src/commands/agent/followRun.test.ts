@@ -6,25 +6,34 @@ import {
 } from '../../utils/agentStreamTransport';
 import { followAgentRun } from './followRun';
 
-const { getTrpcClient, globalConfigQuery, historyQuery, streamAgentEvents, userTokenQuery } =
-  vi.hoisted(() => {
-    const globalConfigQuery = vi.fn();
-    const historyQuery = vi.fn();
-    const userTokenQuery = vi.fn();
-    return {
-      getTrpcClient: vi.fn(async () => ({
-        aiAgent: {
-          getOperationStreamHistory: { query: historyQuery },
-          issueGatewayUserToken: { query: userTokenQuery },
-        },
-        config: { getGlobalConfig: { query: globalConfigQuery } },
-      })),
-      globalConfigQuery,
-      historyQuery,
-      streamAgentEvents: vi.fn(),
-      userTokenQuery,
-    };
-  });
+const {
+  getTrpcClient,
+  globalConfigQuery,
+  historyQuery,
+  statusQuery,
+  streamAgentEvents,
+  userTokenQuery,
+} = vi.hoisted(() => {
+  const statusQuery = vi.fn();
+  const globalConfigQuery = vi.fn();
+  const historyQuery = vi.fn();
+  const userTokenQuery = vi.fn();
+  return {
+    getTrpcClient: vi.fn(async () => ({
+      aiAgent: {
+        getOperationStatus: { query: statusQuery },
+        getOperationStreamHistory: { query: historyQuery },
+        issueGatewayUserToken: { query: userTokenQuery },
+      },
+      config: { getGlobalConfig: { query: globalConfigQuery } },
+    })),
+    globalConfigQuery,
+    historyQuery,
+    statusQuery,
+    streamAgentEvents: vi.fn(),
+    userTokenQuery,
+  };
+});
 
 vi.mock('../../api/client', () => ({ getTrpcClient }));
 vi.mock('../../api/http', () => ({ getAgentStreamAuthInfo: vi.fn() }));
@@ -44,6 +53,7 @@ describe('followAgentRun', () => {
       hasMore: false,
       nextCursor: '0',
     });
+    statusQuery.mockReset().mockResolvedValue(null);
     globalConfigQuery.mockResolvedValue({
       serverConfig: { agentGatewayProtocol: 1, agentGatewayUrl: 'https://gateway.test' },
     });
@@ -112,6 +122,64 @@ describe('followAgentRun', () => {
     streamAgentEvents.mockRejectedValue(new AgentStreamHistoryError('History expired'));
 
     await expect(followAgentRun('op-1')).resolves.toEqual({ kind: 'unknown' });
+  });
+
+  describe('when the event history is gone', () => {
+    const status = (status: string, error?: string) => ({ currentState: { error, status } });
+
+    beforeEach(() => {
+      streamAgentEvents.mockRejectedValue(new AgentStreamHistoryError('History expired'));
+    });
+
+    it.each(['abandoned', 'error'])('reports a run the server settled as %s', async (value) => {
+      const print = vi.spyOn(console, 'log').mockImplementation(() => {});
+      statusQuery.mockResolvedValue(status(value, 'Operation abandoned: lease_expired'));
+
+      await expect(followAgentRun('op-1')).resolves.toEqual({
+        error: 'Operation abandoned: lease_expired',
+        kind: 'failed',
+        status: value,
+      });
+      expect(print).toHaveBeenCalledWith(expect.stringContaining('Agent failed'));
+      print.mockRestore();
+    });
+
+    it('keeps stdout for the events in JSON mode', async () => {
+      const print = vi.spyOn(console, 'log').mockImplementation(() => {});
+      statusQuery.mockResolvedValue(status('abandoned'));
+
+      await expect(followAgentRun('op-1', { json: true })).resolves.toMatchObject({
+        kind: 'failed',
+      });
+      expect(print).not.toHaveBeenCalled();
+      print.mockRestore();
+    });
+
+    it('checks once more when the live state is about to go too', async () => {
+      const print = vi.spyOn(console, 'log').mockImplementation(() => {});
+      statusQuery
+        .mockResolvedValueOnce(status('running'))
+        .mockResolvedValueOnce(status('abandoned'));
+
+      await expect(followAgentRun('op-1')).resolves.toMatchObject({ kind: 'failed' });
+      expect(statusQuery).toHaveBeenCalledTimes(2);
+      print.mockRestore();
+    });
+
+    it.each(['done', 'running', 'waiting_for_human'])(
+      'stays unknown for a run that is %s, as its output may be incomplete',
+      async (value) => {
+        statusQuery.mockResolvedValue(status(value));
+
+        await expect(followAgentRun('op-1')).resolves.toEqual({ kind: 'unknown' });
+      },
+    );
+
+    it('stays unknown when the status cannot be read', async () => {
+      statusQuery.mockRejectedValue(new Error('offline'));
+
+      await expect(followAgentRun('op-1')).resolves.toEqual({ kind: 'unknown' });
+    });
   });
 
   it('rethrows other failures so the caller can choose a fallback', async () => {

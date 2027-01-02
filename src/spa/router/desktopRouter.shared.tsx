@@ -47,7 +47,7 @@ import {
   legacySettingsMarketplaceRedirects,
   marketplaceRoute,
 } from '@/spa/router/marketplaceRoutes';
-import { legacyMemoryRedirects, settingsMemoryChildren } from '@/spa/router/memoryRoutes';
+import { memoryChildren, settingsMemoryRedirects } from '@/spa/router/memoryRoutes';
 import { onboardingRoute } from '@/spa/router/onboardingRoute';
 import { pageListLoader } from '@/spa/router/pageListLoader';
 import { projectWorkspaceRoute } from '@/spa/router/projectWorkspaceRoutes';
@@ -194,8 +194,8 @@ export const sharedMainAreaChildren: RouteObject[] = [
     path: 'group',
   },
 
-  // A topic opened from Home (e.g. Recent): the Home sidebar stays, the conversation
-  // replaces the right side. Resolves the topic's agent; group topics redirect.
+  // A topic opened from Home (e.g. Recent, or a Home send): the Home sidebar stays, the
+  // conversation replaces the right side. Resolves the topic's agent; group topics redirect.
   {
     element: dynamicElement(
       () => loadRouteWithBuiltinToolSurfaces(() => import('@/routes/(main)/topic')),
@@ -204,7 +204,9 @@ export const sharedMainAreaChildren: RouteObject[] = [
     ),
     errorElement: <ErrorBoundary />,
     handle: { meta: topicConversationRouteMeta },
-    path: 'topic/:topicId',
+    // Optional: `/topic?agent=` is a new conversation started from Home, before its
+    // first send creates the topic. One route keeps it mounted through that switch.
+    path: 'topic/:topicId?',
   },
 
   // Marketplace (formerly Community) and its legacy `/community/*` redirect
@@ -217,9 +219,15 @@ export const sharedMainAreaChildren: RouteObject[] = [
   artboardRoute,
   skillPageRoute,
 
-  // Memory moved under Settings; these forward its old URLs.
+  // Memory pages (`/memory/*`), with their own section sidebar. The member's
+  // memory is personal, so a space shows the same pages.
   {
-    children: legacyMemoryRedirects,
+    children: memoryChildren,
+    element: dynamicLayout(
+      () => import('@/routes/(main)/memory/_layout'),
+      'Desktop > Memory > Layout',
+      { preloadId: 'memory' },
+    ),
     errorElement: <ErrorBoundary />,
     handle: { meta: routeMeta({ Skeleton: createSurfaceSkeleton('list') }) },
     path: 'memory',
@@ -401,29 +409,20 @@ const createMainAreaChildrenDefinition = (options: MainAreaRouteOptions = {}): R
         },
         path: 'provider',
       },
+      // The memory settings form. A static segment: `:tab` ties with
+      // `/:workspaceSlug/memory`, which would open the memory pages instead.
       {
-        children: [
-          {
-            element: dynamicElement(
-              () => import('@/routes/(main)/settings'),
-              'Desktop > Settings > Memory',
-            ),
-            handle: { meta: settingsRouteMeta, settingsTab: SettingsTabs.Memory },
-            index: true,
-          },
-          // The memory pages draw their own header, so they skip the settings frame.
-          {
-            children: settingsMemoryChildren,
-            element: dynamicLayout(
-              () => import('@/routes/(main)/settings/memory/_layout'),
-              'Desktop > Settings > Memory > Layout',
-              { preloadId: 'memory' },
-            ),
-            handle: { meta: routeMeta({ Skeleton: createSurfaceSkeleton('list') }) },
-          },
-        ],
+        element: dynamicElement(
+          () => import('@/routes/(main)/settings'),
+          'Desktop > Settings > Memory',
+        ),
+        handle: {
+          meta: createSettingsRouteMeta({ tab: SettingsTabs.Memory }),
+          settingsTab: SettingsTabs.Memory,
+        },
         path: 'memory',
       },
+      ...settingsMemoryRedirects,
       // The personal vault is a tab of the Environments & Vault page; old
       // links open that tab.
       {

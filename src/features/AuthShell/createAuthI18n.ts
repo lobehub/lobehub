@@ -27,6 +27,20 @@ const defaultResources = {
 
 type AuthI18nNamespace = keyof typeof defaultResources;
 
+const CORE_AUTH_NAMESPACES: AuthI18nNamespace[] = ['auth', 'authError', 'common', 'error'];
+
+const getNamespacesToReload = (): AuthI18nNamespace[] => {
+  if (typeof window === 'undefined') {
+    return Object.keys(defaultResources) as AuthI18nNamespace[];
+  }
+
+  const { pathname } = window.location;
+  const namespaces: AuthI18nNamespace[] = [...CORE_AUTH_NAMESPACES];
+  if (pathname.startsWith('/oauth')) namespaces.push('oauth');
+  if (pathname.startsWith('/market-auth')) namespaces.push('marketAuth');
+  return namespaces;
+};
+
 const isAllowedNamespace = (ns: string): ns is AuthI18nNamespace => ns in defaultResources;
 
 const loadZhNamespace = async (ns: AuthI18nNamespace) => {
@@ -79,7 +93,7 @@ export const createAuthI18n = (lang?: string) => {
   instance.on('languageChanged', (lng) => {
     const locale = normalizeLocale(lng);
     if (locale === DEFAULT_LANG) return;
-    void instance.reloadResources([locale], Object.keys(defaultResources));
+    void instance.reloadResources([locale], getNamespacesToReload());
   });
 
   return {

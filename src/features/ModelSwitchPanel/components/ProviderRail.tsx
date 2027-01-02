@@ -2,7 +2,7 @@ import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { Icon, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { StarIcon } from 'lucide-react';
+import { SettingsIcon, StarIcon } from 'lucide-react';
 import {
   type FC,
   Fragment,
@@ -68,9 +68,6 @@ const styles = stylex.create({
     backgroundColor: { 'default': cssVar.colorFillSecondary, ':hover': cssVar.colorFillSecondary },
   },
   root: {
-    overflowX: 'hidden',
-    overflowY: 'auto',
-    overscrollBehavior: 'contain',
     display: 'flex',
     flexDirection: 'column',
     flexShrink: 0,
@@ -84,6 +81,19 @@ const styles = stylex.create({
     // Same divider as the footer: colorBorderSecondary vanishes against the dark popup
     borderInlineEndColor: cssVar.colorSplit,
   },
+  tabs: {
+    overflowX: 'hidden',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    display: 'flex',
+    flex: '1',
+    flexDirection: 'column',
+    gap: densityTokens['--lobe-density-space2xs'],
+    alignItems: 'center',
+
+    width: '100%',
+    minHeight: 0,
+  },
 });
 
 interface ProviderRailProps {
@@ -92,12 +102,19 @@ interface ProviderRailProps {
    * provider.
    */
   activeProvider?: string;
+  /** Opens the provider settings page; the settings button is pinned to the rail's bottom. */
+  onOpenSettings: () => void;
   onProviderChange: (provider: string) => void;
   /** Id of the list element the selected tab controls. */
   panelId: string;
   providers: ProviderSummary[];
   /** Puts a Favorites tab above the providers. */
   showFavorites?: boolean;
+  /**
+   * Whether to list tabs at all. A single provider without Favorites leaves nothing to switch
+   * between, but the rail still carries the settings button.
+   */
+  showTabs?: boolean;
 }
 
 interface RailTab {
@@ -114,14 +131,16 @@ const NAVIGATION_KEYS = new Set(['ArrowDown', 'ArrowUp', 'End', 'Home']);
  */
 export const ProviderRail: FC<ProviderRailProps> = ({
   activeProvider,
+  onOpenSettings,
   onProviderChange,
   panelId,
   providers,
   showFavorites,
+  showTabs = true,
 }) => {
   const { t } = useTranslation('components');
   const railRef = useRef<HTMLDivElement>(null);
-  const tabs: RailTab[] = [
+  const allTabs: RailTab[] = [
     ...(showFavorites
       ? [
           {
@@ -137,6 +156,7 @@ export const ProviderRail: FC<ProviderRailProps> = ({
       name: provider.name,
     })),
   ];
+  const tabs = showTabs ? allTabs : [];
 
   // The panel opens on the current model's provider, which sits below the rail's fold when many
   // providers are enabled. Scroll only the rail, and leave an already-visible selection in place.
@@ -182,42 +202,56 @@ export const ProviderRail: FC<ProviderRailProps> = ({
     onProviderChange(tabs[next].id);
   };
 
-  return (
-    <div
-      aria-label={t('ModelSwitchPanel.providerRail')}
-      aria-orientation="vertical"
-      ref={railRef}
-      role="tablist"
-      {...stylex.props(styles.root)}
-      onKeyDown={handleKeyDown}
-    >
-      {tabs.map((tab, index) => {
-        const active = tab.id === activeProvider;
+  const settingsLabel = t('ModelSwitchPanel.settings');
 
-        return (
-          <Fragment key={tab.id}>
-            <Tooltip placement="right" title={tab.name}>
-              <button
-                aria-controls={panelId}
-                aria-label={tab.name}
-                aria-selected={active}
-                role="tab"
-                tabIndex={index === focusIndex ? 0 : -1}
-                type="button"
-                {...stylex.props(styles.item, active && styles.itemActive)}
-                onClick={() => onProviderChange(tab.id)}
-              >
-                {tab.icon}
-                {active && <span {...stylex.props(styles.indicator)} />}
-              </button>
-            </Tooltip>
-            {/* Sets the user's own list apart from the providers below it. */}
-            {tab.id === FAVORITES_TAB && providers.length > 0 && (
-              <div aria-hidden {...stylex.props(styles.divider)} />
-            )}
-          </Fragment>
-        );
-      })}
+  return (
+    <div {...stylex.props(styles.root)}>
+      <div
+        aria-label={t('ModelSwitchPanel.providerRail')}
+        aria-orientation="vertical"
+        ref={railRef}
+        role="tablist"
+        {...stylex.props(styles.tabs)}
+        onKeyDown={handleKeyDown}
+      >
+        {tabs.map((tab, index) => {
+          const active = tab.id === activeProvider;
+
+          return (
+            <Fragment key={tab.id}>
+              <Tooltip placement="right" title={tab.name}>
+                <button
+                  aria-controls={panelId}
+                  aria-label={tab.name}
+                  aria-selected={active}
+                  role="tab"
+                  tabIndex={index === focusIndex ? 0 : -1}
+                  type="button"
+                  {...stylex.props(styles.item, active && styles.itemActive)}
+                  onClick={() => onProviderChange(tab.id)}
+                >
+                  {tab.icon}
+                  {active && <span {...stylex.props(styles.indicator)} />}
+                </button>
+              </Tooltip>
+              {/* Sets the user's own list apart from the providers below it. */}
+              {tab.id === FAVORITES_TAB && providers.length > 0 && (
+                <div aria-hidden {...stylex.props(styles.divider)} />
+              )}
+            </Fragment>
+          );
+        })}
+      </div>
+      <Tooltip placement="right" title={settingsLabel}>
+        <button
+          aria-label={settingsLabel}
+          type="button"
+          {...stylex.props(styles.item)}
+          onClick={onOpenSettings}
+        >
+          <Icon icon={SettingsIcon} size={ICON_SIZE.md} />
+        </button>
+      </Tooltip>
     </div>
   );
 };

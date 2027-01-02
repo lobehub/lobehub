@@ -34,6 +34,7 @@ const buildModelStub = () => {
     countChildrenByParentIds: vi.fn().mockResolvedValue(new Map()),
     delete: vi.fn(),
     deleteSubtreeByDocumentId: vi.fn(),
+    hasHiddenDescendants: vi.fn(),
     findById: vi.fn(),
     findByDocumentId: vi.fn(),
     updateEditorSnapshotIfUnchanged: vi.fn().mockResolvedValue(true),

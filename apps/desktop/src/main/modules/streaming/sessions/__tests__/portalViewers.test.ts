@@ -22,7 +22,7 @@ class FakeContents {
 }
 
 const setup = () => {
-  const opened: string[] = [];
+  const opened: (string | undefined)[] = [];
   const closed: string[] = [];
   const attached: unknown[][] = [];
   let next = 0;
@@ -50,6 +50,27 @@ describe('PortalViewers', () => {
     expect(sessionId).toBe('s1');
     expect(attached).toEqual([['host-end-1']]);
     expect(page.posted).toEqual([{ channel: 'streamViewerPort', ports: ['page-end-1'] }]);
+  });
+
+  it('starts a session of this Mac only after the host holds its port', () => {
+    const steps: string[] = [];
+    const viewers = new PortalViewers({
+      closeSession: () => {},
+      createChannel: () => ({
+        port1: {} as unknown as MessagePortMain,
+        port2: {} as unknown as MessagePortMain,
+      }),
+      openSession: (deviceId) => {
+        steps.push(`open ${deviceId}`);
+        return {
+          host: { send: (command) => steps.push(command.type) },
+          sessionId: 'local',
+          start: () => steps.push('start'),
+        };
+      },
+    });
+    viewers.open(new FakeContents(7), undefined);
+    expect(steps).toEqual(['open undefined', 'attach-viewer', 'start']);
   });
 
   it("ends the page's previous session when it opens another", () => {

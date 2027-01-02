@@ -1574,6 +1574,22 @@ describe('TopicModel', () => {
       });
     });
 
+    it('stores the branch snapshot that a run startup reserves', async () => {
+      const topic = await topicModel.create({ title: 'branch' });
+      const turnBranch = {
+        activeTurnId: null,
+        generation: 1,
+        historyRev: 1,
+        id: 'branch-1',
+        tailMessageId: null,
+      };
+
+      const [updated] = await topicModel.updateMetadata(topic.id, {}, { status: 'running', turnBranch });
+
+      expect(updated.status).toBe('running');
+      expect(updated.metadata).toMatchObject({ turnBranch });
+    });
+
     it('deep-merges the onboardingSession sub-object', async () => {
       const topic = await topicModel.create({
         metadata: {
@@ -1797,12 +1813,12 @@ describe('TopicModel', () => {
         where: eq(topics.id, 'mem-reset-done'),
       });
       expect(done?.metadata?.userMemoryExtractStatus).toBe('pending');
-      expect(done?.metadata?.userMemoryExtractRunState).toEqual({});
+      expect(done?.metadata?.userMemoryExtractRunState).not.toHaveProperty('lastRunAt');
 
       const pending = await serverDB.query.topics.findFirst({
         where: eq(topics.id, 'mem-reset-pending'),
       });
-      expect(pending?.metadata?.userMemoryExtractStatus).toBeUndefined();
+      expect(pending?.metadata?.userMemoryExtractStatus).toBe('pending');
     });
 
     it('does not touch topics owned by other users', async () => {

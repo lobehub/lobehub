@@ -82,4 +82,22 @@ describe('AgentRuntime time limit', () => {
 
     expect(newState.forceFinishReason).toBe('step_limit');
   });
+
+  it.each([
+    { finishes: undefined, llmCalls: 1, maxLlmCalls: 3 },
+    { finishes: true, llmCalls: 2, maxLlmCalls: 3 },
+    { finishes: true, llmCalls: 0, maxLlmCalls: 1 },
+  ])('keeps the last call of $maxLlmCalls for the answer after $llmCalls', async (limit) => {
+    const runtime = new AgentRuntime(new ChatAgent());
+    const state = AgentRuntime.createInitialState({
+      maxLlmCalls: limit.maxLlmCalls,
+      operationId: 't',
+    });
+    state.usage.llm.apiCalls = limit.llmCalls;
+
+    const { newState } = await runtime.step(state, userInput());
+
+    expect(newState.forceFinish).toBe(limit.finishes);
+    expect(newState.forceFinishReason).toBe(limit.finishes && 'step_limit');
+  });
 });

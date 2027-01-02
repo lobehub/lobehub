@@ -4,10 +4,15 @@ import type { DisplayInput } from '@lobechat/electron-mac-stream';
 import { macKeyCodeForCode } from '../input/keycodes';
 
 /**
- * Applies a validated viewer input message to the Mac's main display. A one-finger touch (a
- * touchscreen viewer) drives the left mouse button; Simulator hardware buttons have no meaning here.
+ * Applies a validated viewer input message to the main display. A one-finger touch (a touchscreen
+ * viewer) drives the left mouse button; Simulator hardware buttons have no meaning here. Keys go
+ * through `keyCodeForCode`: macOS virtual key codes on a Mac, scan codes on Windows.
  */
-export const applyDisplayInput = (input: DisplayInput, message: InputMessage) => {
+export const applyDisplayInput = (
+  input: DisplayInput,
+  message: InputMessage,
+  keyCodeForCode: (code: string) => number | undefined = macKeyCodeForCode,
+) => {
   switch (message.t) {
     case 'mouse': {
       input.button(message.button, message.phase, message.x, message.y);
@@ -22,7 +27,7 @@ export const applyDisplayInput = (input: DisplayInput, message: InputMessage) =>
       break;
     }
     case 'key': {
-      const keyCode = macKeyCodeForCode(message.code);
+      const keyCode = keyCodeForCode(message.code);
       if (keyCode !== undefined) input.key(keyCode, message.phase);
       break;
     }

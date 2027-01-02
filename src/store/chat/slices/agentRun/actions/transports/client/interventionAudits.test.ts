@@ -1,3 +1,4 @@
+import { ACTIVATE_TOOLS_AUDIT } from '@lobechat/builtin-tool-activator';
 import { CLOUD_SANDBOX_DELETE_AUDIT } from '@lobechat/builtin-tool-cloud-sandbox';
 import { dynamicInterventionAudits } from '@lobechat/builtin-tools/dynamicInterventionAudits';
 import { describe, expect, it, vi } from 'vitest';
@@ -24,5 +25,19 @@ describe('clientInterventionAudits', () => {
     await expect(
       audit({ paths: ['/workspace/a/node_modules'], regenerableOnly: true }),
     ).resolves.toBe(false);
+  });
+
+  it('answers tool activation the same way as the server', async () => {
+    const requests = [
+      ['builtin-knowledge-base'],
+      ['some-mcp-server'],
+      ['builtin-knowledge-base', 'some-mcp-server'],
+      ['lobe-user-memory'],
+    ];
+    const answers = (audits: typeof dynamicInterventionAudits) =>
+      Promise.all(requests.map((identifiers) => audits[ACTIVATE_TOOLS_AUDIT]({ identifiers }, {})));
+
+    expect(await answers(clientInterventionAudits)).toEqual([false, true, true, true]);
+    expect(await answers(dynamicInterventionAudits)).toEqual([false, true, true, true]);
   });
 });

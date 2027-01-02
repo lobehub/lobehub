@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LobeOllamaCloudAI, params } from './index';
+import { params } from './index';
 
 const loadModelsMock = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 
@@ -13,15 +13,6 @@ vi.mock('@lobechat/business-model-bank/model-config', () => ({
 describe('LobeOllamaCloudAI - custom features', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  describe('params export', () => {
-    it('should have correct structure', () => {
-      expect(params).toHaveProperty('chatCompletion');
-      expect(params).toHaveProperty('debug');
-      expect(params).toHaveProperty('models');
-      expect(params.chatCompletion).toHaveProperty('handlePayload');
-    });
   });
 
   describe('debug configuration', () => {
@@ -191,31 +182,6 @@ describe('LobeOllamaCloudAI - custom features', () => {
       expect(result).toBeDefined();
       expect(Array.isArray(result)).toBe(true);
       expect(result).toHaveLength(0);
-    });
-  });
-
-  describe('runtime instantiation', () => {
-    it('should create instance with api key', () => {
-      const runtime = new LobeOllamaCloudAI({ apiKey: 'test_api_key' });
-      expect(runtime).toBeDefined();
-      expect(runtime).toBeInstanceOf(LobeOllamaCloudAI);
-    });
-
-    it('should create instance with custom baseURL', () => {
-      const runtime = new LobeOllamaCloudAI({
-        apiKey: 'test_api_key',
-        baseURL: 'https://custom.ollama.com/v1',
-      });
-      expect(runtime).toBeDefined();
-      expect(runtime).toBeInstanceOf(LobeOllamaCloudAI);
-    });
-
-    it('should create instance with additional options', () => {
-      const runtime = new LobeOllamaCloudAI({
-        apiKey: 'test_api_key',
-        baseURL: 'https://ollama.com/v1',
-      });
-      expect(runtime).toBeDefined();
     });
   });
 });

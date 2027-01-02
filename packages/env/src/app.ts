@@ -11,6 +11,10 @@ const APP_URL =
 // Falls back to APP_URL if not set
 const INTERNAL_APP_URL = process.env.INTERNAL_APP_URL || APP_URL;
 
+// EDGE_URL is a public host that serves edge functions rather than the app: `/f/:id` answers
+// with the file itself. File links are built on it first, then on LOBEHUB_URL.
+const EDGE_URL = process.env.EDGE_URL?.trim() || undefined;
+
 // LOBEHUB_URL is the public origin used for `/f/:id` file links. Set it when another
 // host serves the same app and answers `/f/:id` with the file itself (e.g. a CDN in
 // front that caches it), instead of APP_URL's 302 to signed storage. Falls back to APP_URL.
@@ -37,6 +41,7 @@ export const getAppConfig = () => {
 
       APP_URL: z.string(),
       INTERNAL_APP_URL: z.string().optional(),
+      EDGE_URL: z.string().url().optional(),
       LOBEHUB_URL: z.string().url().optional(),
       VIDEO_GENERATION_PREFER_WEBHOOK: z.boolean().optional(),
       WEBHOOK_PROXY_URL: z.string().url().optional(),
@@ -125,6 +130,7 @@ export const getAppConfig = () => {
 
       APP_URL,
       INTERNAL_APP_URL,
+      EDGE_URL,
       LOBEHUB_URL,
       VIDEO_GENERATION_PREFER_WEBHOOK: process.env.VIDEO_GENERATION_PREFER_WEBHOOK === '1',
       WEBHOOK_PROXY_URL: process.env.WEBHOOK_PROXY_URL,

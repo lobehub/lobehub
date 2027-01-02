@@ -4,7 +4,7 @@ import pc from 'picocolors';
  * How `lh agent run` ended, as far as the CLI could establish it.
  *
  * - `completed`: the run reached `done`
- * - `failed`: the run reached `error`
+ * - `failed`: the run reached `error`, or the platform gave it up (`abandoned`)
  * - `interrupted`: the run was cancelled / interrupted
  * - `waiting_for_human`: the run is parked on a human approval or prompt
  * - `unknown`: the CLI could not confirm an outcome (no status, unreadable
@@ -34,7 +34,7 @@ export const AGENT_RUN_EXIT_CODES: Record<AgentRunOutcomeKind, number> = {
 };
 
 const COMPLETED_STATUSES = new Set(['completed', 'done', 'success']);
-const FAILED_STATUSES = new Set(['error', 'failed']);
+const FAILED_STATUSES = new Set(['abandoned', 'error', 'failed']);
 const INTERRUPTED_STATUSES = new Set(['aborted', 'canceled', 'cancelled', 'interrupted']);
 /** Non-terminal runtime statuses: the run is still going (or about to resume). */
 const ACTIVE_STATUSES = new Set([

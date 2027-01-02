@@ -404,6 +404,19 @@ describe('MessageService', () => {
       expect(mockMessageModel.query).toHaveBeenCalled();
       expect(result).toEqual({ messages: mockMessages, success: true });
     });
+
+    it('should return { success: false } without querying when MessageModel.update fails', async () => {
+      vi.mocked(mockMessageModel.update).mockResolvedValueOnce({ success: false });
+
+      const result = await messageService.updateMessage(
+        'msg-1',
+        { content: 'updated content' } as any,
+        { sessionId: 'session-1' },
+      );
+
+      expect(result).toEqual({ success: false });
+      expect(mockMessageModel.query).not.toHaveBeenCalled();
+    });
   });
 
   describe('batchMutate', () => {

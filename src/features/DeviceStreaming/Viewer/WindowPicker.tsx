@@ -7,7 +7,12 @@ import { useTranslation } from 'react-i18next';
 import { electronStylish } from '@/styles/electron';
 
 import type { ViewerClient, ViewerSnapshot } from './client/ViewerClient';
-import { DISPLAY_SOURCE, isDesktopValue, toSourceValue } from './client/viewerState';
+import {
+  DISPLAY_SOURCE,
+  isDesktopValue,
+  streamsWindows,
+  toSourceValue,
+} from './client/viewerState';
 
 const ACTION_SIZE = { blockSize: 28, size: ICON_SIZE.md };
 
@@ -19,12 +24,12 @@ interface WindowPickerProps {
 
 /**
  * While the desktop is streamed: its windows, listed afresh each time the menu opens, to stream one
- * on its own, and the whole desktop to go back to.
+ * on its own, and the whole desktop to go back to. Absent for a publisher without single windows.
  */
 const WindowPicker = memo<WindowPickerProps>(({ onSelect, snapshot, viewer }) => {
   const { t } = useTranslation('device');
-  const { connection, streaming, windows } = snapshot;
-  if (connection === 'ended' || !isDesktopValue(streaming)) return null;
+  const { connection, sources, streaming, windows } = snapshot;
+  if (connection === 'ended' || !isDesktopValue(streaming) || !streamsWindows(sources)) return null;
 
   const current = (value: string) => (value === streaming ? <Icon icon={CheckIcon} /> : undefined);
   const windowItems = !windows

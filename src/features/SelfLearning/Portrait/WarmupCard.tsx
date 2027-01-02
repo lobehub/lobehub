@@ -1,15 +1,8 @@
 'use client';
 
-import {
-  Block,
-  Button,
-  createStaticStyles,
-  cssVar,
-  Flexbox,
-  Icon,
-  keyframes,
-  Text,
-} from '@lobehub/ui';
+import { Block, Button, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { DnaIcon, HistoryIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,39 +11,44 @@ import type { useHistoryWarmup } from './useHistoryWarmup';
 import { DEFAULT_TRIAL_COUNT, shouldUseTrialPrimaryAction } from './warmupSelection';
 
 /** 从左往右填满再淡出、循环 —— 读起来是「在进行」，不会被读成「从右边开始的进度条」。 */
-const fill = keyframes`
-  0% { width: 0; opacity: 1; }
-  80% { width: 100%; opacity: 1; }
-  100% { width: 100%; opacity: 0; }
-`;
+const fill = stylex.keyframes({
+  '0%': { width: 0, opacity: 1 },
+  '80%': { width: '100%', opacity: 1 },
+  '100%': { width: '100%', opacity: 0 },
+});
 
-const styles = createStaticStyles(({ css }) => ({
-  track: css`
-    position: relative;
+const styles = stylex.create({
+  track: {
+    'position': 'relative',
 
-    overflow: hidden;
+    'overflow': 'hidden',
 
-    width: 160px;
-    height: 6px;
-    border-radius: 3px;
+    'width': '160px',
+    'height': '6px',
+    'borderRadius': '3px',
 
-    background: ${cssVar.colorFillSecondary};
+    'backgroundColor': cssVar.colorFillSecondary,
+    'backgroundImage': 'none',
 
-    &::after {
-      content: '';
+    '::after': {
+      content: "''",
 
-      position: absolute;
-      inset-block: 0;
-      inset-inline-start: 0;
+      position: 'absolute',
+      insetBlock: 0,
+      insetInlineStart: 0,
 
-      border-radius: 3px;
+      borderRadius: '3px',
 
-      background: ${cssVar.colorSuccess};
+      backgroundColor: cssVar.colorSuccess,
+      backgroundImage: 'none',
 
-      animation: ${fill} 1.8s ease-in-out infinite;
-    }
-  `,
-}));
+      animationName: fill,
+      animationDuration: '1.8s',
+      animationTimingFunction: 'ease-in-out',
+      animationIterationCount: 'infinite',
+    },
+  },
+});
 
 interface WarmupCardProps {
   candidateCount?: number;
@@ -120,7 +118,7 @@ const WarmupCard = memo<WarmupCardProps>(
                 </Button>
               </>
             )}
-            {warmup.phase === 'running' && <div className={styles.track} />}
+            {warmup.phase === 'running' && <div {...stylex.props(styles.track)} />}
             {warmup.phase === 'done' && (
               <Button onClick={warmup.dismiss}>{t('warmup.dismiss')}</Button>
             )}

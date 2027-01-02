@@ -5,7 +5,7 @@
  * module through its own `@/business/server/...` mapping.
  */
 
-/** One device operation, reported after the device accepted it. */
+/** One device operation, reported after the device accepted (or refused) it. */
 export interface DeviceOperationRecord {
   /** `devices.deviceId` the operation ran on. */
   deviceId: string;
@@ -13,6 +13,8 @@ export interface DeviceOperationRecord {
   input: Record<string, unknown>;
   /** The tRPC procedure, e.g. `device.writeTerminal`. */
   operation: string;
+  /** Omitted or `'allowed'` when the call succeeded; `'denied_credential_access'` when blocked by the credential path guard. */
+  outcome?: 'allowed' | 'denied_credential_access';
   /** Who started it. */
   userId: string;
   /** Set when the call ran in a workspace. */

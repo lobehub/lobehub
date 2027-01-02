@@ -9,6 +9,7 @@ import { users } from '@/database/schemas';
 vi.mock('@/envs/auth', () => ({ authEnv: {} }));
 
 const {
+  apiResourceScope,
   createRegistrationOwnerPolicy,
   getOpenPlatformFlags,
   issueRegistrationToken,
@@ -44,6 +45,21 @@ describe('getOpenPlatformFlags', () => {
     expect(scopes).toContain('agent:read');
     expect(scopes).toContain('agent:credential:write');
     expect(scopes).not.toContain('*');
+  });
+});
+
+describe('apiResourceScope', () => {
+  it('is what the client has registered', () => {
+    expect(apiResourceScope('openid agent:read', { ...off, apiScopes: true })).toBe(
+      'openid agent:read',
+    );
+  });
+
+  it('keeps the approved API scopes in the token of a client without scopes of its own', () => {
+    expect(apiResourceScope(undefined, { ...off, apiScopes: true }).split(' ')).toEqual(
+      expect.arrayContaining(['read', 'agent:read', 'chat:write']),
+    );
+    expect(apiResourceScope('', off)).toBe('read');
   });
 });
 

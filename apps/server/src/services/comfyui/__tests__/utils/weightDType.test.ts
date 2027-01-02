@@ -174,19 +174,4 @@ describe('selectOptimalWeightDtype', () => {
     expect(selectOptimalWeightDtype('flux_model.')).toBe('default');
     expect(selectOptimalWeightDtype('.gguf')).toBe('default');
   });
-
-  describe('simplified logic without user parameters', () => {
-    it('should only accept modelName parameter', () => {
-      // Function now only takes modelName parameter
-      // JavaScript allows extra parameters, so this won't throw, but TypeScript will catch it
-      expect(selectOptimalWeightDtype('flux1-dev.safetensors')).toBe('default');
-    });
-
-    it('should always use model-based selection', () => {
-      // No user choice - always use model configuration or default fallback
-      expect(selectOptimalWeightDtype('flux1-dev.safetensors')).toBe('default');
-      expect(selectOptimalWeightDtype('flux1-schnell.safetensors')).toBe('default'); // Base model uses default
-      expect(selectOptimalWeightDtype('unknown_model.safetensors')).toBe('default');
-    });
-  });
 });

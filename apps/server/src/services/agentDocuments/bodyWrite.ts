@@ -54,7 +54,7 @@ export const writeAgentDocumentBody = async (
      * Runs before the row write, only when there is no live room: a room checks
      * the character limit against its own body, which may be ahead of the row.
      */
-    beforeRowWrite?: () => Promise<void>;
+    beforeRowWrite?: () => Promise<unknown>;
     /** Who asked for the write, for the room's character-limit check; defaults to `agent`. */
     writeSource?: DocumentWriteSource;
   } = {},

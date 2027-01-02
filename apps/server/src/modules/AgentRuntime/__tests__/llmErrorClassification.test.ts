@@ -75,8 +75,9 @@ describe('classifyLLMError', () => {
       ['LocationNotSupportError', 'service unavailable in this region'],
       ['ExceededToolLimit', 'tools array exceeds limit'],
       ['ModelEmptyCompletion', 'model returned an empty completion'],
+      ['ModelOutputLimitReached', 'output limit reached before any answer'],
       ['ModelRefusal', 'model declined to answer'],
-      ['RemoteMediaDownloadTimeout', 'provider timed out downloading remote media'],
+      ['RemoteMediaDownloadFailed', 'provider could not fetch the remote media'],
     ])('classifies %s as stop (no HTTP status)', (errorType, message) => {
       expect(classifyLLMError({ errorType, message }).kind).toBe('stop');
     });
@@ -87,6 +88,7 @@ describe('classifyLLMError', () => {
       ['ProviderServiceUnavailable', 'upstream temporarily overloaded'],
       ['ProviderNetworkError', 'connection timed out'],
       ['RateLimitExceeded', 'tokens per minute (TPM)'],
+      ['RemoteMediaDownloadTimeout', 'provider timed out downloading remote media'],
     ])('classifies %s as retry (no HTTP status)', (errorType, message) => {
       expect(classifyLLMError({ errorType, message }).kind).toBe('retry');
     });

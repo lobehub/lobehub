@@ -1,6 +1,7 @@
 import {
   DEFAULT_FOLLOW_UP_BEHAVIOR,
   type FollowUpBehavior,
+  type HeteroModelSelectorStyle,
   type InterfaceDensity,
 } from '@lobechat/types';
 
@@ -51,6 +52,8 @@ const showMessageUsage = (s: UserStore) =>
   (generalConfig(s) as { isDevMode?: boolean }).isDevMode ??
   false;
 const fontAntialiasing = (s: UserStore) => generalConfig(s).fontAntialiasing ?? true;
+const heteroModelSelectorStyle = (s: UserStore): HeteroModelSelectorStyle =>
+  generalConfig(s).heteroModelSelectorStyle ?? 'simple';
 const interfaceDensity = (s: UserStore): InterfaceDensity =>
   generalConfig(s).interfaceDensity ?? 'compact';
 /** The setting is a boolean: either the live tool list is open or it is a
@@ -77,6 +80,7 @@ export const userGeneralSettingsSelectors = {
   followUpBehavior,
   fontAntialiasing,
   fontSize,
+  heteroModelSelectorStyle,
   highlighterTheme,
   interfaceDensity,
   mermaidTheme,

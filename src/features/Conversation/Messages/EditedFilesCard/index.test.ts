@@ -14,14 +14,7 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
-const conversationState = { context: { agentShareId: undefined as string | undefined } };
-
-vi.mock('../../store', () => ({
-  useConversationStore: (selector: (s: unknown) => unknown) => selector(conversationState),
-}));
-
 afterEach(() => {
-  conversationState.context.agentShareId = undefined;
   useChatStore.setState({ activeTopicId: undefined });
 });
 
@@ -106,12 +99,8 @@ describe('EditedFilesCard open action', () => {
     expect(screen.getByText(singleTitle).closest('[role="button"]')).not.toBeNull();
   });
 
-  // Regression: the share visitor page's portal hosts no LocalFile
-  // view, so the header click used to push an invisible view and do nothing.
-  // Without a preview it falls back to the diff snapshot instead.
-  it('expands the diff from the header on the agent-share visitor page', () => {
-    conversationState.context.agentShareId = 'share_1';
-    useChatStore.setState({ activeTopicId: 'tpc_1' });
+  // Without a preview the header falls back to the diff snapshot.
+  it('expands the diff from the header when the sandbox file has no topic to open it from', () => {
     render(createElement(EditedFilesCard, { entries: [sandboxEntry] }));
 
     const header = screen.getByText(singleTitle).closest('[role="button"]')!;

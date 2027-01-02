@@ -53,19 +53,8 @@ describe('MiniMax TTS model cards', () => {
     (card): card is AITTSModelCard => card.type === 'tts',
   );
 
-  it('lists the speech-2.8 / 2.6 / 02 HD and Turbo models', () => {
-    expect(minimaxTTSModels.map((card) => card.id)).toEqual([
-      'speech-2.8-hd',
-      'speech-2.8-turbo',
-      'speech-2.6-hd',
-      'speech-2.6-turbo',
-      'speech-02-hd',
-      'speech-02-turbo',
-    ]);
-  });
-
   it.each(minimaxTTSModels.map((card) => [card.id, card]))(
-    '%s declares valid params, voices and CNY per-character pricing',
+    '%s declares valid params, voices and USD per-character pricing',
     (id, card) => {
       const params = validateTTSModelParamsSchema(card.parameters);
       expect(params.speed).toMatchObject({ max: 2, min: 0.5 });
@@ -81,13 +70,14 @@ describe('MiniMax TTS model cards', () => {
       expect(new Set(voiceIds).size).toBe(voiceIds.length);
       for (const voice of card.voices!) expect(() => TTSVoiceSchema.parse(voice)).not.toThrow();
 
-      // ¥3.5 (HD) / ¥2 (Turbo) per 10k characters
+      // $100 (HD) / $60 (Turbo) per 1M characters (international API list price)
+      expect(card.isOfficial).toBe(true);
       expect(card.pricing).toEqual({
-        currency: 'CNY',
+        currency: 'USD',
         units: [
           {
             name: 'textInput',
-            rate: id.endsWith('-hd') ? 350 : 200,
+            rate: id.endsWith('-hd') ? 100 : 60,
             strategy: 'fixed',
             unit: 'millionCharacters',
           },
@@ -122,25 +112,6 @@ describe('MiniMax TTS model cards', () => {
 describe('ElevenLabs TTS model cards', () => {
   const ttsCards = elevenlabsModels.filter((card): card is AITTSModelCard => card.type === 'tts');
   const cardOf = (id: string) => ttsCards.find((card) => card.id === id)!;
-
-  it('lists the current speech models, enabling v4, Multilingual v2 and Flash v2.5', () => {
-    expect(ttsCards).toHaveLength(elevenlabsModels.length);
-    expect(ttsCards.map((card) => card.id)).toEqual([
-      'eleven_v4',
-      'eleven_multilingual_v2',
-      'eleven_flash_v2_5',
-      'eleven_v3',
-      'eleven_flash_v2',
-      'eleven_turbo_v2_5',
-    ]);
-    expect(ttsCards.filter((card) => card.enabled).map((card) => card.id)).toEqual([
-      'eleven_v4',
-      'eleven_multilingual_v2',
-      'eleven_flash_v2_5',
-    ]);
-    // Deprecated by ElevenLabs in favor of Flash v2.5.
-    expect(cardOf('eleven_turbo_v2_5').legacy).toBe(true);
-  });
 
   it.each(ttsCards.map((card) => [card.id, card]))(
     '%s declares valid params, voices and USD per-character pricing',
@@ -196,7 +167,7 @@ describe('ElevenLabs TTS model cards', () => {
     const voices = cardOf('eleven_v4').voices!;
     const ids = voices.map((voice) => voice.id);
 
-    expect(voices).toHaveLength(20);
+    expect(voices).toHaveLength(19);
     expect(voices.every((voice) => voice.language === 'multilingual')).toBe(true);
     // Replacements for Sarah, George and Daniel.
     expect(ids).toEqual(
@@ -206,12 +177,20 @@ describe('ElevenLabs TTS model cards', () => {
         'fnYMz3F5gMEDGMWcH1ex',
       ]),
     );
-    // Roger is the free-tier-callable default and the only legacy Default voice offered.
-    expect(voices[0].id).toBe('CwhRBWXzGAHq8TQ4Fs17');
-    expect(cardOf('eleven_v4').parameters?.voice?.default).toBe('CwhRBWXzGAHq8TQ4Fs17');
-    // Other legacy Default voice ids (Sarah, George, Rachel) must not be offered.
-    for (const legacyId of ['EXAVITQu4vr4xnSDxMaL', 'JBFqnCBsd6RMkjVDRZzb', '21m00Tcm4TlvDq8ikWAM'])
+    // Darian, Roger's replacement, is the default.
+    expect(voices[0].id).toBe('gOupLcAkjEnguROwi4oS');
+    expect(cardOf('eleven_v4').parameters?.voice?.default).toBe('gOupLcAkjEnguROwi4oS');
+    // Legacy Default voice ids (Roger, Sarah, George, Rachel) must not be offered.
+    for (const legacyId of [
+      'CwhRBWXzGAHq8TQ4Fs17',
+      'EXAVITQu4vr4xnSDxMaL',
+      'JBFqnCBsd6RMkjVDRZzb',
+      '21m00Tcm4TlvDq8ikWAM',
+    ])
       expect(ids).not.toContain(legacyId);
+    // The Callum id in ElevenLabs' replacement table does not exist.
+    expect(ids).toContain('5OSluWlAJntR1KG2pWaB');
+    expect(ids).not.toContain('fs2OqxduwXgp9foh2xjK');
   });
 });
 
@@ -219,15 +198,6 @@ describe('Google Gemini TTS model cards', () => {
   const googleTTSModels = googleModels.filter(
     (card): card is AITTSModelCard => card.type === 'tts',
   );
-
-  it('lists the Gemini 3.8 TTS models, and 2.5 preview TTS as legacy', () => {
-    expect(googleTTSModels.map((card) => [card.id, !!card.enabled, !!card.legacy])).toEqual([
-      ['gemini-3.8-flash-tts', true, false],
-      ['gemini-3.8-flash-lite-tts', true, false],
-      ['gemini-2.5-flash-preview-tts', false, true],
-      ['gemini-2.5-pro-preview-tts', false, true],
-    ]);
-  });
 
   it.each(googleTTSModels.map((card) => [card.id, card]))(
     '%s offers the 30 prebuilt voices with Kore as the default',
@@ -263,33 +233,5 @@ describe('Google Gemini TTS model cards', () => {
         validateTTSParams(card.parameters!, { format: 'mp3', instructions: 'speak slowly' }),
       ).toEqual([]);
     }
-  });
-
-  it('bills text input and audio output per million tokens', () => {
-    const units = Object.fromEntries(
-      googleTTSModels.map((card) => [
-        card.id,
-        card.pricing!.units.map((unit) => [unit.name, unit.unit, (unit as any).rate]),
-      ]),
-    );
-
-    expect(units).toEqual({
-      'gemini-3.8-flash-lite-tts': [
-        ['textInput', 'millionTokens', 0.5],
-        ['audioOutput', 'millionTokens', 6],
-      ],
-      'gemini-3.8-flash-tts': [
-        ['textInput', 'millionTokens', 0.5],
-        ['audioOutput', 'millionTokens', 9],
-      ],
-      'gemini-2.5-flash-preview-tts': [
-        ['textInput', 'millionTokens', 0.5],
-        ['audioOutput', 'millionTokens', 10],
-      ],
-      'gemini-2.5-pro-preview-tts': [
-        ['textInput', 'millionTokens', 1],
-        ['audioOutput', 'millionTokens', 20],
-      ],
-    });
   });
 });

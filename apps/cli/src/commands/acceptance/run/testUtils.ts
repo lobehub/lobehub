@@ -20,6 +20,7 @@ import { attachAcceptanceRunCommands } from '.';
  */
 export const usePublicationHarness = () => {
   const client = {
+    auth: { getScope: { query: vi.fn() } },
     acceptanceComment: { create: { mutate: vi.fn() } },
     acceptance: {
       attachRun: { mutate: vi.fn() },

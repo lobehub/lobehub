@@ -29,6 +29,7 @@ const styles = stylex.create({
     textAlign: 'center',
   },
   layer: {
+    borderRadius: 'inherit',
     inset: 0,
     pointerEvents: 'none',
     position: 'absolute',
