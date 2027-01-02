@@ -9,6 +9,7 @@ import { JinaImpl } from './jina';
 import { KagiImpl } from './kagi';
 import { Search1APIImpl } from './search1api';
 import { SearXNGImpl } from './searxng';
+import { SerpApiImpl } from './serpapi';
 import { TavilyImpl } from './tavily';
 import { type SearchServiceImpl } from './type';
 
@@ -27,6 +28,7 @@ export enum SearchImplType {
   Kagi = 'kagi',
   Search1API = 'search1api',
   SearXNG = 'searxng',
+  SerpApi = 'serpapi',
   Tavily = 'tavily',
 }
 
@@ -75,6 +77,10 @@ export const createSearchServiceImpl = (
 
     case SearchImplType.SearXNG: {
       return new SearXNGImpl();
+    }
+
+    case SearchImplType.SerpApi: {
+      return new SerpApiImpl();
     }
 
     case SearchImplType.Tavily: {

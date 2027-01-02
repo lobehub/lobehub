@@ -48,6 +48,7 @@ Supported crawler types are listed below:
 | `jina`        | Crawler service from [Jina AI](https://jina.ai/), supports fast content summarization.                              | `JINA_READER_API_KEY`                                                       |
 | `naive`       | Built-in general-purpose crawler for standard web structures.                                                       |                                                                             |
 | `search1api`  | Page crawling capabilities from [Search1API](https://www.search1api.com), great for structured content extraction.  | `SEARCH1API_API_KEY` `SEARCH1API_CRAWL_API_KEY` `SEARCH1API_SEARCH_API_KEY` |
+| `serpapi`     | [SerpApi](https://serpapi.com/) extracts webpage content as Markdown.                                               | `SERPAPI_API_KEY`                                                           |
 | `tavily`      | Web scraping and summarization API from [Tavily](https://www.tavily.com/).                                          | `TAVILY_API_KEY`                                                            |
 
 > 💡 Setting multiple crawlers increases success rate; the system will try different ones based on priority.
@@ -112,6 +113,7 @@ Supported search engines include:
 | `kagi`       | Premium search API by [Kagi](https://kagi.com/), requires a subscription key.                                           | `KAGI_API_KEY`                                                              |
 | `search1api` | Aggregated search capabilities from [Search1API](https://www.search1api.com).                                           | `SEARCH1API_API_KEY` `SEARCH1API_CRAWL_API_KEY` `SEARCH1API_SEARCH_API_KEY` |
 | `searxng`    | Use a self-hosted or public [SearXNG](https://searx.space/) instance.                                                   | `SEARXNG_URL`                                                               |
+| `serpapi`    | [SerpApi](https://serpapi.com/) web search with a configurable engine.                                                  | `SERPAPI_API_KEY`, optional `SERPAPI_ENGINE`                                |
 | `tavily`     | [Tavily](https://www.tavily.com/), offers fast web summaries and answers.                                               | `TAVILY_API_KEY`                                                            |
 
 > ⚠️ Some search providers require you to apply for an API Key and configure it in your `.env` file.
@@ -197,6 +199,26 @@ FIRECRAWL_URL=https://api.firecrawl.dev/v2
 ```
 
 > ⚙️ Usually does not need to be changed unless you’re using a self-hosted version or a proxy service.
+
+---
+
+## `SERPAPI_API_KEY`
+
+API key for [SerpApi](https://serpapi.com/). Add `serpapi` to `SEARCH_PROVIDERS` to enable web search, or to `CRAWLER_IMPLS` to extract webpages as Markdown. Both use the same key.
+
+```env
+SERPAPI_API_KEY=your-serpapi-key
+```
+
+---
+
+## `SERPAPI_ENGINE`
+
+Optional search engine override for `SEARCH_PROVIDERS=serpapi`. The default is `google_light`; other options include `google` and `search_index`. This setting does not affect webpage extraction.
+
+```env
+SERPAPI_ENGINE=google_light
+```
 
 ---
 

@@ -43,6 +43,7 @@ CRAWLER_IMPLS="naive,search1api"
 | `jina`        | 使用 [Jina AI](https://jina.ai/) 的爬虫服务，支持快速提取摘要信息。                                           | `JINA_READER_API_KEY`                                                       |
 | `naive`       | 内置简易通用爬虫，适用于标准网页结构。                                                                        |                                                                             |
 | `search1api`  | 利用 [Search1API](https://www.search1api.com) 提供的页面抓取能力，适合结构化内容提取。                           | `SEARCH1API_API_KEY` `SEARCH1API_CRAWL_API_KEY` `SEARCH1API_SEARCH_API_KEY` |
+| `serpapi`     | 使用 [SerpApi](https://serpapi.com/) 将网页正文提取为 Markdown。                                    | `SERPAPI_API_KEY`                                                           |
 | `tavily`      | 使用 [Tavily](https://www.tavily.com/) 的网页抓取与摘要 API。                                         | `TAVILY_API_KEY`                                                            |
 
 > 💡 设置多个爬虫可提升成功率，系统将根据优先级尝试不同爬虫。
@@ -107,6 +108,7 @@ SEARCH_PROVIDERS="searxng"
 | `kagi`       | [Kagi](https://kagi.com/) 提供的高级搜索 API，需订阅 Key。                                         | `KAGI_API_KEY`                                                              |
 | `search1api` | 使用 [Search1API](https://www.search1api.com) 聚合搜索能力。                                    | `SEARCH1API_API_KEY` `SEARCH1API_CRAWL_API_KEY` `SEARCH1API_SEARCH_API_KEY` |
 | `searxng`    | 使用自托管或公共 [SearXNG](https://searx.space/) 实例。                                           | `SEARXNG_URL`                                                               |
+| `serpapi`    | 使用 [SerpApi](https://serpapi.com/) 提供的联网搜索服务，支持配置搜索引擎。                            | `SERPAPI_API_KEY`，可选 `SERPAPI_ENGINE`                                       |
 | `tavily`     | [Tavily](https://www.tavily.com/)，快速网页摘要与答案返回。                                         | `TAVILY_API_KEY`                                                            |
 
 > ⚠️ 某些搜索提供商需要单独申请 API Key，并在 `.env` 中配置相关凭证。
@@ -192,6 +194,26 @@ FIRECRAWL_URL=https://api.firecrawl.dev/v2
 ```
 
 > ⚙️ 一般无需修改，除非你使用的是自托管版本或代理服务。
+
+---
+
+## `SERPAPI_API_KEY`
+
+[SerpApi](https://serpapi.com/) 的 API 密钥。将 `serpapi` 加入 `SEARCH_PROVIDERS` 可启用联网搜索，加入 `CRAWLER_IMPLS` 可将网页正文提取为 Markdown。两种功能共用同一个密钥。
+
+```env
+SERPAPI_API_KEY=your-serpapi-key
+```
+
+---
+
+## `SERPAPI_ENGINE`
+
+可选。用于指定 `SEARCH_PROVIDERS=serpapi` 时使用的搜索引擎。默认为 `google_light`，也可使用 `google` 或 `search_index` 等引擎。此配置不影响网页正文提取。
+
+```env
+SERPAPI_ENGINE=google_light
+```
 
 ---
 
