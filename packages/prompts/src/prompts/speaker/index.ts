@@ -1,3 +1,8 @@
+import { escapeXmlAttr } from '../search/xmlEscape';
+
+/**
+ * Speaker information for multi-agent conversations
+ */
 export interface SpeakerInfo {
   avatar?: string;
   id: string;
@@ -21,11 +26,11 @@ export interface SpeakerInfo {
  * ```
  */
 export const formatSpeakerTag = (speaker: SpeakerInfo): string => {
-  const attrs = [`id="${speaker.id}"`];
+  const attrs = [`id="${escapeXmlAttr(speaker.id)}"`];
 
-  if (speaker.username) attrs.push(`username="${speaker.username}"`);
-  if (speaker.nickname) attrs.push(`nickname="${speaker.nickname}"`);
-  if (speaker.avatar) attrs.push(`avatar="${speaker.avatar}"`);
+  if (speaker.username) attrs.push(`username="${escapeXmlAttr(speaker.username)}"`);
+  if (speaker.nickname) attrs.push(`nickname="${escapeXmlAttr(speaker.nickname)}"`);
+  if (speaker.avatar) attrs.push(`avatar="${escapeXmlAttr(speaker.avatar)}"`);
 
   return `<speaker ${attrs.join(' ')} />`;
 };

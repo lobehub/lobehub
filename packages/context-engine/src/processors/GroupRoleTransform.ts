@@ -1,3 +1,4 @@
+import { escapeXmlAttr } from '@lobechat/prompts';
 import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
@@ -210,7 +211,7 @@ ${resultContent}
    * Build the speaker tag
    */
   private buildSpeakerTag(agentName: string): string {
-    return `<speaker name="${agentName}" />\n`;
+    return `<speaker name="${escapeXmlAttr(agentName)}" />\n`;
   }
 
   /**

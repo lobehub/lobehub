@@ -502,7 +502,7 @@ func (e *engine) groupStages() []stage {
 				if agent == nil {
 					continue
 				}
-				speaker := `<speaker name="` + text(agent.Get("name")) + "\" />\n"
+				speaker := `<speaker name="` + escapeXMLAttr(agent.Get("name")) + "\" />\n"
 				switch role(message) {
 				case "assistant":
 					s.messages[i] = message.With("content", speaker+plainText(message.Get("content"))+toolUse(list(message.Get("tools"))), "role", "user", "tools", js.Undefined)
