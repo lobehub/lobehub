@@ -111,14 +111,21 @@ describe('Docker startup migrations', () => {
 });
 
 describe('Docker signals', () => {
-  it('passes SIGTERM on and exits with the code of the server, once it is done', async () => {
+  /** Start the real launcher with children that keep running until the test ends them. */
+  const start = async (env: Record<string, string>) => {
     const source = await readFile(launcher, 'utf8');
-    const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
-    const host = Object.assign(new EventEmitter(), { env: {}, exit: vi.fn() });
+    const children: (EventEmitter & { kill: ReturnType<typeof vi.fn>; script: string })[] = [];
+    const host = Object.assign(new EventEmitter(), { env, exit: vi.fn() });
     const modules: Record<string, unknown> = {
-      'node:child_process': { spawn: () => child },
+      'node:child_process': {
+        spawn: (_: string, args: string[]) => {
+          const child = Object.assign(new EventEmitter(), { kill: vi.fn(), script: args[0] });
+          children.push(child);
+          return child;
+        },
+      },
       'node:dns': { promises: { getServers: () => [] } },
-      'node:fs': { existsSync: () => true, promises: {} },
+      'node:fs': { existsSync: () => true, promises: { access: async () => undefined } },
       'node:path': { join: (...parts: string[]) => parts.join('/') },
     };
     vm.runInNewContext(source, {
@@ -128,12 +135,42 @@ describe('Docker signals', () => {
       require: (name: string) =>
         modules[name] ?? { checkDeprecatedAuth: () => undefined, checkGatewayConfig: () => [] },
     });
-    await vi.waitFor(() => expect(host.listenerCount('SIGTERM')).toBe(1));
+    /** Wait until the launcher runs `script`. */
+    const running = async (script: string) => {
+      await vi.waitFor(() => expect(children.at(-1)?.script).toBe(script));
+      return children.at(-1)!;
+    };
+    return { children, host, running };
+  };
+
+  it('passes SIGTERM on and exits with the code of the server, once it is done', async () => {
+    const { host, running } = await start({});
+    const child = await running('/app/dist/standalone.js');
 
     host.emit('SIGTERM', 'SIGTERM');
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     expect(host.exit).not.toHaveBeenCalled();
     child.emit('close', 0);
     expect(host.exit).toHaveBeenCalledWith(0);
+  });
+
+  it.each([
+    ['/app/docker.cjs', 0],
+    ['/app/docker.cjs', 1],
+    ['/app/fts-search-elasticsearch-reindex.cjs', 0],
+    ['/app/fts-search-elasticsearch-reindex.cjs', 1],
+  ])('lets %s finish on SIGTERM, then exits with its code %i', async (script, code) => {
+    const { children, host, running } = await start({ FTS_SEARCH_PROVIDER: 'elasticsearch' });
+    if (script !== '/app/docker.cjs') (await running('/app/docker.cjs')).emit('close', 0);
+    const migration = await running(script);
+
+    host.emit('SIGTERM', 'SIGTERM');
+    expect(migration.kill).not.toHaveBeenCalled();
+    expect(host.exit).not.toHaveBeenCalled();
+    migration.emit('close', code);
+    expect(host.exit).toHaveBeenCalledWith(code);
+    // Give the launcher time to start something else by mistake.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(children.at(-1)).toBe(migration);
   });
 });

@@ -129,10 +129,12 @@ const runScript = (scriptPath, useProxy = false, args = []) => {
     const child = spawn(command.shift(), command, { stdio: 'inherit' });
     // Container runtimes only signal this launcher. A terminal sends SIGINT to
     // the whole process group by itself.
+    // Migrations are left to finish: stopping one halfway can leave a new database
+    // half migrated, or the Elasticsearch lock, which never expires, behind.
     let stopping = false;
     const forward = () => {
       stopping = true;
-      child.kill('SIGTERM');
+      if (scriptPath === SERVER_SCRIPT_PATH) child.kill('SIGTERM');
     };
     process.on('SIGTERM', forward);
     child.on('error', reject);
