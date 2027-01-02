@@ -89,4 +89,22 @@ describe('sandbox', () => {
       storage.close();
     }
   });
+
+  it('preserves U+2028 and U+2029 separators in requests and answers without breaking JSONL framing', async () => {
+    const { answer, call, next } = await open();
+    const text = 'line\u2028sep\u2029end';
+    const response = call('/api/v1/commands/terminal', { command: text });
+
+    const { id, ...request } = await next();
+    expect(request.body).toEqual({ command: text });
+    answer({ body: { stdout: text }, id, status: 200 });
+
+    expect(await (await response).json()).toEqual({ stdout: text });
+
+    // Confirm the bridge stays alive for subsequent calls.
+    const followUp = call('/api/v1/tasks/ok');
+    const second = await next();
+    answer({ body: { ok: true }, id: second.id, status: 200 });
+    expect(await (await followUp).json()).toEqual({ ok: true });
+  });
 });
