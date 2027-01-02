@@ -17,14 +17,19 @@ import { t } from 'i18next';
 import { getAgentStoreState } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import type { ChatStore } from '@/store/chat/store';
+import { getUserStoreState } from '@/store/user';
+import { userProfileSelectors } from '@/store/user/selectors';
 import { markdownToTxt } from '@/utils/markdownToTxt';
 
+import { messageMapKey } from './messageMapKey';
 import { renderAvatarToDataUrl } from './notificationAvatar';
 import { topicMapKey } from './topicMapKey';
 
 export interface DesktopNotificationContext {
   agentId?: ConversationContext['agentId'];
   groupId?: ConversationContext['groupId'];
+  scope?: ConversationContext['scope'];
+  threadId?: ConversationContext['threadId'];
   topicId?: ConversationContext['topicId'];
   workspaceSlug?: ConversationContext['workspaceSlug'];
 }
@@ -136,11 +141,25 @@ export const buildNotificationBody = (
     : text;
 };
 
+/**
+ * Whether the run in this conversation was started by a teammate. Opening a
+ * teammate's running topic follows its events too, so receiving one does not
+ * make it the user's own run. Rows this client wrote have no sender yet.
+ */
+const isTeammateRun = (get: () => ChatStore, context: DesktopNotificationContext): boolean => {
+  if (!context.agentId) return false;
+
+  const messages = get().dbMessagesMap?.[messageMapKey({ ...context, agentId: context.agentId })];
+  const requesterId = messages?.findLast((message) => message.role === 'assistant')?.sender?.id;
+
+  return !!requesterId && requesterId !== userProfileSelectors.userId(getUserStoreState());
+};
+
 export const notifyDesktopHumanApprovalRequired = async (
   get: () => ChatStore,
   context: DesktopNotificationContext,
 ): Promise<void> => {
-  if (!isDesktop) return;
+  if (!isDesktop || isTeammateRun(get, context)) return;
 
   try {
     const { desktopNotificationService } = await import('@/services/electron/desktopNotification');

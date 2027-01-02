@@ -162,6 +162,44 @@ describe('collectGlobalApprovals', () => {
     expect(groups[0].context).toEqual(ctx);
   });
 
+  describe('in a topic a teammate also uses', () => {
+    const ctx = { agentId: 'agt_a', topicId: 'tpc_1' };
+    const key = messageMapKey(ctx);
+    const askedBy = (userId: string, message: UIChatMessage) =>
+      ({ ...message, ...ctx, sender: { id: userId } }) as UIChatMessage;
+    const collect = (messages: UIChatMessage[], operations: Record<string, Operation> = {}) =>
+      collectGlobalApprovals({ [key]: messages }, operations, null, undefined, 'me').flatMap(
+        (group) => group.interventions.map((item) => item.toolMessageId),
+      );
+
+    it("leaves out a teammate's approval cached from opening their topic", () => {
+      expect(collect([askedBy('teammate', pendingToolMessage('msg_1', 'call_1'))])).toEqual([]);
+    });
+
+    it("leaves out a teammate's approval while following their run live", () => {
+      expect(
+        collect([askedBy('teammate', pendingToolMessage('msg_1', 'call_1'))], { op_1: op(ctx) }),
+      ).toEqual([]);
+    });
+
+    it("leaves out a teammate's Claude Code question", () => {
+      expect(
+        collect([askedBy('teammate', ccAssistantWithPendingTool('asst_cc', 'msg_cc'))], {
+          op_cc: op(ctx, 'execHeterogeneousAgent'),
+        }),
+      ).toEqual([]);
+    });
+
+    it("keeps the user's own approval next to a teammate's", () => {
+      expect(
+        collect([
+          askedBy('teammate', pendingToolMessage('msg_theirs', 'call_1')),
+          askedBy('me', pendingToolMessage('msg_mine', 'call_2')),
+        ]),
+      ).toEqual(['msg_mine']);
+    });
+  });
+
   it('surfaces a Claude Code (hetero) wait-for-human in a thread-scope bucket', () => {
     // CC runs in a Thread; the parked intervention lives on the assistant's
     // tools[] and the run keeps a live `execHeterogeneousAgent` operation whose

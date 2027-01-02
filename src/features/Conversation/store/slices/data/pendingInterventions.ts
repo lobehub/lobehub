@@ -35,6 +35,11 @@ export interface PendingIntervention {
   mcpElicitation?: PendingMcpElicitation;
   operationId?: string;
   requestArgs: string;
+  /**
+   * The member whose run is asking. `undefined` for rows this client wrote
+   * itself and has not read back yet.
+   */
+  requesterId?: string;
   toolCallId: string;
   toolMessageId: string;
 }
@@ -91,6 +96,7 @@ export const getPendingInterventions = (
         intervention: msg.pluginIntervention as ToolIntervention & { status: 'pending' },
         operationId: msg.pluginIntervention.operationId,
         requestArgs: msg.plugin.arguments || '',
+        requesterId: msg.sender?.id,
         toolCallId: msg.tool_call_id || msg.id,
         toolMessageId: msg.id,
       });
@@ -100,7 +106,7 @@ export const getPendingInterventions = (
     if (msg.children) {
       for (const block of msg.children) {
         if (!block.tools) continue;
-        collectPendingTools(block.tools, pending, msg.id);
+        collectPendingTools(block.tools, pending, msg.id, msg.sender?.id);
       }
     }
   }
@@ -183,6 +189,7 @@ const collectPendingTools = (
   tools: ChatToolPayloadWithResult[],
   pending: PendingIntervention[],
   assistantGroupId?: string,
+  requesterId?: string,
 ) => {
   for (const tool of tools) {
     if (
@@ -203,6 +210,7 @@ const collectPendingTools = (
         intervention: tool.intervention as ToolIntervention & { status: 'pending' },
         operationId: tool.intervention.operationId,
         requestArgs: tool.arguments || '',
+        requesterId,
         toolCallId: tool.id,
         toolMessageId: tool.result_msg_id,
       });
