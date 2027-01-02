@@ -6,7 +6,7 @@ const readJson = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url
 const legacyImports = readJson('./legacyImports.json');
 // `excludeFiles` entries are globs: route segments like `[benchmarkId]` and `(main)`
 // would otherwise be read as character classes and groups.
-const escapeGlob = (file) => file.replaceAll(/[!()*+?@[\]{}]/g, String.raw`\$&`);
+export const escapeGlob = (file) => file.replaceAll(/[!()*+?@[\]{}]/g, String.raw`\$&`);
 const legacyFiles = readJson('./legacyFiles.json').map(escapeGlob);
 const plainCssImporters = readJson('./plainCssImporters.json').map(escapeGlob);
 const pluginEntry = {
@@ -60,6 +60,13 @@ export const stylexMigrationOverrides = [
           ],
         },
       ],
+    },
+  },
+  {
+    files: ['**/*.{ts,tsx}'],
+    jsPlugins: [pluginEntry],
+    rules: {
+      'stylex-migration/no-stylex-object-classname': 'error',
     },
   },
   {

@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { MSG_CONTENT_CLASSNAME } from '@/features/Conversation/ChatItem/components/MessageContent';
 import { resolveHeteroErroredStepId } from '@/features/Conversation/Error/heterogeneous';
 import { usePermission } from '@/hooks/usePermission';
+import { useKnowsGo } from '@/hooks/useTurnBinding';
 import { showContextMenu } from '@/libs/contextMenu';
 import type { NativeContextMenuItem } from '@/libs/contextMenu/types';
 import { useChatStore } from '@/store/chat';
@@ -25,6 +26,7 @@ import { resolveOperationId } from '../Messages/components/MessageActionBar/acti
 import { idGroupIndex } from '../Messages/components/MessageActionBar/idGroup';
 import { cardActionCopyText } from '../Messages/User/cardAction';
 import {
+  contextSelectors,
   createStore,
   dataSelectors,
   messageStateSelectors,
@@ -45,6 +47,8 @@ type MenuItem = ActionMenuItem | { type: 'divider' };
 type ContextMenuEvent = ActionIconGroupEvent & { selectedText?: string };
 
 interface UseChatItemContextMenuProps {
+  /** The conversation is read-only here: the menu keeps Copy alone. */
+  disableEditing?: boolean;
   editing?: boolean;
   id: string;
   inPortalThread: boolean;
@@ -52,6 +56,7 @@ interface UseChatItemContextMenuProps {
 }
 
 export const useChatItemContextMenu = ({
+  disableEditing,
   editing,
   id,
   inPortalThread,
@@ -63,13 +68,14 @@ export const useChatItemContextMenu = ({
   // Mutating menu entries need the workspace-role capability AND use-level
   // General access on this conversation's agent/group (view-only = read-only).
   const { canUseResource } = useConversationResourceAccess();
-  const canCreate = canCreateContent && canUseResource;
-  const canEdit = canEditContent && canUseResource;
+  const canCreate = canCreateContent && canUseResource && !disableEditing;
+  const canEdit = canEditContent && canUseResource && !disableEditing;
 
   const selectedTextRef = useRef<string | undefined>(undefined);
 
   const storeApi = useConversationStoreApi();
   const forkTopic = useChatStore((s) => s.forkTopic);
+  const go = useKnowsGo(useConversationStore(contextSelectors.agentId), topic);
 
   const [role, error, isCollapsed, hasThread, isRegenerating] = useConversationStore((s) => {
     const item = dataSelectors.getDisplayMessageById(id)(s);
@@ -253,7 +259,9 @@ export const useChatItemContextMenu = ({
             toast.warning(t('forkRequiresSavedTopic'));
             break;
           }
-          await forkTopic(id);
+          // One row of a Go turn can also hold the steps after a steer.
+          const anchorId = go ? dataSelectors.rowForkAnchor(id)(storeApi.getState()) : id;
+          if (anchorId) await forkTopic(anchorId);
           break;
         }
         case 'branching': {
@@ -327,6 +335,8 @@ export const useChatItemContextMenu = ({
       regenerateUserMessage,
       resendThreadMessage,
       role,
+      go,
+      storeApi,
       t,
       toggleMessageCollapsed,
       toggleMessageEditing,

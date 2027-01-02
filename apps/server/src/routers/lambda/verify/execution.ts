@@ -7,7 +7,7 @@ import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { finalizeVerifyRun } from '@/server/services/verify';
 
 import { assertWorkspaceRowManageable } from '../_helpers/assertWorkspaceRowManageable';
-import { createRuntimeTRPCError, getRuntimeErrorStatus } from '../_helpers/runtimeTRPCError';
+import { createRuntimeRefusalTRPCError } from '../_helpers/runtimeTRPCError';
 import {
   assertOperationInScope,
   resolveCheckResult,
@@ -17,13 +17,6 @@ import {
 import { checkItemSchema, modelConfigSchema, onFailSchema, verifierTypeSchema } from './schemas';
 
 const decisionSchema = z.enum(['accepted', 'rejected', 'overridden']);
-
-/**
- * The error-spec pseudo-statuses from 470 up (`ProviderBizError`,
- * `UpstreamGatewayError`, ...) and real 5xx mark runtime or upstream faults,
- * which stay a 500.
- */
-const UPSTREAM_FAULT_STATUS = 470;
 
 /**
  * What a criteria / goal-plan draft procedure throws for a failed model call.
@@ -36,26 +29,13 @@ const UPSTREAM_FAULT_STATUS = 470;
  * block reason from `errorData`. Anything else is returned unchanged (a 500).
  */
 const toDraftGenerationError = (error: unknown): unknown => {
-  const runtimeStatus = getRuntimeErrorStatus(error);
-  if (runtimeStatus !== undefined && runtimeStatus >= UPSTREAM_FAULT_STATUS) return error;
+  const refusal = createRuntimeRefusalTRPCError(error);
+  if (!refusal) return error;
 
-  const runtimeError = createRuntimeTRPCError(error);
-  if (!runtimeError || runtimeError.code === 'INTERNAL_SERVER_ERROR') return error;
-
-  // A rejected provider key is not the caller's session: a 401 would make the
-  // client log the user out, so it answers PRECONDITION_FAILED instead.
-  const trpcError =
-    runtimeError.code === 'UNAUTHORIZED'
-      ? new TRPCError({
-          cause: runtimeError.cause,
-          code: 'PRECONDITION_FAILED',
-          message: runtimeError.message,
-        })
-      : runtimeError;
   // Runtime errors are plain payloads, so tRPC normalizes them into an Error cause.
   // Mark the normalized cause that the shared handler actually receives.
-  markSilentTRPCErrorLog(trpcError.cause);
-  return trpcError;
+  markSilentTRPCErrorLog(refusal.cause);
+  return refusal;
 };
 
 export const executionRouter = router({

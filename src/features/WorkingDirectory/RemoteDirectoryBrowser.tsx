@@ -11,7 +11,6 @@ interface RemoteDirectoryBrowserProps {
   error?: string;
   loading: boolean;
   onCancel: () => void;
-  onManual: (path: string) => void;
   onSelect: (path: string) => void;
   pickExtra?: ReactNode;
 }

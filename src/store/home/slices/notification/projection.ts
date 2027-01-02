@@ -71,6 +71,16 @@ export const inboxNavigationCountsResource = defineReplica<
   version: 1,
 });
 
+/** The bell badge count is one entry per scope. */
+export const INBOX_UNREAD_COUNT_KEY = 'unread';
+
+export const inboxUnreadCountResource = defineReplica<Record<string, never>, number>({
+  key: () => INBOX_UNREAD_COUNT_KEY,
+  name: 'inboxUnreadCount',
+  storage: 'memory',
+  version: 1,
+});
+
 /** The caller's live transfer requests are one entry per scope (workspace only). */
 export const PENDING_TRANSFER_REQUESTS_KEY = 'mine';
 

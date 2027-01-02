@@ -1,10 +1,16 @@
+import { SEARCH_SEARXNG_NOT_CONFIG } from '@lobechat/types';
 import { Crawler } from '@lobechat/web-crawler';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toolsEnv } from '@/envs/tools';
 
 import { createSearchServiceImpl, SearchImplType } from './impls';
-import { DEFAULT_CRAWLER_IMPLS, resolveOrderedChannels, SearchService } from './index';
+import {
+  DEFAULT_CRAWLER_IMPLS,
+  resolveOrderedChannels,
+  SEARCH_NO_PROVIDER_CONFIGURED,
+  SearchService,
+} from './index';
 
 const searchResultRows = () => [
   {
@@ -482,6 +488,47 @@ describe('SearchService', () => {
       });
       expect(result.errorDetail).not.toContain('sk-sensitive-token');
       expect(result.errorDetail).not.toContain('upstream response body');
+    });
+
+    it('should say no provider is configured when none of them is', async () => {
+      const mockImpl = {
+        isConfigured: () => false,
+        query: vi.fn().mockRejectedValue(new Error(SEARCH_SEARXNG_NOT_CONFIG)),
+      };
+
+      vi.mocked(createSearchServiceImpl).mockReturnValue(mockImpl as any);
+
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = '';
+      searchService = new SearchService();
+
+      const result = await searchService.webSearch(engineSearchInput());
+
+      expect(result.errorDetail).toBe(SEARCH_NO_PROVIDER_CONFIGURED);
+      expect(result.errorDetail).toContain('Retrying will not help');
+    });
+
+    it('should still blame the providers when one of them is configured', async () => {
+      const unconfigured = {
+        isConfigured: () => false,
+        query: vi.fn().mockRejectedValue(new Error(SEARCH_SEARXNG_NOT_CONFIG)),
+      };
+      const configured = {
+        isConfigured: () => true,
+        query: vi.fn().mockRejectedValue(new Error('503 upstream response body')),
+      };
+
+      vi.mocked(createSearchServiceImpl)
+        .mockReturnValueOnce(unconfigured as any)
+        .mockReturnValueOnce(configured as any);
+
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'searxng,exa';
+      searchService = new SearchService();
+
+      const result = await searchService.webSearch(engineSearchInput());
+
+      expect(result.errorDetail).toBe(
+        'Web search failed because all configured providers returned errors',
+      );
     });
   });
 

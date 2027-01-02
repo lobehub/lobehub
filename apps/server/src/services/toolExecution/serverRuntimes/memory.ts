@@ -1,5 +1,6 @@
 import { MemoryIdentifier } from '@lobechat/builtin-tool-memory';
 import {
+  mapQueryMemoriesToListResult,
   MemoryExecutionRuntime,
   type MemoryRuntimeService,
 } from '@lobechat/builtin-tool-memory/executionRuntime';
@@ -23,6 +24,8 @@ import type {
   AddContextMemoryResult,
   AddIdentityMemoryResult,
   AddPreferenceMemoryResult,
+  ListMemoriesParams,
+  ListMemoriesResult,
   QueryTaxonomyOptionsParams,
   QueryTaxonomyOptionsResult,
   RemoveActivityMemoryResult,
@@ -32,6 +35,7 @@ import type {
   SearchMemoryParams,
   SearchMemoryResult,
   SpendOrigin,
+  TypesEnum,
   UpdateActivityMemoryResult,
   UpdateContextMemoryResult,
   UpdateIdentityMemoryResult,
@@ -278,6 +282,23 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
       { ...normalizedParams, queries: normalizedQueries, topK: effortConstrainedLimits },
       queryEmbeddings,
     ) as Promise<SearchMemoryResult>;
+  };
+
+  listMemories = async (params: ListMemoriesParams): Promise<ListMemoriesResult> => {
+    const result = await this.memoryModel.queryMemories({
+      categories: params.categories,
+      layer: params.layer,
+      order: params.order ?? 'desc',
+      page: params.page ?? 1,
+      pageSize: Math.min(Math.max(params.pageSize ?? 20, 1), 50),
+      q: params.q,
+      sort: params.sort,
+      status: params.status,
+      tags: params.tags,
+      types: params.types as TypesEnum[] | undefined,
+    });
+
+    return mapQueryMemoriesToListResult(params.layer, result);
   };
 
   queryTaxonomyOptions = async (

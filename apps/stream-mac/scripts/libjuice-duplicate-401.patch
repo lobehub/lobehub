@@ -1,0 +1,82 @@
+From 3cfafa9162711a2870a90c6965b047e5805adb79 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?=E5=85=88=E8=BD=B8?= <xianzhen.shang@tuya.com>
+Date: Wed, 25 Nov 2026 19:10:01 +0800
+Subject: [PATCH] Fix spurious TURN authentication failure on duplicate 401
+ responses
+
+When the initial TURN Allocate request is retransmitted over UDP, the
+server answers 401 (Unauthorized) to every copy. The first 401 stores the
+realm and nonce, so a later 401 answering an earlier retransmitted copy
+was mistaken for a rejection of the credentialed request and the entry was
+failed before the credentialed request had even been sent.
+
+Track whether a request has been sent with the current credentials and
+only treat a 401 as an authentication failure once that is the case. To
+avoid looping forever on a genuine rejection carrying the same nonce,
+allow a few retries with an unchanged nonce before failing.
+---
+ src/agent.c | 25 ++++++++++++++++++++-----
+ src/agent.h |  7 +++++++
+ 2 files changed, 27 insertions(+), 5 deletions(-)
+
+diff --git a/src/agent.c b/src/agent.c
+index a979761d..c5636dfd 100644
+--- a/src/agent.c
++++ b/src/agent.c
+@@ -1889,11 +1889,25 @@ int agent_process_turn_allocate(juice_agent_t *agent, const stun_message_t *msg,
+ 		if (msg->error_code == 401) { // Unauthorized
+ 			JLOG_DEBUG("Got TURN %s Unauthorized response",
+ 			           msg->msg_method == STUN_METHOD_ALLOCATE ? "Allocate" : "Refresh");
+-			if (*entry->turn->credentials.realm != '\0') {
+-				JLOG_ERROR("TURN authentication failed");
+-				entry->state = AGENT_STUN_ENTRY_STATE_FAILED;
+-				agent_update_gathering_done(agent);
+-				return -1;
++			/* Only fail if a credentialed request was actually sent. A 401 with
++			 * a different nonce, or with the same nonce after a few retries, is
++			 * a genuine authentication failure. A 401 repeating the stored
++			 * nonce before/right after the first credentialed send is the
++			 * server answering a retransmitted copy of the initial
++			 * credential-less request; re-arm and retry instead of failing. */
++			if (entry->turn->sent_with_credentials) {
++				bool same_nonce =
++				    strncmp(msg->credentials.nonce, entry->turn->credentials.nonce,
++				            STUN_MAX_NONCE_LEN) == 0;
++				if (!same_nonce || ++entry->turn->auth_retries > 2) {
++					JLOG_ERROR("TURN authentication failed");
++					entry->state = AGENT_STUN_ENTRY_STATE_FAILED;
++					agent_update_gathering_done(agent);
++					return -1;
++				}
++				JLOG_INFO("Got duplicate TURN 401 with same nonce after sending credentials, "
++				          "retrying (%d)",
++				          entry->turn->auth_retries);
+ 			}
+ 			if (*msg->credentials.realm == '\0' || *msg->credentials.nonce == '\0') {
+ 				JLOG_ERROR("Expected realm and nonce in TURN error response");
+@@ -2013,6 +2027,7 @@ int agent_send_turn_allocate_request(juice_agent_t *agent, const agent_stun_entr
+ 	if (*entry->turn->credentials.nonce != '\0') {
+ 		msg.credentials = entry->turn->credentials;
+ 		password = entry->turn->password;
++		entry->turn->sent_with_credentials = true; // local fix, see agent.h
+ 	}
+ 
+ 	char buffer[BUFFER_SIZE];
+diff --git a/src/agent.h b/src/agent.h
+index bccdde3e..3e5d7164 100644
+--- a/src/agent.h
++++ b/src/agent.h
+@@ -102,6 +102,13 @@ typedef struct agent_turn_state {
+ 	turn_map_t map;
+ 	stun_credentials_t credentials;
+ 	const char *password;
++	/* Whether a request has been sent with the current credentials. A 401
++	 * repeating the stored nonce after this point is a duplicate answer to a
++	 * retransmitted credential-less request, not a rejection of the
++	 * credentialed one; only a new nonce (or repeated identical nonces after a
++	 * few retries) is treated as an authentication failure. */
++	bool sent_with_credentials;
++	int auth_retries; // 401s with an unchanged nonce received after that
+ } agent_turn_state_t;
+ 
+ typedef struct agent_stun_entry {

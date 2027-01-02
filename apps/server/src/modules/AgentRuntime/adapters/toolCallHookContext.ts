@@ -20,7 +20,7 @@ export const buildToolCallHookContext = (
     agentId: origin?.agentId ?? context.agentId,
     apiName: call.apiName,
     args: context.parsedArgs,
-    assistantMessageId: context.parentMessageId,
+    assistantMessageId: context.assistantMessageId,
     callIndex: context.callIndex,
     documentId: origin?.documentId,
     executionTarget: context.state.plan?.execution?.target,

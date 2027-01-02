@@ -10,5 +10,6 @@ export const antigravityDefinition = {
   },
   imageInput: true,
   sessionInitialModel: false,
+  steer: 'supported',
   type: 'antigravity',
 } as const satisfies HarnessDefinition;

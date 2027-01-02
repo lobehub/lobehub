@@ -1,6 +1,11 @@
 import { type LobeToolManifest } from '@lobechat/context-engine';
 import { type LobeChatDatabase } from '@lobechat/database';
-import type { McpElicitationContinuation } from '@lobechat/mcp-elicitation';
+import type {
+  McpElicitationCheckpoint,
+  McpElicitationContinuation,
+  McpElicitationHost,
+} from '@lobechat/mcp-elicitation';
+import type { McpElicitationCall, McpElicitationRequest } from '@lobechat/mcp-elicitation/types';
 import {
   type AgentShareVisitorContext,
   type CancelVirtualSubAgentResult,
@@ -14,6 +19,7 @@ import {
   type ExecutionPlan,
   type StepActivatedSkill,
   type StepContextTodoItem,
+  type ToolRepeatSignal,
   type UserInterventionConfig,
   type WorkRegistrationIntent,
 } from '@lobechat/types';
@@ -181,6 +187,27 @@ export interface RunAgentFiles {
   skillNames: string[];
 }
 
+/** What an MCP call needs to go on once the user has answered. */
+export interface McpQuestion {
+  checkpoint: McpElicitationCheckpoint;
+  /** Fingerprint of the connection. The answer only goes to the same one. */
+  connectionBinding: string;
+  deadline: number;
+  requests: Record<string, McpElicitationRequest>;
+}
+
+export interface McpInteraction {
+  /** Answers a server that asks while its own call is still open. */
+  host: (deadline: number) => McpElicitationHost;
+  /** Runs `work`, a call on a device, and shows what its server asks meanwhile. */
+  onDevice: <T>(
+    call: Pick<McpElicitationCall, 'deadline' | 'identity' | 'workspaceId'>,
+    work: () => Promise<T>,
+  ) => Promise<T>;
+  /** The call ended with a question. It is made again with the answer. */
+  suspend: (question: McpQuestion) => void;
+}
+
 export interface ToolExecutionContext {
   abortSignal?: AbortSignal;
   /**
@@ -252,6 +279,11 @@ export interface ToolExecutionContext {
    * `null` when the agent is missing or not visible to the caller.
    */
   agentVisibility?: 'private' | 'public' | null;
+  /**
+   * A private agent runs as its owner for a colleague who asked it in a Channel. Shell commands
+   * then get none of the owner's sign-ins (`lh`, `lark-cli`), which reach their whole account.
+   */
+  answersSomeoneElse?: boolean;
   /**
    * The assistant message that carries this tool call (the runtime's
    * `payload.parentMessageId`). Distinct from `messageId`, which is the source
@@ -366,6 +398,11 @@ export interface ToolExecutionContext {
    */
   localSandboxNetwork?: boolean;
   mcpContinuation?: McpElicitationContinuation;
+  /**
+   * Set when the caller keeps a waiting MCP call itself. Nothing about the
+   * question is then written to the tool message or the interventions.
+   */
+  mcpInteraction?: McpInteraction;
   memoryEffort?: string;
   memoryEmbeddingRuntime?: ToolExecutionMemoryEmbeddingRuntime;
   /** Memory tool permission from agent chat config */
@@ -487,9 +524,18 @@ export interface ToolExecutionResult {
    * tool_result. Mirrors the client-tool pause path.
    */
   deferred?: boolean;
+  /**
+   * Wall time the tool took on the DEVICE, by the device's own clock, when the
+   * call was dispatched to one. Paired with the server-observed
+   * `executionTime`, the difference is pure dispatch overhead — the number that
+   * decides whether moving the agent loop onto the device is worth it.
+   */
+  deviceExecutionTime?: number;
   error?: any;
   /** Structured unavailable-device context preserved through the runtime error envelope. */
   errorData?: DeviceUnavailableErrorData;
+  /** Optional repeat/progress hint for the runtime repeat guard. */
+  repeatSignal?: ToolRepeatSignal;
   state?: Record<string, any>;
   /**
    * Whether to stop the agent loop after this tool result instead of scheduling
@@ -515,13 +561,6 @@ export interface ToolExecutionResult {
 }
 
 export interface ToolExecutionResultResponse extends ToolExecutionResult {
-  /**
-   * Wall time the tool took on the DEVICE, by the device's own clock, when the
-   * call was dispatched to one. Paired with the server-observed
-   * `executionTime`, the difference is pure dispatch overhead — the number that
-   * decides whether moving the agent loop onto the device is worth it.
-   */
-  deviceExecutionTime?: number;
   executionTime: number;
 }
 

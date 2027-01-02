@@ -1,6 +1,7 @@
 'use client';
 
 import { cx, Flexbox, Icon, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import { Loader2, MessageSquare } from 'lucide-react';
 import { memo } from 'react';
@@ -45,15 +46,18 @@ const BaseListItem = memo<ListItemProps>(
     const loadingNode = <Icon spin icon={Loader2} />;
 
     const pinNode = pin && (
-      <div className={cx(styles.pin, classNames?.pin)} style={customStyles?.pin}>
-        <div className={styles.triangle} />
+      <div
+        className={cx(stylex.props(styles.pin).className, classNames?.pin)}
+        style={customStyles?.pin}
+      >
+        <div {...stylex.props(styles.triangle)} />
       </div>
     );
 
     const actionsNode = actions && (
       <Flexbox
         horizontal
-        className={cx(styles.actions, classNames?.actions)}
+        className={cx(stylex.props(styles.actions).className, classNames?.actions)}
         gap={4}
         style={{ display: showAction ? undefined : 'none', ...customStyles?.actions }}
         onClick={preventDefaultAndStopPropagation}
@@ -64,7 +68,7 @@ const BaseListItem = memo<ListItemProps>(
 
     const timeNode = date && (
       <div
-        className={cx(styles.date, classNames?.date)}
+        className={cx(stylex.props(styles.date).className, classNames?.date)}
         style={{ opacity: showAction ? 0 : undefined, ...customStyles?.date }}
       >
         {getChatItemTime(date)}
@@ -75,7 +79,7 @@ const BaseListItem = memo<ListItemProps>(
       <Flexbox
         horizontal
         align={'flex-start'}
-        className={cx(styles.root, active && styles.active, className)}
+        className={cx(stylex.props(styles.root, active && styles.active).className, className)}
         distribution={'space-between'}
         gap={8}
         padding={12}
@@ -100,14 +104,14 @@ const BaseListItem = memo<ListItemProps>(
         >
           {avatar ?? <Icon icon={MessageSquare} style={{ marginTop: 4 }} />}
           <Flexbox
-            className={cx(styles.content, classNames?.content)}
+            className={cx(stylex.props(styles.content).className, classNames?.content)}
             gap={4}
             style={customStyles?.content}
           >
             <Text
               ellipsis
               as={'h3'}
-              className={cx(styles.title, classNames?.title)}
+              className={cx(stylex.props(styles.title).className, classNames?.title)}
               style={customStyles?.title}
             >
               {title}
@@ -115,7 +119,7 @@ const BaseListItem = memo<ListItemProps>(
             {description && (
               <Text
                 ellipsis
-                className={cx(styles.desc, classNames?.desc)}
+                className={cx(stylex.props(styles.desc).className, classNames?.desc)}
                 style={customStyles?.desc}
               >
                 {description}

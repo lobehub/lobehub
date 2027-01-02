@@ -6,6 +6,7 @@ import { readTaskChannelDelivery } from './delivery';
 import type { TaskLabelRef } from './label';
 
 export * from './archive';
+export * from './channelRead';
 export * from './credential';
 export * from './delivery';
 export * from './execution';

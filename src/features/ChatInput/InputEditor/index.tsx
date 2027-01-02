@@ -18,6 +18,7 @@ import { KEY_ESCAPE_COMMAND } from 'lexical';
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { usePasteFile, useUploadFiles } from '@/components/DragUploadZone';
 import { useEnterToSend } from '@/hooks/useEnterToSend';
 import { useIMECompositionEvent } from '@/hooks/useIMECompositionEvent';
@@ -38,6 +39,7 @@ import {
   userGeneralSettingsSelectors,
   userProfileSelectors,
 } from '@/store/user/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { useAgentId } from '../hooks/useAgentId';
 import { useChatInputDraft } from '../hooks/useChatInputDraft';
@@ -46,6 +48,7 @@ import { useChatInputResourceAccess } from '../hooks/useChatInputResourceAccess'
 import { useChatInputUploadKey } from '../hooks/useChatInputUpload';
 import { useEffectiveModel } from '../hooks/useEffectiveModel';
 import { useLargeFileLocalPath } from '../hooks/useLargeFileLocalPath';
+import { useNextMessageGhost } from '../hooks/useNextMessageGhost';
 import { useChatInputStore, useStoreApi } from '../store';
 import {
   INSERT_ACTION_TAG_COMMAND,
@@ -53,7 +56,13 @@ import {
   useSlashActionItems,
 } from './ActionTag';
 import { useImageRefTagSync } from './ImageRefTag';
-import { createInputCompletionError, isInputCompletionAbortError } from './inputCompletionError';
+import {
+  createInputCompletionError,
+  getInputCompletionPauseReason,
+  INPUT_COMPLETION_COOLDOWN_MS,
+  INPUT_COMPLETION_MAX_FAILURES,
+  isInputCompletionAbortError,
+} from './inputCompletionError';
 import InputHistoryPopup, { getHistoryPreviewText } from './InputHistoryPopup';
 import { INSERT_LOCAL_FILE_TAG_COMMAND } from './LocalFileTag';
 import { searchMarketForMention, toMarketAgentItem, toMarketSkillItem } from './marketMentionItems';
@@ -66,6 +75,7 @@ import {
   SKILL_PRECEDING_IDS,
 } from './mentionMenuSections';
 import { mentionPlainClassName } from './mentionStyle';
+import NextMessageGhost from './NextMessageGhost';
 import Placeholder, { type PlaceholderVariant } from './Placeholder';
 import { createChatInputRichPlugins } from './plugins';
 import { INSERT_REFER_TOPIC_COMMAND } from './ReferTopic';
@@ -148,6 +158,8 @@ const InputEditor = memo<{
     isComposingRef,
     scope: inputHistoryScope,
   });
+
+  const nextMessage = useNextMessageGhost({ editor, isComposingRef, isEmpty: state.isEmpty });
 
   // --- Category-based mention system ---
   const { categories, market } = useMentionCategories();
@@ -329,9 +341,24 @@ const InputEditor = memo<{
   const inputCompletionConfig = useUserStore(systemAgentSelectors.inputCompletion);
   const isAutoCompleteEnabled = isInputCompletionEnabled && inputCompletionConfig.enabled;
 
+  const activeWorkspaceId = useActiveWorkspaceId();
+  const completionFailuresRef = useRef(0);
+
+  // Another model, or a workspace with other keys, may well work.
   useEffect(() => {
+    completionFailuresRef.current = 0;
     storeApi.getState().clearInputCompletionError();
-  }, [inputCompletionConfig.model, inputCompletionConfig.provider, storeApi]);
+  }, [activeWorkspaceId, inputCompletionConfig.model, inputCompletionConfig.provider, storeApi]);
+
+  const completionResumeAt = useChatInputStore((s) => s.inputCompletionError?.resumeAt);
+  useEffect(() => {
+    if (completionResumeAt === undefined) return;
+    const timer = setTimeout(
+      () => storeApi.getState().clearInputCompletionError(),
+      completionResumeAt - Date.now(),
+    );
+    return () => clearTimeout(timer);
+  }, [completionResumeAt, storeApi]);
 
   const getMessagesRef = useSingleton(() => ({
     current: storeApi.getState().getMessages,
@@ -406,11 +433,28 @@ const InputEditor = memo<{
           abortController,
         )) as { data?: { completion?: string } | null; tracingId?: string } | null;
       } catch (error) {
-        if (!isInputCompletionAbortError(error)) {
-          storeApi.getState().pauseInputCompletion(createInputCompletionError(error));
+        if (abortSignal.aborted || isInputCompletionAbortError(error)) return null;
+        if (storeApi.getState().inputCompletionError) return null;
+
+        const completionError = createInputCompletionError(error);
+        if (getInputCompletionPauseReason(completionError) !== 'temporary') {
+          storeApi.getState().pauseInputCompletion(completionError);
+          return null;
+        }
+
+        // Nobody asked for this suggestion, so one that fails is just not shown.
+        completionFailuresRef.current += 1;
+        if (completionFailuresRef.current >= INPUT_COMPLETION_MAX_FAILURES) {
+          completionFailuresRef.current = 0;
+          storeApi.getState().pauseInputCompletion({
+            ...completionError,
+            resumeAt: Date.now() + INPUT_COMPLETION_COOLDOWN_MS,
+          });
         }
         return null;
       }
+
+      completionFailuresRef.current = 0;
 
       if (abortSignal.aborted) return null;
 
@@ -602,9 +646,10 @@ const InputEditor = memo<{
   // the input. `autoFocus` calls a plain `focus()`, so the browser brings the input
   // back into view. On Home this editor replaces a loading placeholder once its
   // chunk arrives, and a page the user had already scrolled jumped back to the top.
+  // A phone never focuses it: the keyboard would open over the chat.
   const autoFocusedRef = useRef(false);
   useEffect(() => {
-    if (autoFocusedRef.current) return;
+    if (autoFocusedRef.current || isMobileSurface()) return;
     const root = editor?.getRootElement();
     if (!root) return;
     autoFocusedRef.current = true;
@@ -640,7 +685,11 @@ const InputEditor = memo<{
         type={'text'}
         variant={'chat'}
         placeholder={
-          ghostMarkdown === undefined ? (
+          ghostMarkdown !== undefined ? (
+            <span {...stylex.props(ghostStyles.root)}>{getHistoryPreviewText(ghostMarkdown)}</span>
+          ) : nextMessage.text ? (
+            <NextMessageGhost text={nextMessage.text} />
+          ) : (
             (placeholder ?? (
               <Placeholder
                 heterogeneousName={heterogeneousName}
@@ -648,8 +697,6 @@ const InputEditor = memo<{
                 variant={placeholderVariant}
               />
             ))
-          ) : (
-            <span {...stylex.props(ghostStyles.root)}>{getHistoryPreviewText(ghostMarkdown)}</span>
           )
         }
         style={{
@@ -691,6 +738,7 @@ const InputEditor = memo<{
         }}
         onKeyDown={({ event }) => {
           if (inputHistory.handleKeyDown(event)) return true;
+          if (nextMessage.handleKeyDown(event)) return true;
         }}
         onPressEnter={({ event: e }) => {
           // While the history popup is open, Enter confirms the highlighted entry

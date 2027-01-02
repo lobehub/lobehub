@@ -1,5 +1,10 @@
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import { refreshCodexJwtFiles } from '@lobechat/heterogeneous-agents/spawn';
 
+import { JWT_FILE_ENV } from '../auth/envJwt';
 import { log } from './logger';
 
 /** Renew this long before expiry, so a slow or failed attempt still has room to retry. */
@@ -18,6 +23,12 @@ interface OperationTokenRenewalOptions {
   renew: (operationId: string) => Promise<{ jwt: string }>;
 }
 
+interface RunJwtFile {
+  cleanup: () => void;
+  path: string;
+  write: (jwt: string) => void;
+}
+
 /** Expiry of a server-minted operation token; undefined for any other credential. */
 const readOperationTokenExpiry = (jwt: string): number | undefined => {
   try {
@@ -31,14 +42,93 @@ const readOperationTokenExpiry = (jwt: string): number | undefined => {
 };
 
 /**
+ * Create a per-run private (0700 dir / 0600 file) JWT file and expose its path
+ * in `LOBEHUB_JWT_FILE` so every spawned agent (Claude Code, ACP runtimes, DSH,
+ * Pi, etc.) and its nested `lh` invocations pick up renewed tokens even though
+ * their inherited `LOBEHUB_JWT` env var is frozen at spawn time.
+ */
+const createRunJwtFile = (initialJwt: string): RunJwtFile | undefined => {
+  let dir: string;
+  try {
+    dir = mkdtempSync(path.join(tmpdir(), 'lobehub-op-jwt-'));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log.warn(`Could not create run JWT file directory: ${message}`);
+    return undefined;
+  }
+
+  const filePath = path.join(dir, 'jwt');
+  const hadPrevious = Object.prototype.hasOwnProperty.call(process.env, JWT_FILE_ENV);
+  const previousValue = process.env[JWT_FILE_ENV];
+  let removed = false;
+  let writeSeq = 0;
+
+  const removeSync = () => {
+    if (removed) return;
+    removed = true;
+    try {
+      rmSync(dir, { force: true, recursive: true });
+    } catch {
+      // best-effort
+    }
+  };
+
+  process.once('exit', removeSync);
+
+  try {
+    writeFileSync(filePath, initialJwt, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    process.off('exit', removeSync);
+    removeSync();
+    const message = error instanceof Error ? error.message : String(error);
+    log.warn(`Could not write run JWT file: ${message}`);
+    return undefined;
+  }
+
+  process.env[JWT_FILE_ENV] = filePath;
+
+  return {
+    cleanup: () => {
+      process.off('exit', removeSync);
+      if (process.env[JWT_FILE_ENV] === filePath) {
+        if (hadPrevious && previousValue !== undefined) {
+          process.env[JWT_FILE_ENV] = previousValue;
+        } else {
+          delete process.env[JWT_FILE_ENV];
+        }
+      }
+      removeSync();
+    },
+    path: filePath,
+    write: (jwt: string) => {
+      if (removed) return;
+      const tmpPath = `${filePath}.${process.pid}.${++writeSeq}.tmp`;
+      try {
+        writeFileSync(tmpPath, jwt, { encoding: 'utf8', mode: 0o600 });
+        renameSync(tmpPath, filePath);
+      } catch (error) {
+        try {
+          rmSync(tmpPath, { force: true });
+        } catch {
+          // best-effort
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        log.warn(`Could not refresh run JWT file: ${message}`);
+      }
+    },
+  };
+};
+
+/**
  * Keep the operation token of a long `hetero exec` run valid.
  *
  * The server signs it for four hours, and a Goal Task can run far longer. Once
  * it expires every ingest is rejected — heartbeats included — so the lease stops
  * renewing and the server reclaims the operation as abandoned while the agent is
- * still working. Renewing writes the new token back to `LOBEHUB_JWT`, which the
- * tRPC clients read on every request, and into any Codex JWT file the agent's
- * nested `lh` commands read.
+ * still working. Renewing writes the new token back to `LOBEHUB_JWT` (which the
+ * host's tRPC clients read on every request), to the run's `LOBEHUB_JWT_FILE`
+ * (which every spawned agent's nested `lh` commands read instead of their frozen
+ * inherited `LOBEHUB_JWT`), and into any Codex JWT files.
  *
  * Only a `hetero-operation` token is renewed. A desktop run authenticates with
  * its own session token, which has its own refresh flow.
@@ -64,12 +154,19 @@ export const createOperationTokenRenewal = ({
     return true;
   };
 
+  const active = scheduleFromCurrentToken();
+  const runJwtFile =
+    active && process.env.LOBEHUB_JWT ? createRunJwtFile(process.env.LOBEHUB_JWT) : undefined;
+
   const attempt = async () => {
     try {
       const { jwt } = await renew(operationId);
       if (stopped) return;
       process.env.LOBEHUB_JWT = jwt;
-      // A Codex agent's shell reads the token from a file, not this env.
+      // Spawned agents inherit a frozen `LOBEHUB_JWT` env var; refresh the
+      // shared `LOBEHUB_JWT_FILE` (and Codex's shell-policy JWT files) so
+      // nested `lh` invocations pick up the renewed token.
+      runJwtFile?.write(jwt);
       await refreshCodexJwtFiles(jwt);
       scheduleFromCurrentToken();
     } catch (error) {
@@ -84,14 +181,15 @@ export const createOperationTokenRenewal = ({
     }
   };
 
-  const active = scheduleFromCurrentToken();
-
   return {
     /** Whether this run holds a token that gets renewed at all. */
     active,
+    /** Path of the per-run `LOBEHUB_JWT_FILE` exported to child agents, if created. */
+    jwtFilePath: runJwtFile?.path,
     stop: () => {
       stopped = true;
       clearTimeout(timer);
+      runJwtFile?.cleanup();
     },
   };
 };

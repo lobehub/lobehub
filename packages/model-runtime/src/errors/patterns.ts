@@ -1,40 +1,10 @@
-import type { ILobeAgentRuntimeErrorType } from '@lobechat/types';
 import { AgentRuntimeErrorType } from '@lobechat/types';
 
-/**
- * One entry in the pattern registry.
- *
- * Patterns are matched against the upstream error message via either substring
- * inclusion or regex test. Substring matching is the default and preferred form
- * because it's cheap, debuggable, and resilient to whitespace.
- *
- * A pattern can be scoped to a specific `provider` or upstream `errorType` when
- * the same substring could otherwise produce false positives across providers.
- */
-export interface ErrorPattern {
-  /** Code produced when this pattern matches. */
-  code: ILobeAgentRuntimeErrorType;
+import { MODEL_CONNECTION_PATTERNS } from './connectionPatterns';
+import { type ErrorPattern, sub } from './patternEntry';
+import { PROVIDER_WORDING_PATTERNS } from './providerWordings';
 
-  /** Optional upstream errorType scope. When set, only matches errors carrying that errorType. */
-  errorType?: string;
-
-  /** Match rule. */
-  match:
-    | { kind: 'substring'; value: string; caseInsensitive?: boolean }
-    | { kind: 'regex'; value: RegExp };
-
-  /** Short note on origin / why the pattern is here. */
-  note?: string;
-
-  /** Optional provider scope (single key or list). When set, only matches errors from that provider. */
-  provider?: string | string[];
-}
-
-const sub = (value: string, opts?: { caseInsensitive?: boolean }): ErrorPattern['match'] => ({
-  kind: 'substring',
-  value,
-  caseInsensitive: opts?.caseInsensitive,
-});
+export type { ErrorPattern } from './patternEntry';
 
 /**
  * Source of truth for upstream-message-driven error classification.
@@ -57,6 +27,16 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
     code: AgentRuntimeErrorType.DatabasePersistError,
     match: sub('Failed query:'),
     note: 'Drizzle wrapper around a failed Postgres query / transaction.',
+  },
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // ToolCallIdEmbedsThoughtSignature — our own text (`toolCallIdIssue.ts`). A
+  // client that only holds the message of the refused request (browser run,
+  // `lh` CLI) gets the code back from it.
+  // ─────────────────────────────────────────────────────────────────────────
+  {
+    code: AgentRuntimeErrorType.ToolCallIdEmbedsThoughtSignature,
+    match: sub('embedded a Gemini thought signature in it'),
   },
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -183,6 +163,71 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   {
     code: AgentRuntimeErrorType.InsufficientQuota,
     match: sub('billing hard limit has been reached', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('prepayment credits are depleted', { caseInsensitive: true }),
+    note: 'Google AI Studio prepaid project credits exhausted',
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('requires billing to be enabled', { caseInsensitive: true }),
+    note: 'Google AI Studio project has no billing account',
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('billing is not enabled', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('monthly spending cap', { caseInsensitive: true }),
+    note: 'Google AI Studio project spend cap',
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('monthly spending limit', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('monthly usage limit', { caseInsensitive: true }),
+    note: 'Ollama Cloud monthly usage cap',
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('credit balance is running low', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('usage credits', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('token quota exceeded', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: {
+      kind: 'regex',
+      value:
+        /^(?!.*(?:per[ -]?minute|\bTPM\b|\b(?:context|input|max|maximum|output)\b)).*token limit reached/is,
+    },
+    note: 'account token allowance; per-minute, context and output caps are not billing failures',
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('usage limit has been reached', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('daily usage limit exceeded', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('Subscription weekly limit is exhausted', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('您的Pro 模型配额已用尽'),
   },
   {
     code: AgentRuntimeErrorType.InsufficientQuota,
@@ -702,6 +747,57 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   },
 
   // ─────────────────────────────────────────────────────────────────────────
+  // RemoteMediaDownloadFailed — the provider cannot fetch the URL, or takes no
+  // URL at all. The same URL fails again; inlining the media is what helps.
+  // ─────────────────────────────────────────────────────────────────────────
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Failed to download image from', { caseInsensitive: true }),
+    note: 'DeepSeek: ".messages[N].content[M]: Failed to download image from <url>".',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: { kind: 'regex', value: /HTTPS URL\b.*\bdata:image\b/i },
+    note: 'Relays that refuse the image URL and ask for a safe HTTPS URL or a small data:image payload.',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Remote image URLs are not supported'),
+    note: 'refuseless / moha: images must be sent inline.',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('image URLs are not currently supported'),
+    note: 'Ollama cloud requires base64',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('unsupported image_url scheme'),
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Не удалось безопасно загрузить изображение'),
+    note: 'Russian relay: could not safely load the image',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Failed to download multimodal content'),
+    note: 'Qwen',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: { kind: 'regex', value: /failed to download file\b/i },
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('failed to download or process media content', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Unable to download the file. Please verify the URL and try again.'),
+  },
+
+  // ─────────────────────────────────────────────────────────────────────────
   // ProviderNetworkError — connection / timeout
   // ─────────────────────────────────────────────────────────────────────────
   { code: AgentRuntimeErrorType.ProviderNetworkError, match: sub('ETIMEDOUT') },
@@ -830,9 +926,8 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   // ─────────────────────────────────────────────────────────────────────────
   {
     code: AgentRuntimeErrorType.ModelNotFound,
-    match: sub('does not exist or you do not have access to it'),
+    match: { kind: 'regex', value: /(?<!Working directory )does not exist/ },
   },
-  { code: AgentRuntimeErrorType.ModelNotFound, match: sub('does not exist') },
   {
     code: AgentRuntimeErrorType.ModelNotFound,
     match: sub('Model not found, inaccessible, and/or not deployed'),
@@ -1019,11 +1114,6 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   { code: AgentRuntimeErrorType.PermissionDenied, match: sub('该令牌无权访问模型') },
   { code: AgentRuntimeErrorType.PermissionDenied, match: sub('您的 IP 不在令牌允许访问的列表中') },
   { code: AgentRuntimeErrorType.PermissionDenied, match: sub('User has been banned') },
-  {
-    code: AgentRuntimeErrorType.PermissionDenied,
-    match: sub('Only Codex clients can use this group'),
-    note: 'proxy restricts the group to Codex clients',
-  },
   { code: AgentRuntimeErrorType.PermissionDenied, match: sub('not available for trial users') },
   { code: AgentRuntimeErrorType.PermissionDenied, match: sub('403 Forbidden') },
   { code: AgentRuntimeErrorType.PermissionDenied, match: sub('403 | Forbidden') },
@@ -1035,7 +1125,6 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
     code: AgentRuntimeErrorType.PermissionDenied,
     match: sub('Access denied due to Virtual Network'),
   },
-  { code: AgentRuntimeErrorType.PermissionDenied, match: sub('does not allow the current client') },
 
   // Harvested from the 2026-09 production residue.
   {
@@ -1242,6 +1331,10 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
     note: 'Azure OpenAI Chat Completions: "Too many images in request: <count>, maximum allowed: <limit>."',
   },
 
+  // Further provider wordings, grouped by code. After the sections above so their narrower rules
+  // win, and before the generic request / gateway / HTTP buckets below.
+  ...PROVIDER_WORDING_PATTERNS,
+
   // ─────────────────────────────────────────────────────────────────────────
   // InvalidRequestFormat — provider rejected as malformed
   // ─────────────────────────────────────────────────────────────────────────
@@ -1255,11 +1348,6 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   },
   { code: AgentRuntimeErrorType.InvalidRequestFormat, match: sub('无效的请求') },
   { code: AgentRuntimeErrorType.InvalidRequestFormat, match: sub('未正常接收到prompt参数') },
-  {
-    code: AgentRuntimeErrorType.InvalidRequestFormat,
-    match: sub('image URLs are not currently supported'),
-    note: 'Ollama cloud requires base64',
-  },
   {
     code: AgentRuntimeErrorType.InvalidRequestFormat,
     match: sub('Expecting property name enclosed in double quotes'),
@@ -1393,18 +1481,6 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   },
   {
     code: AgentRuntimeErrorType.InvalidRequestFormat,
-    match: sub('error getting file type: failed to download file'),
-  },
-  {
-    code: AgentRuntimeErrorType.InvalidRequestFormat,
-    match: sub('failed to download or process media content', { caseInsensitive: true }),
-  },
-  {
-    code: AgentRuntimeErrorType.InvalidRequestFormat,
-    match: sub('Unable to download the file. Please verify the URL and try again.'),
-  },
-  {
-    code: AgentRuntimeErrorType.InvalidRequestFormat,
     match: sub(
       'The request is invalid for this endpoint. Check your model name, messages, tools, and parameters.',
     ),
@@ -1535,6 +1611,13 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   { code: AgentRuntimeErrorType.UpstreamHttpError, match: sub('400 status code') },
   { code: AgentRuntimeErrorType.UpstreamHttpError, match: sub('403 status code') },
   { code: AgentRuntimeErrorType.UpstreamHttpError, match: sub('404 status code') },
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Connection failures of a model request, in the words of Node and undici.
+  // Sits after every section that names a cause, and before the generic wrappers
+  // that may quote one ("upstream error: do request failed: … ECONNRESET").
+  // ─────────────────────────────────────────────────────────────────────────
+  ...MODEL_CONNECTION_PATTERNS,
 
   // ─────────────────────────────────────────────────────────────────────────
   // ProviderBizError — generic upstream wrappers that don't fit elsewhere. The

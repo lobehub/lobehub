@@ -19,6 +19,7 @@ import { MessageRelationQueries } from './relations';
 import type { MessageScopeArgs } from './scope';
 import { MessageKeywordSearchQueries } from './search';
 import { MessageSpineQueries } from './spine';
+import { MessageStatsQueries } from './stats';
 import { MessageToolMutations } from './tool';
 import { MessageTrashMutations } from './trash';
 import type { MessageModelOptions } from './types';
@@ -33,6 +34,7 @@ import { MessageWriteMutations } from './write';
 export class MessageModel {
   findById: MessageLookupQueries['findById'];
   findReasoningByIds: MessageLookupQueries['findReasoningByIds'];
+  findReadableGuestRunMessageIds: MessageLookupQueries['findReadableGuestRunMessageIds'];
   findShareVisitorMessageIds: MessageLookupQueries['findShareVisitorMessageIds'];
   findByClientId: MessageLookupQueries['findByClientId'];
   findLatestAssistantMessageByThread: MessageLookupQueries['findLatestAssistantMessageByThread'];
@@ -48,6 +50,7 @@ export class MessageModel {
   searchByKeyword: MessageKeywordSearchQueries['searchByKeyword'];
 
   queryByIds: MessageByIdsQueries['queryByIds'];
+  queryMessageGroupNodes: MessageByIdsQueries['queryMessageGroupNodes'];
   queryCompressedGroupMembers: MessageByIdsQueries['queryCompressedGroupMembers'];
 
   queryWithWhere: MessagePageQueries['queryWithWhere'];
@@ -56,6 +59,7 @@ export class MessageModel {
   query: MessageConversationQueries['query'];
   queryForVisitor: MessageConversationQueries['queryForVisitor'];
   queryTopicTranscript: MessageConversationQueries['queryTopicTranscript'];
+  queryTopicPreviewMessages: MessageConversationQueries['queryTopicPreviewMessages'];
   queryTopicMessageTree: MessageConversationQueries['queryTopicMessageTree'];
   queryTopicMessagesByCursor: MessageConversationQueries['queryTopicMessagesByCursor'];
 
@@ -67,9 +71,9 @@ export class MessageModel {
   hasTopicMessages: MessageAnalyticsQueries['hasTopicMessages'];
   findFirstAssistantInTopic: MessageAnalyticsQueries['findFirstAssistantInTopic'];
   countWords: MessageAnalyticsQueries['countWords'];
-  rankModels: MessageAnalyticsQueries['rankModels'];
-  getHeatmaps: MessageAnalyticsQueries['getHeatmaps'];
-  getTokenHeatmaps: MessageAnalyticsQueries['getTokenHeatmaps'];
+  rankModels: MessageStatsQueries['rankModels'];
+  getHeatmaps: MessageStatsQueries['getHeatmaps'];
+  getTokenHeatmaps: MessageStatsQueries['getTokenHeatmaps'];
   hasMoreThanN: MessageAnalyticsQueries['hasMoreThanN'];
   countUpTo: MessageAnalyticsQueries['countUpTo'];
 
@@ -146,6 +150,7 @@ export class MessageModel {
     const page = new MessagePageQueries(args, { relations, byIds });
     const conversation = new MessageConversationQueries(args, { lookups, page });
     const analytics = new MessageAnalyticsQueries(...args);
+    const stats = new MessageStatsQueries(...args);
     const writes = new MessageWriteMutations(...args);
     const plugins = new MessagePluginStore(args, { lookups });
     const tools = new MessageToolMutations(...args);
@@ -160,6 +165,7 @@ export class MessageModel {
 
     this.findById = lookups.findById;
     this.findReasoningByIds = lookups.findReasoningByIds;
+    this.findReadableGuestRunMessageIds = lookups.findReadableGuestRunMessageIds;
     this.findShareVisitorMessageIds = lookups.findShareVisitorMessageIds;
     this.findByClientId = lookups.findByClientId;
     this.findLatestAssistantMessageByThread = lookups.findLatestAssistantMessageByThread;
@@ -174,12 +180,14 @@ export class MessageModel {
     this.searchInTopic = lookups.searchInTopic;
     this.searchByKeyword = keywordSearch.searchByKeyword;
     this.queryByIds = byIds.queryByIds;
+    this.queryMessageGroupNodes = byIds.queryMessageGroupNodes;
     this.queryCompressedGroupMembers = byIds.queryCompressedGroupMembers;
     this.queryWithWhere = page.queryWithWhere;
     this.queryLastUserMessageByTopics = conversation.queryLastUserMessageByTopics;
     this.query = conversation.query;
     this.queryForVisitor = conversation.queryForVisitor;
     this.queryTopicTranscript = conversation.queryTopicTranscript;
+    this.queryTopicPreviewMessages = conversation.queryTopicPreviewMessages;
     this.queryTopicMessageTree = conversation.queryTopicMessageTree;
     this.queryTopicMessagesByCursor = conversation.queryTopicMessagesByCursor;
     this.count = analytics.count;
@@ -190,9 +198,9 @@ export class MessageModel {
     this.hasTopicMessages = analytics.hasTopicMessages;
     this.findFirstAssistantInTopic = analytics.findFirstAssistantInTopic;
     this.countWords = analytics.countWords;
-    this.rankModels = analytics.rankModels;
-    this.getHeatmaps = analytics.getHeatmaps;
-    this.getTokenHeatmaps = analytics.getTokenHeatmaps;
+    this.rankModels = stats.rankModels;
+    this.getHeatmaps = stats.getHeatmaps;
+    this.getTokenHeatmaps = stats.getTokenHeatmaps;
     this.hasMoreThanN = analytics.hasMoreThanN;
     this.countUpTo = analytics.countUpTo;
     this.create = writes.create;

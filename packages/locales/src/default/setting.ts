@@ -20,9 +20,120 @@ export default {
   'connectorMarket.section.showAll': 'Show all',
   'connectorMarket.section.showLess': 'Show less',
   'connectorMarket.source': 'Source',
+  'deviceSecurity.account.action': 'Register',
+  'deviceSecurity.account.desc':
+    "Your account has this computer's public key, name and security level.",
+  'deviceSecurity.account.failed':
+    "Couldn't check whether this computer is registered with your account.",
+  'deviceSecurity.account.missing':
+    "This account doesn't have this computer's public key yet. Register it to finish adding the computer.",
+  'deviceSecurity.account.registered': 'Registered',
+  'deviceSecurity.account.title': 'Registered with your account',
+  'deviceSecurity.code.desc':
+    "Made from this computer's key. Compare it with the code shown elsewhere to be sure it is this computer.",
+  'deviceSecurity.code.title': "This computer's security code",
+  'deviceSecurity.degraded.appNotSigned':
+    "This build isn't signed for the system keychain, so the key is in a file as plain text, where any program running under your account can read it.",
+  'deviceSecurity.degraded.hardwareUnavailable':
+    "This computer's security chip couldn't be used, so the system keeps the key instead.",
+  'deviceSecurity.degraded.linux':
+    "Hardware keys aren't supported on Linux yet, so the system keyring keeps the key.",
+  'deviceSecurity.degraded.noKeyring':
+    'No system keyring is available, so the key is in a file as plain text, where any program running under your account can read it.',
+  'deviceSecurity.desktopOnly.desc':
+    'The key is kept by the computer itself. Open this page in LobeHub Desktop on the computer you want to add.',
+  'deviceSecurity.desktopOnly.title': 'Add a computer from the desktop app',
+  'deviceSecurity.devices.addedAt': 'Added {{date}}',
+  'deviceSecurity.devices.desc':
+    'A device is the one you think it is only if it shows the same code itself. Names and security levels are what each device says.',
+  'deviceSecurity.devices.empty': 'No devices added yet',
+  'deviceSecurity.devices.emptyDesc':
+    'Devices appear here after you add them on this page in the desktop app.',
+  'deviceSecurity.devices.emptyOthers': 'No other devices yet',
+  'deviceSecurity.devices.emptyOthersDesc':
+    'Open this page in the desktop app on another computer and add it there.',
+  'deviceSecurity.devices.loadFailed': "Couldn't load the devices",
+  'deviceSecurity.devices.othersTitle': 'Other devices',
+  'deviceSecurity.devices.title': 'Added devices',
+  'deviceSecurity.devices.unnamed': 'Unnamed device',
+  'deviceSecurity.failure.appUnsupported':
+    "This version of the app can't use the system's key storage. Update the app and try again.",
+  'deviceSecurity.failure.failed':
+    "The system couldn't complete this. Nothing was changed; try again.",
+  'deviceSecurity.failure.locked': "The system's key storage is locked. Unlock it and try again.",
+  'deviceSecurity.failure.register':
+    "This computer has its key, but it couldn't be registered with your account. Try again below.",
+  'deviceSecurity.failure.unregister':
+    "The registration couldn't be deleted from your account, so the key is still on this computer. Try again.",
+  'deviceSecurity.join.action': 'Add this computer',
+  'deviceSecurity.join.desc':
+    'Creates a key that stays on this computer and a security code to recognize it by, and registers the public key with your account. LobeHub and Lobot share both.',
+  'deviceSecurity.join.title': "This computer isn't added yet",
+  'deviceSecurity.level.file': 'Not secure',
+  'deviceSecurity.level.hardware': 'High',
+  'deviceSecurity.level.hardwareDesc':
+    "The key was made in this computer's security chip and can't be exported.",
+  'deviceSecurity.level.system': 'Standard',
+  'deviceSecurity.level.title': 'Security level',
+  'advancedSecurity.notice.desc':
+    'Each key is kept only on its own device, so there is little our servers can do when something goes wrong. For now this feature is for testing only. Records added here may be deleted several times during the test, and all of them will be deleted when the feature officially launches. You will then need to add your devices again.',
+  'advancedSecurity.notice.title': 'This is a test, and records here will be deleted',
+  'deviceSecurity.problem.appUnsupported':
+    "This version of the app can't use this computer's key. Update the app, or open the app that added this computer.",
+  'deviceSecurity.problem.keyError':
+    "The system can't use this computer's key right now. Check again first. If it keeps failing, remove this computer and add it again; its security code will change.",
+  'deviceSecurity.problem.keyMissing':
+    "This computer's key is gone, for example because the security chip was cleared or the system was reinstalled. Remove this computer and add it again; its security code will change.",
+  'deviceSecurity.problem.recordInvalid':
+    'The record of this computer is damaged. Remove this computer and add it again; its security code will change.',
+  'deviceSecurity.problem.retry': 'Check again',
+  'deviceSecurity.problem.title': "This computer's key can't be used",
+  'deviceSecurity.remove.action': 'Remove',
+  'deviceSecurity.remove.confirm':
+    'This deletes the registration from your account, and the key for both LobeHub and Lobot on this computer. If you add it again, it gets a new security code.',
+  'deviceSecurity.remove.confirmTitle': 'Remove this computer?',
+  'deviceSecurity.remove.desc':
+    'Deletes the key from this computer and its registration from your account.',
+  'deviceSecurity.remove.title': 'Remove this computer',
+  'deviceSecurity.title': 'Device security',
+  'advancedSecurity.title': 'Trusted devices',
+  'advancedSecurity.unsupported.desc':
+    "The server you are connected to doesn't have the service that registers device keys.",
+  'advancedSecurity.unsupported.title': "Advanced security isn't available right now",
+  'devices.addDevice.button': 'Add device',
+  'devices.addDevice.cli.desc': 'For servers and machines without a screen',
+  'devices.addDevice.cli.title': 'Command line',
+  'devices.addDevice.cloud.desc': 'Keeps working while your computers are off',
+  'devices.addDevice.cloud.title': 'Cloud machine',
+  'devices.addDevice.desktop.desc': 'Sign in to LobeHub on another computer',
+  'devices.addDevice.desktop.title': 'Desktop app',
+  'devices.addDevice.upgrade': 'Upgrade',
+  'devices.detail.agentsCard': 'Agents',
+  'devices.detail.apps': 'Apps on this device',
+  'devices.detail.copyId': 'Copy device ID',
+  'devices.detail.details': 'Connection details',
+  'devices.detail.deviceId': 'Device ID',
+  'devices.detail.facts': 'About this device',
+  'devices.detail.hardware': 'Hardware',
+  'devices.detail.hardwareDisk': '{{size}} disk',
+  'devices.detail.hardwareMemory': '{{size}} memory',
+  'devices.detail.system': 'System',
+  'devices.detail.tabs.monitoring': 'Monitoring',
+  'devices.groups.offline': 'Offline · {{count}}',
+  'devices.groups.online': 'Online · {{count}}',
+  'devices.healthSummary.busy': 'Busy right now',
+  'devices.healthSummary.busyPeriods_one':
+    'Busy once in the last {{hours}} hours, for about {{minutes}} minutes',
+  'devices.healthSummary.busyPeriods_other':
+    'Busy {{count}} times in the last {{hours}} hours, about {{minutes}} minutes in all',
+  'devices.healthSummary.calm': 'Running normally',
+  'devices.healthSummary.neverBusy': 'Not busy in the last {{hours}} hours',
   'devices.managed.create.fundsExhausted':
     'No cloud machine runtime left. Check your balance and spending settings.',
   'systemAgent.channelRouting.title': 'Channel decision model',
+  'systemAgent.channelSummary.modelDesc':
+    'Sums up a channel or thread when you use /summary. Only you see the summary.',
+  'systemAgent.channelSummary.title': 'Channel summary',
   'systemAgent.contextCompression.modelDesc':
     'Model that summarizes long conversations when the prompt cache has expired',
   'systemAgent.contextCompression.title': 'Context compression',
@@ -57,18 +168,18 @@ export default {
   'devices.keepAwake.desc':
     'Prevent automatic sleep while this computer is connected as a device, so it stays reachable. The display can still turn off; closing a laptop lid without an external display still puts it to sleep.',
   'devices.keepAwake.title': 'Keep awake while connected',
+  'devices.share.badge_one': 'Shared to {{count}} workspace',
   'devices.thisComputer': 'This computer',
   'devices.titleBarIndicator.desc':
     "Show this computer's connection status and on/off switch in the top-right corner. It always appears while the connection is failing.",
   'devices.titleBarIndicator.title': 'Show device gateway in title bar',
-  'marketSubmission.entry': 'Publish',
-  'marketSubmission.title': 'Publish to Market',
+  'marketSubmission.title': 'Publish to Marketplace',
   'marketSubmission.submit': 'Publish',
   'marketSubmission.confirm':
-    '“{{name}}” will become a public agent when published to Market. Make sure its profile and prompt contain no private information or secrets.',
+    '“{{name}}” will become a public agent when published to the Marketplace. Make sure its profile and prompt contain no private information or secrets.',
   'marketSubmission.required': 'Add an agent name and prompt before publishing.',
   'marketSubmission.success':
-    'Submitted. Your agent is under review and will appear in Market after approval.',
+    'Submitted. Your agent is under review and will appear in the Marketplace after approval.',
   'marketSubmission.failed': 'Could not submit. Please try again.',
   'marketSubmission.linkFailed':
     'Submitted, but could not save the Market link locally ({{identifier}}). Keep this identifier and avoid resubmitting as a new agent.',
@@ -467,11 +578,81 @@ export default {
   'agentSkillModal.url.title': 'Import from URL',
   'agentSkillModal.url.urlPlaceholder': 'https://example.com/path/to/SKILL.md',
   'agentSkillTag': 'Agent skill',
+  'agentTab.character': 'Character card',
   'agentTab.graph': 'Graph runtime',
-  'agentTab.opening': 'Opening settings',
   'agentTab.plugin': 'Tool settings',
   'agentTab.prompt': 'Agent profile',
   'agentTab.tts': 'Voice service',
+  'characterCard.catchphrase': 'Catchphrase',
+  'characterCard.catchphrasePlaceholder': 'The line it always says',
+  'characterCard.clear': 'Clear',
+  'characterCard.drawing':
+    'Drawing the character sheet, about a minute. You can look at other pages, but keep this window open.',
+  'characterCard.emojis.add': 'Add images',
+  'characterCard.emojis.addFailed_one':
+    '{{count}} image was not added. Use PNG, JPEG, GIF or WebP, up to 2 MB each.',
+  'characterCard.emojis.addFailed_other':
+    '{{count}} images were not added. Use PNG, JPEG, GIF or WebP, up to 2 MB each.',
+  'characterCard.emojis.desc': 'Stickers it sends in conversations. It picks one by its name.',
+  'characterCard.emojis.empty':
+    'No stickers yet. Add a few images, or ask it to make a set in a conversation.',
+  'characterCard.emojis.loadFailed': 'Stickers could not be loaded.',
+  'characterCard.emojis.name': 'Sticker name',
+  'characterCard.emojis.remove': 'Delete {{name}}',
+  'characterCard.emojis.removeConfirm':
+    'It can no longer send this sticker. Messages that already use it keep showing it.',
+  'characterCard.emojis.removeFailed': 'Could not delete the sticker. Try again.',
+  'characterCard.emojis.renameFailed':
+    'Use letters, digits or underscores, and a name no other sticker has.',
+  'characterCard.emojis.title': 'Stickers',
+  'characterCard.emptyHint':
+    'One sheet with every angle, its expressions and the things it carries, drawn from its current avatar. How it talks, how it opens a conversation and its cover are filled in too, where they are still empty.',
+  'characterCard.emptyUploadHint':
+    'Upload a character sheet: every angle, its expressions and the things it carries.',
+  'characterCard.gender.female': 'Female',
+  'characterCard.gender.label': 'Gender',
+  'characterCard.gender.male': 'Male',
+  'characterCard.gender.neutral': 'Neutral',
+  'characterCard.generate': 'Generate character card',
+  'characterCard.habit': 'A habit',
+  'characterCard.habitPlaceholder': 'What it always does, flaws included',
+  'characterCard.mbti': 'MBTI',
+  'characterCard.more': 'More actions',
+  'characterCard.noteDescription': 'Note {{index}} description',
+  'characterCard.noteTitle': 'Note {{index}} title',
+  'characterCard.object': 'An object',
+  'characterCard.objectPlaceholder': 'Something it always carries',
+  'characterCard.redraw': 'Redraw',
+  'characterCard.remove': 'Remove picture',
+  'characterCard.share.copy': 'Copy image',
+  'characterCard.share.download': 'Download image',
+  'characterCard.share.failed': 'The picture could not be made.',
+  'characterCard.share.send': 'Share image',
+  'characterCard.share.sendFailed': 'Sharing did not open. You can download the image instead.',
+  'characterCard.share.title': 'Share character card',
+  'characterCard.sheetAlt': 'Character sheet of {{name}}',
+  'characterCard.sizeExceeded': 'The picture must be smaller than 10 MB',
+  'characterCard.traits.add': 'Add',
+  'characterCard.traits.label': 'Personality tags',
+  'characterCard.traits.placeholder': 'Personality tags, e.g. sharp-tongued',
+  'characterCard.traits.remove': 'Delete {{name}}',
+  'characterCard.upload': 'Upload picture',
+  'characterCard.voiceFailed':
+    'How it talks could not be written. The card goes on without it, and you can try again below.',
+  'characterCard.writing': 'Writing how it talks, its habits and the things it carries…',
+  'characterCard.zodiac.aquarius': 'Aquarius',
+  'characterCard.zodiac.aries': 'Aries',
+  'characterCard.zodiac.cancer': 'Cancer',
+  'characterCard.zodiac.capricorn': 'Capricorn',
+  'characterCard.zodiac.gemini': 'Gemini',
+  'characterCard.zodiac.label': 'Zodiac sign',
+  'characterCard.zodiac.leo': 'Leo',
+  'characterCard.zodiac.libra': 'Libra',
+  'characterCard.zodiac.pisces': 'Pisces',
+  'characterCard.zodiac.sagittarius': 'Sagittarius',
+  'characterCard.zodiac.scorpio': 'Scorpio',
+  'characterCard.zodiac.taurus': 'Taurus',
+  'characterCard.zodiac.virgo': 'Virgo',
   'identity.add': 'Add mailbox',
   'identity.copy': 'Copy address',
   'identity.empty.open': 'Open mailbox',
@@ -502,6 +683,8 @@ export default {
     'Letters, numbers, dot, underscore and dash. A released address can be reopened with the same prefix for 30 days.',
   'identity.provision': 'Open',
   'identity.provision.failed': 'Could not open the address: {{reason}}',
+  'identity.provision.limitReached':
+    'You already have the maximum number of mailboxes. Release one you no longer use, then try again.',
   'identity.provision.success': 'Opened {{identifier}}',
   'identity.release': 'Release',
   'identity.release.confirm': 'Release',
@@ -1041,7 +1224,6 @@ export default {
     'Wakes automatically when a new task starts without consuming runtime while asleep.',
   'devices.card.sleepingTitle': 'Sleeping while idle',
   'devices.card.workingDir': 'Working directory',
-  'devices.connectWizard.button': 'Connect device',
   'devices.connectWizard.cli.connectDesc':
     'Start the background daemon to keep the device online and listening for remote operations.',
   'devices.connectWizard.cli.connectTitle': 'Start the daemon',
@@ -1276,6 +1458,10 @@ export default {
   'devices.privateBlock.publicAgentDesc':
     'Other members use {{agent}} too. “{{device}}” is private, so their runs would fail on it.',
   'devices.privateBlock.title': "{{agent}} can't use this private device",
+  'devices.remoteApp.desc':
+    'Open the desktop or a single app of your other computers, each in its own Mac window.',
+  'devices.remoteApp.openFailed': "LobeHub Remote couldn't open. Restart LobeHub and try again.",
+  'devices.remoteApp.title': 'LobeHub Remote',
   'devices.remove.blockedTitle': 'This device can’t be removed yet',
   'devices.remove.confirm': 'Remove this device?',
   'devices.remove.confirmDesc':
@@ -1288,7 +1474,11 @@ export default {
   'devices.sections.cloud': 'Cloud machines',
   'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
   'devices.sections.cloudQuotaFullHint': 'Cloud machine limit reached for your current plan',
+  'devices.sections.codingPlan': 'Coding Plan',
+  'devices.sections.codingPlanHint':
+    "Cloud machines included with your Coding Plan — not counted toward your plan's cloud machine limit",
   'devices.sections.own': 'Self-hosted servers',
+  'devices.sections.usage': 'Usage',
   'devices.spec.cores': '{{count}} vCPU',
   'devices.spec.gib': '{{count}} GiB',
   'devices.share.alreadyShared': 'Shared',
@@ -1383,7 +1573,7 @@ export default {
   'apps.mobile.desc': 'Pick up where you left off — your chats, agents, and files travel with you.',
   'apps.mobile.title': 'Mobile',
   'apps.title': 'Do more with LobeHub, everywhere you work',
-  'checkingPermissions': 'Checking permissions...',
+  'checkingPermissions': 'Checking permissions…',
   'danger.reset.action': 'Reset now',
   'danger.reset.confirm': 'Reset all settings?',
   'danger.reset.currentVersion': 'Current version',
@@ -1434,7 +1624,7 @@ export default {
   'hotkey.sendMessage.desc': 'The other key combination inserts a line break',
   'hotkey.sendMessage.title': 'Send message',
   'hotkey.title': 'Hotkeys',
-  'hotkey.updateSuccess': 'Hotkey updated successfully',
+  'hotkey.updateSuccess': 'Hotkey updated',
   'llm.aesGcm':
     'Your keys and proxy address will be encrypted using the <1>AES-GCM</1> encryption algorithm',
   'llm.apiKey.desc': 'Please enter your {{name}} API key',
@@ -1475,7 +1665,7 @@ export default {
   'llm.fetchOnClient.title': 'Use client request mode',
   'llm.fetcher.clear': 'Clear fetched model',
   'llm.fetcher.fetch': 'Get model list',
-  'llm.fetcher.fetching': 'Fetching model list...',
+  'llm.fetcher.fetching': 'Fetching model list…',
   'llm.fetcher.latestTime': 'Last updated: {{time}}',
   'llm.fetcher.noLatestTime': 'No list available yet',
   'llm.helpDoc': 'Configuration guide',
@@ -1585,7 +1775,7 @@ export default {
     'After deprecation, this agent will be permanently removed from the market and cannot be republished. This action is irreversible, please proceed with caution.',
   'myAgents.actions.deprecateConfirmTitle': 'Deprecate agent',
   'myAgents.actions.deprecateError': 'Failed to deprecate agent',
-  'myAgents.actions.deprecateLoading': 'Deprecating agent...',
+  'myAgents.actions.deprecateLoading': 'Deprecating agent…',
   'myAgents.actions.deprecateSuccess': 'Agent deprecated',
   'myAgents.actions.edit': 'Edit agent',
   'myAgents.actions.viewDetail': 'View details',
@@ -1623,9 +1813,21 @@ export default {
   'settingAgent.artwork.avatar.image': 'AI avatar',
   'settingAgent.artwork.background.empty': 'Add a background to give this agent a visual identity',
   'settingAgent.artwork.background.emptyHint': 'Add a cover image',
+  'settingAgent.artwork.background.followAvatar': 'Same as the avatar',
+  'settingAgent.artwork.background.followCard': 'Same as the card',
   'settingAgent.artwork.background.generate': 'Generate background',
+  'settingAgent.artwork.background.generateHint': 'Takes about a minute.',
   'settingAgent.artwork.background.generating': 'Creating a matching background…',
+  'settingAgent.artwork.background.keep': 'Keep the current one',
+  'settingAgent.artwork.background.later': 'Not now',
+  'settingAgent.artwork.background.place': 'What to paint',
+  'settingAgent.artwork.background.placePlaceholder': 'Leave empty to follow its character',
+  'settingAgent.artwork.background.regenerate': 'Generate again',
+  'settingAgent.artwork.background.regenerateHint':
+    'Takes about a minute. The current background is kept until the new one is ready.',
   'settingAgent.artwork.background.remove': 'Remove background',
+  'settingAgent.artwork.background.replaced': 'The background has been replaced',
+  'settingAgent.artwork.background.restore': 'Bring back the old one',
   'settingAgent.artwork.background.upload': 'Upload background',
   'settingAgent.artwork.cancel': 'Cancel generation',
   'settingAgent.artwork.generateFailed': 'Could not generate the image. Try again.',
@@ -1653,10 +1855,11 @@ export default {
   'settingAgent.export.dialogTitle': 'Export agent profile',
   'settingAgent.export.enabledPlugins': 'Enabled tools',
   'settingAgent.export.error': 'Failed to export the agent profile',
+  'settingAgent.export.markdown': 'Export as Markdown',
   'settingAgent.export.metadata': 'Metadata',
   'settingAgent.export.model': 'Model',
   'settingAgent.export.provider': 'Provider',
-  'settingAgent.export.success': 'Agent profile exported successfully',
+  'settingAgent.export.success': 'Agent profile exported',
   'settingAgent.export.tags': 'Tags',
   'settingAgent.export.untitled': 'Untitled agent',
   'settingAgent.export.untitledFileName': 'agent-profile',
@@ -1771,6 +1974,9 @@ export default {
   'settingAgent.driver.groupHarness': 'Built-in',
   'settingAgent.driver.groupExternal': 'External agent',
   'settingAgent.driver.externalCustom': 'Other external agent',
+  'settingAgent.driver.externalOther': 'Other',
+  'settingAgent.driver.tagExternal': 'External',
+  'settingAgent.driver.tagHarness': 'Built-in',
   'settingAgent.driver.externalPicker.confirm': 'Use this agent',
   'settingAgent.driver.externalPicker.device': 'Runs on',
   'settingAgent.driver.externalPicker.devicePlaceholder': 'Select an online device',
@@ -1803,6 +2009,7 @@ export default {
   'settingAgent.driver.switchOk': 'Switch driver',
   'settingAgent.driver.switchTitle': 'Switch the driver to {{name}}?',
   'settingAgent.driver.switched': 'Switched to {{name}}',
+  'settingAgent.engine.advancedTitle': 'Advanced settings',
   'settingAgent.engine.configDir.desc':
     'Where it keeps settings and sessions ({{key}}). Kept when you switch devices.',
   'settingAgent.engine.envVars.desc':
@@ -1947,6 +2154,21 @@ export default {
   'settingAgent.knowledgePage.addFile': 'Add file',
   'settingAgent.knowledgePage.remove': 'Remove from this agent',
   'settingAgent.model.desc': 'The model it answers with.',
+  'settingAgent.newTopicHarness.mode.alwaysNew': 'Always use the new engine',
+  'settingAgent.newTopicHarness.mode.alwaysNewDesc':
+    'All topics use the new engine from their next message on, for everyone who uses this agent. A topic can still be switched by itself afterwards.',
+  'settingAgent.newTopicHarness.mode.alwaysOld': 'Always use the previous engine',
+  'settingAgent.newTopicHarness.mode.alwaysOldDesc':
+    'All topics use the previous engine from their next message on, for everyone who uses this agent. A topic can still be switched by itself afterwards.',
+  'settingAgent.newTopicHarness.mode.label': 'Engine',
+  'settingAgent.newTopicHarness.mode.newTopics': 'Use the new engine for new topics',
+  'settingAgent.newTopicHarness.mode.newTopicsDesc':
+    'New topics use the new engine, including those of its tasks, for everyone who uses this agent. Existing topics keep the engine they have.',
+  'settingAgent.newTopicHarness.mode.unset': 'Not chosen yet',
+  'settingAgent.newTopicHarness.mode.unsetDesc':
+    'Topics use the previous engine, and move to the new one by themselves while it is being rolled out. Once you choose an option, only your choice counts.',
+  'settingAgent.newTopicHarness.notDeployed':
+    'This deployment doesn’t have the new engine yet, so the setting has no effect for now.',
   'settingAgent.model.title': 'Model',
   'settingAgent.reasoning.desc': 'Thinking longer is more accurate, but slower and costlier.',
   'settingAgent.reasoning.descWorkspace':
@@ -2005,6 +2227,25 @@ export default {
   'settingAgent.topicSharePolicy.membersCannotShare': 'Creator and owners only',
   'settingAgent.topicSharePolicy.title': 'Topic sharing',
   'settingAgent.toolsConfig.title': 'Tools',
+  'settingAgent.speakingStyle.hint':
+    'How it sounds when it talks to people. It changes the wording, not the work.',
+  'settingAgent.speakingStyle.label': 'Speaking style',
+  'settingAgent.speakingStyle.lines.apply': 'Set it up with these',
+  'settingAgent.speakingStyle.lines.close': 'Close',
+  'settingAgent.speakingStyle.lines.failed': 'No lines came back. Try again.',
+  'settingAgent.speakingStyle.lines.generate': 'Suggest lines it would say',
+  'settingAgent.speakingStyle.lines.pick':
+    'Pick up to {{count}} lines that sound right. Its speaking style, replying text and opening will all follow them.',
+  'settingAgent.speakingStyle.lines.refresh': 'Show others',
+  'settingAgent.speakingStyle.lines.retry': 'Try again',
+  'settingAgent.speakingStyle.lines.settingUp': 'Writing its replying text and opening to match…',
+  'settingAgent.speakingStyle.lines.setupFailed':
+    'The speaking style is saved, but the replying text and opening were not.',
+  'settingAgent.speakingStyle.lines.styleHeading': 'It sounds like this:',
+  'settingAgent.speakingStyle.lines.undo': 'Restore previous setup',
+  'settingAgent.speakingStyle.placeholder':
+    'How it types and what it often says, e.g. short, lowercase, no full stops. "wait, where is this number from"',
+  'settingAgent.speakingStyle.tone': 'Speaking style',
   'settingAgent.submit': 'Update agent',
   'settingAgent.tag.desc': 'Agent tags will be displayed in the Marketplace',
   'settingAgent.tag.placeholder': 'Enter tag',
@@ -2141,6 +2382,11 @@ export default {
   'settingChatAppearance.fontSize.desc': 'Font size of messages',
   'settingChatAppearance.fontSize.marks.normal': 'Standard',
   'settingChatAppearance.fontSize.title': 'Font size',
+  'settingChatAppearance.heteroModelSelector.desc':
+    'How Claude Code, Codex and other CLI agents pick a model, reasoning effort and speed.',
+  'settingChatAppearance.heteroModelSelector.options.advanced': 'Creative',
+  'settingChatAppearance.heteroModelSelector.options.simple': 'Simple',
+  'settingChatAppearance.heteroModelSelector.title': 'Model picker',
   'settingChatAppearance.highlighterTheme.title': 'Code highlight theme',
   'settingChatAppearance.linkIcon.desc': "Turn this off if you don't need it.",
   'settingChatAppearance.linkIcon.previewMessage':
@@ -2270,6 +2516,14 @@ export default {
   'settingModel.params.panel.chatMode': 'Mode',
   'settingModel.params.panel.contextCompression': 'Auto-compress context',
   'settingModel.params.panel.creativity': 'Creativity',
+  'settingModel.params.panel.engine': 'Engine of this topic',
+  'settingModel.params.panel.engineCurrent': 'Previous',
+  'settingModel.params.panel.enginePaused': 'Previous (new one is paused)',
+  'settingModel.params.panel.engineScope':
+    'The engine that runs the agent in this topic, for everyone in it. A change takes effect from the next message on.',
+  'settingModel.params.panel.engineToNew': 'Switch to new',
+  'settingModel.params.panel.engineToPrevious': 'Switch to previous',
+  'settingModel.params.panel.engineNew': 'New',
   'settingModel.params.panel.historyLimit': 'Limit history messages',
   'settingModel.params.panel.openness': 'Openness',
   'settingModel.params.panel.responseLength': 'Limit response length',
@@ -2314,9 +2568,11 @@ export default {
   'settingOpening.openingQuestions.title': 'Opening questions',
   'settingOpening.title': 'Opening settings',
   'settingOpening.workingStatusText.desc':
-    'Shown in place of "Working" while this agent replies, e.g. on a channel\'s typing line. Leave empty for the default',
+    'Shown above the input of a group chat while this agent replies. Separate several with "|" and each reply shows a random one. Leave empty to show "Working".',
   'settingOpening.workingStatusText.placeholder': 'Working',
-  'settingOpening.workingStatusText.title': 'Working status',
+  'settingOpening.workingStatusText.preview': 'In a group chat',
+  'settingOpening.workingStatusText.previewRandom': 'In a group chat, a random one per reply',
+  'settingOpening.workingStatusText.title': 'Replying text',
   'settingPlugin.title': 'Tool list',
   'settingGraphRuntime.enabled.desc':
     'Route this agent through the graph runtime using the snapshot stored below.',
@@ -2347,8 +2603,11 @@ export default {
     'conversation, chat, reply language, send key, enter to send, voice message, follow-up suggestions, input suggestions, autocomplete, font size, code highlight, mermaid',
   'settingsSearch.tabKeywords.credits': 'usage, balance, top up, recharge, buy top-up pack',
   'settingsSearch.tabKeywords.creds': 'credentials, secrets, oauth',
+  'settingsSearch.tabKeywords.advancedSecurity':
+    'advanced security, trusted devices, device security, device protection, security code, secure enclave, tpm, fingerprint',
   'settingsSearch.tabKeywords.devices': 'devices, sessions, logged in devices',
   'settingsSearch.tabKeywords.hotkey': 'hotkey, shortcut, keyboard',
+  'settingsSearch.tabKeywords.invoices': 'invoices, billing, receipt, payment history, transaction',
   'settingsSearch.tabKeywords.labels': 'labels, tags, grouping',
   'settingsSearch.tabKeywords.labs': 'labs, experiment, beta, preview, developer',
   'settingsSearch.tabKeywords.memory': 'memory, memories, personalization',
@@ -2535,18 +2794,23 @@ When I am ___, I need ___
   'skillStore.wantMore.feedback.title':
     '[Skill request] Summarize the skill you need in one sentence',
   'skillStore.wantMore.reachedEnd': "You've reached the end. Can't find what you need?",
+  'skillCenter.access.choose': 'Choose',
   'skillCenter.access.differentSkill':
     'This computer has a different skill with this name. Open it and choose which one to keep',
   'skillCenter.access.followed': 'It reads another agent’s skills, so switch that one off instead',
+  'skillCenter.access.nobody': 'Nobody yet',
   'skillCenter.access.pick': 'Choose who can use it',
   'skillCenter.access.reads': 'Reads {{name}}’s skills',
   'skillCenter.access.search': 'Search assistants',
+  'skillCenter.access.title': 'Who can use it',
   'skillCenter.access.usedBy': 'Used by {{names}}',
   'skillCenter.action.update': 'Update',
   'skillCenter.action.upload': 'Upload',
   'skillCenter.action.uploadChanges': 'Upload changes',
   'skillCenter.agents.assistants': 'Assistants',
   'skillCenter.agents.local': 'Agents on this computer',
+  'skillCenter.author.added': 'Added by {{name}}',
+  'skillCenter.author.created': 'Created by {{name}}',
   'skillCenter.bulk.access': 'Who can use them',
   'skillCenter.bulk.done': 'Done',
   'skillCenter.bulk.pick': 'Select',
@@ -2603,16 +2867,13 @@ When I am ___, I need ___
   'skillCenter.nav.library': 'Library',
   'skillCenter.nav.more_one': '1 more',
   'skillCenter.nav.more_other': '{{count}} more',
-  'skillCenter.own.allVersions': 'All {{count}} versions',
-  'skillCenter.own.desc': 'Learned in conversations, only for this assistant',
+  'skillCenter.own.desc': 'Only this assistant can use them',
   'skillCenter.own.only': 'Only {{name}} can use it',
   'skillCenter.own.promoteDesc':
     'In the library, other agents can use it too, and it can sync to your computer.',
   'skillCenter.own.title': 'Its own',
   'skillCenter.own.version': 'Version {{version}}',
-  'skillCenter.own.versions': 'Versions',
   'skillCenter.panel.content': 'Content',
-  'skillCenter.panel.moreFiles': '{{count}} more files',
   'skillCenter.picker.add': 'Add',
   'skillCenter.picker.added': 'Added',
   'skillCenter.picker.install': 'Install skills',
@@ -2639,6 +2900,29 @@ When I am ___, I need ___
   'skillCenter.status.unreadable': 'Cannot be read',
   'skillCenter.sync.review': 'Review',
   'skillCenter.syncAll': 'Sync all {{count}}',
+  'skillCenter.toOwn.action': 'Make exclusive',
+  'skillCenter.toOwn.content':
+    'It leaves the library, and only {{name}} can use it. Its files and versions stay, and you can add it back to the library later.',
+  'skillCenter.toOwn.done': '“{{skill}}” is now exclusive to {{name}}',
+  'skillCenter.toOwn.failed': 'Couldn’t move the skill. Try again.',
+  'skillCenter.toOwn.hidden_one':
+    '1 of them is another member’s private agent. Only that member can turn the skill off there.',
+  'skillCenter.toOwn.hidden_other':
+    '{{count}} of them are other members’ private agents. Only those members can turn the skill off there.',
+  'skillCenter.toOwn.inUse_one': 'Another agent uses this skill. Turn it off there first.',
+  'skillCenter.toOwn.inUse_other':
+    '{{count}} other agents use this skill. Turn it off for them first.',
+  'skillCenter.toOwn.nameTaken':
+    '{{name}} already has a skill of its own with this name. Rename or delete one of them first.',
+  'skillCenter.toOwn.note': 'From the library, open to other agents',
+  'skillCenter.toOwn.noteDesc': 'If only {{name}} needs it, make it exclusive.',
+  'skillCenter.toOwn.otherMember':
+    'Another member added this skill, so {{name}} cannot take it while it is private.',
+  'skillCenter.toOwn.title': 'Make “{{skill}}” exclusive?',
+  'skillCenter.toOwn.visitors':
+    'Visitors can still use this skill through a shared page, though the agent itself has it off.',
+  'skillCenter.toOwn.visitorsHow':
+    'Turn the skill on for the agent, turn it off for visitors in its share settings, then turn it off for the agent again.',
   'skillSync.action.decide': 'Resolve',
   'skillSync.action.download': 'Download',
   'skillSync.action.openFolder': 'Show in folder',
@@ -2915,6 +3199,10 @@ When I am ___, I need ___
   'systemAgent.inputCompletion.modelDesc':
     'Suggests text while you type. When enabled, this model generates the suggestions.',
   'systemAgent.inputCompletion.title': 'Input suggestions',
+  'systemAgent.nextMessageSuggestion.label': 'Model',
+  'systemAgent.nextMessageSuggestion.modelDesc':
+    'When a reply finishes, suggests your next message in the empty input. Press Tab to fill it in. Each reply uses this model once more.',
+  'systemAgent.nextMessageSuggestion.title': 'Next message suggestion',
   'systemAgent.userMemoryEmbedding.label': 'Model',
   'systemAgent.userMemoryEmbedding.modelDesc':
     'Model used to embed memory content for retrieval. The context limit caps each embedding input.',
@@ -3634,7 +3922,7 @@ When I am ___, I need ___
   'workspace.billingPage.plans.upgradeCta': 'Upgrade',
   'workspace.billingPage.plans.upgradeFailed': 'Failed to start checkout',
   'workspace.billingPage.unifiedPlans.blocked.cancelScheduled':
-    'This subscription is set to cancel. Resume it on the Billing tab to change plans or seats.',
+    'This subscription is set to cancel. Resume it on the Plans tab to change plans or seats.',
   'workspace.billingPage.unifiedPlans.blocked.notOwner':
     'Only the workspace billing owner can change the plan or seats.',
   'workspace.billingPage.unifiedPlans.confirm.action.addSeats': 'Add seats',
@@ -3702,7 +3990,7 @@ When I am ___, I need ___
     '{{count}} extra seats: {{price}}/year',
   'workspace.billingPage.unifiedPlans.seats.extra': 'Extra seats',
   'workspace.billingPage.unifiedPlans.seats.legacyHint':
-    'Seats move to the new seat price when your plan renews. Until then, adjust them on the Billing tab.',
+    'Seats move to the new seat price when your plan renews. Until then, adjust them on the Plans tab.',
   'workspace.billingPage.unifiedPlans.seats.members': 'Billable members',
   'workspace.billingPage.unifiedPlans.seats.payOnceNoRemove':
     'A one-time payment can add seats but not remove them.',
@@ -3715,7 +4003,7 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.seats.scheduled':
     'The seat change takes effect next billing period.',
   'workspace.billingPage.unifiedPlans.seats.summary':
-    'Every plan includes {{included}} free seats. Extra seats cost {{monthly}} per seat per month, or {{yearly}} per seat per year billed yearly. Up to {{max}} members.',
+    'Your current plan includes {{included}} free seats. Extra seats cost {{monthly}} per seat per month, or {{yearly}} per seat per year billed yearly. Up to {{max}} members.',
   'workspace.billingPage.unifiedPlans.seats.title': 'Seats',
   'workspace.billingPage.unifiedPlans.seats.total': 'Total seats',
   'workspace.billingPage.unifiedPlans.seats.updated': 'Seats updated.',
@@ -3724,7 +4012,7 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.seatsNote.checkout_other':
     'Checkout adds {{count}} extra seats for your current members and pending invitations.',
   'workspace.billingPage.unifiedPlans.seatsNote.included':
-    'Every plan includes {{included}} free seats. Extra seats are bought separately on the Billing tab.',
+    'Your current plan includes {{included}} free seats; included seats vary by plan. Extra seats are bought separately under Usage & balance.',
   'workspace.billingPage.unifiedPlans.wizard.free': 'Start on Free',
   'workspace.billingPage.unifiedPlans.wizard.freeDesc': 'No plan fee. Includes {{included}} seats.',
   'workspace.billingPage.unifiedPlans.wizard.loadFailed':
@@ -3740,6 +4028,7 @@ When I am ___, I need ___
   'workspace.billingPage.usage.activity.model': 'Model',
   'workspace.billingPage.usage.activity.viewAll': 'View all',
   'workspace.billingPage.usage.activity.viewAllTitle': 'All recent activity',
+  'workspace.billingPage.usage.aiSpend': 'AI spend',
   'workspace.billingPage.usage.at': 'When',
   'workspace.billingPage.usage.breakdownTitle': 'Usage breakdown',
   'workspace.billingPage.usage.byMemberTitle': 'Spend by member',
@@ -3750,6 +4039,7 @@ When I am ___, I need ___
   'workspace.billingPage.usage.categories.musicGeneration': 'Music generation',
   'workspace.billingPage.usage.categories.tts': 'Text to speech',
   'workspace.billingPage.usage.categories.videoGeneration': 'Video generation',
+  'workspace.billingPage.usage.deviceSpend': 'Cloud device',
   'workspace.billingPage.usage.empty':
     'No spend yet. Spend appears here once members start using models.',
   'workspace.billingPage.usage.logsTitle': 'Recent activity',
@@ -5089,6 +5379,10 @@ When I am ___, I need ___
   'workspaceSetting.devices.connectTitlePrivate': 'Add private device',
   'workspaceSetting.devices.connectTitlePublic': 'Add public device',
   'workspaceSetting.devices.empty': 'No workspace devices yet.',
+  'workspaceSetting.devices.emptyOwn':
+    'No shared self-hosted devices yet. Connect one via CLI or publish a personal device to this workspace.',
+  'workspaceSetting.devices.emptyPrivate':
+    'No personal devices yet. Personal devices are visible only to you and don’t count toward the workspace server limit.',
   'workspaceSetting.devices.enrollDesc':
     'Run this on the machine you want to share with the workspace:',
   'workspaceSetting.devices.enrolledBy': 'Enrolled by {{name}}',
@@ -5098,6 +5392,9 @@ When I am ___, I need ___
   'workspaceSetting.devices.heroTitle': 'No device connected',
   'workspaceSetting.devices.orConnectOwn': 'Or connect your own server',
   'workspaceSetting.devices.sections.own': 'Self-hosted devices',
+  'workspaceSetting.devices.sections.private': 'Personal devices',
+  'workspaceSetting.devices.sections.privateHint':
+    'Private devices visible only to you — not counted toward the workspace self-hosted server limit',
   'workspaceSetting.devices.offline': 'Offline',
   'workspaceSetting.devices.online': 'Online',
   'workspaceSetting.devices.readonlyHint':
@@ -5261,11 +5558,11 @@ When I am ___, I need ___
   'tools.builtins.lobe-notebook.readme':
     'Create and manage persistent documents within conversation topics. Save notes, reports, articles, and markdown content that stays accessible across sessions.',
   'tools.builtins.lobe-notebook.title': 'Notebook',
-  'tools.builtins.lobe-user-memory.description':
+  'tools.builtins.builtin-user-memory.description':
     'Remember user preferences and activities across conversations',
-  'tools.builtins.lobe-user-memory.readme':
+  'tools.builtins.builtin-user-memory.readme':
     'Build a personalized knowledge base about you. Remember preferences, track activities, store identity information, and recall relevant context in future conversations.',
-  'tools.builtins.lobe-user-memory.title': 'Memory',
+  'tools.builtins.builtin-user-memory.title': 'Memory',
   // ===== Additional Builtin Tools =====
   'tools.builtins.lobe-activator.description': 'Discover and activate tools and skills',
   'tools.builtins.lobe-activator.title': 'Tools & skills activator',
@@ -5356,8 +5653,8 @@ When I am ___, I need ___
   'tools.builtins.find-skills.description':
     'Helps users discover and install agent skills when they ask "how do I do X", "find a skill for X", or want to extend capabilities',
   'tools.builtins.find-skills.title': 'Find skills',
-  'tools.builtins.lobe-computer-use.title': 'Computer use',
-  'tools.builtins.lobe-computer-use.description':
+  'tools.builtins.builtin-computer-use.title': 'Computer use',
+  'tools.builtins.builtin-computer-use.description':
     'Use desktop applications, interact with controls, and capture the screen.',
   'tools.builtins.lobe-agent-browser.description':
     'Browser automation CLI for AI agents. Use when tasks involve website or Electron interaction such as navigation, form filling, clicking, screenshot capture, scraping data, login flows, and end-to-end app testing.',
@@ -5566,6 +5863,9 @@ When I am ___, I need ___
   'tools.lobehubSkill.connected': 'Connected',
 
   'tools.lobehubSkill.disconnect': 'Disconnect',
+
+  'tools.lobehubSkill.disconnectConfirm.allAccounts':
+    'All {{total}} connected accounts will be disconnected.',
 
   'tools.lobehubSkill.disconnectConfirm.desc':
     "You can still continue previous chats that reference {{name}} content. However, the assistant won't be able to access new content or perform new tasks.",
@@ -6115,6 +6415,7 @@ When I am ___, I need ___
   'subscriptionAccounts.searchPlaceholder': 'Search accounts…',
   'subscriptionAccounts.usageTitle': 'Usage history',
   'subscriptionAccounts.columns.account': 'Account',
+  'subscriptionAccounts.columns.cloudLogin': 'Cloud login',
   'subscriptionAccounts.columns.plan': 'Plan',
   'subscriptionAccounts.columns.quota': 'Quota',
   'subscriptionAccounts.columns.rotation': 'Balancing',

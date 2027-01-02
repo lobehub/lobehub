@@ -56,6 +56,14 @@ describe('isQueueDrainedAtRunEnd', () => {
     ).toBe(false);
   });
 
+  it('waits for a sendMessage operation seeded as unable to steer', () => {
+    expect(startQueuedRun('sendMessage', { steerUnsupported: true })).toBe(true);
+  });
+
+  it('hands back at the next step for a sendMessage operation seeded with liveSteer', () => {
+    expect(startQueuedRun('sendMessage', { liveSteer: true })).toBe(false);
+  });
+
   it('hands back at the next step for the native runtime', () => {
     expect(startQueuedRun('execServerAgentRuntime', { heteroType: null })).toBe(false);
     expect(startQueuedRun('execAgentRuntime')).toBe(false);

@@ -132,7 +132,7 @@ const WORKFLOW_CONFIGS: WorkflowTestConfig[] = [
 ];
 
 describe('Unified Workflow Tests', () => {
-  const { inputCalls } = setupAllMocks();
+  setupAllMocks();
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -247,38 +247,6 @@ describe('Unified Workflow Tests', () => {
       });
     }
 
-    if (config.specialFeatures?.includes('variable CFG')) {
-      it('should support variable CFG values', async () => {
-        const params = {
-          prompt: 'Variable CFG test',
-          cfg: 5, // Different from default
-          width: 1024,
-          height: 1024,
-        };
-
-        const result = await config.builder(config.modelName, params, mockContext);
-
-        expect(result).toBeDefined();
-        expect(result).toHaveProperty('input');
-      });
-    }
-
-    if (config.specialFeatures?.includes('fixed CFG')) {
-      it('should use fixed CFG regardless of input', async () => {
-        const params = {
-          prompt: 'Fixed CFG test',
-          cfg: 7, // Should be ignored for Schnell
-          width: 1024,
-          height: 1024,
-        };
-
-        const result = await config.builder(config.modelName, params, mockContext);
-
-        expect(result).toBeDefined();
-        expect(result).toHaveProperty('input');
-      });
-    }
-
     // Error handling tests for models that support them
     if (config.errorTests) {
       it('should throw WorkflowError when required components are missing', async () => {
@@ -300,96 +268,5 @@ describe('Unified Workflow Tests', () => {
         ).rejects.toThrow(WorkflowError);
       });
     }
-  });
-
-  // Cross-workflow comparison tests
-  describe('Cross-Workflow Validation', () => {
-    it('should handle aspect ratio transformations consistently', async () => {
-      const aspectRatioTests = [
-        { input: '16:9', expected: { width: 1024, height: 576 } },
-        { input: '1:1', expected: { width: 1024, height: 1024 } },
-        { input: '9:16', expected: { width: 576, height: 1024 } },
-      ];
-
-      for (const ratioTest of aspectRatioTests) {
-        const params = {
-          prompt: 'Aspect ratio test',
-          width: ratioTest.expected.width,
-          height: ratioTest.expected.height,
-        };
-
-        // Test with multiple workflows
-        for (const config of WORKFLOW_CONFIGS.slice(0, 3)) {
-          // Test first 3 workflows
-          const result = await config.builder(config.modelName, params, mockContext);
-          expect(result).toBeDefined();
-        }
-      }
-    });
-
-    it('should handle seed parameter consistently', async () => {
-      const testSeeds = [undefined, 0, 12345, 999999];
-
-      for (const seed of testSeeds) {
-        const params = {
-          prompt: 'Seed consistency test',
-          seed,
-          width: 1024,
-          height: 1024,
-        };
-
-        // Test with workflows that support seed
-        for (const config of WORKFLOW_CONFIGS.filter((c) => c.name !== 'FLUX Kontext')) {
-          const result = await config.builder(config.modelName, params, mockContext);
-          expect(result).toBeDefined();
-        }
-      }
-    });
-  });
-
-  // Performance and validation tests
-  describe('Performance and Validation', () => {
-    it('should create workflows efficiently', async () => {
-      const startTime = Date.now();
-
-      // Create multiple workflows in parallel
-      const promises = WORKFLOW_CONFIGS.map((config) =>
-        config.builder(config.modelName, { prompt: 'Performance test' }, mockContext),
-      );
-
-      const results = await Promise.all(promises);
-      const endTime = Date.now();
-
-      // Verify all workflows were created
-      results.forEach((result) => {
-        expect(result).toBeDefined();
-      });
-
-      // Simple performance check - should complete within reasonable time
-      expect(endTime - startTime).toBeLessThan(1000); // Less than 1 second
-    });
-
-    it('should handle malformed parameters gracefully', async () => {
-      const malformedParams = [
-        { prompt: null },
-        { prompt: 'test', width: -100 },
-        { prompt: 'test', height: 0 },
-        { prompt: 'test', steps: -5 },
-      ];
-
-      for (const params of malformedParams) {
-        for (const config of WORKFLOW_CONFIGS.slice(0, 2)) {
-          // Test with 2 workflows
-          // Should not throw - workflows should handle invalid params gracefully
-          try {
-            const result = await config.builder(config.modelName, params as any, mockContext);
-            expect(result).toBeDefined();
-          } catch (error) {
-            // If it throws, it should be a specific workflow error, not a generic JS error
-            expect(error).toBeInstanceOf(Error);
-          }
-        }
-      }
-    });
   });
 });

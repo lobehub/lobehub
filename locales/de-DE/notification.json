@@ -165,7 +165,6 @@
   "subscription_one_time_expired_legacy_action": "{{successor}} ansehen",
   "subscription_one_time_expired_legacy_title": "Ihr {{plan}}-Plan ist abgelaufen",
   "subscription_one_time_expired_title": "Ihr {{plan}}-Plan ist abgelaufen",
-  "subscription_one_time_expiring": "Wenn Ihr einmaliger {{plan}}-Plan endet, wechselt Ihr Konto in den kostenlosen Plan mit niedrigeren Nutzungslimits und ohne Cloud-Maschinen. Verlängern Sie {{plan}} auf der Pläne-Seite, sobald er endet, um diese Vorteile zurückzuerhalten, einschließlich der monatlichen Laufzeit für Cloud-Maschinen.",
   "subscription_one_time_expiring_action": "Pläne ansehen",
   "subscription_one_time_expiring_discontinued": "Wenn Ihr einmaliger {{plan}}-Plan endet, wechselt Ihr Konto in den kostenlosen Plan mit niedrigeren Nutzungslimits. {{plan}} wird nicht mehr angeboten; sehen Sie nach dem Ende auf der Pläne-Seite nach den erhältlichen Plänen, die monatliche Laufzeit für Cloud-Maschinen enthalten.",
   "subscription_one_time_expiring_final_action": "Pläne ansehen",

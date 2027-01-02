@@ -221,7 +221,6 @@ let mockServerConfig: { toolNameMaxLength?: number } = {};
 let mockFeatureFlags: {
   enableArtboard?: boolean;
   enableDashboard?: boolean;
-  enableWebhook?: boolean;
 } = {};
 
 vi.mock('@/store/serverConfig', () => ({
@@ -229,8 +228,6 @@ vi.mock('@/store/serverConfig', () => ({
     featureFlags: mockFeatureFlags,
     serverConfig: mockServerConfig,
   }),
-  // Connector manifests ask whether MCP Apps are on (`buildClientConnectorManifests`)
-  serverConfigSelectors: { enableMcpApps: () => false },
 }));
 
 let mockIsCanUseFC = true;
@@ -354,7 +351,7 @@ describe('toolEngineering', () => {
       [ArtboardManifest.identifier, true],
       [WebhookManifest.identifier, false],
     ])('lets a run the browser executes activate %s: %s', (toolId, offered) => {
-      mockFeatureFlags = { enableArtboard: true, enableWebhook: true };
+      mockFeatureFlags = { enableArtboard: true };
       const engine = createAgentToolsEngine({ model: 'gpt-4', provider: 'openai' });
       expect(engine.getAllPluginManifests().has(toolId)).toBe(offered);
     });
@@ -1132,12 +1129,6 @@ describe('toolEngineering', () => {
         expect(result).toHaveLength(1);
         expect(result[0]).toHaveProperty('type', 'function');
         expect(result[0].function).toHaveProperty('name', 'search____search');
-      });
-
-      it('should use provided model and provider', () => {
-        const result = getEnabledTools(['search'], 'gpt-3.5-turbo', 'anthropic');
-        expect(result).toBeDefined();
-        expect(Array.isArray(result)).toBe(true);
       });
 
       it('should return empty array for non-existent tools', () => {

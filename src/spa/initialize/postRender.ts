@@ -1,12 +1,47 @@
 import { setPostRenderReady } from '../atoms/app';
 import { startConnectorInitialization } from './connectors';
 import { purgeLegacySWRCache } from './purgeLegacySWRCache';
-import { shouldSkipRoutePreload, startRoutePreload } from './routePreload';
+import { isOnboardingPathname, subscribeRouteLocationChange } from './routeLocation';
+import {
+  notifyRoutePreloadLocationChange,
+  shouldSkipRoutePreload,
+  startRoutePreload,
+} from './routePreload';
 import { ensureBuiltinToolSurfaces } from './toolSurfaces';
 
 type RequestIdleCallback = (callback: () => void, options?: { timeout?: number }) => number;
 
 let postRenderStarted = false;
+let postRenderIdleCompleted = false;
+let builtinToolSurfacesPreloaded = false;
+
+const maybePreloadBuiltinToolSurfaces = (pathname: string) => {
+  if (
+    builtinToolSurfacesPreloaded ||
+    typeof window === 'undefined' ||
+    shouldSkipRoutePreload(window) ||
+    isOnboardingPathname(pathname)
+  )
+    return;
+
+  builtinToolSurfacesPreloaded = true;
+  void ensureBuiltinToolSurfaces().catch((error) => {
+    console.error('[SPA Initialize] builtin tool surface preload failed', error);
+  });
+};
+
+/**
+ * Invoked from `createAppRouter`'s router subscription so SPA `PUSH`/`REPLACE`
+ * transitions out of `/onboarding` (which do not fire `popstate`) resume idle
+ * route preloading and run the deferred builtin-tool surface warmup once.
+ */
+export const notifyPostRenderLocationChange = (pathname: string) => {
+  notifyRoutePreloadLocationChange(pathname);
+
+  if (postRenderIdleCompleted) {
+    maybePreloadBuiltinToolSurfaces(pathname);
+  }
+};
 
 const scheduleAfterFirstPaint = (task: () => void) => {
   if (typeof window === 'undefined') {
@@ -40,14 +75,14 @@ const scheduleAfterFirstPaint = (task: () => void) => {
 export const startPostRenderInitialization = () => {
   if (postRenderStarted) return;
   postRenderStarted = true;
+  subscribeRouteLocationChange(notifyPostRenderLocationChange);
 
   scheduleAfterFirstPaint(() => {
+    postRenderIdleCompleted = true;
     setPostRenderReady(true);
 
-    if (typeof window !== 'undefined' && !shouldSkipRoutePreload(window)) {
-      void ensureBuiltinToolSurfaces().catch((error) => {
-        console.error('[SPA Initialize] builtin tool surface preload failed', error);
-      });
+    if (typeof window !== 'undefined') {
+      maybePreloadBuiltinToolSurfaces(window.location.pathname);
     }
 
     try {

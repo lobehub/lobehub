@@ -6,6 +6,7 @@ import {
 } from '@lobechat/const';
 import {
   DEVICE_EXEC_JWT_PURPOSE,
+  DEVICE_STREAM_JWT_PURPOSE,
   MANAGED_DEVICE_JWT_PURPOSE,
   TUNNEL_ACCESS_JWT_PURPOSE,
   WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
@@ -36,10 +37,14 @@ const log = debug('oidc-jwt');
 /** See `@lobechat/types` `deviceGatewayToken`: these tokens are not logins. */
 const DEVICE_GATEWAY_ONLY_PURPOSES = new Set<unknown>([
   DEVICE_EXEC_JWT_PURPOSE,
+  DEVICE_STREAM_JWT_PURPOSE,
   MANAGED_DEVICE_JWT_PURPOSE,
   TUNNEL_ACCESS_JWT_PURPOSE,
   WORKSPACE_DEVICE_CONNECT_JWT_PURPOSE,
 ]);
+
+/** What the purposes of all tickets for the gateway of Agent Runtime start with, see `TOKEN_TYPES`. */
+const TICKET_PURPOSE = 'agent-runtime-';
 
 /**
  * Get JWKS key string from environment
@@ -201,6 +206,13 @@ export const validateOIDCJWT = async (token: string, options: ValidateOIDCJWTOpt
       throw new TRPCError({
         code: 'UNAUTHORIZED',
         message: 'Device gateway tokens are not accepted here',
+      });
+    }
+
+    if (String(payload.purpose).startsWith(TICKET_PURPOSE)) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'Tickets for the gateway of Agent Runtime are not accepted here',
       });
     }
 

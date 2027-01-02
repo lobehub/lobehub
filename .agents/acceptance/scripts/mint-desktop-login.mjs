@@ -78,7 +78,8 @@ const accessToken = await new SignJWT({
   })
   // `API_AUDIENCE`: the server refuses a URL it has no resource registered for.
   .setAudience('urn:lobehub:chat')
-  .setIssuer(server.origin)
+  // The API service in Go looks up the keys by it.
+  .setIssuer(`${server.origin}/oidc`)
   .setSubject(userId)
   .setIssuedAt()
   .setJti(randomUUID())

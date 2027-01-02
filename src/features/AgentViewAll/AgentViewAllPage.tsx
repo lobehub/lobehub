@@ -5,9 +5,7 @@ import {
   Avatar,
   Button,
   Center,
-  createStaticStyles,
-  cssVar,
-  cx,
+  cssVar as cssVarValue,
   DropdownMenu,
   Empty,
   Flexbox,
@@ -17,6 +15,8 @@ import {
   toast,
   Tooltip,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import isEqual from 'fast-deep-equal';
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from 'lucide-react';
@@ -50,7 +50,7 @@ import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
 import { useUserStore } from '@/store/user';
 import { useInterfaceDensity } from '@/styles/density';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import AgentCard, { AgentCardGrid } from './AgentCard';
@@ -98,43 +98,37 @@ const LEFT_MEMBERS_GROUP_KEY = 'author:left-members';
 
 // Linear-style group header: a full-width subtle bar with chevron +
 // identity (color dot / avatar) + name + count.
-const groupHeaderStyles = createStaticStyles(({ css, cssVar }) => ({
-  bar: css`
-    cursor: pointer;
-    user-select: none;
+const groupHeaderStyles = stylex.create({
+  bar: {
+    cursor: 'pointer',
+    userSelect: 'none',
 
-    width: 100%;
-    padding-block: 8px;
-    padding-inline: ${densityVars.contentGap};
-    border-radius: ${cssVar.borderRadiusLG};
+    width: '100%',
+    paddingBlock: 8,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderRadius: cssVar.borderRadiusLG,
 
-    font-size: 13px;
+    fontSize: 13,
 
-    transition: background 0.15s;
-  `,
+    transition: 'background 0.15s',
+  },
   // Alternating tints (mirrors Linear's group striping).
-  barEven: css`
-    background: ${cssVar.colorFillQuaternary};
-
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  barOdd: css`
-    background: ${cssVar.colorFillTertiary};
-
-    &:hover {
-      background: ${cssVar.colorFillSecondary};
-    }
-  `,
-  dimmedAvatar: css`
-    opacity: 0.6;
-    filter: grayscale(1);
-  `,
-  nested: css`
-    padding-inline-start: ${densityVars.contentGap};
-  `,
-}));
+  barEven: {
+    backgroundColor: { 'default': cssVar.colorFillQuaternary, ':hover': cssVar.colorFillTertiary },
+    backgroundImage: 'none',
+  },
+  barOdd: {
+    backgroundColor: { 'default': cssVar.colorFillTertiary, ':hover': cssVar.colorFillSecondary },
+    backgroundImage: 'none',
+  },
+  dimmedAvatar: {
+    opacity: 0.6,
+    filter: 'grayscale(1)',
+  },
+  nested: {
+    paddingInlineStart: densityTokens['--lobe-density-content-gap'],
+  },
+});
 
 const GroupHeader = memo<GroupHeaderProps>(
   ({ avatar, collapsed, color, count, dimmed, index, isPrivate, label, onToggle }) => {
@@ -146,20 +140,22 @@ const GroupHeader = memo<GroupHeaderProps>(
         align={'center'}
         gap={8}
         paddingBlock={compact ? 6 : undefined}
-        className={cx(
-          groupHeaderStyles.bar,
-          index % 2 === 0 ? groupHeaderStyles.barEven : groupHeaderStyles.barOdd,
-        )}
+        className={
+          stylex.props(
+            groupHeaderStyles.bar,
+            index % 2 === 0 ? groupHeaderStyles.barEven : groupHeaderStyles.barOdd,
+          ).className
+        }
         onClick={onToggle}
       >
         <Icon
-          color={dimmed ? cssVar.colorTextTertiary : cssVar.colorTextSecondary}
+          color={dimmed ? cssVarValue.colorTextTertiary : cssVarValue.colorTextSecondary}
           icon={collapsed ? ChevronRightIcon : ChevronDownIcon}
         />
         {avatar ? (
           <Avatar
             avatar={avatar}
-            className={dimmed ? groupHeaderStyles.dimmedAvatar : undefined}
+            className={dimmed ? stylex.props(groupHeaderStyles.dimmedAvatar).className : undefined}
             size={20}
           />
         ) : color ? (
@@ -586,7 +582,7 @@ const AgentViewAllPage = memo(() => {
         />
         {!collapsed &&
           (group.children ? (
-            <Flexbox className={groupHeaderStyles.nested} gap={8}>
+            <Flexbox className={stylex.props(groupHeaderStyles.nested).className} gap={8}>
               {group.children.map(renderGroup)}
             </Flexbox>
           ) : isCard ? (

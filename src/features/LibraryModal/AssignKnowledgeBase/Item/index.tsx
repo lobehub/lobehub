@@ -1,5 +1,7 @@
 import { formatSize } from '@lobechat/utils/format';
-import { createStaticStyles, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar as stylexCssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import { LockIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
@@ -8,33 +10,36 @@ import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspa
 import KnowledgeIcon from '@/components/KnowledgeIcon';
 import { buildFilePath, buildLibraryPath } from '@/features/ResourceManager/utils/resourcePath';
 import { useInterfaceDensity } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
 import { densityVars } from '@/styles/densityVars';
 import { type KnowledgeItem, KnowledgeType } from '@/types/knowledgeBase';
 
 import Actions from './Action';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  desc: css`
-    margin: 0 !important;
-    font-size: 12px;
-    line-height: 1.3;
-    color: ${cssVar.colorTextDescription};
-  `,
-  link: css`
-    overflow: hidden;
-    color: ${cssVar.colorText};
-
-    &:hover {
-      color: ${cssVar.colorPrimary};
-      text-decoration: underline;
-    }
-  `,
-  title: css`
-    margin: 0 !important;
-    font-size: ${densityVars.fontSize};
-    line-height: 1.3;
-  `,
-}));
+const styles = stylex.create({
+  desc: {
+    marginBlockStart: '0 !important',
+    marginBlockEnd: '0 !important',
+    marginInlineStart: '0 !important',
+    marginInlineEnd: '0 !important',
+    fontSize: '12px',
+    lineHeight: 1.3,
+    color: stylexCssVar.colorTextDescription,
+  },
+  link: {
+    overflow: 'hidden',
+    color: { 'default': stylexCssVar.colorText, ':hover': stylexCssVar.colorPrimary },
+    textDecoration: { 'default': null, ':hover': 'underline' },
+  },
+  title: {
+    marginBlockStart: '0 !important',
+    marginBlockEnd: '0 !important',
+    marginInlineStart: '0 !important',
+    marginInlineEnd: '0 !important',
+    fontSize: densityTokens['--lobe-density-font-size'],
+    lineHeight: 1.3,
+  },
+});
 
 interface PluginItemProps extends KnowledgeItem {
   action?: ReactNode;
@@ -103,19 +108,19 @@ const PluginItem = memo<PluginItemProps>(
                 <Icon color={cssVar.colorTextDescription} icon={LockIcon} />
               )}
               <a
-                className={styles.link}
+                {...stylex.props(styles.link)}
                 href={detailPath}
                 rel={'noreferrer'}
                 target={'_blank'}
                 title={name}
               >
-                <Text ellipsis className={styles.title}>
+                <Text ellipsis className={stylex.props(styles.title).className}>
                   {name}
                 </Text>
               </a>
             </Flexbox>
             {meta && (
-              <Text ellipsis className={styles.desc}>
+              <Text ellipsis className={stylex.props(styles.desc).className}>
                 {meta}
               </Text>
             )}

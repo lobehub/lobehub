@@ -12,7 +12,6 @@ import {
   ChartPieIcon,
   CodeXmlIcon,
   ContainerIcon,
-  CreditCard,
   Database,
   EthernetPort,
   FlaskConical,
@@ -94,7 +93,7 @@ export interface WorkspaceSettingCategoryItem {
   label: string;
   /**
    * Tabs whose content this page now holds, so settings search sends their
-   * keywords here (Usage holding the balance for billing viewers).
+   * keywords here (Usage holding the balance and invoices for billing viewers).
    */
   mergedTabs?: readonly WorkspaceSettingsTabs[];
 }
@@ -122,7 +121,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
   // immediately 403s.
   const { allowed: canCreateContent } = usePermission('create_content');
   const { hideDocs } = useServerConfigStore(featureFlagsSelectors);
-  const enableWebhook = useServerConfigStore(serverConfigSelectors.enableWebhook);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
   const codingPlansTab = useCodingPlansTab();
   const [avatar, username] = useUserStore((s) => [
@@ -240,17 +238,17 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.CodingPlans,
               label: codingPlansTab.label,
             },
-            // One entry for usage and balance, like personal settings:
-            // `/:slug/settings/credits` redirects into it. The balance is
-            // readable by Admin-or-higher, so members see plain usage; the
-            // page keeps the money-moving controls (top-up, auto top-up)
-            // behind the narrower subscription gate.
+            // One entry for usage, balance and invoices, like personal settings:
+            // `/:slug/settings/credits` and `/:slug/settings/invoices` redirect
+            // into it. Balance and invoices are readable by Admin-or-higher, so
+            // members see plain usage; the page keeps the money-moving controls
+            // (top-up, auto top-up) behind the narrower subscription gate.
             canViewBilling
               ? {
                   icon: ChartPieIcon,
                   key: WorkspaceSettingsTabs.Usage,
                   label: tSubscription('tab.usage'),
-                  mergedTabs: [WorkspaceSettingsTabs.Credits],
+                  mergedTabs: [WorkspaceSettingsTabs.Credits, WorkspaceSettingsTabs.Invoices],
                 }
               : {
                   icon: ChartPieIcon,
@@ -263,11 +261,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               icon: HandCoins,
               key: WorkspaceSettingsTabs.Budget,
               label: tSubscription('tab.budget'),
-            },
-            canViewBilling && {
-              icon: CreditCard,
-              key: WorkspaceSettingsTabs.Billing,
-              label: tSubscription('tab.billing'),
             },
           ].filter(Boolean) as WorkspaceSettingCategoryItem[],
           key: WorkspaceSettingsGroupKey.Subscription,
@@ -365,13 +358,13 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
             },
             // Every member sees the workspace's event subscriptions, so it is
             // clear what fires the shared agents; managing one is per row.
-            enableWebhook && {
+            {
               icon: ZapIcon,
               key: WorkspaceSettingsTabs.Automations,
               label: t('tab.automations'),
             },
             // The workspace's agents' webhooks; made on each agent's page, managed here too.
-            enableWebhook && {
+            {
               icon: WebhookIcon,
               key: WorkspaceSettingsTabs.Webhooks,
               label: t('tab.webhooks'),
@@ -399,9 +392,10 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
           scope: 'space',
           title: t('workspaceSetting.group.admin'),
         },
-        // What the workspace stores and the keys that act on it. Trash is
-        // visible to every role — the server shows owners the whole bin and
-        // members only what they deleted. API Key keeps its member-level gate.
+        // What the workspace stores and the developer credentials/apps that act
+        // on it. Trash is visible to every role — the server shows owners the
+        // whole bin and members only what they deleted. API Key keeps its
+        // member-level gate; OAuth apps are workspace-scoped.
         {
           items: [
             {
@@ -414,14 +408,18 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.APIKey,
               label: tAuth('tab.apikey'),
             },
+            {
+              icon: AppWindowIcon,
+              key: WorkspaceSettingsTabs.OAuthApps,
+              label: tAuth('tab.oauthApps'),
+            },
           ].filter(Boolean) as WorkspaceSettingCategoryItem[],
           key: WorkspaceSettingsGroupKey.Data,
           scope: 'space',
           title: t('group.data'),
         },
         // App preferences of the account set — low-frequency, so the sidebar
-        // starts it collapsed. Diagnostics (desktop only) and Labs are user preferences; OAuth
-        // apps keep their Labs gate.
+        // starts it collapsed. Diagnostics (desktop only) and Labs are user preferences.
         {
           items: [
             isDesktop && {
@@ -440,11 +438,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               icon: Stethoscope,
               key: WorkspaceSettingsTabs.Advanced,
               label: t('tab.diagnostics'),
-            },
-            {
-              icon: AppWindowIcon,
-              key: WorkspaceSettingsTabs.OAuthApps,
-              label: tAuth('tab.oauthApps'),
             },
             {
               icon: FlaskConical,
@@ -473,7 +466,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
       canViewBilling,
       canCreateContent,
       hideDocs,
-      enableWebhook,
       enableBusinessFeatures,
       codingPlansTab,
       avatarUrl,

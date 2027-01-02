@@ -43,6 +43,29 @@ describe('ViewerClient source selection', () => {
   };
   const selects = () => sent.filter((message) => message.type === 'select');
 
+  it('shows what it waits for while the PC asks, until the connection is up', async () => {
+    host.postMessage({ reason: 'remote_control_asking', type: 'waiting' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(client.getSnapshot().waiting).toBe('remote_control_asking');
+    host.postMessage({ state: 'connected', type: 'connection' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(client.getSnapshot().waiting).toBeUndefined();
+  });
+
+  it('knows what the publisher identity showed, and shows the digits while the Mac compares them', async () => {
+    host.postMessage({ identity: { pairingCode: '503091', status: 'verified' }, type: 'identity' });
+    await fromHost({ state: 'pending', type: 'consent' });
+    expect(client.getSnapshot()).toMatchObject({
+      comparingCode: false,
+      consentPending: true,
+      identity: { pairingCode: '503091', status: 'verified' },
+    });
+    await fromHost({ state: 'confirm-code', type: 'consent' });
+    expect(client.getSnapshot()).toMatchObject({ comparingCode: true, consentPending: true });
+    await fromHost({ state: 'granted', type: 'consent' });
+    expect(client.getSnapshot()).toMatchObject({ comparingCode: false, consentPending: false });
+  });
+
   it('keeps which Simulator a device body belongs to', async () => {
     const body = {
       buttons: [],

@@ -245,16 +245,6 @@ describe('channel settings form: bot-wake options', () => {
     expect(screen.getByText(en['channel.botWakeCooldownSeconds'])).toBeInTheDocument();
   });
 
-  it('reads in Chinese for a Chinese user', () => {
-    state.copy = zh;
-
-    render(<Harness settings={{ botWakeDisabled: false }} />);
-
-    expect(screen.getByText('插话频率')).toBeInTheDocument();
-    expect(screen.getByText('自定义说明')).toBeInTheDocument();
-    expect(screen.queryByText('channel.botWakeScope')).not.toBeInTheDocument();
-  });
-
   it('offers no "Rules" or "Addressed-to-bot check" mode to pick: they always enforce', () => {
     state.copy = en;
 

@@ -6,7 +6,6 @@ import {
   AiModelTypeSchema,
   type AiProviderModelListItem,
   CreateAiModelSchema,
-  migrateModelSettings,
   providerCardDeclaresEffort,
   ToggleAiModelEnableSchema,
   translateLegacyModelSettings,
@@ -41,6 +40,36 @@ const CreateAiModelWriteSchema = CreateAiModelSchema.extend({
 const UpdateAiModelWriteSchema = UpdateAiModelSchema.extend({
   settings: AiModelSettingsWriteSchema.optional(),
 });
+
+/**
+ * One model of a `batchUpdateAiModels` batch, as the write accepts it:
+ * `enabled`/`type` may be omitted (the DB keeps the stored value) and the
+ * vendor-shaped fields a provider-sourced card carries — `pricing`,
+ * `parameters`, `config` — pass through as they arrive. `settings` is the shape
+ * the model controls render from, so a half-built card (e.g. a
+ * `reasoningEffort` without `levels`) is rejected instead of being written and
+ * later breaking the UI that reads it.
+ */
+type BatchUpdateAiModelInput = Partial<
+  Omit<
+    AiProviderModelListItem,
+    'abilities' | 'config' | 'id' | 'parameters' | 'pricing' | 'settings'
+  >
+> & {
+  abilities?: unknown;
+  config?: unknown;
+  id: string;
+  parameters?: unknown;
+  pricing?: unknown;
+  settings?: unknown;
+};
+
+const BatchUpdateAiModelWriteSchema = z
+  .object({
+    id: z.string().min(1),
+    settings: AiModelSettingsWriteSchema.nullish(),
+  })
+  .passthrough() as unknown as z.ZodType<BatchUpdateAiModelInput, BatchUpdateAiModelInput>;
 
 /** Moves legacy effort extend params of a written `settings` to the new spec. */
 const withCurrentSettings = <T extends { settings?: AiModelSettingsWrite }>(
@@ -117,18 +146,21 @@ export const aiModelRouter = router({
     .input(
       z.object({
         id: z.string(),
-        // TODO: Complete validation schema
-        models: z.array(z.any()),
+        models: z.array(BatchUpdateAiModelWriteSchema),
       }),
     )
     .mutation(async ({ input, ctx }) => {
       const models = input.models.map((model) => {
-        const settings = migrateModelSettings(model?.settings, {
-          cardDeclaresEffort: providerCardDeclaresEffort(input.id, model.id),
-        });
+        const settings = translateLegacyModelSettings(
+          (model.settings ?? undefined) as AiModelSettingsWrite | undefined,
+          { cardDeclaresEffort: providerCardDeclaresEffort(input.id, model.id) },
+        );
         return settings ? { ...model, settings } : model;
       });
-      return ctx.aiModelModel.batchUpdateAiModels(input.id, models);
+      return ctx.aiModelModel.batchUpdateAiModels(
+        input.id,
+        models as unknown as AiProviderModelListItem[],
+      );
     }),
 
   // Model deletes are workspace-wide at the model layer (no per-user narrowing),

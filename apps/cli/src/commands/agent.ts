@@ -13,9 +13,11 @@ import { registerAgentAccountCommand, registerAgentEmailCommand } from './agent/
 import { registerAgentConnectCommand } from './agent/connect';
 import { registerAgentDatabaseCommand } from './agent/db';
 import { registerAgentExecCommand } from './agent/exec';
+import { registerAgentLineageCommand } from './agent/lineage';
 import { registerAgentMoveCommands } from './agent/move';
 import { resolveAgentId } from './agent/resolveAgentId';
 import { registerAgentRunCommand } from './agent/run';
+import { runCreator } from './agent/runCreator';
 import { registerAgentSpaceFsCommand } from './agent/spaceFs';
 import { resolveUrlBuilder, resourcePath, withUrl, withUrls } from './resourceUrl';
 import { resolveAppUrlBuilder } from './task/url';
@@ -192,6 +194,8 @@ export function registerAgentCommand(program: Command) {
         if (r.workspaceId && r.visibility) meta.push(`Visibility: ${r.visibility}`);
         if (meta.length > 0) console.log(pc.dim(meta.join(' · ')));
 
+        if (r.createdByAgentId) console.log(pc.dim(`Created by agent ${r.createdByAgentId}`));
+
         if (r.systemRole) {
           console.log();
           console.log(pc.bold('System Role:'));
@@ -200,12 +204,17 @@ export function registerAgentCommand(program: Command) {
       },
     );
 
+  // ── lineage ───────────────────────────────────────────
+
+  registerAgentLineageCommand(agent);
+
   // ── create ────────────────────────────────────────────
 
   agent
     .command('create')
     .description('Create a new agent')
-    .option('-t, --title <title>', 'Agent title')
+    .option('-n, --name <name>', 'Agent name: what people call it, e.g. "Alice"')
+    .option('-t, --title <title>', 'Agent title: its role, e.g. "Growth Analyst"')
     .option('-d, --description <desc>', 'Agent description')
     .option('-m, --model <model>', 'Model ID')
     .option('-p, --provider <provider>', 'Provider ID')
@@ -229,6 +238,7 @@ export function registerAgentCommand(program: Command) {
         group?: string;
         json?: string | boolean;
         model?: string;
+        name?: string;
         provider?: string;
         systemRole?: string;
         tag?: string[];
@@ -239,6 +249,7 @@ export function registerAgentCommand(program: Command) {
         const buildUrl = await resolveAppUrlBuilder(client);
 
         const config: Record<string, any> = {};
+        if (options.name) config.name = options.name;
         if (options.title) config.title = options.title;
         if (options.description) config.description = options.description;
         if (options.model) config.model = options.model;
@@ -247,7 +258,7 @@ export function registerAgentCommand(program: Command) {
         const tags = [...new Set((options.tag ?? []).map((t) => t.trim()).filter(Boolean))];
         if (tags.length > 0) config.tags = tags;
 
-        const input: Record<string, any> = { config };
+        const input: Record<string, any> = { config, ...runCreator() };
         if (options.group) input.groupId = options.group;
         // Passed through as-is. When omitted the key is left out entirely so the
         // server keeps deciding (its default, or the folder's visibility).
@@ -276,6 +287,7 @@ export function registerAgentCommand(program: Command) {
             {
               id: agentId,
               ...(r.sessionId ? { sessionId: r.sessionId } : {}),
+              name: created?.name ?? options.name ?? null,
               title: created?.title ?? options.title ?? null,
               url,
               visibility: created?.visibility ?? null,
@@ -300,11 +312,16 @@ export function registerAgentCommand(program: Command) {
     .alias('update')
     .description('Update agent configuration')
     .option('--slug <slug>', 'Agent slug (e.g. inbox)')
-    .option('-t, --title <title>', 'New title')
+    .option('-n, --name <name>', 'New name: what people call the agent, e.g. "Alice"')
+    .option('-t, --title <title>', 'New title: its role, e.g. "Growth Analyst"')
     .option('-d, --description <desc>', 'New description')
     .option('-m, --model <model>', 'New model ID')
     .option('-p, --provider <provider>', 'New provider ID')
     .option('-s, --system-role <role>', 'New system role prompt')
+    .option(
+      '--speaking-style <style>',
+      'How the agent talks: tone, wording, catchphrases (at most 500 characters, "" to remove)',
+    )
     .option('--graph-file <path>', 'AgentGraph JSON file')
     .option('--enable-graph', 'Enable graph runtime')
     .option('--disable-graph', 'Disable graph runtime')
@@ -329,8 +346,10 @@ export function registerAgentCommand(program: Command) {
           graphFile?: string;
           json?: string | boolean;
           model?: string;
+          name?: string;
           provider?: string;
           slug?: string;
+          speakingStyle?: string;
           systemRole?: string;
           title?: string;
         },
@@ -349,11 +368,18 @@ export function registerAgentCommand(program: Command) {
           }
         }
 
+        if (options.name) value.name = options.name;
         if (options.title) value.title = options.title;
         if (options.description) value.description = options.description;
         if (options.model) value.model = options.model;
         if (options.provider) value.provider = options.provider;
         if (options.systemRole) value.systemRole = options.systemRole;
+        // An empty string is meaningful: it removes the style.
+        if (options.speakingStyle !== undefined)
+          value.chatConfig = {
+            ...(value.chatConfig as object | undefined),
+            speakingStyle: options.speakingStyle.trim(),
+          };
 
         if (options.enableGraph && options.disableGraph) {
           log.error('Use either --enable-graph or --disable-graph, not both.');
@@ -398,7 +424,7 @@ export function registerAgentCommand(program: Command) {
 
         if (Object.keys(value).length === 0) {
           log.error(
-            'No changes specified. Use --title, --description, --model, --provider, --system-role, --graph-file, --enable-graph, --disable-graph, --agency-config-file, or --config-file.',
+            'No changes specified. Use --name, --title, --description, --model, --provider, --system-role, --graph-file, --enable-graph, --disable-graph, --agency-config-file, or --config-file.',
           );
           process.exit(1);
           return;
@@ -453,7 +479,7 @@ export function registerAgentCommand(program: Command) {
     .option('-t, --title <title>', 'Title for the duplicate')
     .action(async (agentId: string, options: { title?: string }) => {
       const client = await getTrpcClient();
-      const input: Record<string, any> = { agentId };
+      const input: Record<string, any> = { agentId, ...runCreator() };
       if (options.title) input.newTitle = options.title;
 
       const result = await client.agent.duplicateAgent.mutate(input as any);

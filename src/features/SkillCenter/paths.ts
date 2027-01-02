@@ -13,6 +13,10 @@ export const assistantPath = (id: string) => `/skills/agent/${id}`;
 export const skillPath = (key: string) =>
   `${SKILLS_PATH}?${SKILL_PARAM}=${encodeURIComponent(key)}`;
 
+/** Where one skill is shown: beside the other skills of the agent that owns it, else in the library. */
+export const skillLocationPath = ({ agentId, id }: { agentId?: string; id: string }) =>
+  agentId ? `${assistantPath(agentId)}?${SKILL_PARAM}=${encodeURIComponent(id)}` : skillPath(id);
+
 /** Who the install page picks first: the agent it was opened for. */
 export const TARGET_PARAM = 'for';
 export const installPathFor = (id: string) =>

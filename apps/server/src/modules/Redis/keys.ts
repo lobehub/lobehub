@@ -109,6 +109,8 @@ export const RedisKeyNamespace = {
 export const RedisKeys = {
   inboundWebhook: {
     wake: (id: string) => `wake:v1:${id}`,
+    /** Merge window of one group (thread) of a webhook; its remaining life is its state. */
+    wakeWindow: (id: string, group: string) => `wake_window:v1:${id}:${group}`,
     check: (id: string) => `check:v1:${id}`,
     maintenance: (id: string) => `maintenance:v1:${id}`,
     sweep: () => 'sweep:v1:slot',
@@ -133,6 +135,11 @@ export const RedisKeys = {
      * Full key: agent-signal:declaration_slots:v1:{scopeKey}
      */
     declarationSlots: (scopeKey: string): string => `declaration_slots:v1:${scopeKey}`,
+    /**
+     * When one expertise domain's lessons were last checked for duplicates (ISO time).
+     * Full key: agent-signal:lesson_merge_pass:v1:{domainId}
+     */
+    lessonMergePass: (domainId: string): string => `lesson_merge_pass:v1:${domainId}`,
     /**
      * Manual Agent Signal triggers one user sent in the current hourly window.
      * Full key: agent-signal:manual_triggers:v1:{userId}
@@ -244,7 +251,10 @@ export const RedisKeys = {
   agentRun: {
     managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
     managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
+    managedHandExecEnv: (digest: string): string => `managed_hand_exec_env:v1:${digest}`,
+    ownCredentialCommand: (digest: string): string => `own_credential_command:v1:${digest}`,
     ownCredentialRun: (digest: string): string => `own_credential_run:v1:${digest}`,
+    ownHandExecEnv: (digest: string): string => `own_hand_exec_env:v1:${digest}`,
     /**
      * One user's in-flight run leases (field = holder id, value = expiry in ms).
      * Full key: agentRun:run_slots:v1:{userId}
@@ -254,6 +264,16 @@ export const RedisKeys = {
      * Full key: agentRun:run_context:v1:{operationId}
      */
     runContext: (operationId: string): string => `run_context:v1:${operationId}`,
+    /**
+     * Last non-heartbeat activity timestamp and wait state for a heterogeneous run.
+     * Full key: agentRun:hetero_activity:v1:{operationId}
+     */
+    heteroActivity: (operationId: string): string => `hetero_activity:v1:${operationId}`,
+    /**
+     * That a model keeps a run waiting now.
+     * Full key: agentRun:model_wait:v1:{operationId}
+     */
+    modelWait: (operationId: string): string => `model_wait:v1:${operationId}`,
     /**
      * Caller tool calls a heterogeneous run is blocked on (field = tool call id).
      * Full key: agentRun:hetero_caller_tools:v1:{operationId}
@@ -373,6 +393,21 @@ export const RedisKeys = {
      * Full key: aiGeneration:home_brief:{userId}
      */
     homeBrief: (userId: string): string => `home_brief:${userId}`,
+    /**
+     * Held while a background summary of the topic is being generated and saved.
+     * Full key: aiGeneration:topic_summary_lease:v1:{topicId}
+     */
+    topicSummaryLease: (topicId: string): string => `topic_summary_lease:v1:${topicId}`,
+    /**
+     * Circuit breaker of the background topic summary for one payer and model.
+     * Full key: aiGeneration:topic_summary_breaker:v1:{userId}:{workspaceId}:{provider}:{model}:{part}
+     */
+    topicSummaryBreaker: (
+      target: { model: string; provider: string; userId: string; workspaceId?: string },
+      part: 'failures' | 'open' | 'opens' | 'probe',
+    ): string =>
+      // Users name their own providers and models, so either may contain the separator.
+      `topic_summary_breaker:v1:${target.userId}:${target.workspaceId ?? ''}:${encodeURIComponent(target.provider)}:${encodeURIComponent(target.model)}:${part}`,
   },
   /**
    * Integrations scope — see {@link RedisKeyNamespace.INTEGRATIONS}.
@@ -383,6 +418,11 @@ export const RedisKeys = {
      * Full key: integrations:connector_oauth_completion:v1:{flowId}
      */
     connectorOAuthCompletion: (flowId: string): string => `connector_oauth_completion:v1:${flowId}`,
+    /**
+     * A Composio account authorization in progress.
+     * Full key: integrations:composio_account_flow:v1:{flowId}
+     */
+    composioAccountFlow: (flowId: string): string => `composio_account_flow:v1:${flowId}`,
     /**
      * The commit a public GitHub ref pointed at when it was last resolved.
      * Full key: integrations:github_ref_commit:v1:{owner}/{repo}:{ref}
@@ -433,6 +473,12 @@ export const RedisKeys = {
      */
     pageRoomState: (documentId: string): string => `page_room_state:v1:${documentId}`,
     /**
+     * Set while a page's members left its size-blocked room to edit it alone; a new
+     * room is refused while it is set and the page's edit lock is held.
+     * Full key: lobechat:page_single_writer:v1:{documentId}
+     */
+    pageSingleWriter: (documentId: string): string => `page_single_writer:v1:${documentId}`,
+    /**
      * When one conversation's temporary cloud sandbox was last used, seen alive, and found recycled.
      * Full key: lobechat:ephemeral_sandbox:v1:{userId}:{topicId}
      */
@@ -447,10 +493,10 @@ export const RedisKeys = {
   sendPathCache: {
     /**
      * A routed device's system info, per principal pool.
-     * Full key: sendPathCache:device_system_info:v1:{userId}:{pool}:{deviceId}
+     * Full key: sendPathCache:device_system_info:v2:{userId}:{pool}:{deviceId}
      */
     deviceSystemInfo: (userId: string, pool: string, deviceId: string): string =>
-      `device_system_info:v1:${userId}:${pool}:${deviceId}`,
+      `device_system_info:v2:${userId}:${pool}:${deviceId}`,
     /**
      * The MCP features a device client reports for tunneled MCP calls.
      * Full key: sendPathCache:mcp_device_features:v1:{userId}:{pool}:{deviceId}:{clientKinds}

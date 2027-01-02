@@ -29,7 +29,7 @@ export const remoteViewerFilePrompt =
 
 /**
  * Computer Use for an external agent is a CLI in its own shell (AUV), not a
- * tool LobeHub mounts. The `lobe-computer-use` builtin needs per-call approval,
+ * tool LobeHub mounts. The `builtin-computer-use` builtin needs per-call approval,
  * which the `lobehub_search` / `lobehub_exec` bridge cannot show, so it is not
  * offered there; and Claude Code's own instructions say computer use comes from
  * `mcp__computer-use__*` tools, so without this rule it concluded it had none
@@ -135,25 +135,56 @@ export const buildBrainExecPrompt = (target: HeteroBrainExecTarget): string => {
   if (target.mode === 'cloud-sandbox') {
     return 'You are running in an isolated cloud workspace. Do not inspect host files outside your current scratch directory; use `lh` tools and report uploaded deliverables with `lh file upload <path> --json`.';
   }
+  const sys = target.handSystemInfo;
   const where = [
     target.deviceName ? `device "${target.deviceName}"` : "the user's connected device",
     target.handWorkingDirectory
       ? `working directory \`${target.handWorkingDirectory}\``
-      : undefined,
+      : sys?.homePath
+        ? `default working directory \`${sys.homePath}\` (no project directory selected)`
+        : undefined,
   ]
     .filter(Boolean)
     .join(', ');
+
+  const envParts = [
+    sys?.platform ? (sys.arch ? `${sys.platform} (${sys.arch})` : sys.platform) : sys?.arch,
+    sys?.defaultShell ? `default shell: ${sys.defaultShell}` : undefined,
+  ].filter(Boolean);
+  const envSentence =
+    envParts.length > 0 ? `Hand device environment: ${envParts.join(', ')}.` : undefined;
+
+  const knownFolders = [
+    sys?.homePath ? `Home: \`${sys.homePath}\`` : undefined,
+    sys?.desktopPath ? `Desktop: \`${sys.desktopPath}\`` : undefined,
+    sys?.documentsPath ? `Documents: \`${sys.documentsPath}\`` : undefined,
+    sys?.downloadsPath ? `Downloads: \`${sys.downloadsPath}\`` : undefined,
+  ].filter(Boolean);
+  const foldersSentence =
+    knownFolders.length > 0
+      ? `Known locations on the Hand device: ${knownFolders.join(', ')}. Use these paths directly when the user refers to them (e.g. Desktop, Downloads, Documents, home directory) without probing \`$HOME\` first.`
+      : undefined;
+
   return [
     `You are running in an isolated cloud scratch directory (Brain); the user's codebase and files live on ${where}, which is ALREADY pre-selected as the default target for this conversation.`,
+    envSentence,
+    foldersSentence,
     'Do NOT look for the user’s project in your local scratch directory. Perform all remote file and shell operations with the preinstalled `lh device` CLI (no device ID or `--cwd` needed unless switching):',
-    '`lh device read <path...>` (batch-reads files with line numbers, supports `--offset`/`--limit`; for images it fetches to a local temp path you can inspect directly with your native image reader),',
+    '`lh device read <path...>` (batch-reads text files with line numbers via `--offset`/`--limit`, lists directory entries when given a directory path, and fetches images and PDFs to a local temp path you can inspect directly with your native reader),',
     '`lh device edit <path> --old <text> --new <text>` (or pipe `{"old":"...","new":"..."}` on stdin for multi-line edits; prints a unified diff),',
     '`lh device write <path>` (writes stdin or `--content`, creates parent dirs),',
     '`lh device cp remote:<path> <local>` / `lh device cp <local> remote:<path>` (binary/file transfer),',
-    'and `lh device exec -- <command>` (shell commands, git, grep/rg, builds, tests).',
-    'When the user references `<localFile path="..." />`, inspect or edit it on their device with `lh device read` / `lh device edit` instead of asking them to upload it.',
+    "and `lh device exec -- <command>` (shell commands, git, builds, tests; for pipelines, redirects, or `&&` compound commands prefer `lh device exec -- sh -c '<command>'`, and add `--no-agent-files` when capturing clean output for parsing).",
+    'For text or file searches on the Hand device, prefer `rg` or `git grep` scoped to the target repository or directory — never run unfiltered `grep -r` or `find` across parent directories or multi-repo roots containing `node_modules` or `.git` (if `rg` is unavailable, pass `--exclude-dir=node_modules --exclude-dir=.git`).',
+    'Non-TTY `lh device exec` runs default to a 105s timeout (exiting 124 and terminating the remote process); pass `--timeout <seconds>` (or `--timeout 0`) for intentionally longer builds/tests, or use persistent terminals via `lh device exec -- lh term new --name <name> -- <command>` for interactive or long-running commands (password/login prompts, REPLs, dev servers; use `lh device secret ask` for password prompts instead of asking for secrets in chat).',
+    "Minimize round-trips: read related files in one call (`lh device read a b c`) and combine multi-step build/test checks into a single `lh device exec -- sh -c '...'` invocation.",
+    "Note: `lh device read|edit|write|cp` operates within the remote device’s served roots (`$HOME` and system temp dir on up-to-date clients; `$HOME` only on older clients); for paths outside served roots, use `lh device exec -- sh -c '...'`.",
+    'When the user references `<localFile path="..." />` (or `<localFile path="..." isDirectory />`), inspect or edit it directly on their device with `lh device read` / `lh device edit` instead of asking them to upload it.',
+    'Agent environment variables and any Vault credentials the user allowed for this run (including `GITHUB_TOKEN`, which automatically configures `git` and `gh`) are injected on the execution device when you run `lh device exec`, NOT into your local Brain scratch environment — run `git`, `gh`, and tools that need them via `lh device exec` rather than checking or exporting them locally.',
     'To share a generated file or screenshot in chat, upload it via `lh file upload <path> --json` (or `lh device exec -- lh file upload <path> --json` for a file on their device) and embed the returned `url`.',
-  ].join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
 };
 
 /**
@@ -161,8 +192,8 @@ export const buildBrainExecPrompt = (target: HeteroBrainExecTarget): string => {
  * on the `lh hetero exec` input and on a desktop-local spawn; Claude Code
  * `--append-system-prompt-file`): the identity line, the file-upload rule, the
  * Computer Use rule, the persistent-terminal rule, the credential rule when the
- * run may ask for keys, then the agent's core instruction, so the author's own
- * words come last. The system prompt is never shown as words the user said.
+ * run may ask for keys, then the agent's core instruction and speaking
+ * style, so the author's own words come last. The system prompt is never shown as words the user said.
  *
  * Undefined for an agent that runs on its own system prompt alone.
  */
@@ -176,6 +207,8 @@ export const buildHeterogeneousSystemPrompt = (
     credentialRequests?: boolean;
     /** Brain-Hand proxy mode: replaces host-local shell rules with Hand MCP guidance. */
     handTools?: HeteroHandToolsMode;
+    /** How the agent talks, already rendered (`speakingStylePrompt`). */
+    speakingStyle?: string;
     systemRole?: string | null;
   } = {},
 ): string | undefined => {
@@ -198,7 +231,12 @@ export const buildHeterogeneousSystemPrompt = (
               persistentTerminalPrompt,
               ...(options.credentialRequests ? [credentialRequestPrompt] : []),
             ];
-  return [lobeHubIdentityPrompt, ...toolRules, options.systemRole?.trim()]
+  return [
+    lobeHubIdentityPrompt,
+    ...toolRules,
+    options.systemRole?.trim(),
+    options.speakingStyle?.trim(),
+  ]
     .filter(Boolean)
     .join('\n\n');
 };

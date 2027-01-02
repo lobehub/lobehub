@@ -73,12 +73,20 @@ export type IFeatureFlagsState = {
    */
   enableManagedCloudDevice: boolean;
   /**
-   * MCP Apps views in the conversation (`mcp_apps`). Off by default: tool results
-   * that declare a `ui://` view render as plain results.
+   * @deprecated The `mcp_apps` flag is retired and MCP Apps are always on. Always
+   * `true` because released desktop clients still read it and render a tool
+   * result's `ui://` view only when it is. Remove once those clients are no
+   * longer supported.
    */
-  enableMcpApps: boolean | undefined;
-  /** Inbound webhooks wake Agents (`webhook`): MCP Events, generic webhooks, Automations. Off by default. */
-  enableWebhook: boolean | undefined;
+  enableMcpApps: boolean;
+  /** Predicted next message in the empty input (`next_message_suggestion`). */
+  enableNextMessageSuggestion: boolean | undefined;
+  /**
+   * @deprecated The `webhook` flag is retired and inbound webhooks are always on. Always `true`
+   * because released desktop clients still read it to show the Webhook and Automations entries.
+   * Remove once those clients are no longer supported.
+   */
+  enableWebhook: boolean;
   /**
    * Every agent has a knowledge base of its own, and one tool for all of them
    * (`agent_knowledge_space`). On by default.
@@ -94,8 +102,16 @@ export type IFeatureFlagsState = {
    * `AGENT_RUNTIME_SLIM_STATE` (`0` / `1`) overrides it.
    */
   enableSlimAgentState: boolean | undefined;
+  /** The Advanced security settings page (`advanced_security`). Off by default. */
+  enableAdvancedSecurity: boolean | undefined;
   /** Hover previews of a topic's final answer (`topic_preview`). */
   enableTopicPreview: boolean | undefined;
+  /**
+   * Large documents (`large_document`): S3 body tiering, page virtualization and
+   * the single-writer fallback for pages too large for a collaboration room.
+   * Off by default.
+   */
+  enableLargeDocument: boolean | undefined;
   /**
    * @deprecated The `voice_dictation` flag is retired: dictation is on wherever
    * business features are. Always equals `ENABLE_BUSINESS_FEATURES` (the value
@@ -117,7 +133,6 @@ export type IFeatureFlagsState = {
   hideGitHub: boolean | undefined;
   isAgentEditable: boolean | undefined;
   showAiImage: boolean | undefined;
-  showApiKeyManage: boolean | undefined;
   showChangelog: boolean | undefined;
   showCloudPromotion: boolean | undefined;
   showMarket: boolean | undefined;
@@ -198,6 +213,8 @@ export interface GlobalServerConfig {
   defaultAgent?: PartialDeep<UserDefaultAgent>;
   /** Whether the server has DEVICE_GATEWAY_URL configured, independent of its public URL. */
   deviceGatewayConfigured?: boolean;
+  /** Set when the only device gateway is the Go one. It takes tickets of this server. */
+  deviceGatewayEngine?: 'go-v1';
   /**
    * Public Device Gateway base URL (`DEVICE_GATEWAY_PUBLIC_URL`). Absent when not
    * configured; clients then keep the address they manage themselves.
@@ -215,6 +232,11 @@ export interface GlobalServerConfig {
    * Whether Gateway mode is available for app-level agent execution.
    */
   enableGatewayMode?: boolean;
+  /**
+   * Whether the API service in Go answers below `/rpc` of this server (`GO_API_URL`). Only then
+   * can a user choose it in Labs.
+   */
+  enableGoApi?: boolean;
   /** Passkeys bound to a former RP ID still work, so the sign-in page offers them separately. */
   enableLegacyPasskey?: boolean;
   enableLobehubSkill?: boolean;
@@ -232,6 +254,11 @@ export interface GlobalServerConfig {
    * counts it as this app when it recognizes file links.
    */
   fileLinkOrigin?: string;
+  /**
+   * Where to follow turns of the Go engine. Sent only by a deployment that has it;
+   * without it the client runs everything on the previous engine (`hasGoEngine`).
+   */
+  goAgentGatewayUrl?: string;
   image?: PartialDeep<UserImageConfig>;
   /**
    * Whether the server can relay an LLM call to a browser tab (Agent Gateway

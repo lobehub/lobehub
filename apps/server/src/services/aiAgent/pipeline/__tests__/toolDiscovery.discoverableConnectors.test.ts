@@ -496,7 +496,7 @@ describe('discoverTools — custom MCP connector discovery', () => {
     expect(scheduleStaleConnectorToolsRefresh).toHaveBeenCalledTimes(1);
     const [connectors, , ctx] = vi.mocked(scheduleStaleConnectorToolsRefresh).mock.calls[0];
     expect(connectors.map((c) => (c as { identifier?: string }).identifier)).toContain(YINGMI);
-    // The refresh lists under the run's user, whose mcp_apps flag finds view-only tools
+    // The refresh lists under the run's user
     expect(ctx).toMatchObject({ userId: 'user-1' });
   });
 

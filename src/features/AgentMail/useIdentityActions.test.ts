@@ -83,6 +83,22 @@ describe('useAccountActions', () => {
     expect(ui.toast.error).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the user to release a mailbox when they own as many as allowed', async () => {
+    service.provision.mockRejectedValueOnce(
+      Object.assign(new Error('limit'), { data: { code: 'TOO_MANY_REQUESTS' } }),
+    );
+    const onProvisionFailed = vi.fn();
+    const { result } = renderHook(() =>
+      useAccountActions({ agentId: 'agt_1', onChanged: vi.fn(), onProvisionFailed }),
+    );
+
+    await result.current.provision(mailChannel, 'support');
+
+    expect(onProvisionFailed).toHaveBeenCalledWith(
+      expect.stringMatching(/identity\.provision\.limitReached|maximum number of mailboxes/),
+    );
+  });
+
   it('releases only after the confirmation is accepted', async () => {
     const onChanged = vi.fn();
     const { result } = renderHook(() => useAccountActions({ agentId: 'agt_1', onChanged }));

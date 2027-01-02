@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkQueue } from '../../daemon/workQueue';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
+import { runDeviceMcp } from '../../device/goMcp';
 import { executeDeviceMcpCall } from '../../device/mcp';
 import { executeToolCall } from '../../tools';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
@@ -26,6 +27,14 @@ vi.mock('../../daemon/manager', () => ({ appendLog: vi.fn() }));
 
 vi.mock('../../device/execRelay', () => ({ handleExecSessionOpen: vi.fn() }));
 
+vi.mock('../../device/goMcp', () => ({ runDeviceMcp: vi.fn() }));
+const visitorFences = vi.hoisted(() => ({
+  busyCount: 0,
+  executeTool: vi.fn(),
+  isSupported: vi.fn().mockResolvedValue(true),
+}));
+vi.mock('../../device/visitorFence', () => ({ visitorFences }));
+
 vi.mock('../../device/mcp', () => ({
   executeDeviceMcpCall: vi.fn().mockResolvedValue({ content: 'mcp tool ran', success: true }),
 }));
@@ -34,12 +43,14 @@ const createClient = () => {
   const handlers: Record<string, (...args: any[]) => Promise<void>> = {};
   const client = {
     connectionStatus: 'connected',
+    currentDeviceId: 'laptop',
     off: vi.fn(),
     on: vi.fn((event: string, handler: (...args: any[]) => Promise<void>) => {
       handlers[event] = handler;
     }),
     getGatewayUrl: () => 'https://gateway.test',
     sendToolCallResponse: vi.fn(),
+    setCapabilities: vi.fn(),
   };
   return { client, handlers };
 };
@@ -85,6 +96,105 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
     await handlers.tool_call_request(toolCallRequest({}));
 
     expect(executeToolCall).toHaveBeenCalledTimes(2);
+  });
+
+  it('says in the login message what the bridge of the Go engine may use', () => {
+    // No MCP tickets: a gateway that had one would then send the call itself.
+    expect(client.setCapabilities).toHaveBeenCalledExactlyOnceWith({ terminalRpc: true });
+  });
+
+  it.each<[string, Partial<GatewayHandlerContext>]>([
+    ['a managed device', { getToolAuth: () => undefined }],
+    [
+      'a service token',
+      {
+        getToolAuth: () => ({
+          serverUrl: 'https://app.test',
+          token: 'token',
+          tokenType: 'serviceToken',
+        }),
+      },
+    ],
+    ['a Brain-only node', { brainOnly: true }],
+  ])('runs no MCP ticket on %s, and answers the call', async (_, ctx) => {
+    vi.mocked(runDeviceMcp).mockClear();
+    const own = createClient();
+    bindGatewayClientHandlers(own.client as unknown as GatewayClient, {
+      ...createContext(),
+      ...ctx,
+    });
+    expect(own.handlers.tool_call_cancel).toBeUndefined();
+    await own.handlers.tool_call_request(
+      toolCallRequest({ apiName: 'execute', identifier: 'lobe-device-mcp', type: 'tool' }),
+    );
+    expect(runDeviceMcp).not.toHaveBeenCalled();
+    expect(own.client.sendToolCallResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs an MCP call by ticket until it settles or the gateway cancels it', async () => {
+    const work = createWork();
+    bindGatewayClientHandlers(client as unknown as GatewayClient, createContext(work));
+    const request = toolCallRequest({ apiName: 'execute', identifier: 'lobe-device-mcp' });
+    let finish!: () => void;
+    vi.mocked(runDeviceMcp).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const pending = handlers.tool_call_request(request);
+    expect(runDeviceMcp).toHaveBeenCalledExactlyOnceWith(
+      request,
+      expect.objectContaining({ deviceId: 'laptop' }),
+    );
+    expect(work.tryClose()).toBe(false);
+    const { cancel } = vi.mocked(runDeviceMcp).mock.calls[0][1];
+    handlers.tool_call_cancel({ requestId: 'another' });
+    expect(cancel?.aborted).toBe(false);
+    handlers.tool_call_cancel({ requestId: request.requestId });
+    expect(cancel?.aborted).toBe(true);
+    finish();
+    await pending;
+    expect(work.tryClose()).toBe(true);
+  });
+
+  // A share visitor's call has an api name of its own; nothing in it may reach the plain tools.
+  it('runs a visitor’s call only behind the fence, whatever the envelope says', async () => {
+    visitorFences.executeTool.mockResolvedValue({ content: 'fenced', success: true });
+    const fence = { agentId: 'agt_1', sharedPaths: [], visitorUserId: 'visitor' };
+    const envelope = JSON.stringify({ apiName: 'readFile', arguments: '{"path":"a"}', fence });
+    await handlers.tool_call_request({
+      ...toolCallRequest({ apiName: 'runVisitorFencedTool', arguments: envelope }),
+      timeout: 1000,
+    });
+    expect(visitorFences.executeTool).toHaveBeenCalledWith(envelope, 1000);
+    expect(client.sendToolCallResponse).toHaveBeenLastCalledWith({
+      requestId: 'req-1',
+      result: expect.objectContaining({ content: 'fenced', success: true }),
+    });
+
+    visitorFences.executeTool.mockRejectedValue(new Error('Invalid visitor fence'));
+    for (const broken of ['not json', '{"apiName":"runCommand","arguments":"{}"}']) {
+      await handlers.tool_call_request(
+        toolCallRequest({ apiName: 'runVisitorFencedTool', arguments: broken }),
+      );
+      expect(client.sendToolCallResponse).toHaveBeenLastCalledWith({
+        requestId: 'req-1',
+        result: expect.objectContaining({ success: false }),
+      });
+    }
+    expect(executeToolCall).not.toHaveBeenCalled();
+
+    // An MCP server of the owner is no way around it either.
+    await handlers.tool_call_request(
+      toolCallRequest({
+        apiName: 'runVisitorFencedTool',
+        arguments: envelope,
+        identifier: 'lobe-device-mcp',
+      }),
+    );
+    expect(visitorFences.executeTool).toHaveBeenLastCalledWith(envelope, undefined);
+    expect(runDeviceMcp).not.toHaveBeenCalled();
   });
 
   it('keeps the work queue busy between the tool calls of a conversation', async () => {
@@ -341,14 +451,16 @@ describe('bindGatewayClientHandlers agent_run_request saved keys', () => {
       expect.objectContaining({ ...auth, ticket: 'ticket-1' }),
     );
     expect(redeem.managed).not.toHaveBeenCalled();
+    expect(call[0].getManagedAuthToken).toBeUndefined();
     expect(JSON.stringify(call)).toContain('"GITHUB_TOKEN":"own"');
   });
 
   it('redeems with the device identity on a managed computer', async () => {
-    await dispatch(undefined);
+    const call = await dispatch(undefined);
 
     expect(redeem.managed).toHaveBeenCalledWith(expect.objectContaining({ ticket: 'ticket-1' }));
     expect(redeem.own).not.toHaveBeenCalled();
+    expect(call[0].getManagedAuthToken?.()).toBe('token');
   });
 
   it('never redeems with an API key', async () => {
@@ -422,6 +534,11 @@ describe('bindGatewayClientHandlers external-only connection', () => {
   });
 
   const lastToolReply = () => client.sendToolCallResponse.mock.calls.at(-1)![0].result;
+
+  it('offers nothing to the bridge of the Go engine', () => {
+    expect(client.setCapabilities).not.toHaveBeenCalled();
+    expect(handlers.tool_call_cancel).toBeUndefined();
+  });
 
   it('runs and stops external agents', async () => {
     await handlers.tool_call_request(toolCallRequest({ apiName: 'runHeteroTask', type: 'tool' }));
@@ -584,6 +701,30 @@ describe('bindGatewayClientHandlers (brainOnly)', () => {
       expect.objectContaining({ operationId: 'op-relay-ok', status: 'accepted' }),
     );
 
+    // Local loopback proxy credential is allowed for Claude Code brainExec
+    // (lh connect holds the real OAuth token in memory and only hands the CLI
+    // an ephemeral loopback URL and per-run random token).
+    await handlers.agent_run_request({
+      agentType: 'claude-code',
+      brainExec: {
+        handDeviceId: 'dev_hand',
+        handWorkingDirectory: '/Users/dev/app',
+        mode: 'local-system',
+      },
+      operationId: 'op-local-proxy-ok',
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2027-01-01T00:00:00Z',
+          token: 'sk-ant-oat-local-proxy',
+          type: 'claude-oauth-local-proxy',
+        },
+      },
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-local-proxy-ok', status: 'accepted' }),
+    );
+
     // Other local providers (e.g. Codex) are also allowed under brainExec.
     await handlers.agent_run_request({
       agentType: 'codex',
@@ -593,6 +734,6 @@ describe('bindGatewayClientHandlers (brainOnly)', () => {
     expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
       expect.objectContaining({ operationId: 'op-codex-exec', status: 'accepted' }),
     );
-    expect(spawnHeteroAgentRun).toHaveBeenCalledTimes(2);
+    expect(spawnHeteroAgentRun).toHaveBeenCalledTimes(3);
   });
 });

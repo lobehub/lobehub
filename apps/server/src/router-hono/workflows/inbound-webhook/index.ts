@@ -19,11 +19,15 @@ inboundWebhookWorkflowApp.post('/wake', qstashAuth(), async (c) => {
   } catch {
     return c.json({ error: 'Invalid payload' }, 400);
   }
-  const payload = z.object({ id: z.uuid() }).safeParse(body);
+  const payload = z
+    .object({ check: z.string().optional(), group: z.string().optional(), id: z.uuid() })
+    .safeParse(body);
   if (!payload.success) return c.json({ error: 'Invalid payload' }, 400);
-  const result = await wakeInboundWebhook(await getServerDB(), payload.data.id);
+  const { id, ...target } = payload.data;
+  const result = await wakeInboundWebhook(await getServerDB(), id, {}, target);
   // The wake started its share of runs; the deliveries still waiting get a wake of their own.
-  if (result.outcome === 'more') await InboundWebhookWorkflow.triggerWake(payload.data, 1);
+  // A batch a live run was given is looked at again until that run took it in or ended.
+  await InboundWebhookWorkflow.continueWake(payload.data, result);
   // QStash backs off and retries busy topics. Persistent signals also have the sweep as a backstop.
   return c.json(result, result.outcome === 'deferred' ? 503 : 200);
 });

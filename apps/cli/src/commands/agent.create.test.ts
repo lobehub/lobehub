@@ -29,6 +29,9 @@ describe('agent create', () => {
   let consoleSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    // The suite itself may run inside an agent's shell.
+    vi.stubEnv('LOBEHUB_AGENT_ID', '');
+    vi.stubEnv('LOBEHUB_OPERATION_ID', '');
     consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     mockGetTrpcClient.mockResolvedValue(mockTrpcClient);
     mockTrpcClient.agent.createAgent.mutate.mockReset();
@@ -37,6 +40,7 @@ describe('agent create', () => {
 
   afterEach(() => {
     consoleSpy.mockRestore();
+    vi.unstubAllEnvs();
   });
 
   function createProgram() {
@@ -70,6 +74,20 @@ describe('agent create', () => {
       }),
     );
     expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('a-new'));
+  });
+
+  it('names the run and the agent creating it inside an agent run', async () => {
+    vi.stubEnv('LOBEHUB_AGENT_ID', 'agt_parent');
+    vi.stubEnv('LOBEHUB_OPERATION_ID', 'op_parent');
+    mockTrpcClient.agent.createAgent.mutate.mockResolvedValue({ agentId: 'a-new' });
+
+    await createProgram().parseAsync(['node', 'test', 'agent', 'create', '--title', 'x']);
+
+    expect(mockTrpcClient.agent.createAgent.mutate).toHaveBeenCalledWith({
+      config: { title: 'x' },
+      creatorAgentId: 'agt_parent',
+      creatorOperationId: 'op_parent',
+    });
   });
 
   it('omits visibility when the flag is not passed, keeping the server default', async () => {
@@ -150,6 +168,7 @@ describe('agent create', () => {
     mockTrpcClient.agent.createAgent.mutate.mockResolvedValue({ agentId: 'a-new' });
     mockTrpcClient.agent.getAgentConfigById.query.mockResolvedValue({
       id: 'a-new',
+      name: 'Alice',
       title: 'x',
       visibility: 'private',
       workspaceId: 'ws-1',
@@ -161,6 +180,8 @@ describe('agent create', () => {
       'test',
       'agent',
       'create',
+      '-n',
+      'Alice',
       '-t',
       'x',
       '--visibility',
@@ -175,6 +196,7 @@ describe('agent create', () => {
     const output = JSON.parse(consoleSpy.mock.calls[0][0]);
     expect(output).toEqual({
       id: 'a-new',
+      name: 'Alice',
       title: 'x',
       url: expect.stringContaining('/agent/a-new'),
       visibility: 'private',

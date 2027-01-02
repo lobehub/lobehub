@@ -218,7 +218,8 @@ export type UserGuide = z.infer<typeof UserGuideSchema>;
 
 export const UserLabSchema = z.object({
   /**
-   * enable agent identity: give an agent its own mail address
+   * @deprecated Agent identity left Labs and is always available. Kept so a write
+   * from an older released client is not stripped by the schema.
    */
   enableAgentIdentity: z.boolean().optional(),
   /**
@@ -251,6 +252,10 @@ export const UserLabSchema = z.object({
    * stored preferences still parse
    */
   enableHeteroSessionImport: z.boolean().optional(),
+  /**
+   * send the calls that the API service in Go has too to that one instead of tRPC
+   */
+  enableGoApi: z.boolean().optional(),
   /**
    * enable multi-agent group chat mode
    */
@@ -289,7 +294,8 @@ export const UserLabSchema = z.object({
    */
   enableOAuthApps: z.boolean().optional(),
   /**
-   * enable the project workspace experiment
+   * @deprecated Projects left Labs and are always available. Kept so a write
+   * from an older released client is not stripped by the schema.
    */
   enableProjects: z.boolean().optional(),
   /**
@@ -302,20 +308,30 @@ export const UserLabSchema = z.object({
    * enable the task delivery-acceptance (verify) config UI on the task detail
    */
   enableTaskVerify: z.boolean().optional(),
-  /** Capture a conversation turn as an eval test case (developer-facing). */
+  /**
+   * @deprecated Saving a turn as an eval case was removed. Kept so a write from an
+   * older released client is not stripped by the schema.
+   */
   enableEvalCapture: z.boolean().optional(),
   /**
    * show "Report a problem" in the topic menu, which sends where the topic is
    * (its ids and the client environment) to the support team
    */
   enableTopicBugReport: z.boolean().optional(),
+  /**
+   * always show the composer's context usage ring, and offer the `/context` panel in topics
+   * of the Go engine. When off, the ring appears once more than half of the window is used.
+   */
+  showContextUsage: z.boolean().optional(),
+  /** Show configuration controls only. Execution follows the shared agent and topic. */
+  showHarnessSettings: z.boolean().optional(),
   /** @deprecated Legacy client preference. Goals are available to everyone. */
   enableGoals: z.boolean().optional(),
   /** @deprecated Legacy alias for the Goals lab preference. */
   enableTopicAcceptance: z.boolean().optional(),
   /**
-   * expose a port on the working device through a tunnel link, so a dev server
-   * running there can be opened from this UI
+   * @deprecated Remote port links left Labs and are always available. Kept so a write
+   * from an older released client is not stripped by the schema.
    */
   enableDeviceTunnel: z.boolean().optional(),
   enableDeviceStreaming: z.boolean().optional(),

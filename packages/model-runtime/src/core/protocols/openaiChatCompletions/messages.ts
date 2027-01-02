@@ -130,6 +130,11 @@ export const convertOpenAIMessages = async (
       if (msg.tool_call_id !== undefined) result.tool_call_id = msg.tool_call_id;
       if (msg.function_call !== undefined) result.function_call = msg.function_call;
 
+      // A string is the wire field a provider's handlePayload set (Cerebras, Groq);
+      // LobeHub's own reasoning is an object and never leaves as is.
+      const hasWireReasoning = msg.role === 'assistant' && typeof msg.reasoning === 'string';
+      if (hasWireReasoning) result.reasoning = msg.reasoning;
+
       // it's compatible for DeepSeek & Moonshot
       if (msg.reasoning_content !== undefined) result.reasoning_content = msg.reasoning_content;
       // MiniMax uses reasoning_details for historical thinking, so forward it unchanged
@@ -139,7 +144,11 @@ export const convertOpenAIMessages = async (
       // (including custom user providers that bypass a dedicated handlePayload),
       // derive reasoning_content from the structured reasoning field on assistant
       // messages.
-      if (msg.role === 'assistant' && requiresReasoningPassback(options?.model)) {
+      if (
+        msg.role === 'assistant' &&
+        !hasWireReasoning &&
+        requiresReasoningPassback(options?.model)
+      ) {
         if (result.reasoning_content === undefined && typeof msg.reasoning?.content === 'string') {
           result.reasoning_content = msg.reasoning.content;
         }

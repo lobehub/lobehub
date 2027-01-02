@@ -283,5 +283,49 @@ describe('InterventionController.interruptTask', () => {
       expect(result).toMatchObject({ deviceCancellationConfirmed: false, success: false });
       expect(deps.topicModel.settleRunningOperation).not.toHaveBeenCalled();
     });
+
+    it('settles a local hetero run immediately without cancelling on the device while pendingWake is true', async () => {
+      const { controller, deps } = createController();
+      deps.topicModel.findById.mockResolvedValue({
+        id: TOPIC_ID,
+        metadata: {
+          runningOperation: {
+            deviceId: 'dev_hand_sleeping',
+            heteroType: 'claude-code',
+            operationId: OPERATION_ID,
+            pendingWake: true,
+          },
+        },
+      } as any);
+
+      const result = await controller.interruptTask({
+        operationId: OPERATION_ID,
+        topicId: TOPIC_ID,
+      });
+
+      expect(result).toMatchObject({ deviceCancellationConfirmed: true, success: true });
+      expect(executeToolCall).not.toHaveBeenCalled();
+      expect(deps.agentOperationModel.settleRunning).toHaveBeenCalledWith(
+        OPERATION_ID,
+        'interrupted',
+      );
+      expect(deps.topicModel.settleRunningOperation).toHaveBeenCalledWith(
+        TOPIC_ID,
+        OPERATION_ID,
+        'active',
+      );
+    });
+  });
+});
+
+describe('InterventionController.retirePendingApprovalOperation', () => {
+  it('stops the runtime before it reads the operation', async () => {
+    const { controller, deps } = createController();
+    deps.agentOperationModel.findById.mockRejectedValue(new Error('database unavailable'));
+
+    await expect(controller.retirePendingApprovalOperation(OPERATION_ID)).rejects.toThrow(
+      'database unavailable',
+    );
+    expect(deps.agentRuntimeService.interruptOperation).toHaveBeenCalledWith(OPERATION_ID);
   });
 });

@@ -1,10 +1,11 @@
 'use client';
 
-import { Alert, cx, Icon, Segmented, type SegmentedOption, Spin } from '@lobehub/ui';
+import { Alert, cx, Icon, Segmented, type SegmentedOption } from '@lobehub/ui';
 import { ChevronRight, SquareTerminal } from 'lucide-react';
 import { lazy, memo, Suspense, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import CodeSketch from '@/components/Skeleton/Sketch/Code';
 import { ICON_SIZE } from '@/const/iconSize';
 
 import {
@@ -148,8 +149,8 @@ export const TerminalEvidenceCard = memo<{
           {current === 'replay' && plan.replayUrl ? (
             <Suspense
               fallback={
-                <div className={styles.outputState}>
-                  <Spin size={'large'} />
+                <div className={styles.outputBox}>
+                  <CodeSketch style={{ paddingInline: 12 }} variant={'terminal'} />
                 </div>
               }
             >

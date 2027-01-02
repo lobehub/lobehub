@@ -3,6 +3,7 @@
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import WebhookPlanUpgrade from '@/business/client/features/WebhookPlanUpgrade';
 import AsyncError from '@/components/AsyncError';
 
 import { type McpEventsToolError, toolErrorDetails, toolErrorTitleKey } from '../toolError';
@@ -23,6 +24,11 @@ const ToolError = memo<{ error: McpEventsToolError }>(({ error }) => {
       details={toolErrorDetails(error)}
       title={t(toolErrorTitleKey(error.code) as any)}
       variant={'inline'}
+      action={
+        error.code === 'plan_limit_reached' || error.code === 'plan_unavailable' ? (
+          <WebhookPlanUpgrade code={error.code} />
+        ) : undefined
+      }
     />
   );
 });

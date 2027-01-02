@@ -53,6 +53,7 @@ const EditLockDriver = memo(() => {
     enabled: Boolean(agentId && canEdit && agentWorkspaceId),
     isDirty: Boolean(hasEdited),
     resourceId: agentId ?? undefined,
+    stream: agentId ? { id: agentId, type: 'agent' } : undefined,
   });
 
   useEffect(() => {

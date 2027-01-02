@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RowStatusIcons from '@/features/HomeSidebar/Body/Agent/List/Item/RowStatusIcons';
+import { useGlobalStore } from '@/store/global';
 
 import NavItem from './components/NavItem';
 import NavPanel from './index';
@@ -242,6 +243,36 @@ describe('NavPanel', () => {
       expect(screen.getByText('New Home sidebar')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('nav-sidebar-skeleton')).not.toBeInTheDocument();
+  });
+
+  it('renders a click-to-dismiss backdrop only while reopened as an overlay beside a portal', () => {
+    pathname = '/lobe-team/topic/tpc_1';
+    act(() => {
+      useGlobalStore.setState((s) => ({
+        navPanelFoldOwners: [],
+        navPanelOverride: undefined,
+        status: { ...s.status, showLeftPanel: true },
+      }));
+    });
+
+    render(<NavPanel />);
+    expect(screen.queryByTestId('nav-panel-overlay-backdrop')).not.toBeInTheDocument();
+
+    act(() => {
+      useGlobalStore.getState().setNavPanelFolded(true);
+      useGlobalStore.getState().toggleLeftPanel();
+    });
+
+    const backdrop = screen.getByTestId('nav-panel-overlay-backdrop');
+    fireEvent.click(backdrop);
+
+    expect(useGlobalStore.getState().navPanelOverride).toBe(false);
+    expect(useGlobalStore.getState().status.showLeftPanel).toBe(true);
+    expect(screen.queryByTestId('nav-panel-overlay-backdrop')).not.toBeInTheDocument();
+
+    act(() => {
+      useGlobalStore.getState().setNavPanelFolded(false);
+    });
   });
 });
 

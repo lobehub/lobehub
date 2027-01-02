@@ -1,4 +1,5 @@
 import { Block, Center, cssVar, Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 
 import { SkeletonBar } from '@/components/Skeleton';
 
@@ -41,9 +42,9 @@ const CardSkeleton = ({ index }: { index: number }) => (
  */
 const Loading = () => (
   <div aria-busy style={{ height: '60vh', overflow: 'hidden', width: '100%' }}>
-    <div className={virtuosoGridStyles.list}>
+    <div {...stylex.props(virtuosoGridStyles.list)}>
       {Array.from({ length: CARD_COUNT }).map((_, index) => (
-        <div className={virtuosoGridStyles.item} key={index}>
+        <div {...stylex.props(virtuosoGridStyles.item)} key={index}>
           <CardSkeleton index={index} />
         </div>
       ))}

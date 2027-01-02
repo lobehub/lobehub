@@ -30,7 +30,6 @@ vi.mock('@lobechat/const', async (importOriginal) => ({
 }));
 vi.mock('@/store/serverConfig/store', () => ({
   getServerConfigStoreState: () => ({
-    featureFlags: { enableMcpApps: false },
     serverConfig: { deviceGatewayConfigured: true },
   }),
 }));

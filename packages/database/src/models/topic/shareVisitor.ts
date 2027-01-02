@@ -29,9 +29,8 @@ export const pickVisitorRunningOperation = (
 /**
  * Share-visitor topic list for one visitor on one shared agent. The model is
  * constructed with the CREATOR's userId (visitor topics carry it), so the
- * caller — the shareChat router — must have already authorized the visitor
- * via the share access check; `agentId` + `senderId` together are the
- * per-visitor boundary.
+ * caller must have already authorized the visitor via the share access check;
+ * `agentId` + `senderId` together are the per-visitor boundary.
  *
  * `agent_shares` is 1:1 per agent (`agent_shares_agent_id_unique`), so
  * `agentId` alone identifies which share a visitor topic belongs to — there

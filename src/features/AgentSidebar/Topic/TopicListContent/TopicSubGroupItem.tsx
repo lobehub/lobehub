@@ -13,6 +13,7 @@ import {
   Text,
   Tooltip,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { PlusIcon } from 'lucide-react';
 import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
@@ -24,6 +25,7 @@ import { useNavItemMetrics } from '@/features/NavPanel/density';
 import { type ChatTopic, type GroupedTopic } from '@/types/topic';
 
 import { indicatorStyles, useCollapsedIndicators } from './ByProjectMode/CollapsedIndicators';
+import { groupHeaderMarker } from './ByProjectMode/markers.stylex';
 import TopicRow from './TopicRow';
 
 export const renderSubGroupTopic = (topic: ChatTopic, suppressAgentAvatar?: boolean) => (
@@ -82,7 +84,9 @@ const TopicSubGroupItem = memo<TopicSubGroupItemProps>(
 
     return (
       <AccordionItem value={group.id}>
-        <AccordionHeader className={'accordion-header'}>
+        <AccordionHeader
+          className={cx('accordion-header', stylex.props(groupHeaderMarker).className)}
+        >
           {/* Same icon column and gap as the parent row, so the section
               title lines up with the parent name and the topics below. */}
           <AccordionTrigger style={{ paddingBlock: 2, paddingInline: 4 }}>
@@ -128,7 +132,7 @@ const TopicSubGroupItem = memo<TopicSubGroupItemProps>(
               <Flexbox horizontal align={'center'} gap={4}>
                 {indicators}
                 {start && (
-                  <span className={indicatorStyles.hoverActions}>
+                  <span {...stylex.props(indicatorStyles.hoverActions)}>
                     {startDisabledReason ? (
                       // A disabled button takes no hover, so the wrapper
                       // carries the explanation.

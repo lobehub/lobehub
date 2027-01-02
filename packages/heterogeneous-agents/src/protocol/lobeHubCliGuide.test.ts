@@ -31,4 +31,10 @@ describe('lobeHubCliGuide', () => {
     expect(lobeHubCliGuide).toContain('`lh device secret ask --terminal <name>');
     expect(lobeHubCliGuide).toContain('`lh device secret type <handle>');
   });
+
+  it('documents lh device exec timeout and scoped search guidance', () => {
+    expect(lobeHubCliGuide).toContain('105s timeout');
+    expect(lobeHubCliGuide).toContain('--timeout <seconds>');
+    expect(lobeHubCliGuide).toContain('prefer `rg` or `git grep`');
+  });
 });

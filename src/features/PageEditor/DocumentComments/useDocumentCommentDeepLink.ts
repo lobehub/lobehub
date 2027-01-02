@@ -29,8 +29,11 @@ export interface DocumentCommentFocus {
  * shared URL doesn't replay it. The list itself is responsible for paging
  * for landing on the target — see `DocumentComments` / `Thread` — and calls
  * `clearFocus` (thread gone) or `focusRoot` (only the reply is gone).
+ *
+ * `enabled: false` leaves the query alone, for a document shown on another
+ * page's route: there it names that page's own comment (a topic's).
  */
-export const useDocumentCommentDeepLink = (documentId: string) => {
+export const useDocumentCommentDeepLink = (documentId: string, enabled = true) => {
   const location = useLocation();
   const navigate = useWorkspaceAwareNavigate();
   const [focus, setFocus] = useState<(DocumentCommentFocus & { documentId: string }) | undefined>(
@@ -38,6 +41,7 @@ export const useDocumentCommentDeepLink = (documentId: string) => {
   );
 
   useEffect(() => {
+    if (!enabled) return;
     const searchParams = new URLSearchParams(location.search);
     const rootCommentId = searchParams.get(COMMENT_THREAD_QUERY);
     if (!rootCommentId) return;
@@ -57,7 +61,7 @@ export const useDocumentCommentDeepLink = (documentId: string) => {
     navigate(`${location.pathname}${search ? `?${search}` : ''}${location.hash}`, {
       replace: true,
     });
-  }, [documentId, location.hash, location.pathname, location.search, navigate]);
+  }, [documentId, enabled, location.hash, location.pathname, location.search, navigate]);
 
   const clearFocus = useCallback(() => setFocus(undefined), []);
   /**

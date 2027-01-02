@@ -14,6 +14,9 @@ export const DELIVERIES_PER_MINUTE_PER_MEMBER = 120;
 export const RUNS_PER_WINDOW = 30;
 export const RUN_WINDOW_MS = 10 * 60_000;
 
+/** The most deliveries one wake-up message carries; further ones wait for the next wake. */
+export const MAX_EVENTS_PER_PROMPT = 20;
+
 /** The scope a webhook's deliveries are counted in. */
 export const deliveryScopeOf = (row: { userId: string; workspaceId: string | null }) =>
   row.workspaceId ? `workspace:${row.workspaceId}` : `user:${row.userId}`;

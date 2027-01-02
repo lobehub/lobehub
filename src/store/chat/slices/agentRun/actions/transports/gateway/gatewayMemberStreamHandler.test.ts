@@ -70,6 +70,25 @@ describe('createGatewayMemberStreamHandler', () => {
     expect(store.completeOperation).not.toHaveBeenCalled();
   });
 
+  it('shows on the column of a member that its model keeps it waiting', () => {
+    const store = createStore();
+    const handler = createGatewayMemberStreamHandler(() => store, {
+      context,
+      ensureGroupHydrated: vi.fn().mockResolvedValue(undefined),
+      liveMessageIds: new Set<string>(),
+      memberOperationId: 'server-member-op',
+      parentOperationId: 'owner-op',
+      refreshGroup: vi.fn().mockResolvedValue(undefined),
+    });
+    const modelWait = { at: 121, elapsedMs: 120, since: 1, state: 'first_chunk' };
+
+    handler(makeEvent('stream_start', { assistantMessage: { id: 'member-msg' } }));
+    handler(makeEvent('step_complete', { modelWait, phase: 'model_wait' }));
+    expect(store.updateOperationMetadata).toHaveBeenCalledWith('local-member-op', {
+      modelWait: expect.objectContaining({ messageId: 'member-msg', stage: 'first_chunk' }),
+    });
+  });
+
   it('skips the visible loading hint while the member row is not yet in the store ', () => {
     // Group hydration is still in flight, so the member row hasn't landed. Clearing
     // loading here would show a "done" column with no text — the guard skips it and
@@ -236,5 +255,79 @@ describe('createGatewayMemberStreamHandler', () => {
     handler(makeEvent('member_runtime_end', { reason: 'completed' }));
 
     expect(store.completeOperation).toHaveBeenCalledWith('local-member-op');
+  });
+
+  it('clears tool-only partial output on stream_retry so stale tool cards do not linger', () => {
+    const store = createStore({
+      [bucketKey]: [{ content: '', id: 'member-msg', role: 'assistant' }],
+    });
+    const handler = createGatewayMemberStreamHandler(() => store, {
+      context,
+      ensureGroupHydrated: vi.fn().mockResolvedValue(undefined),
+      liveMessageIds: new Set(),
+      memberOperationId: 'server-member-op',
+      parentOperationId: 'owner-op',
+      refreshGroup: vi.fn().mockResolvedValue(undefined),
+    });
+
+    handler(makeEvent('stream_start', { assistantMessage: { id: 'member-msg' } }));
+    handler(
+      makeEvent('stream_chunk', {
+        chunkType: 'tools_calling',
+        toolsCalling: [{ id: 'tc-1' }],
+      }),
+    );
+    handler(
+      makeEvent('stream_retry', {
+        attempt: 2,
+        errorType: 'ProviderStreamInterrupted',
+        kind: 'retry',
+      }),
+    );
+    handler(makeEvent('stream_chunk', { chunkType: 'text', content: 'fresh reply' }));
+
+    expect(store.internal_dispatchMessage).toHaveBeenCalledWith(
+      {
+        id: 'member-msg',
+        type: 'updateMessage',
+        value: { content: '', reasoning: null, tools: [] },
+      },
+      { operationId: 'local-member-op' },
+    );
+    expect(store.internal_dispatchMessage).toHaveBeenLastCalledWith(
+      {
+        id: 'member-msg',
+        type: 'updateMessage',
+        value: { content: 'fresh reply' },
+      },
+      { operationId: 'local-member-op' },
+    );
+  });
+
+  it('preserves live tool cards on external-agent reconnect stream_retry notices', () => {
+    const store = createStore({
+      [bucketKey]: [{ content: '', id: 'member-msg', role: 'assistant' }],
+    });
+    const handler = createGatewayMemberStreamHandler(() => store, {
+      context,
+      ensureGroupHydrated: vi.fn().mockResolvedValue(undefined),
+      liveMessageIds: new Set(),
+      memberOperationId: 'server-member-op',
+      parentOperationId: 'owner-op',
+      refreshGroup: vi.fn().mockResolvedValue(undefined),
+    });
+
+    handler(makeEvent('stream_start', { assistantMessage: { id: 'member-msg' } }));
+    handler(
+      makeEvent('stream_chunk', {
+        chunkType: 'tools_calling',
+        toolsCalling: [{ id: 'tc-live' }],
+      }),
+    );
+    vi.mocked(store.internal_dispatchMessage).mockClear();
+
+    handler(makeEvent('stream_retry', { message: 'Reconnecting... 1/5' }));
+
+    expect(store.internal_dispatchMessage).not.toHaveBeenCalled();
   });
 });

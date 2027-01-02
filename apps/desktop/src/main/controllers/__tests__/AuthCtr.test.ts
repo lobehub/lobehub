@@ -670,6 +670,61 @@ describe('AuthCtr', () => {
     });
   });
 
+  describe('Local Network privacy (macOS)', () => {
+    const platform = process.platform;
+    const lanConfig: DataSyncConfig = {
+      active: false,
+      remoteServerUrl: 'http://10.0.0.85:3060',
+      storageMode: 'selfHost',
+    };
+
+    beforeEach(() => Object.defineProperty(process, 'platform', { value: 'darwin' }));
+    afterEach(() => Object.defineProperty(process, 'platform', { value: platform }));
+
+    it("stops before the browser when macOS keeps LobeHub off the server's network", async () => {
+      mockFetch.mockRejectedValue(new Error('net::ERR_ADDRESS_UNREACHABLE'));
+
+      const result = await authCtr.requestAuthorization(lanConfig);
+
+      expect(result).toEqual({ error: 'local_network_denied', success: false });
+      expect(shell.openExternal).not.toHaveBeenCalled();
+      expect(mockWindow.webContents.send).toHaveBeenCalledWith('authorizationFailed', {
+        error: 'local_network_denied',
+      });
+    });
+
+    it('stops waiting when macOS blocks the server during sign-in', async () => {
+      let blocked = false;
+      mockFetch.mockImplementation(async () => {
+        if (blocked) throw new Error('net::ERR_ADDRESS_UNREACHABLE');
+        return createMissingAuthResponse();
+      });
+
+      await authCtr.requestAuthorization(lanConfig);
+      expect(shell.openExternal).toHaveBeenCalled();
+      blocked = true;
+      await vi.advanceTimersByTimeAsync(3500);
+
+      expect(mockWindow.webContents.send).toHaveBeenCalledWith('authorizationFailed', {
+        error: 'local_network_denied',
+      });
+      const polls = mockFetch.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(9000);
+      expect(mockFetch.mock.calls.length).toBe(polls);
+    });
+
+    it('signs in to a public server as before', async () => {
+      mockFetch.mockResolvedValue(createMissingAuthResponse());
+
+      const result = await authCtr.requestAuthorization({
+        ...lanConfig,
+        remoteServerUrl: 'https://lobe.example.com',
+      });
+
+      expect(result).toEqual({ success: true });
+    });
+  });
+
   describe('Proactive Token Refresh', () => {
     beforeEach(() => {
       vi.mocked(mockRemoteServerConfigCtr.getRemoteServerConfig).mockResolvedValue({

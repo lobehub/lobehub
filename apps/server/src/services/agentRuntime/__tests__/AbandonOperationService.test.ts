@@ -38,7 +38,6 @@ const buildCoordinator = (
   deleteAgentOperation: vi.fn().mockResolvedValue(undefined),
   ...overrides,
 });
-
 const messageUpdateMock = vi.fn().mockResolvedValue({ success: true });
 const messageCreateMock = vi.fn().mockResolvedValue({ id: 'msg_new_failure' });
 const latestSpineMessageIdMock = vi.fn().mockResolvedValue(undefined);
@@ -54,6 +53,7 @@ vi.mock('@/database/models/message', () => ({
 
 const findOperationMock = vi.fn().mockResolvedValue(null);
 const recordCompletionMock = vi.fn().mockResolvedValue(undefined);
+const rowError = expect.objectContaining({ type: 'OperationInactivityTimeout' });
 const settleLiveMock = vi.fn().mockResolvedValue(true);
 const claimForAbandonmentMock = vi.fn().mockResolvedValue(true);
 /** Lifecycle options of an abandonment that retired the row itself and wrote the error bubble. */
@@ -569,7 +569,7 @@ describe('AbandonOperationService', () => {
       // The claim is what decides, so it has to land before the irreversible
       // write rather than after it: the trailing `settleLive` cannot undo a
       // message error.
-      expect(claimForAbandonmentMock).toHaveBeenCalledWith('op_x', 'inactivity_watchdog');
+      expect(claimForAbandonmentMock).toHaveBeenCalledWith('op_x', 'inactivity_watchdog', rowError);
       expect(claimForAbandonmentMock.mock.invocationCallOrder[0]).toBeLessThan(
         messageUpdateMock.mock.invocationCallOrder[0],
       );
@@ -813,7 +813,7 @@ describe('AbandonOperationService', () => {
 
       const { coord, result, store } = await abandonWithRow('running');
 
-      expect(claimForAbandonmentMock).toHaveBeenCalledWith('op_x', 'inactivity_watchdog');
+      expect(claimForAbandonmentMock).toHaveBeenCalledWith('op_x', 'inactivity_watchdog', rowError);
       expect(result).toEqual({
         abandoned: false,
         assistantMessageUpdated: false,
@@ -1329,7 +1329,7 @@ describe('AbandonOperationService', () => {
       abandonDeps(coord as any, store as any),
     ).finalizeAbandoned('op_x', 'inactivity_watchdog');
 
-    expect(settleLiveMock).toHaveBeenCalledWith('op_x', 'error');
+    expect(settleLiveMock).toHaveBeenCalledWith('op_x', 'error', rowError);
   });
 
   it('still settles the durable row when the lifecycle dispatch is skipped', async () => {
@@ -1346,7 +1346,7 @@ describe('AbandonOperationService', () => {
     ).finalizeAbandoned('op_idle', 'stale_lease');
 
     expect(dispatchHooksMock).not.toHaveBeenCalled();
-    expect(settleLiveMock).toHaveBeenCalledWith('op_idle', 'error');
+    expect(settleLiveMock).toHaveBeenCalledWith('op_idle', 'error', rowError);
   });
 
   it('settles a parked sub-agent row that the lifecycle dispatch skips', async () => {
@@ -1368,7 +1368,7 @@ describe('AbandonOperationService', () => {
     ).finalizeAbandoned('op_parked_child', 'inactivity_watchdog');
 
     expect(dispatchHooksMock).not.toHaveBeenCalled();
-    expect(settleLiveMock).toHaveBeenCalledWith('op_parked_child', 'error');
+    expect(settleLiveMock).toHaveBeenCalledWith('op_parked_child', 'error', rowError);
   });
 
   it('creates an assistant failure row when the dying step never made a placeholder', async () => {
@@ -1432,7 +1432,7 @@ describe('AbandonOperationService', () => {
     expect(messageCreateMock).not.toHaveBeenCalled();
     expect(result.assistantMessageUpdated).toBe(false);
     // The durable row still settles, so the run is not left running.
-    expect(settleLiveMock).toHaveBeenCalledWith('op_no_placeholder', 'error');
+    expect(settleLiveMock).toHaveBeenCalledWith('op_no_placeholder', 'error', rowError);
   });
 
   it('marks the existing placeholder rather than creating a row when the step made one', async () => {

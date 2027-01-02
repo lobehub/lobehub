@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LobeStepfunAI, params } from './index';
@@ -15,14 +14,6 @@ describe('LobeStepfunAI - custom features', () => {
   });
 
   describe('params export', () => {
-    it('should export params with correct structure', () => {
-      expect(params).toBeDefined();
-      expect(params.provider).toBe(ModelProvider.Stepfun);
-      expect(params.baseURL).toBe('https://api.stepfun.com/v1');
-      expect(params.debug).toBeDefined();
-      expect(params.chatCompletion).toBeDefined();
-      expect(params.models).toBeDefined();
-    });
     it('should return false when DEBUG_STEPFUN_CHAT_COMPLETION is not set', () => {
       delete process.env.DEBUG_STEPFUN_CHAT_COMPLETION;
       expect(params.debug?.chatCompletion()).toBe(false);

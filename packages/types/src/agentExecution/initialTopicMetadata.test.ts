@@ -11,6 +11,10 @@ describe('initialTopicMetadataSchema', () => {
     const metadata = {
       heteroPermissionMode: 'plan' as const,
       heteroPlanMode: false,
+      heteroRunAccount: {
+        accountId: 'pur_coding_plan_1',
+        deviceId: 'dev-mac-1',
+      },
       repos: ['lobehub/lobehub'],
       sandboxInstanceId: 'a2c1d0e4-0000-4000-8000-000000000000',
       sandboxWorkingDirectory: 'reports',

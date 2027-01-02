@@ -81,6 +81,15 @@ export const agents = pgTable(
       .notNull(),
     workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
 
+    /**
+     * The agent that created this one (through `lh`, the API or a tool), on
+     * behalf of `user_id`. `NULL` means a person created it, or it predates the
+     * column. No foreign key: the trail must outlive a deleted creator.
+     */
+    createdByAgentId: text('created_by_agent_id'),
+    /** The run of `created_by_agent_id` that created this agent, when known. */
+    createdByOperationId: text('created_by_operation_id'),
+
     agencyConfig: jsonb('agency_config').$type<LobeAgentAgencyConfig>(),
     chatConfig: jsonb('chat_config').$type<LobeAgentChatConfig>(),
 

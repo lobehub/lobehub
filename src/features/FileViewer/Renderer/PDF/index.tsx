@@ -1,6 +1,5 @@
 'use client';
 
-import { Spin } from '@lobehub/ui';
 import { type ComponentProps, memo } from 'react';
 
 import { toSameOriginFileProxyUrl } from '../../fileProxyUrl';
@@ -38,12 +37,11 @@ const HighlightedDocument = ({
 
 const PDFViewer = memo<PDFViewerProps>(({ url, fileId, showChunkHighlights = true }) => {
   const file = url && toSameOriginFileProxyUrl(url);
-  const loading = <Spin size="large" />;
 
   return showChunkHighlights ? (
-    <HighlightedDocument file={file} fileId={fileId} loading={loading} />
+    <HighlightedDocument file={file} fileId={fileId} />
   ) : (
-    <PdfDocument file={file} loading={loading} />
+    <PdfDocument file={file} />
   );
 });
 

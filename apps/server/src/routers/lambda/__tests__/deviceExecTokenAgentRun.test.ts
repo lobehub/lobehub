@@ -6,6 +6,8 @@ import { DEVICE_EXEC_JWT_PURPOSE } from '@lobechat/types';
 import { decodeJwt } from 'jose';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as WorkspaceModelModule from '@/database/models/workspace';
+import type * as OidcAccess from '@/libs/oidc-provider/access-control';
 import { createCallerFactory } from '@/libs/trpc/lambda';
 import { trpc } from '@/libs/trpc/lambda/init';
 import type * as OperationPrincipal from '@/server/services/heterogeneousAgent/operationPrincipal';
@@ -36,6 +38,31 @@ const rows: Record<string, Record<string, { userId: string; visibility: 'private
 
 vi.mock('@/envs/auth', () => ({ authEnv: mocks.authEnv }));
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn(async () => ({})) }));
+vi.mock('@/database/models/agentOperation', () => ({
+  AgentOperationModel: class {
+    async findOwnOperationById() {
+      return {
+        agentId: 'agent-1',
+        id: 'op-1',
+        metadata: {},
+        model: 'model-1',
+        provider: 'provider-1',
+        status: 'running',
+        topicId: 'topic-1',
+        userId: 'member-a',
+        workspaceId: 'ws-1',
+      };
+    }
+  },
+}));
+vi.mock('@/database/models/workspace', async (importOriginal) => ({
+  ...(await importOriginal<typeof WorkspaceModelModule>()),
+  hasActiveWorkspaceMembership: vi.fn(async () => true),
+}));
+vi.mock('@/libs/oidc-provider/access-control', async (importOriginal) => ({
+  ...(await importOriginal<typeof OidcAccess>()),
+  assertOIDCUserActive: vi.fn(async () => undefined),
+}));
 vi.mock('@/business/server/deviceOperationAudit', () => ({ recordDeviceOperation: vi.fn() }));
 vi.mock('@/database/models/device', () => ({
   DeviceModel: class {
@@ -205,6 +232,43 @@ describe("device.mintDeviceExecToken with an agent run's token", () => {
     });
   });
 
+  it('delegates a run through real caller-scope middleware with a freshly signed target token', async () => {
+    const caller = createCaller({
+      oidcAuth: { ...runToken, exp: Math.floor(Date.now() / 1000) + 600 },
+      userId: runToken.sub,
+      workspaceId: 'ws-1',
+      workspaceRole: 'member',
+    } as never).device;
+    const result = await caller.mintDeviceRunContext({
+      deviceId: 'private-of-a',
+      operationId: 'op-1',
+      topicId: 'topic-1',
+    });
+    expect(result).toMatchObject({
+      deviceId: 'private-of-a',
+      operationId: 'op-1',
+      topicId: 'topic-1',
+      workspaceId: 'ws-1',
+    });
+    const claims = decodeJwt(result.runToken);
+    expect(claims).toMatchObject({
+      capabilities: ['caller:act'],
+      device_id: 'private-of-a',
+      operation_id: 'op-1',
+      workspace_id: 'ws-1',
+      sub: 'member-a',
+      purpose: 'hetero-operation',
+    });
+    expect(claims.exp).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 600);
+    await expect(
+      caller.mintDeviceRunContext({
+        deviceId: 'private-of-b',
+        operationId: 'op-1',
+        topicId: 'topic-1',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
   it('stays closed to a restricted API key holding every issuable scope', async () => {
     const issuable = API_KEY_SCOPES.filter((scope) => !isFullAccessApiKey([scope]));
     const apiKey = createCaller({
@@ -217,5 +281,8 @@ describe("device.mintDeviceExecToken with an agent run's token", () => {
     await expect(apiKey.mintDeviceExecToken({ deviceId: 'private-of-a' })).rejects.toMatchObject({
       code: 'FORBIDDEN',
     });
+    await expect(
+      apiKey.mintDeviceRunContext({ deviceId: 'private-of-a', operationId: 'op-1' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });

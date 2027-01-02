@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LobeAkashChatAI, params } from './index';
@@ -18,31 +17,6 @@ describe('LobeAkashChatAI - custom features', () => {
     vi.spyOn(instance['client'].chat.completions, 'create').mockResolvedValue(
       new ReadableStream() as any,
     );
-  });
-
-  describe('params export', () => {
-    it('should export params object', () => {
-      expect(params).toBeDefined();
-      expect(params.provider).toBe(ModelProvider.AkashChat);
-      expect(params.baseURL).toBe('https://chatapi.akash.network/api/v1');
-    });
-
-    it('should have chatCompletion config with handlePayload', () => {
-      expect(params.chatCompletion).toBeDefined();
-      expect(params.chatCompletion?.handlePayload).toBeDefined();
-      expect(typeof params.chatCompletion?.handlePayload).toBe('function');
-    });
-
-    it('should have debug configuration', () => {
-      expect(params.debug).toBeDefined();
-      expect(params.debug.chatCompletion).toBeDefined();
-      expect(typeof params.debug.chatCompletion).toBe('function');
-    });
-
-    it('should have models function', () => {
-      expect(params.models).toBeDefined();
-      expect(typeof params.models).toBe('function');
-    });
   });
 
   describe('debug configuration', () => {

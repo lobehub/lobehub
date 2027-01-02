@@ -88,6 +88,7 @@ import {
   UserMemoryInjector,
   WorkspaceContextInjector,
 } from '../../providers';
+import { currentUserMessageOf } from '../../providers/AgentDocumentInjector/shared';
 import { SelectedToolInjector } from '../../providers/SelectedToolInjector';
 import type { ContextProcessor } from '../../types';
 import { parseReferDocumentTags } from '../documentReference';
@@ -289,10 +290,7 @@ export class MessagesEngine {
     const isTodoEnabled = effectiveTodos !== undefined;
 
     const toolIds = toolsConfig?.tools || [];
-    const currentUserMessage = [...messages]
-      .reverse()
-      .find((m) => m.role === 'user' && typeof m.content === 'string')?.content as
-      string | undefined;
+    const currentUserMessage = currentUserMessageOf(messages);
 
     // Mirror the injection gates of SkillContextProvider / ToolSystemRoleProvider
     // (enable flags + FC support + the shared select predicates) so
@@ -339,6 +337,7 @@ export class MessagesEngine {
       currentUserMessage,
       documents: agentDocuments,
       enabled: hasAgentDocuments,
+      injectableRefs: this.params.contextReplay?.injectableDocumentRefs,
     };
 
     return [
@@ -386,10 +385,11 @@ export class MessagesEngine {
       new ProjectInstructionsInjector({ instructions: projectInstructions }),
       // Agent identity (name/title) — lets the model answer "who are you?"
       // with the user-given name. Group chat establishes identity through
-      // GroupContextInjector instead, so it is suppressed there.
+      // GroupContextInjector instead, so only the speaking style is kept there.
       new AgentIdentityInjector({
-        enabled: !isGroupContextEnabled,
-        identity: agentIdentity,
+        identity: isGroupContextEnabled
+          ? { speakingStyle: agentIdentity?.speakingStyle }
+          : agentIdentity,
       }),
       // The agent's own accounts + inbox, as first-class state. Injected right
       // after the person's identity because it refines "who am I" with "and I
@@ -559,10 +559,7 @@ export class MessagesEngine {
       // Selected tools (ephemeral user-selected @tool for this request)
       new SelectedToolInjector({ enabled: hasSelectedTools, selectedTools }),
       // Generic user-attached selections from chat/code/text contexts.
-      new ContextSelectionsInjector({
-        enabled: true,
-        mcpAppsEnabled: this.params.enableMcpAppContext,
-      }),
+      new ContextSelectionsInjector({ enabled: true }),
       // When each user message was sent (`metadata.sentAt`)
       new SentAtInjector({ enabled: enableSentAt !== false }),
       // The machine each user message was sent from (`metadata.sourceDevice`)

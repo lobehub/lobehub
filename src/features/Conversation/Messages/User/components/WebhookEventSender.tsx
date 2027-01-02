@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { ICON_SIZE } from '@/const/iconSize';
 import type { WebhookEventAttributes } from '@/features/Conversation/Markdown/plugins/WebhookEvent/parseWebhookEvent';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useConversationStore } from '../../../store';
 
@@ -23,9 +24,10 @@ const styles = stylex.create({
     flex: 'none',
     alignItems: 'center',
     justifyContent: 'center',
-    inlineSize: '36px',
-    blockSize: '36px',
-    borderRadius: '8px',
+    // The user avatar's size, so an event source sits in the same slot.
+    inlineSize: `calc(${densityTokens['--lobe-density-header-avatar-size']} - 4px)`,
+    blockSize: `calc(${densityTokens['--lobe-density-header-avatar-size']} - 4px)`,
+    borderRadius: '6px',
     color: cssVar.colorText,
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
@@ -36,7 +38,7 @@ const styles = stylex.create({
 /** The webhook mark standing in for the avatar of a webhook-woken message. */
 export const WebhookEventAvatar = memo(() => (
   <span {...stylex.props(styles.mark)}>
-    <Icon icon={WebhookIcon} size={ICON_SIZE.xl} />
+    <Icon icon={WebhookIcon} size={ICON_SIZE.sm} />
   </span>
 ));
 

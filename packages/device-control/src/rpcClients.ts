@@ -38,7 +38,10 @@ const CLI_ONLY_RPC_METHODS: ReadonlySet<string> = new Set<DeviceRpcMethod>([
   'getCliUpdateState',
   'checkCliUpdate',
   'restartCli',
-  'runManagedCredentialCommand',
+  'endVisitorSessions',
+  'listVisitorDirectories',
+  'removeVisitorDirectory',
+  'runVisitorFencedRpc',
 ]);
 
 /** Device clients that can serve `method`; `undefined` means any client. */

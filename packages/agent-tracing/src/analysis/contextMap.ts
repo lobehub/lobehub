@@ -1,6 +1,7 @@
 import { encode } from 'gpt-tokenizer';
 
 import type { ExecutionSnapshot, StepSnapshot } from '../types';
+import { modelPayloadAt } from '../utils/modelPayload';
 import { reconstructMessages } from '../utils/reconstruct';
 import { contentText, type PayloadMessage, resolvePayloads } from './contextLint';
 
@@ -292,8 +293,7 @@ export function toolFingerprintAt(
   const add = (key: unknown, definition: unknown) => {
     if (typeof key === 'string') fingerprint[key] = digest(stableJson(definition));
   };
-  const step = steps.find((s) => s.stepIndex === stepIndex);
-  const payloadTools = (step?.context?.payload as { tools?: unknown } | undefined)?.tools;
+  const payloadTools = modelPayloadAt(steps, stepIndex).currentTools;
   if (Array.isArray(payloadTools)) {
     for (const tool of payloadTools) add(toolKey(tool), tool);
     return fingerprint;

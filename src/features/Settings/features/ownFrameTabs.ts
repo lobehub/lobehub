@@ -9,6 +9,21 @@ import { SettingsTabs } from '@/store/global/initialState';
 export const OWN_FRAME_TABS = new Set<string>([SettingsTabs.Provider]);
 
 /**
+ * Tabs whose content has no side spacing of its own. Settings forms bring theirs
+ * on a phone (`Form.Group` pads its body); these pages are plain lists and cards
+ * that touched both screen edges.
+ */
+export const MOBILE_PADDED_TABS = new Set<string>([
+  SettingsTabs.Automations,
+  SettingsTabs.Devices,
+  SettingsTabs.Environments,
+  SettingsTabs.Labels,
+  SettingsTabs.Tools,
+  SettingsTabs.Trash,
+  SettingsTabs.Webhooks,
+]);
+
+/**
  * Width of the content column every in-frame tab shares, so switching tabs
  * keeps the content edges in place.
  */

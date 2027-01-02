@@ -1,6 +1,8 @@
 import type { ChatTranslate, ChatTTS, UpdateMessageRAGParams } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 
+import { sanitizeCheckedNullBytes } from '@/utils/sanitizeNullBytes';
+
 import {
   messageQueries,
   messageQueryChunks,
@@ -22,6 +24,13 @@ export class MessageAnnotationMutations extends MessageScope {
   }
 
   updateTranslate = async (id: string, translate: Partial<ChatTranslate>) => {
+    const sanitizedTranslate: Partial<ChatTranslate> = { ...translate };
+    if (sanitizedTranslate.content !== undefined)
+      sanitizedTranslate.content = sanitizeCheckedNullBytes(sanitizedTranslate.content);
+    if (sanitizedTranslate.from !== undefined)
+      sanitizedTranslate.from = sanitizeCheckedNullBytes(sanitizedTranslate.from);
+    if (sanitizedTranslate.to !== undefined)
+      sanitizedTranslate.to = sanitizeCheckedNullBytes(sanitizedTranslate.to);
     const result = await this.db.query.messageTranslates.findFirst({
       where: and(eq(messageTranslates.id, id), this.translatesOwnership()),
     });
@@ -29,7 +38,7 @@ export class MessageAnnotationMutations extends MessageScope {
     // If the message does not exist in the translate table, insert it
     if (!result) {
       return this.db.insert(messageTranslates).values({
-        ...translate,
+        ...sanitizedTranslate,
         id,
         userId: this.userId,
         workspaceId: this.workspaceId ?? null,
@@ -39,7 +48,7 @@ export class MessageAnnotationMutations extends MessageScope {
     // or just update the existing one
     return this.db
       .update(messageTranslates)
-      .set(translate)
+      .set(sanitizedTranslate)
       .where(and(eq(messageTranslates.id, id), this.translatesOwnership()));
   };
 

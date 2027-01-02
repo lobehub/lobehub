@@ -12,6 +12,7 @@ import {
 import { type VListHandle } from 'virtua';
 
 import { dataSelectors, messageStateSelectors, useConversationStore } from '../../store';
+import { AUTO_SCROLL_REATTACH_THRESHOLD } from '../utils/autoScrollFollow';
 
 const log = debug('lobe:conversation:scroll');
 
@@ -20,11 +21,8 @@ export const CONVERSATION_SPACER_TRANSITION_MS = 200;
 
 const SCROLL_SHRINK_END_DELAY_MS = 150;
 
-// The send scroll fires before the spacer row exists, so virtua clamps it and
-// the slide really happens on the settle re-pins that follow mount. Those must
-// stay smooth too, otherwise their instant `scroll()` aborts the in-flight
-// animation. Settles after this window (e.g. the workflow collapse at turn
-// completion) must stay instant so the correction is imperceptible.
+// Keep the initial slide smooth through measurement. Later layout corrections
+// (e.g. a workflow collapsing at turn completion) should be imperceptible.
 const SEND_SCROLL_ANIMATION_WINDOW_MS = 800;
 
 // -------- pure helpers --------
@@ -93,13 +91,16 @@ const getRenderableTailSignature = (message: UIChatMessage | undefined) => {
 // ConversationProvider can mount several chat lists simultaneously, and a
 // global selector would attach to another panel's spacer.
 // ---------------------------------------------------------------------------
-const useSpacerLayoutSignal = () => {
+const useSpacerLayoutSignal = (measure: () => void) => {
   const [spacerLayoutVersion, setSpacerLayoutVersion] = useState(0);
   const observerRef = useRef<ResizeObserver | null>(null);
+  const frameRef = useRef<number | null>(null);
 
   const cleanup = useCallback(() => {
     observerRef.current?.disconnect();
     observerRef.current = null;
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+    frameRef.current = null;
   }, []);
 
   const registerSpacerNode = useCallback(
@@ -108,14 +109,21 @@ const useSpacerLayoutSignal = () => {
 
       if (!node || typeof ResizeObserver === 'undefined') return;
 
+      // A send from history scrolls previously unmounted rows into view.
+      // Replace their estimated sizes before settling the pin.
+      measure();
       const observer = new ResizeObserver(() => {
-        setSpacerLayoutVersion((v) => v + 1);
+        // Wait for virtua to incorporate the measured size into its scroll range.
+        if (frameRef.current !== null) return;
+        frameRef.current = requestAnimationFrame(() => {
+          frameRef.current = null;
+          setSpacerLayoutVersion((v) => v + 1);
+        });
       });
       observer.observe(node);
       observerRef.current = observer;
-      setSpacerLayoutVersion((v) => v + 1);
     },
-    [cleanup],
+    [cleanup, measure],
   );
 
   useEffect(() => cleanup, [cleanup]);
@@ -139,7 +147,9 @@ interface UseSpacerHeightArgs {
   dataSource: string[];
   getItemOffset: ((index: number) => number) | undefined;
   getItemSize: ((index: number) => number) | undefined;
+  getScrollElement: (() => HTMLElement | null) | undefined;
   getViewportSize: (() => number) | undefined;
+  isAIGenerating: boolean;
   latestAssistantSignature: string;
   userMessageIndex: number | null;
 }
@@ -148,67 +158,46 @@ const useSpacerHeight = ({
   dataSource,
   getItemOffset,
   getItemSize,
+  getScrollElement,
   getViewportSize,
+  isAIGenerating,
   latestAssistantSignature,
   userMessageIndex,
   assistantMessageIndex,
 }: UseSpacerHeightArgs) => {
-  const [naturalHeight, setNaturalHeight] = useState(0);
+  const [userOffset, setUserOffset] = useState(0);
+  const [naturalHeight, setNaturalHeight] = useState<number | null>(null);
   const [scrollReduction, setScrollReduction] = useState(0);
   const [mounted, setMounted] = useState(false);
 
   const mountedRef = useRef(false);
   mountedRef.current = mounted;
 
-  const removeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const messagesObserverRef = useRef<ResizeObserver | null>(null);
-
-  const renderedHeight = Math.max(naturalHeight - scrollReduction, 0);
+  const renderedHeight = Math.max((naturalHeight ?? 0) - scrollReduction, 0);
   const isScrollShrinking = scrollReduction > 0;
 
-  const getTrackedMessages = useCallback(() => {
-    const userIndex = userMessageIndex;
-    const assistantIndex = assistantMessageIndex;
+  const userId = userMessageIndex === null ? null : dataSource[userMessageIndex];
+  const assistantId = assistantMessageIndex === null ? null : dataSource[assistantMessageIndex];
 
-    return {
-      assistantId:
-        assistantIndex !== null && assistantIndex >= 0 ? dataSource[assistantIndex] || null : null,
-      assistantIndex,
-      userId: userIndex !== null && userIndex >= 0 ? dataSource[userIndex] || null : null,
-      userIndex,
-    };
-  }, [assistantMessageIndex, dataSource, userMessageIndex]);
+  // A new chunk can arrive faster than the collapse transition. Start the
+  // countdown once on reaching zero, not once per measurement.
+  useEffect(() => {
+    if (!mounted || naturalHeight !== 0 || isAIGenerating) return;
 
-  const clearRemoveTimer = useCallback(() => {
-    if (removeTimerRef.current) {
-      clearTimeout(removeTimerRef.current);
-      removeTimerRef.current = null;
-    }
-  }, []);
-
-  const cleanupMessagesObserver = useCallback(() => {
-    messagesObserverRef.current?.disconnect();
-    messagesObserverRef.current = null;
-  }, []);
-
-  const scheduleSpacerUnmount = useCallback(() => {
-    clearRemoveTimer();
-
-    removeTimerRef.current = setTimeout(() => {
-      setMounted(false);
-      removeTimerRef.current = null;
-    }, CONVERSATION_SPACER_TRANSITION_MS);
-  }, [clearRemoveTimer]);
+    const timer = setTimeout(() => setMounted(false), CONVERSATION_SPACER_TRANSITION_MS);
+    return () => clearTimeout(timer);
+  }, [isAIGenerating, mounted, naturalHeight, userId]);
 
   const updateSpacerHeight = useCallback(() => {
-    clearRemoveTimer();
-    const { assistantId, assistantIndex, userId, userIndex } = getTrackedMessages();
+    const userIndex = userMessageIndex;
+    const assistantIndex = assistantMessageIndex;
     const viewportHeight = getViewportSize?.() || window.innerHeight;
 
     let nextHeight: number;
 
     if (userIndex !== null && assistantIndex !== null && getItemOffset && getItemSize) {
       const userTop = getItemOffset(userIndex);
+      setUserOffset(userTop);
       const assistantBottom = getItemOffset(assistantIndex) + getItemSize(assistantIndex);
 
       nextHeight = Math.max(Math.round(viewportHeight - (assistantBottom - userTop)), 0);
@@ -221,67 +210,75 @@ const useSpacerHeight = ({
       nextHeight = calculateConversationSpacerHeight(viewportHeight, userHeight, assistantHeight);
     }
 
-    if (nextHeight === 0) {
-      setNaturalHeight(0);
-      scheduleSpacerUnmount();
-      return;
-    }
-
-    setMounted(true);
     setNaturalHeight(nextHeight);
+    if (nextHeight > 0) setMounted(true);
   }, [
-    clearRemoveTimer,
-    getTrackedMessages,
+    assistantId,
+    assistantMessageIndex,
     getItemOffset,
     getItemSize,
     getViewportSize,
-    scheduleSpacerUnmount,
+    userId,
+    userMessageIndex,
   ]);
 
-  // Observe tracked message heights; keep spacer in sync while assistant grows.
-  useEffect(() => {
-    const { assistantId, userId } = getTrackedMessages();
-
-    cleanupMessagesObserver();
-
-    if (!assistantId || !userId || typeof ResizeObserver === 'undefined') return;
-
-    const observer = new ResizeObserver(() => {
-      requestAnimationFrame(() => {
-        updateSpacerHeight();
-      });
+  // Coalesce streaming commits and row resizes. The frame belongs to this
+  // turn only: a queued measurement must never remount another topic's spacer.
+  const frame = useRef<number | null>(null);
+  const measuredUser = useRef<string | null>(null);
+  const measure = useCallback(() => {
+    if (!userId || frame.current !== null) return;
+    const read = () => {
+      frame.current = null;
+      measuredUser.current = userId;
+      updateSpacerHeight();
+    };
+    // A frame scheduled in the send commit may run before virtua's first
+    // ResizeObserver delivery. Keep the previous spacer until the new rows
+    // are measured, or the browser can clamp a second send back up the page.
+    frame.current = requestAnimationFrame(() => {
+      if (measuredUser.current === userId) read();
+      else frame.current = requestAnimationFrame(read);
     });
+  }, [updateSpacerHeight, userId]);
 
-    messagesObserverRef.current = observer;
+  useLayoutEffect(() => {
+    return () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+    };
+  }, [measure]);
 
+  useEffect(() => {
+    measure();
+    if (!userId || typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(measure);
     const userEl = getMessageElement(userId);
-    const assistantEl = getMessageElement(assistantId);
-
+    // Pending bubbles are siblings of the assistant until the run restarts.
+    // Measure the whole row and the viewport (the composer tray can shrink).
+    const scroller = getScrollElement?.();
+    const assistantEl =
+      scroller?.querySelector(`[data-conversation-row="${assistantId}"]`) ??
+      getMessageElement(assistantId);
+    if (scroller) observer.observe(scroller);
     if (userEl) observer.observe(userEl);
     if (assistantEl) observer.observe(assistantEl);
 
-    requestAnimationFrame(() => {
-      updateSpacerHeight();
-    });
-
-    return cleanupMessagesObserver;
-  }, [cleanupMessagesObserver, getTrackedMessages, latestAssistantSignature, updateSpacerHeight]);
-
-  useEffect(() => {
-    return () => {
-      cleanupMessagesObserver();
-      clearRemoveTimer();
-    };
-  }, [cleanupMessagesObserver, clearRemoveTimer]);
+    return () => observer.disconnect();
+  }, [assistantId, getScrollElement, latestAssistantSignature, measure, userId]);
 
   return {
     isScrollShrinking,
     mounted,
     mountedRef,
     renderedHeight,
+    userOffset,
+    naturalHeight,
     setMounted,
+    setNaturalHeight,
     setScrollReduction,
-    updateSpacerHeight,
+    measure,
   };
 };
 
@@ -297,7 +294,7 @@ const useSpacerHeight = ({
 // during render — this avoids the race where a send effect ran before the
 // ref was attached and silently dropped the scroll.
 // ---------------------------------------------------------------------------
-type PinState = { messageId: string; seenActive: boolean; sentAt: number } | null;
+type PinState = { lastTarget?: number; messageId: string; sentAt: number } | null;
 
 const usePinController = ({
   dataSource,
@@ -313,23 +310,33 @@ const usePinController = ({
   dataSourceRef.current = dataSource;
 
   const scrollToPinned = useCallback(
-    (reason: string) => {
+    (reason: 'send' | 'spacer layout settle' | 'full turn') => {
       const pin = pinRef.current;
       if (!pin) return;
       const index = dataSourceRef.current.indexOf(pin.messageId);
       if (index < 0) return;
 
-      const scrollToIndex = virtuaRef.current?.scrollToIndex;
-      if (!scrollToIndex) {
+      const list = virtuaRef.current;
+      if (!list) {
         log('scrollToPinned skipped: virtua not ready (%s) index=%d', reason, index);
         return;
       }
 
       const smooth = Date.now() - pin.sentAt < SEND_SCROLL_ANIMATION_WINDOW_MS;
 
+      const row = index + headerOffset;
+      // A growing reply shrinks the spacer, but normally leaves the top of
+      // the turn exactly where it was. Don't restart a native smooth scroll
+      // or arm virtua's resize-following instant scroll on every such resize.
+      const target = list.getItemOffset(row);
+      const reachable = Math.min(target, list.scrollSize - list.viewportSize);
+      if (Math.abs(list.scrollOffset - target) < 1 || (smooth && pin.lastTarget === reachable))
+        return;
+      if (reason !== 'send') pin.lastTarget = reachable;
+
       log('scrollToPinned (%s) index=%d smooth=%s', reason, index, smooth);
       // Resolve the message index again after paging; the header shifts virtua rows.
-      scrollToIndex(index + headerOffset, { align: 'start', smooth });
+      list.scrollToIndex(row, { align: 'start', smooth });
     },
     [headerOffset, virtuaRef],
   );
@@ -422,16 +429,16 @@ const useScrollShrink = ({
 //
 // Design notes:
 //
-// - A single `prevLengthRef` and a single send-detection effect replace the
+// - A single `prevLengthRef` and a single send decision replace the
 //   two legacy hooks (`useConversationSpacer` + `useScrollToUserMessage`)
 //   that each tracked length independently and could disagree across
 //   renders, causing the "send but no scroll" regressions.
 // - `virtuaRef` is passed through, not `scrollToIndex`, so the pin reads the
 //   ref at call time — closing the race where the ref hadn't been attached.
-// - Retries are layout-driven: each `spacerLayoutVersion` bump re-fires
-//   `scrollToIndex` once. The old 0/32/96ms timer fan-out is gone.
+// - Spacer resizes retry a clamped or displaced target.
 // ---------------------------------------------------------------------------
 export interface UseConversationScrollOptions {
+  cancelRestore?: () => void;
   /**
    * Conversation identity. The hook instance survives in-place topic switches
    * (the provider is not keyed by context), so a change here means the whole
@@ -461,12 +468,15 @@ export interface UseConversationScrollResult {
   isSpacerMessage: (id: string) => boolean;
   listData: string[];
   onScrollOffset: (scrollOffset: number, hasUserIntent?: boolean) => void;
+  /** Keep the pinned row reachable between composer resize and virtua measurement. */
+  pinnedOffset: number;
   registerSpacerNode: (node: HTMLElement | null) => void;
   spacerActive: boolean;
   spacerHeight: number;
 }
 
 export const useConversationScroll = ({
+  cancelRestore,
   contextKey,
   dataSource,
   headerOffset = 0,
@@ -478,6 +488,7 @@ export const useConversationScroll = ({
   const isAIGenerating = useConversationStore(messageStateSelectors.isAIGenerating);
   const getItemOffset = useConversationStore((s) => s.virtuaScrollMethods?.getItemOffset);
   const getItemSize = useConversationStore((s) => s.virtuaScrollMethods?.getItemSize);
+  const getScrollElement = useConversationStore((s) => s.virtuaScrollMethods?.getScrollElement);
   const getScrollOffset = useConversationStore((s) => s.virtuaScrollMethods?.getScrollOffset);
   const getViewportSize = useConversationStore((s) => s.virtuaScrollMethods?.getViewportSize);
 
@@ -503,8 +514,6 @@ export const useConversationScroll = ({
   // while later rounds were unread is a forward read's next page.
   const hadLaterMessagesRef = useRef(hasLaterMessages);
 
-  const { registerSpacerNode, spacerLayoutVersion } = useSpacerLayoutSignal();
-
   const latestAssistantSignature = useMemo(() => {
     const assistantId =
       assistantMessageIndex !== null && assistantMessageIndex >= 0
@@ -512,7 +521,11 @@ export const useConversationScroll = ({
         : null;
     if (!assistantId) return '';
     const assistantMessage = displayMessages.find((message) => message.id === assistantId);
-    return getRenderableTailSignature(assistantMessage);
+    // A steer extends this row without changing the original assistant.
+    const tail = displayMessages.at(-1);
+    return tail && tail !== assistantMessage
+      ? `${getRenderableTailSignature(assistantMessage)}:${tail.id}:${getRenderableTailSignature(tail)}`
+      : getRenderableTailSignature(assistantMessage);
   }, [assistantMessageIndex, dataSource, displayMessages]);
 
   const {
@@ -520,18 +533,25 @@ export const useConversationScroll = ({
     mounted,
     mountedRef,
     renderedHeight,
+    userOffset,
+    naturalHeight,
     setMounted,
+    setNaturalHeight,
     setScrollReduction,
-    updateSpacerHeight,
+    measure,
   } = useSpacerHeight({
     assistantMessageIndex,
     dataSource,
     getItemOffset,
     getItemSize,
+    getScrollElement,
     getViewportSize,
+    isAIGenerating,
     latestAssistantSignature,
     userMessageIndex,
   });
+
+  const { registerSpacerNode, spacerLayoutVersion } = useSpacerLayoutSignal(measure);
 
   const { clearPin, pinRef, scrollToPinned } = usePinController({
     dataSource,
@@ -539,7 +559,7 @@ export const useConversationScroll = ({
     virtuaRef,
   });
 
-  const { onScrollOffset, prevScrollOffsetRef } = useScrollShrink({
+  const { onScrollOffset: handleShrink, prevScrollOffsetRef } = useScrollShrink({
     clearPin,
     getScrollOffset,
     isAIGenerating,
@@ -548,100 +568,70 @@ export const useConversationScroll = ({
     setScrollReduction,
   });
 
-  // useLayoutEffect: runs before the passive send-detection effect in the
-  // switch commit, so seeding prevLengthRef with the new list's length keeps a
-  // coincidental +2 length delta from being read as "message pair appended" —
-  // and a live spacer row is dropped before the new topic paints.
+  // AutoScroll runs in a child layout effect. Claim the send in the render
+  // that inserts the pair, before it can jump to virtua's estimated bottom.
+  // Compare only against the last committed list, excluding history paging.
   const prevContextKeyRef = useRef(contextKey);
+  const isSend =
+    prevContextKeyRef.current === contextKey &&
+    !hadLaterMessagesRef.current &&
+    dataSource.length === prevLengthRef.current + 2 &&
+    dataSource.at(-3) === prevLastIdRef.current &&
+    isSecondLastMessageFromUser &&
+    displayMessages.at(-2)?.role === 'user' &&
+    !displayMessages.at(-2)?.metadata?.steer;
+  const spacerActive = isSend || mounted;
+
   useLayoutEffect(() => {
-    if (prevContextKeyRef.current === contextKey) return;
+    const switched = prevContextKeyRef.current !== contextKey;
     prevContextKeyRef.current = contextKey;
-
     prevLengthRef.current = dataSource.length;
-    prevLastIdRef.current = dataSource.at(-1);
-    hadLaterMessagesRef.current = hasLaterMessages;
-    clearPin('context switch');
-    setUserMessageId(null);
-    setMounted(false);
-    setScrollReduction(() => 0);
-    prevScrollOffsetRef.current = null;
-  }, [contextKey]);
-
-  // --- send detection: single source of truth ---
-  useEffect(() => {
-    const newMessageCount = dataSource.length - prevLengthRef.current;
-    prevLengthRef.current = dataSource.length;
-    // An older page that happens to be one round long also grows the list by
-    // two; only a pair placed after the previous last row is a send.
-    const appendedAtEnd = dataSource.at(-3) === prevLastIdRef.current;
-    prevLastIdRef.current = dataSource.at(-1);
-    const appendedLaterPage = hadLaterMessagesRef.current;
+    prevLastIdRef.current = lastId;
     hadLaterMessagesRef.current = hasLaterMessages;
 
-    if (
-      newMessageCount !== 2 ||
-      !appendedAtEnd ||
-      !isSecondLastMessageFromUser ||
-      appendedLaterPage
-    )
+    if (switched || (!isSend && userMessageId !== null && userIndex < 0)) {
+      clearPin(switched ? 'context switch' : 'turn removed');
+      setUserMessageId(null);
+      setMounted(false);
+      setScrollReduction(() => 0);
+      prevScrollOffsetRef.current = null;
       return;
+    }
+    if (!isSend) return;
 
-    const userMessage = displayMessages.at(-2);
-    const assistantMessage = displayMessages.at(-1);
-    if (userMessage?.role !== 'user' || !assistantMessage) return;
-
-    const userIndex = dataSource.length - 2;
-
-    log('send detected userIndex=%d', userIndex);
-
+    const messageId = dataSource.at(-2);
+    if (!messageId) return;
+    cancelRestore?.();
     setScrollReduction(() => 0);
     prevScrollOffsetRef.current = getScrollOffset?.() ?? null;
-    setUserMessageId(dataSource[userIndex]);
-    pinRef.current = {
-      messageId: dataSource[userIndex],
-      seenActive: mountedRef.current,
-      sentAt: Date.now(),
-    };
+    setUserMessageId(messageId);
+    if (!mounted || naturalHeight === 0) setNaturalHeight(null);
+    setMounted(true);
+    pinRef.current = { messageId, sentAt: Date.now() };
+    // Adjacent rows are already in virtua's render range. Wait for their
+    // actual heights and the spacer before starting one continuous slide.
+    // Offscreen sends need an immediate scroll to mount the target rows.
+    const list = virtuaRef.current;
+    const row = dataSource.length - 2 + headerOffset;
+    const offscreen =
+      list &&
+      list.viewportSize > 0 &&
+      list.getItemOffset(row) - list.scrollOffset > list.viewportSize + 1;
+    if (offscreen) scrollToPinned('send');
+  });
 
-    // Scroll immediately. If virtuaRef isn't ready yet, the spacerLayoutVersion
-    // bumps that follow mount+measurement will retry.
-    scrollToPinned('send');
-
-    requestAnimationFrame(() => {
-      updateSpacerHeight();
-    });
-  }, [
-    dataSource,
-    displayMessages,
-    getScrollOffset,
-    hasLaterMessages,
-    isSecondLastMessageFromUser,
-    mountedRef,
-    pinRef,
-    prevScrollOffsetRef,
-    scrollToPinned,
-    setScrollReduction,
-    updateSpacerHeight,
-  ]);
-
-  // --- pin re-fire: every time spacer layout settles ---
   useEffect(() => {
-    const pin = pinRef.current;
-    if (!pin) return;
+    if (!spacerActive) clearPin('spacer unmounted');
+  }, [clearPin, spacerActive]);
 
-    if (mounted) {
-      pin.seenActive = true;
-    }
+  useEffect(() => {
+    if (spacerLayoutVersion) scrollToPinned('spacer layout settle');
+  }, [scrollToPinned, spacerLayoutVersion]);
 
-    // Once the spacer has been seen mounted and is now gone, the pin window
-    // closes — either we've reached the target or the user scrolled away.
-    if (pin.seenActive && !mounted) {
-      clearPin('spacer unmounted after activation');
-      return;
-    }
-
-    scrollToPinned('spacer layout settle');
-  }, [clearPin, mounted, pinRef, scrollToPinned, spacerLayoutVersion]);
+  // A turn that already fills the viewport has no spacer to observe.
+  useEffect(() => {
+    if (mounted && naturalHeight === 0 && !isSend) scrollToPinned('full turn');
+  }, [isSend, mounted, naturalHeight, scrollToPinned]);
 
   // Collapse spacer to unmount once the user has shrunk it to zero.
   useEffect(() => {
@@ -659,18 +649,60 @@ export const useConversationScroll = ({
     setScrollReduction,
   ]);
 
-  // Recompute spacer height when generation state or tail signature flips.
   useEffect(() => {
-    if (!mounted) return;
+    if (mounted) measure();
+  }, [isAIGenerating, mounted, measure]);
 
-    requestAnimationFrame(() => {
-      updateSpacerHeight();
-    });
-  }, [isAIGenerating, latestAssistantSignature, mounted, updateSpacerHeight]);
+  // Fill the last few pixels with the stream without waiting for the
+  // collapse animation. Zero can also be the very first estimate, while
+  // the send is still sliding. Never interrupt that slide with a bottom jump.
+  const releaseAtEnd = useCallback(
+    (offset: number) => {
+      if (!mounted || naturalHeight !== 0 || !isAIGenerating || isSend) return;
+      const list = virtuaRef.current;
+      if (list && list.scrollSize - list.viewportSize - offset > AUTO_SCROLL_REATTACH_THRESHOLD) {
+        // A tall prompt stays readable at its start until the reader reaches
+        // the bottom. A large reply chunk can cross the boundary in one frame.
+        if (userMessageIndex === null || !pinRef.current) return;
+        const row = headerOffset + userMessageIndex;
+        if (list.getItemSize(row) >= list.viewportSize || offset < list.getItemOffset(row) - 1)
+          return;
+      }
+      setMounted(false);
+    },
+    [
+      headerOffset,
+      isAIGenerating,
+      isSend,
+      mounted,
+      naturalHeight,
+      pinRef,
+      setMounted,
+      userMessageIndex,
+      virtuaRef,
+    ],
+  );
 
+  useLayoutEffect(() => {
+    releaseAtEnd(virtuaRef.current?.scrollOffset ?? 0);
+  }, [releaseAtEnd, virtuaRef]);
+
+  const onScrollOffset = useCallback(
+    (offset: number, hasUserIntent?: boolean) => {
+      handleShrink(offset, hasUserIntent);
+      releaseAtEnd(offset);
+    },
+    [handleShrink, releaseAtEnd],
+  );
+
+  // Leave a measured zero in virtua after the stream fills the viewport.
+  // Re-inserting this row after a fold would briefly add an estimated item
+  // to the scroll range. A zero-height slot does not own auto-follow.
+  const showSpacer =
+    naturalHeight !== null && (mounted || (userMessageIndex !== null && naturalHeight === 0));
   const listData = useMemo(
-    () => (mounted ? [...dataSource, CONVERSATION_SPACER_ID] : dataSource),
-    [dataSource, mounted],
+    () => (showSpacer ? [...dataSource, CONVERSATION_SPACER_ID] : dataSource),
+    [dataSource, showSpacer],
   );
 
   return {
@@ -678,8 +710,11 @@ export const useConversationScroll = ({
     isSpacerMessage: (id: string) => id === CONVERSATION_SPACER_ID,
     listData,
     onScrollOffset,
+    // Keep the floor even when the workflow has consumed the spacer. If it
+    // folds to a short answer, the next measurement is already a frame late.
+    pinnedOffset: userMessageIndex !== null && showSpacer && !isScrollShrinking ? userOffset : 0,
     registerSpacerNode,
-    spacerActive: mounted,
+    spacerActive,
     spacerHeight: renderedHeight,
   };
 };

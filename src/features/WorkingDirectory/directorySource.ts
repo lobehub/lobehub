@@ -56,7 +56,10 @@ export interface DirectorySource {
   createFolder: (parentPath: string, name: string) => Promise<{ path: string }>;
   /** How the path is shown in the address field; the raw path when absent. */
   displayPath?: (path: string) => string;
-  /** Whether a path can be typed in by hand. A device's can; the drive is browsed. */
+  /**
+   * Whether a path can be typed into the address field, and picked as typed. A
+   * device's can; the drive is browsed.
+   */
   editablePath: boolean;
   /** Translation key for an error the source's create threw, or `undefined` for the generic one. */
   folderErrorKey?: (error: unknown) => string | undefined;

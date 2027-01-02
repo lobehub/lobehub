@@ -1,0 +1,11 @@
+{
+  "identity": {
+    "peerKey": "PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw",
+    "status": "verified"
+  },
+  "requestId": 8,
+  "scope": "simulator",
+  "type": "consent-request",
+  "viewerDeviceId": "air",
+  "viewerName": "MacBook Air"
+}

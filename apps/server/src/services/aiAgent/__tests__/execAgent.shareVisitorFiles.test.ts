@@ -264,7 +264,7 @@ describe('AiAgentService.execAgent - share-visitor attachment scope', () => {
   );
 
   it('resolves attachments under the CREATOR on a share-visitor run too, and attaches them to the turn', async () => {
-    // Share uploads are creator-owned rows (`shareChat.createFile` writes them
+    // Share uploads are creator-owned rows (the share upload writes them
     // under the creator with share provenance), so the run resolves them in
     // the same scope it executes in — never under the visitor, whose own
     // account holds no share files at all.

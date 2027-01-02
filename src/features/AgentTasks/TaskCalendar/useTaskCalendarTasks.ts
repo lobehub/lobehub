@@ -1,21 +1,23 @@
 import { normalizeTaskListFilter, type TaskListFilter } from '@lobechat/types';
+import { useMemo } from 'react';
 
-import { useClientDataSWR } from '@/libs/swr';
-import { taskService } from '@/services/task';
+import type { taskService } from '@/services/task';
+import { useTaskStore } from '@/store/task';
+import {
+  TASK_CALENDAR_PAGE_SIZE,
+  type TaskCalendarData,
+  taskCalendarKey,
+} from '@/store/task/slices/calendar';
 
 import type { CalendarRange } from './calendarModel';
 
-/** How often a calendar in view refetches its month: runs start and finish meanwhile. */
-export const TASK_CALENDAR_REFRESH_MS = 60_000;
-
-/** One request's page: the server's page cap. */
-export const TASK_CALENDAR_PAGE_SIZE = 500;
-
-/**
- * The most recurring tasks one calendar month walks to; past it the calendar
- * says it is partial.
- */
-export const TASK_CALENDAR_MAX_TASKS = 1000;
+export {
+  fetchTaskCalendar,
+  TASK_CALENDAR_MAX_TASKS,
+  TASK_CALENDAR_PAGE_SIZE,
+  TASK_CALENDAR_REFRESH_MS,
+  type TaskCalendarData,
+} from '@/store/task/slices/calendar';
 
 export interface TaskCalendarQueryOptions {
   agentId?: string;
@@ -50,53 +52,23 @@ export const buildTaskCalendarParams = ({
   runsBetween: range,
 });
 
-type TaskListResult = Awaited<ReturnType<typeof taskService.list>>;
-
-export interface TaskCalendarData {
-  tasks: TaskListResult['data'];
-  /** Some tasks or runs of the month were left out by the page or run caps. */
-  truncated: boolean;
-}
-
 /**
- * Walk the month's pages with the list's keyset cursor (an offset page would
- * repeat or skip a row that moves mid-walk) up to `TASK_CALENDAR_MAX_TASKS`.
+ * One calendar month, read through the task store's live replica: a run starting or finishing
+ * re-reads it, and without push it refreshes each minute while in view.
  */
-export const fetchTaskCalendar = async (
-  params: TaskListParams,
-  fetchPage: (params: TaskListParams) => Promise<TaskListResult> = taskService.list,
-): Promise<TaskCalendarData> => {
-  const tasks: TaskListResult['data'] = [];
-  let truncated = false;
-  let page = await fetchPage(params);
-  const total = page.total ?? 0;
-  for (;;) {
-    tasks.push(...page.data);
-    if ('rangeRunsTruncated' in page && page.rangeRunsTruncated) truncated = true;
-    const last = page.data.at(-1);
-    if (!last || page.data.length < TASK_CALENDAR_PAGE_SIZE) break;
-    if (tasks.length >= TASK_CALENDAR_MAX_TASKS) {
-      truncated = truncated || total > tasks.length;
-      break;
-    }
-    page = await fetchPage({
-      ...params,
-      after: { at: last.createdAt, seq: last.seq },
-      offset: undefined,
-    });
-  }
-  return { tasks, truncated };
-};
-
 export const useTaskCalendarTasks = (options: TaskCalendarQueryOptions) => {
   const params = buildTaskCalendarParams(options);
+  const key = taskCalendarKey(params);
+  // The params object is rebuilt each render; the sync keys it by value.
+  const stableParams = useMemo(() => params, [key]);
+  const useFetchTaskCalendar = useTaskStore((s) => s.useFetchTaskCalendar);
+  const sync = useFetchTaskCalendar(stableParams);
+  const data: TaskCalendarData | undefined = useTaskStore((s) => s.taskCalendarMap[key]);
 
-  // Runs start and finish in the background: the month refreshes when the
-  // viewer comes back to it (the client SWR default) and each minute while it
-  // stays in view, in step with the calendar's clock. A hidden tab is not polled.
-  return useClientDataSWR(
-    ['task-calendar', JSON.stringify(params)],
-    () => fetchTaskCalendar(params),
-    { refreshInterval: TASK_CALENDAR_REFRESH_MS },
-  );
+  return {
+    data,
+    error: sync.error,
+    isLoading: data === undefined && sync.error == null,
+    mutate: sync.revalidate,
+  };
 };

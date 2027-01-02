@@ -213,6 +213,8 @@ describe('AiAgentService entry guards', () => {
           title: `${'x'.repeat(50)}...`,
           trigger: 'chat',
         }),
+        // The rollout goes by the id, so it is known before the topic.
+        expect.stringMatching(/^tpc_/),
       );
       expect(mockMessageCreate).toHaveBeenCalledWith({
         agentId: 'agent-1',

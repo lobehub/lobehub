@@ -14,6 +14,7 @@ import {
 import type { ChatStore } from '@/store/chat/store';
 import { isLocalOnlyMessage, LOCAL_MESSAGE_SCOPE } from '@/store/chat/utils/localMessages';
 
+import { reattachUntrackedHeteroRun } from '../transports/gateway/untrackedHeteroRun';
 import { leadingSteerCount } from './queuedFollowUpMode';
 
 export interface SendQueuedMessagesNowParams {
@@ -27,13 +28,18 @@ export interface SendQueuedMessagesNowParams {
    * later: a local heterogeneous send resolves when its whole run ends.
    */
   onAccepted?: () => void;
+  /** Identifies the message that takes over from the queue bubble. */
+  onPreview?: (messageId: string) => void;
   /**
    * Also take what was queued while the run was stopping, so it goes in the
    * same message instead of waiting behind (and interrupting) the new turn.
    */
   takeArrivals?: boolean;
-  /** Throws when the server cannot be asked; `false` means the run has it. */
-  withdraw: (msg: QueuedMessage) => Promise<boolean>;
+  /**
+   * Throws when the server cannot be asked; `false` means the run has it.
+   * `stopped` once the runs were stopped: they read nothing any more.
+   */
+  withdraw: (msg: QueuedMessage, stopped?: boolean) => Promise<boolean>;
 }
 
 /** A queued message still waiting to be sent: not on its way into a run. */
@@ -73,6 +79,7 @@ export const sendQueuedMessagesNow = async ({
   getChat,
   msgs,
   onAccepted,
+  onPreview,
   takeArrivals,
   withdraw,
 }: SendQueuedMessagesNowParams): Promise<'delivered' | 'sent'> => {
@@ -82,7 +89,9 @@ export const sendQueuedMessagesNow = async ({
   const indexes = new Map(
     msgs.map((msg) => [msg.id, queueOf().findIndex((queued) => queued.id === msg.id)]),
   );
-  const runningOpIds = operationSelectors.getRunningQueueBlockingOperationIds(context)(chat);
+  const runningOpIdsOf = () =>
+    operationSelectors.getRunningQueueBlockingOperationIds(context)(getChat());
+  let runningOpIds = runningOpIdsOf();
   /** Withdrawn: what this send carries. */
   const taken: QueuedMessage[] = [];
   let optimisticUserMessageId: string | undefined;
@@ -91,10 +100,10 @@ export const sendQueuedMessagesNow = async ({
   let persisted = false;
 
   /** @returns the ones the run took but has not written yet (still in the tray) */
-  const takeBack = async (list: QueuedMessage[]) => {
+  const takeBack = async (list: QueuedMessage[], stopped = false) => {
     const held: QueuedMessage[] = [];
     for (const msg of list) {
-      if (await withdraw(msg)) taken.push(msg);
+      if (await withdraw(msg, stopped)) taken.push(msg);
       else if (queueOf().some((queued) => queued.id === msg.id)) held.push(msg);
     }
     return held;
@@ -121,6 +130,7 @@ export const sendQueuedMessagesNow = async ({
     bubbleFor = [...taken];
     const message = combine(taken);
     optimisticUserMessageId = generateEntityId('messages');
+    onPreview?.(optimisticUserMessageId);
     chat.internal_createClientMessage(
       optimisticUserMessageId,
       {
@@ -144,6 +154,15 @@ export const sendQueuedMessagesNow = async ({
     if (taken.length === 0 && heldByRun.length === 0) return 'delivered';
     showPendingBubble();
 
+    // A remote CLI run whose stream this tab lost still works, with nothing here
+    // to stop it by: follow it again first. It would keep what it took, and the
+    // send would only be queued behind it. After the withdrawal, as following it
+    // reads back what the server still holds.
+    if (runningOpIds.length === 0) {
+      reattachUntrackedHeteroRun(getChat, context);
+      runningOpIds = runningOpIdsOf();
+    }
+
     // Cancel every blocker, including overlapping operations from a regenerate.
     const cancellationConfirmed = await Promise.all(
       runningOpIds.map((id) => chat.cancelOperation(id, SEND_NOW_CANCEL_REASON)),
@@ -152,13 +171,13 @@ export const sendQueuedMessagesNow = async ({
       throw new Error('Running agent cancellation was not confirmed');
 
     // The stop handed them back unless the run wrote them first.
-    await takeBack(heldByRun);
+    await takeBack(heldByRun, true);
     if (takeArrivals) {
       const arrivals = queueOf().filter(
         (queued) => !indexes.has(queued.id) && isWaitingQueuedMessage(queued),
       );
       // A follow-up sent in Queue mode waits for the run end, and so does what follows it.
-      await takeBack(arrivals.slice(0, leadingSteerCount(arrivals)));
+      await takeBack(arrivals.slice(0, leadingSteerCount(arrivals)), true);
     }
     if (taken.length === 0) return 'delivered';
     showPendingBubble();
@@ -199,6 +218,8 @@ export const sendQueuedMessagesNow = async ({
           contextKey,
           {
             ...msg,
+            localSteer: undefined,
+            localSteerWithdrawable: undefined,
             serverDelivering: undefined,
             serverDelivery: undefined,
             serverUnconfirmed: undefined,
@@ -211,11 +232,3 @@ export const sendQueuedMessagesNow = async ({
     if (!persisted) removeBubble();
   }
 };
-
-/** "Send now" for one queued message; the rest of the queue stays in place. */
-export const sendQueuedMessageNow = ({
-  msg,
-  ...params
-}: Omit<SendQueuedMessagesNowParams, 'msgs' | 'onAccepted' | 'takeArrivals'> & {
-  msg: QueuedMessage;
-}) => sendQueuedMessagesNow({ ...params, msgs: [msg] });

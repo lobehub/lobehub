@@ -1,8 +1,8 @@
 import { exportJWK, generateKeyPair } from 'jose';
 
 import { openDatabase } from './database';
-import { freePort, goBuild, startGoService } from './goService';
-import { startMainService } from './mainService';
+import { goBuild, startGoService } from './goService';
+import { openInternalPort, startMainService } from './mainService';
 
 export const APP_URL = 'https://lobehub.test';
 /** The domain of the OIDC service itself. */
@@ -31,32 +31,35 @@ export const startServices = async (
     OIDC_PUBLIC_URL: DIRECT_URL,
     ...extra,
   };
-  const port = await freePort();
-  const main = await startMainService(database.db, {
-    ...env,
-    // It gets the public keys from the service.
-    JWKS_KEY: undefined,
-    INTERNAL_RPC_PORT: '3313',
-    INTERNAL_RPC_TOKENS: `oidc=${HOST_TOKEN}`,
-    OIDC_SERVICE_TOKEN: SERVICE_TOKEN,
-    OIDC_SERVICE_URL: `http://127.0.0.1:${port}`,
-  });
-  const publicPort = await freePort();
-  const go = await startGoService(port, {
+  // Each of the two has to know where the other one is before it starts.
+  const internalPort = await openInternalPort();
+  const go = await startGoService({
     ...env,
     DATABASE_URL: database.serviceUrl,
     OIDC_HOST_TOKEN: HOST_TOKEN,
-    OIDC_HOST_URL: main.internalOrigin,
-    ...(env.OIDC_PUBLIC_URL && { OIDC_PUBLIC_ADDR: `127.0.0.1:${publicPort}` }),
+    OIDC_HOST_URL: internalPort.origin,
     OIDC_SERVICE_TOKENS: `lobehub=${SERVICE_TOKEN}`,
     ...(await goBuild.env()),
   });
+  const main = await startMainService(
+    database.db,
+    {
+      ...env,
+      // It gets the public keys from the service.
+      JWKS_KEY: undefined,
+      INTERNAL_RPC_PORT: '3313',
+      INTERNAL_RPC_TOKENS: `oidc=${HOST_TOKEN}`,
+      OIDC_SERVICE_TOKEN: SERVICE_TOKEN,
+      OIDC_SERVICE_URL: go.url,
+    },
+    internalPort,
+  );
 
   return {
     database,
     /** The settings that both implementations share. */
     env,
-    go: { ...go, publicOrigin: `http://127.0.0.1:${publicPort}` },
+    go,
     main,
     stop: async () => {
       await go.stop();

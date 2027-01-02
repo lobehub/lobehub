@@ -1,7 +1,9 @@
-import type {
-  GenericWebhookSource,
-  GenericWebhookTopicMode,
-  InboundWebhookChannelDelivery,
+import {
+  type GenericWebhookSource,
+  type GenericWebhookTopicMode,
+  INBOUND_WEBHOOK_DIRECT_CHANNEL,
+  type InboundWebhookBranchItem,
+  type InboundWebhookDeliverySelection,
 } from '@lobechat/types';
 
 /** `--no-<flag>` makes commander store `false`; that clears the field. */
@@ -17,7 +19,7 @@ export interface WebhookSettingsOptions {
 
 export interface WebhookSettingsInput {
   autoApprove?: boolean;
-  delivery?: InboundWebhookChannelDelivery | null;
+  delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
   name?: string | null;
   topicId?: string | null;
@@ -33,7 +35,14 @@ function topicModeOf(value: string | undefined): GenericWebhookTopicMode | undef
   return value as GenericWebhookTopicMode;
 }
 
-function deliveryOf(channelId: string, threadId: string | undefined) {
+function deliveryOf(
+  channelId: string,
+  threadId: string | undefined,
+): Exclude<InboundWebhookDeliverySelection, null> {
+  if (channelId === INBOUND_WEBHOOK_DIRECT_CHANNEL) {
+    if (threadId) throw new Error('--thread cannot be combined with --channel direct.');
+    return INBOUND_WEBHOOK_DIRECT_CHANNEL;
+  }
   if (channelId.startsWith('cht_'))
     throw new Error(
       `${channelId} is a Thread id. Pass its Channel as --channel <chn_id> and the Thread as --thread ${channelId}.`,
@@ -94,19 +103,31 @@ export function buildCreateInput(agentId: string, options: WebhookSettingsOption
 export function buildUpdateInput(
   current: GenericWebhookSource,
   options: WebhookSettingsOptions,
+  branches?: InboundWebhookBranchItem[],
 ): WebhookSettingsInput {
-  let delivery: InboundWebhookChannelDelivery | null | undefined;
+  let delivery: InboundWebhookDeliverySelection | undefined;
   if (options.channel === false) {
     if (options.thread) throw new Error('--thread cannot be combined with --no-channel.');
     delivery = null;
   } else if (options.channel) {
     delivery = deliveryOf(options.channel, options.thread);
   } else if (options.thread) {
-    if (!current.delivery)
+    const soleUnconditionalGroupTarget =
+      branches?.length === 1 &&
+      branches[0].fallback &&
+      branches[0].targets.length === 1 &&
+      !branches[0].targets[0].isDirect &&
+      !branches[0].targets[0].instructions.trim()
+        ? branches[0].targets[0]
+        : undefined;
+    const currentChannelId = current.delivery?.channelId ?? soleUnconditionalGroupTarget?.channelId;
+    if (!currentChannelId)
       throw new Error(
-        'This webhook does not post to a Channel yet: pass --channel <chn_id> with --thread.',
+        branches?.length
+          ? 'This webhook has conditional or multiple Channel targets: use `lh webhook branch set <id> --channel <chn_id> --thread <cht_id>`.'
+          : 'This webhook does not post to a Channel yet: pass --channel <chn_id> with --thread.',
       );
-    delivery = deliveryOf(current.delivery.channelId, options.thread);
+    delivery = deliveryOf(currentChannelId, options.thread);
   }
 
   const input: WebhookSettingsInput = {

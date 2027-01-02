@@ -60,6 +60,12 @@ describe('migrateReasoningConfig', () => {
     expect(next({ thinkingLevel2: 'medium' })).toEqual({});
   });
 
+  it('moves a legacy Hy3 no_think pick to none', () => {
+    expect(
+      migrateReasoningConfig({ hy3ReasoningEffort: 'no_think' }, 'hy3ReasoningEffort'),
+    ).toEqual({ conflict: false, next: { reasoningEffort: 'none' } });
+  });
+
   it('returns undefined when nothing changes, so a second run is a no-op', () => {
     const migrated = next({ opus47Effort: 'max' });
     expect(migrated).toEqual({ reasoningEffort: 'max' });

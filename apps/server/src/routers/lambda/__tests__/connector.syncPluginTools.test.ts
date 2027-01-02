@@ -617,10 +617,16 @@ describe('connectorRouter.delete — agent connector unpins from the owning agen
       delete: vi.fn().mockResolvedValue(undefined),
       findById: vi.fn(),
       // The Composio rows below run their own account and no other row does.
+      getComposioAccountModel: () => ({
+        deleteWithAccounts: async (_id: string, accountIds: string[]) => ({
+          accountIds,
+          deleted: true,
+        }),
+      }),
       queryComposioAccountHolders: vi
         .fn()
         .mockResolvedValue([
-          { agentId: null, id: 'c-composio', userId: 'user_test', visibility: 'public' },
+          { agentId: null, id: DELETE_ID, userId: 'user_test', visibility: 'public' },
         ]),
     };
     agentModelMock = {
@@ -657,7 +663,7 @@ describe('connectorRouter.delete — agent connector unpins from the owning agen
   it('deletes the row and strips the identifier from the owning agent plugins', async () => {
     connectorModelMock.findById.mockResolvedValueOnce({
       agentId: 'agent-1',
-      id: 'c1',
+      id: DELETE_ID,
       identifier: 'gmail',
       userId: 'user_test',
     });
@@ -705,7 +711,7 @@ describe('connectorRouter.delete — agent connector unpins from the owning agen
   it('leaves the agent config untouched for a base (non-agent) connector', async () => {
     connectorModelMock.findById.mockResolvedValueOnce({
       agentId: null,
-      id: 'c2',
+      id: DELETE_ID,
       identifier: 'notion',
       userId: 'user_test',
     });
@@ -726,7 +732,7 @@ describe('connectorRouter.delete — agent connector unpins from the owning agen
     // before deleting both local projections.
     connectorModelMock.findById.mockResolvedValueOnce({
       agentId: null,
-      id: 'c-composio',
+      id: DELETE_ID,
       identifier: 'github',
       metadata: { composio: { connectedAccountId: 'ca-github' } },
       userId: 'user_test',
@@ -746,7 +752,7 @@ describe('connectorRouter.delete — agent connector unpins from the owning agen
     mocks.connectedAccountsDelete.mockRejectedValueOnce(new Error('Composio unavailable'));
     connectorModelMock.findById.mockResolvedValueOnce({
       agentId: null,
-      id: 'c-composio',
+      id: DELETE_ID,
       identifier: 'gmail',
       metadata: { composio: { connectedAccountId: 'ca-gmail' } },
       userId: 'user_test',
@@ -769,14 +775,14 @@ describe('connectorRouter.delete — agent connector unpins from the owning agen
     // delete that remote account or the projection rows mirroring it.
     connectorModelMock.findById.mockResolvedValueOnce({
       agentId: null,
-      id: 'c-forged',
+      id: DELETE_ID,
       identifier: 'gmail',
       metadata: { composio: { connectedAccountId: 'ca-mate' } },
       userId: 'user_test',
       visibility: 'private',
     });
     connectorModelMock.queryComposioAccountHolders.mockResolvedValueOnce([
-      { agentId: null, id: 'c-forged', userId: 'user_test', visibility: 'private' },
+      { agentId: null, id: DELETE_ID, userId: 'user_test', visibility: 'private' },
       { agentId: null, id: 'c-mate', userId: 'another-user', visibility: 'private' },
     ]);
 
@@ -799,7 +805,7 @@ describe('connectorRouter.delete — agent connector unpins from the owning agen
   it('does not call Composio or delete a plugin for an ordinary connector', async () => {
     connectorModelMock.findById.mockResolvedValueOnce({
       agentId: null,
-      id: 'c-custom',
+      id: DELETE_ID,
       identifier: 'my-mcp',
       metadata: {},
       userId: 'user_test',

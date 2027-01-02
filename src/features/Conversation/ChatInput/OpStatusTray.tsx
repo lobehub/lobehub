@@ -1,7 +1,7 @@
 'use client';
 
 import { formatElapsedClockTime } from '@lobechat/utils';
-import { Flexbox, Icon, Popover, Tooltip } from '@lobehub/ui';
+import { Flexbox, Icon, Popover, textStyles, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { LucideIcon } from 'lucide-react';
@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
 import { shinyTextStyles } from '@/styles';
+import { sx } from '@/styles/sx';
 import { calculateOperationUsageMetrics } from '@/utils/operationUsageMetrics';
 
 import { contextSelectors, dataSelectors, useConversationStore } from '../store';
@@ -384,7 +385,7 @@ const OpStatusTray = memo<OpStatusTrayProps>(({ seamless, topAttached }) => {
         <ActivityGlyph />
         <span {...stylex.props(styles.statusText)}>
           <span {...stylex.props(styles.statusPhrase)} key={statusText}>
-            <span className={shinyTextStyles.shinyText}>{statusText}...</span>
+            <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>{statusText}...</span>
           </span>
         </span>
         <span {...stylex.props(styles.timerValue)}>{formatElapsedClockTime(elapsed)}</span>

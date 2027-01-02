@@ -67,6 +67,7 @@ const InstallPanel = ({
 
   return (
     <PanelContent
+      title={name}
       footer={
         <>
           <Text fontSize={13} style={{ flex: 1 }} type={error ? 'danger' : 'secondary'}>

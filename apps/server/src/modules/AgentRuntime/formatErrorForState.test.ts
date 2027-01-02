@@ -1,7 +1,9 @@
 import { ModelEmptyError, ModelRefusalError } from '@lobechat/model-runtime';
 import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
+import { ToolCallIdTooLongError } from '@lobechat/utils/toolCallIdIssue';
 import { describe, expect, it } from 'vitest';
 
+import { formatErrorEventData } from './formatErrorEventData';
 import {
   formatErrorForState,
   readDispatchErrorContext,
@@ -297,6 +299,40 @@ describe('formatErrorForState', () => {
           severity: 'ERROR',
         },
         wrappedMessage: 'Failed query: begin \nparams: ',
+      });
+    });
+
+    describe('a tool call id too long to store', () => {
+      const refused = (toolCallId: string) =>
+        new ToolCallIdTooLongError(toolCallId, {
+          cause: Object.assign(new Error('Failed query: insert into "message_plugins" secret'), {
+            cause: { code: '54000', message: 'index row size 6032 exceeds', severity: 'ERROR' },
+          }),
+        });
+
+      it('names the gateway that embeds a thought signature, not the refused insert', () => {
+        const error = refused(`call_1__thought__${'QUJD'.repeat(1500)}`);
+        const result = formatErrorForState(new Error('step failed', { cause: error }));
+
+        expect(result).toMatchObject({
+          attribution: 'provider',
+          message: error.message,
+          numericId: 8017,
+          retryable: false,
+          type: AgentRuntimeErrorType.ToolCallIdEmbedsThoughtSignature,
+        });
+        expect(JSON.stringify(result)).not.toContain('secret');
+        // What is stored goes through here again.
+        expect(formatErrorForState(result)).toEqual(result);
+        expect(formatErrorEventData(error, 'tool_message_persist')).toEqual({
+          error: error.message,
+          errorType: AgentRuntimeErrorType.ToolCallIdEmbedsThoughtSignature,
+          phase: 'tool_message_persist',
+        });
+      });
+
+      it('keeps the database error when the id is long for no known reason', () => {
+        expect(formatErrorForState(refused(`call_${'x'.repeat(4000)}`)).type).toBe('pg_54000');
       });
     });
   });

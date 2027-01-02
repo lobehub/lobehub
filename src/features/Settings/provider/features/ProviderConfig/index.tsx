@@ -494,8 +494,8 @@ const ProviderConfig = memo<ProviderConfigProps>(
           <>
             {title ??
               // OAuth providers sell a subscription plan rather than the vendor
-              // platform, so the plan name reads truer than the vendor wordmark
-              // the combined logo would render (e.g. ChatGPT vs. OpenAI).
+              // platform, so the plan name reads truer than the wordmark the
+              // combined logo would render.
               (isOAuthProvider ? (
                 <Flexbox horizontal align={'center'} gap={8}>
                   <ProviderIcon

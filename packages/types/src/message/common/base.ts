@@ -51,6 +51,10 @@ export interface ChatErrorDispatchContext {
   agentType: string;
   /** The sender may not use the agent's device, so the run fell back to the cloud sandbox. */
   deviceAccessDenied?: boolean;
+  /** Machine code the sandbox service refused the spawn with, e.g. `ECONNRESET`. Never its text. */
+  errorCode?: string;
+  /** HTTP status of the refused spawn request. */
+  httpStatus?: number;
   /** Environment-variable name of a credential the sandbox reported missing — never its value. */
   missingCredential?: string;
   stage: 'sandbox_spawn';

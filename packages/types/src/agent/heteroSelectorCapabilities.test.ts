@@ -68,7 +68,37 @@ describe('selector availability', () => {
     expect(levels?.('gpt-5.6-sol')).toContain('ultra');
     expect(levels?.('gpt-5.6-luna')).toContain('max');
     expect(levels?.('gpt-5.6-luna')).not.toContain('ultra');
-    expect(levels?.('gpt-5.4')).not.toContain('max');
+    expect(levels?.('gpt-5.4', [])).not.toContain('max');
+  });
+
+  it('takes codex effort levels from the device catalog, including persistent', () => {
+    const levels = getHeteroSelectorCapability('codex')?.effort?.levels;
+    const catalog = [
+      {
+        effortLevels: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] as const,
+        id: 'gpt-6.3-astra',
+        isDefault: true,
+        modelId: 'gpt-6.3-astra',
+        providerId: 'codex',
+      },
+      {
+        effortLevels: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const,
+        id: 'gpt-6.1-sol',
+        modelId: 'gpt-6.1-sol',
+        providerId: 'codex',
+      },
+    ];
+
+    expect(levels?.('gpt-6.1-sol', catalog)).toContain('max');
+    expect(levels?.('gpt-6.1-sol', catalog)).not.toContain('persistent');
+    expect(levels?.('default', catalog)).toContain('persistent');
+  });
+
+  it('keeps a saved codex effort on a model the static table does not know', () => {
+    const levels = getHeteroSelectorCapability('codex')?.effort?.levels;
+
+    expect(levels?.('gpt-6.1-sol')).toContain('max');
+    expect(levels?.('gpt-6.3-astra')).toContain('persistent');
   });
 });
 

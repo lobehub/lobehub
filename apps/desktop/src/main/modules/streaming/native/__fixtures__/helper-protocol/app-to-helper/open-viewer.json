@@ -1,0 +1,6 @@
+{
+  "deviceId": "device-air",
+  "name": "Air",
+  "relayOnly": true,
+  "type": "open-viewer"
+}

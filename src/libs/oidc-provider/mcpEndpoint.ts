@@ -12,7 +12,7 @@ export const MCP_PATH = '/mcp';
 export const MCP_PROTECTED_RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resource${MCP_PATH}`;
 
 /**
- * The scope of a token for the MCP endpoint. `go/oidc/provider/builtin.go` has the same one.
+ * The scope of a token for the MCP endpoint. `go/pkg/oidc/provider/builtin.go` has the same one.
  * Clients need not ask for it: the audience is what lets a token in.
  */
 export const MCP_TOKEN_SCOPE = 'mcp';

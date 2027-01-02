@@ -14,9 +14,12 @@ const { mockTrpcClient } = vi.hoisted(() => ({
       get: { query: vi.fn() },
       list: { query: vi.fn() },
       listDeliveries: { query: vi.fn() },
+      removeBranch: { mutate: vi.fn() },
+      reorderBranches: { mutate: vi.fn() },
       rotateToken: { mutate: vi.fn() },
       sendTest: { mutate: vi.fn() },
       update: { mutate: vi.fn() },
+      upsertBranch: { mutate: vi.fn() },
     },
   },
 }));
@@ -152,6 +155,37 @@ describe('webhook command', () => {
       expect(text).toContain('never');
     });
 
+    it('says a webhook posts to Channels the caller is not in', async () => {
+      const visibleBranch = {
+        condition: '',
+        enabled: true,
+        fallback: true,
+        id: 'br_else',
+        targets: [
+          {
+            channelId: 'chn_1',
+            channelTitle: 'Eng',
+            id: 'tg_1',
+            instructions: '',
+            projectId: null,
+            threadId: null,
+            threadTitle: null,
+          },
+        ],
+      };
+      mockTrpcClient.inboundWebhook.list.query.mockResolvedValue([
+        generic({ canConfigure: false, hiddenRouteCount: 1, name: 'one hidden' }),
+        generic({ branches: [visibleBranch], hiddenRouteCount: 2, name: 'mixed' }),
+      ]);
+
+      await run('list');
+
+      const lines = output().split('\n');
+      expect(lines.find((line) => line.includes('one hidden'))).toContain('(hidden channel)');
+      expect(lines.find((line) => line.includes('mixed'))).toContain('3 active Channel routes');
+      expect(output()).not.toContain('New topic per call');
+    });
+
     it('asks the server for one agent', async () => {
       mockTrpcClient.inboundWebhook.list.query.mockResolvedValue([generic()]);
 
@@ -197,32 +231,64 @@ describe('webhook command', () => {
       expect(text).toContain(`lh webhook rotate-key ${ID}`);
     });
 
-    it('shows the single destination as the fallback when screened routes are active', async () => {
+    it('lists ordered delivery branches including direct Channel and conditional rules', async () => {
       mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
         generic({
+          branches: [
+            {
+              condition: 'Failures only',
+              enabled: false,
+              id: 'br_alerts',
+              targets: [
+                {
+                  channelId: 'chn_alerts',
+                  channelTitle: 'Alerts',
+                  id: 'tg_alerts',
+                  instructions: '',
+                  projectId: null,
+                  threadId: null,
+                  threadTitle: null,
+                },
+              ],
+            },
+            {
+              condition: '',
+              enabled: true,
+              fallback: true,
+              id: 'br_else',
+              targets: [
+                {
+                  channelId: 'chn_direct',
+                  channelTitle: 'Ops Bot',
+                  id: 'tg_direct',
+                  instructions: '',
+                  isDirect: true,
+                  projectId: null,
+                  threadId: null,
+                  threadTitle: null,
+                },
+              ],
+            },
+          ],
           source: {
             autoApprove: true,
-            delivery: { channelId: 'chn_log' },
             kind: 'generic',
             topicMode: 'new',
           },
-          routes: [
-            {
-              id: 'rt_alerts',
-              channelId: 'chn_alerts',
-              channelTitle: 'Alerts',
-              enabled: true,
-              instructions: 'Failures only',
-              projectId: null,
-              threadId: null,
-              threadTitle: null,
-            },
-          ],
         }),
       );
       await run('view', ID);
-      expect(output()).toMatch(/Fallback\s+Channel chn_log/);
-      expect(output()).toContain('Alerts: Failures only');
+      const text = output();
+      expect(text).toContain('if: Failures only → Alerts');
+      expect(text).toContain('(else: otherwise) → Direct channel');
+    });
+
+    it('counts the active routes whose Channels the caller cannot see', async () => {
+      mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
+        generic({ canConfigure: false, hiddenRouteCount: 2 }),
+      );
+      await run('view', ID);
+      expect(output()).toMatch(/Channels\s+2 active in Channels you cannot see/);
     });
 
     it('shows the fixed identifier next to the name, and the identifier when unnamed', async () => {
@@ -336,6 +402,7 @@ describe('webhook command', () => {
     it.each([
       { flag: [], input: {} },
       { flag: ['--no-channel'], input: { delivery: null } },
+      { flag: ['--channel', 'direct'], input: { delivery: 'direct' } },
       { flag: ['--channel', 'chn_1'], input: { delivery: { channelId: 'chn_1' } } },
     ])(
       'passes the requested delivery with $flag independently of approval',
@@ -456,6 +523,85 @@ describe('webhook command', () => {
         delivery: { channelId: 'chn_1', threadId: 'cht_5' },
         id: ID,
       });
+    });
+
+    it('keeps the current Channel from the sole unconditional branch when only --thread is given', async () => {
+      mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
+        generic({
+          branches: [
+            {
+              condition: '',
+              enabled: true,
+              fallback: true,
+              id: 'br_else',
+              targets: [
+                {
+                  channelId: 'chn_1',
+                  channelTitle: 'Eng',
+                  id: 'tg_1',
+                  instructions: '',
+                  projectId: null,
+                  threadId: null,
+                  threadTitle: null,
+                },
+              ],
+            },
+          ],
+          source: {
+            autoApprove: true,
+            kind: 'generic',
+            topicMode: 'new',
+          },
+        }),
+      );
+
+      await run('edit', ID, '--thread', 'cht_5');
+
+      expect(mockTrpcClient.inboundWebhook.update.mutate).toHaveBeenCalledWith({
+        delivery: { channelId: 'chn_1', threadId: 'cht_5' },
+        id: ID,
+      });
+    });
+
+    it('refuses --thread alone when the webhook has conditional branches', async () => {
+      mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
+        generic({
+          branches: [
+            {
+              condition: 'Failures only',
+              enabled: true,
+              id: 'br_1',
+              targets: [
+                {
+                  channelId: 'chn_1',
+                  channelTitle: 'Eng',
+                  id: 'tg_1',
+                  instructions: '',
+                  projectId: null,
+                  threadId: null,
+                  threadTitle: null,
+                },
+              ],
+            },
+            {
+              condition: '',
+              enabled: true,
+              fallback: true,
+              id: 'br_else',
+              targets: [],
+            },
+          ],
+          source: {
+            autoApprove: true,
+            kind: 'generic',
+            topicMode: 'new',
+          },
+        }),
+      );
+
+      await expect(run('edit', ID, '--thread', 'cht_5')).rejects.toThrow('exit:1');
+      expect(errors()).toContain('lh webhook branch set');
+      expect(mockTrpcClient.inboundWebhook.update.mutate).not.toHaveBeenCalled();
     });
 
     it('can drop auto-approval while the webhook still posts to a Channel', async () => {
@@ -724,6 +870,46 @@ describe('webhook command', () => {
       expect(mockTrpcClient.inboundWebhook.listDeliveries.query).not.toHaveBeenCalled();
     });
 
+    it('shows delivered Channels, silent runs, and topic-only runs in the DELIVERED column', async () => {
+      mockTrpcClient.inboundWebhook.listDeliveries.query.mockResolvedValueOnce({
+        items: [
+          {
+            ...call(0),
+            deliveredTo: [
+              {
+                channelId: 'chn_direct',
+                channelTitle: 'Ops Bot',
+                isDirect: true,
+                messageId: 'msg_1',
+                projectId: null,
+                threadId: null,
+                threadTitle: null,
+              },
+            ],
+            deliveryOutcome: 'posted',
+          },
+          {
+            ...call(2),
+            deliveredTo: [],
+            deliveryOutcome: 'silent',
+          },
+          {
+            ...call(3),
+            deliveredTo: [],
+            deliveryOutcome: 'topic_only',
+          },
+        ],
+      });
+
+      await run('calls', ID);
+
+      const text = output();
+      expect(text).toContain('DELIVERED');
+      expect(text).toContain('Direct channel');
+      expect(text).toContain('(no rule matched)');
+      expect(text).toContain('(topic only)');
+    });
+
     it('says when there are no calls', async () => {
       mockTrpcClient.inboundWebhook.listDeliveries.query.mockResolvedValue({ items: [] });
 
@@ -784,6 +970,101 @@ describe('webhook command', () => {
       expect(errorSpy).toHaveBeenCalledWith(
         'Only the creator or a workspace owner or admin can delete this webhook.',
       );
+    });
+  });
+
+  describe('branch', () => {
+    it('attaches a direct Channel target onto the trailing otherwise branch by default', async () => {
+      mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(generic());
+      mockTrpcClient.inboundWebhook.upsertBranch.mutate.mockResolvedValue({
+        branch: {
+          condition: '',
+          enabled: true,
+          fallback: true,
+          id: 'br_else',
+          targets: [
+            {
+              channelId: 'chn_direct',
+              channelTitle: 'Ops Bot',
+              id: 'tg_direct',
+              instructions: '',
+              isDirect: true,
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+          ],
+        },
+        item: generic(),
+      });
+
+      await run('branch', 'set', ID, '--channel', 'direct');
+
+      expect(mockTrpcClient.inboundWebhook.upsertBranch.mutate).toHaveBeenCalledWith({
+        branch: {
+          fallback: true,
+          targets: [{ channelId: 'direct', enabled: true }],
+        },
+        id: ID,
+      });
+      expect(output()).toContain('br_else');
+    });
+
+    it('creates a conditional branch and supports removing or reordering branches', async () => {
+      mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(generic());
+      mockTrpcClient.inboundWebhook.upsertBranch.mutate.mockResolvedValue({
+        branch: {
+          condition: 'Urgent P0 alerts',
+          enabled: true,
+          id: 'br_p0',
+          targets: [
+            {
+              channelId: 'chn_1',
+              channelTitle: 'Alerts',
+              id: 'tg_1',
+              instructions: 'One-line card',
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+          ],
+        },
+        item: generic(),
+      });
+
+      await run(
+        'branch',
+        'set',
+        ID,
+        '--condition',
+        'Urgent P0 alerts',
+        '--channel',
+        'chn_1',
+        '--format',
+        'One-line card',
+      );
+
+      expect(mockTrpcClient.inboundWebhook.upsertBranch.mutate).toHaveBeenCalledWith({
+        branch: {
+          condition: 'Urgent P0 alerts',
+          targets: [{ channelId: 'chn_1', enabled: true, instructions: 'One-line card' }],
+        },
+        id: ID,
+      });
+
+      mockTrpcClient.inboundWebhook.reorderBranches.mutate.mockResolvedValue(generic());
+      await run('branch', 'reorder', ID, 'br_2', 'br_1');
+      expect(mockTrpcClient.inboundWebhook.reorderBranches.mutate).toHaveBeenCalledWith({
+        branchIds: ['br_2', 'br_1'],
+        id: ID,
+      });
+
+      mockTrpcClient.inboundWebhook.removeBranch.mutate.mockResolvedValue(generic());
+      await run('branch', 'remove', ID, '--branch', 'br_p0');
+      expect(mockTrpcClient.inboundWebhook.removeBranch.mutate).toHaveBeenCalledWith({
+        branchId: 'br_p0',
+        id: ID,
+      });
     });
   });
 });

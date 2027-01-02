@@ -4,6 +4,7 @@ import {
   codeEditorTypingError,
   fillCodeEditor,
   formatCodeEditors,
+  oldTextUnsupportedError,
   readCodeEditorsScript,
 } from '@lobechat/device-control/browser-code-editor';
 import type { BrowserKeyCombo } from '@lobechat/device-control/browser-input';
@@ -471,7 +472,7 @@ export default class BrowserControlCtr extends ControllerModule {
       }
       // Models that fill in every parameter send an empty oldText for ordinary fields too.
       if (params.oldText) {
-        return { error: 'oldText only works on a code editor ref', success: false };
+        return { error: oldTextUnsupportedError(params.ref), success: false };
       }
 
       const raw = await evaluate(guest, fillScript(params.ref, params.text));

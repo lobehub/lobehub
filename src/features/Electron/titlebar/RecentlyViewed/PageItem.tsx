@@ -1,6 +1,7 @@
 'use client';
 
-import { ActionIcon, cx, Flexbox } from '@lobehub/ui';
+import { ActionIcon, Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { Pin, PinOff } from 'lucide-react';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,7 +13,8 @@ import { useElectronStore } from '@/store/electron';
 import { type ResolvedTab } from '../TabBar/hooks/useResolvedTabs';
 import { isSameTabTarget } from '../TabBar/scope';
 import TabMetaIcon from '../TabBar/TabMetaIcon';
-import { useStyles } from './styles';
+import { pageItemMarker } from './markers.stylex';
+import { styles } from './styles';
 
 interface PageItemProps {
   isPinned: boolean;
@@ -24,7 +26,6 @@ const PageItem = memo<PageItemProps>(({ item, isPinned, onClose }) => {
   const { t } = useTranslation('electron');
   const navigate = useWorkspaceAwareNavigate();
   const location = useActiveLocation();
-  const styles = useStyles;
 
   const pinPage = useElectronStore((s) => s.pinPage);
   const unpinPage = useElectronStore((s) => s.unpinPage);
@@ -51,14 +52,14 @@ const PageItem = memo<PageItemProps>(({ item, isPinned, onClose }) => {
     <Flexbox
       horizontal
       align="center"
-      className={cx(styles.item, isActive && styles.itemActive)}
+      className={stylex.props(pageItemMarker, styles.item, isActive && styles.itemActive).className}
       gap={8}
       onClick={handleClick}
     >
-      <TabMetaIcon iconClassName={styles.icon} meta={meta} />
-      <span className={styles.itemTitle}>{meta.title}</span>
+      <TabMetaIcon iconClassName={stylex.props(styles.icon).className} meta={meta} />
+      <span {...stylex.props(styles.itemTitle)}>{meta.title}</span>
       <ActionIcon
-        className={cx('actionIcon', styles.actionIcon)}
+        className={stylex.props(styles.actionIcon).className}
         icon={isPinned ? PinOff : Pin}
         size="small"
         title={isPinned ? t('navigation.unpin') : t('navigation.pin')}

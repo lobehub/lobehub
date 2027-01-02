@@ -216,6 +216,28 @@ describe('AgentSignalSelfReviewBriefService', () => {
     expect(mockBriefModel.resolve).not.toHaveBeenCalled();
   });
 
+  it('records no approval on a card whose proposal expired while it was open', async () => {
+    const selfReviewProposalResolver = vi.fn();
+    const expired = {
+      id: 'proposal-expired',
+      metadata: proposalBriefMetadata({ ...proposalMetadata, status: 'expired' }),
+      resolvedAction: 'expired',
+      resolvedAt: new Date('2026-05-12T01:00:00.000Z'),
+      trigger: NIGHTLY_REVIEW_BRIEF_TRIGGER,
+    };
+    mockBriefModel.findById.mockResolvedValue(expired);
+
+    const result = await resolveWithSelfReviewProposal(
+      'proposal-expired',
+      { action: 'approve' },
+      selfReviewProposalResolver,
+    );
+
+    expect(result).toBe(expired);
+    expect(selfReviewProposalResolver).not.toHaveBeenCalled();
+    expect(mockBriefModel.resolve).not.toHaveBeenCalled();
+  });
+
   /**
    * @example
    * expect(selfReviewProposalResolver).toHaveBeenCalledWith(expect.objectContaining({ action: 'dismiss' }));

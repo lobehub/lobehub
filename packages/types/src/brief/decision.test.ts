@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { BRIEF_DECISION_LIMITS, normalizeBriefDecisionMetadata } from './decision';
+import {
+  BRIEF_DECISION_LIMITS,
+  normalizeBriefActions,
+  normalizeBriefDecisionMetadata,
+} from './decision';
 
 describe('normalizeBriefDecisionMetadata', () => {
   it('keeps advice, evidence and draft, trimmed', () => {
@@ -111,5 +115,48 @@ describe('normalizeBriefDecisionMetadata', () => {
   it('returns undefined when nothing is left', () => {
     expect(normalizeBriefDecisionMetadata(undefined)).toBeUndefined();
     expect(normalizeBriefDecisionMetadata({ draft: { text: ' ' }, refs: [] })).toBeUndefined();
+  });
+});
+
+describe('points', () => {
+  const points = [
+    { label: ' If not ', note: ' Open for 24 days ', text: ' Replies still start over. ' },
+    { label: 'Risk', note: '  ', text: 'x'.repeat(500) },
+    { label: 'No text' },
+    { text: 'No label' },
+    'not a point',
+  ];
+
+  it('keeps labelled lines, trimmed and capped', () => {
+    const decision = normalizeBriefDecisionMetadata({ points });
+    expect(decision).toEqual({
+      points: [
+        { label: 'If not', note: 'Open for 24 days', text: 'Replies still start over.' },
+        { label: 'Risk', text: 'x'.repeat(BRIEF_DECISION_LIMITS.pointTextLength) },
+      ],
+    });
+    expect(
+      normalizeBriefDecisionMetadata({
+        points: Array.from({ length: 9 }, () => ({ label: 'a', text: 'b' })),
+      })?.points,
+    ).toHaveLength(BRIEF_DECISION_LIMITS.maxPoints);
+  });
+
+  it('cleans what an action says about itself and leaves the rest of it alone', () => {
+    expect(
+      normalizeBriefActions([
+        { key: 'ours', label: 'Ours', note: ' One check left ', points, type: 'resolve' },
+        { key: 'open', label: 'Open', note: 7, points: 'no', type: 'link', url: '/task/T-1' },
+      ]),
+    ).toEqual([
+      {
+        key: 'ours',
+        label: 'Ours',
+        note: 'One check left',
+        points: normalizeBriefDecisionMetadata({ points })?.points,
+        type: 'resolve',
+      },
+      { key: 'open', label: 'Open', type: 'link', url: '/task/T-1' },
+    ]);
   });
 });

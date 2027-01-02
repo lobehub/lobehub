@@ -5,8 +5,8 @@ import {
   Button,
   confirmModal,
   createModal,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- Select renders its value text span without a slot
   createStaticStyles,
-  cssVar,
   Flexbox,
   Icon,
   Select,
@@ -14,6 +14,8 @@ import {
   Text,
   useModalContext,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { t } from 'i18next';
 import { CircleCheck, Lock, Users } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
@@ -26,27 +28,30 @@ import InlineErrorText from '@/components/InlineErrorText';
 import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { refreshDeviceList, refreshOwnDeviceQuota } from './const';
 import { type DeviceShareErrorView, getDeviceShareErrorView } from './deviceActionError';
 
-const styles = createStaticStyles(({ css }) => ({
-  footer: css`
-    padding-block: ${densityVars.cardPadding};
-    padding-inline: 24px;
-  `,
-  optionHint: css`
-    margin-inline-start: auto;
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  optionRow: css`
-    width: 100%;
-    min-width: 0;
-    padding-block: 2px;
-    font-size: 13px;
-  `,
+const styles = stylex.create({
+  footer: {
+    paddingBlock: densityTokens['--lobe-density-card-padding'],
+    paddingInline: '24px',
+  },
+  optionHint: {
+    marginInlineStart: 'auto',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
+  optionRow: {
+    width: '100%',
+    minWidth: 0,
+    paddingBlock: '2px',
+    fontSize: '13px',
+  },
+});
+
+const fallback = createStaticStyles(({ css }) => ({
   /* The trigger wraps the selected label in an inline valueText span, so the
      row can't stretch and right-aligned hints collapse next to the label —
      flex the wrapper so the trigger lays out like the dropdown options. */
@@ -106,7 +111,12 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
         return {
           disabled,
           label: (
-            <Flexbox horizontal align={'center'} className={styles.optionRow} gap={8}>
+            <Flexbox
+              horizontal
+              align={'center'}
+              className={stylex.props(styles.optionRow).className}
+              gap={8}
+            >
               {renderWorkspaceLabel(workspace)}
               {shared && (
                 <Tag size={'small'} style={{ flex: 'none', margin: 0 }}>
@@ -114,7 +124,9 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
                 </Tag>
               )}
               {!shared && isViewer && (
-                <span className={styles.optionHint}>{tSetting('devices.share.viewerHint')}</span>
+                <span {...stylex.props(styles.optionHint)}>
+                  {tSetting('devices.share.viewerHint')}
+                </span>
               )}
             </Flexbox>
           ),
@@ -147,10 +159,15 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
         ] as const
       ).map((item) => ({
         label: (
-          <Flexbox horizontal align={'center'} className={styles.optionRow} gap={8}>
+          <Flexbox
+            horizontal
+            align={'center'}
+            className={stylex.props(styles.optionRow).className}
+            gap={8}
+          >
             <Icon icon={item.icon} />
             <Text style={{ fontSize: 13, fontWeight: 500 }}>{item.label}</Text>
-            <span className={styles.optionHint}>{item.desc}</span>
+            <span {...stylex.props(styles.optionHint)}>{item.desc}</span>
           </Flexbox>
         ),
         title: item.label,
@@ -259,7 +276,7 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
               </Text>
               <Select
                 showSearch
-                classNames={{ value: styles.selectValue }}
+                classNames={{ value: fallback.selectValue }}
                 options={targetOptions}
                 placeholder={tSetting('devices.share.selectPlaceholder')}
                 style={{ width: '100%' }}
@@ -276,7 +293,7 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
                 {tSetting('workspace.general.transferScope.title')}
               </Text>
               <Select
-                classNames={{ value: styles.selectValue }}
+                classNames={{ value: fallback.selectValue }}
                 options={visibilityOptions}
                 style={{ width: '100%' }}
                 value={visibility}
@@ -296,7 +313,12 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
         </Flexbox>
       )}
 
-      <Flexbox horizontal className={styles.footer} gap={8} justify={'space-between'}>
+      <Flexbox
+        horizontal
+        className={stylex.props(styles.footer).className}
+        gap={8}
+        justify={'space-between'}
+      >
         <Button disabled={sharing} onClick={close}>
           {tSetting('cancel', { ns: 'common' })}
         </Button>

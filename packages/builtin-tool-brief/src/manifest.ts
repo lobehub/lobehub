@@ -1,7 +1,35 @@
-import type { BuiltinToolManifest } from '@lobechat/types';
+import { BRIEF_DECISION_LIMITS, type BuiltinToolManifest } from '@lobechat/types';
 
 import { systemPrompt } from './systemRole';
 import { BriefApiName } from './types';
+
+/** One line of what the user weighs, on the brief or on one of its actions. */
+const pointsSchema = (description: string) => ({
+  description,
+  items: {
+    properties: {
+      label: {
+        description: 'What the line is about, in a word or two, e.g. "Risk".',
+        maxLength: BRIEF_DECISION_LIMITS.pointLabelLength,
+        type: 'string',
+      },
+      note: {
+        description: 'A quieter line under the text.',
+        maxLength: BRIEF_DECISION_LIMITS.pointNoteLength,
+        type: 'string',
+      },
+      text: {
+        description: 'One sentence.',
+        maxLength: BRIEF_DECISION_LIMITS.pointTextLength,
+        type: 'string',
+      },
+    },
+    required: ['label', 'text'],
+    type: 'object',
+  },
+  maxItems: BRIEF_DECISION_LIMITS.maxPoints,
+  type: 'array',
+});
 
 export const BriefIdentifier = 'builtin-brief';
 
@@ -15,11 +43,20 @@ export const BriefManifest: BuiltinToolManifest = {
         properties: {
           actions: {
             description:
-              'Custom action buttons for the user. Ignored when type is "result" (result briefs render a fixed approve button). For other types, if omitted, defaults are generated based on type. Each action has key (identifier), label (display text), and type ("resolve" to close, "comment" to prompt feedback).',
+              'Custom action buttons for the user. Ignored when type is "result" (result briefs render a fixed approve button). For other types, if omitted, defaults are generated based on type. Each action has key (identifier), label (display text), and type ("resolve" to close, "comment" to prompt feedback). On a decision, every "resolve" action is something you will do: none that only means no or later, unless that is what you advise (then name it in recommendedAction).',
             items: {
               properties: {
                 key: { description: 'Action identifier, e.g. "approve", "split"', type: 'string' },
                 label: { description: 'Display label, e.g. "✅ Agree to split"', type: 'string' },
+                note: {
+                  description:
+                    'Decision briefs only: what picking it means, in one line. Give it on every resolve action when the user chooses between ways.',
+                  maxLength: BRIEF_DECISION_LIMITS.pointNoteLength,
+                  type: 'string',
+                },
+                points: pointsSchema(
+                  'Decision briefs only: what you do once it is picked, step by step, e.g. "First", "Then".',
+                ),
                 type: {
                   description: '"resolve" closes the brief, "comment" prompts for text input',
                   enum: ['resolve', 'comment'],
@@ -44,6 +81,14 @@ export const BriefManifest: BuiltinToolManifest = {
             required: ['text'],
             type: 'object',
           },
+          noChange: {
+            description:
+              'Reports only ("result" or "insight"): true when there is nothing new since the last one, so it stays off the home page; the run itself stays on the task. Such a brief carries no card.',
+            type: 'boolean',
+          },
+          points: pointsSchema(
+            'Decision briefs only: what the user weighs, one line each, up to 5. Always what happens if nothing is done ("If not") and the risk ("Risk").',
+          ),
           priority: {
             description:
               "How soon the user should look. 'urgent': needs attention now — it is pinned to the user's \"Needs you\" queue until handled, so reserve it for blockers, risks, or time-sensitive findings. 'normal': worth reading today. 'info' (default): background, fine to skim.",
@@ -109,6 +154,11 @@ export const BriefManifest: BuiltinToolManifest = {
           summary: {
             description:
               'Detailed summary content of the brief. For a decision, the background the user needs; put advice, evidence and drafts in their own fields.',
+            type: 'string',
+          },
+          surfaceId: {
+            description:
+              'The surfaceId of a card you drew in this run with lobe-a2ui renderUI, shown under the title. One card with one point (one line chart, one set of steps, or one number with bars), readable at phone width. Do not repeat the title in it. Display only: no buttons, forms or inputs.',
             type: 'string',
           },
           title: {

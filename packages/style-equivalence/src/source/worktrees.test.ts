@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readlink, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { lstat, mkdir, mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { prepareRevisions } from './worktrees';
 
@@ -94,6 +95,51 @@ describe('prepareRevisions', () => {
       )?.isSymbolicLink(),
     ).not.toBe(true);
     await revisions.cleanup();
+  });
+
+  it("checks out a submodule at each side's gitlink and shares its dependencies", async () => {
+    // Local file:// clones are blocked by default since git 2.38.1.
+    vi.stubEnv('GIT_CONFIG_COUNT', '1');
+    vi.stubEnv('GIT_CONFIG_KEY_0', 'protocol.file.allow');
+    vi.stubEnv('GIT_CONFIG_VALUE_0', 'always');
+    const upstream = await mkdtemp(path.join(tmpdir(), 'style-eq-sub-'));
+    const sub = (...args: string[]) =>
+      execFileSync('git', args, { cwd: upstream, encoding: 'utf8' }).trim();
+    try {
+      sub('init', '-q');
+      sub('config', 'user.email', 't@t');
+      sub('config', 'user.name', 't');
+      await writeFile(path.join(upstream, 'package.json'), '{"name":"lib"}\n');
+      await writeFile(path.join(upstream, 'lib.ts'), 'export const v = 1;\n');
+      sub('add', '.');
+      sub('commit', '-qm', 'lib');
+      git('submodule', 'add', '-q', upstream, 'lib');
+      git('commit', '-qm', 'add lib');
+      await mkdir(path.join(repo, 'lib/node_modules'));
+      await writeFile(path.join(repo, 'index.tsx'), 'export const A = 4;\n');
+      git('commit', '-qam', 'head');
+
+      const revisions = await prepareRevisions({
+        base: 'HEAD~1',
+        head: 'HEAD',
+        install: async () => undefined,
+        repo,
+        runDir,
+      });
+      for (const side of [revisions.base, revisions.head]) {
+        expect(await readFile(path.join(side.root, 'lib/lib.ts'), 'utf8')).toContain('v = 1');
+        expect(await readlink(path.join(side.root, 'lib/node_modules'))).toBe(
+          path.join(repo, 'lib/node_modules'),
+        );
+      }
+      await revisions.cleanup();
+      expect(existsSync(revisions.base.root)).toBe(false);
+      expect(existsSync(revisions.head.root)).toBe(false);
+      expect(worktreeList()).not.toContain(revisions.head.root);
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(upstream, { force: true, recursive: true });
+    }
   });
 
   it('removes created worktrees when preparation fails', async () => {
