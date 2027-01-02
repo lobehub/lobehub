@@ -136,6 +136,22 @@ describe('lambdaClient transport lanes', () => {
     fetchMock.mockReset();
   });
 
+  it('keeps topic reads independently routable alongside other queries', async () => {
+    fetchMock.mockImplementation(respondByLane);
+    await Promise.all([
+      lambdaClient.topic.getTopics.query({ agentId: 'a' }),
+      lambdaClient.topic.queryTopics.query({ withLastMessage: true }),
+      lambdaClient.topic.getTopicDetail.query({ id: 't' }),
+      lambdaClient.agent.getAgentConfigById.query({ agentId: 'a' }),
+    ]);
+
+    const urls = requestedUrls().map((url) => new URL(url, 'http://localhost'));
+    for (const name of ['getTopics', 'queryTopics', 'getTopicDetail']) {
+      const request = urls.find((url) => url.pathname === '/trpc/lambda/topic.' + name);
+      expect(request?.searchParams.has('batch')).toBe(false);
+    }
+  });
+
   it('streams a large Canvas snapshot without buffering it with ordinary reads', async () => {
     const t = initTRPC.create({ transformer: superjson });
     const snapshot = { entry: 'index.html', files: [{ content: 'a'.repeat(6 * 1024 * 1024) }] };
