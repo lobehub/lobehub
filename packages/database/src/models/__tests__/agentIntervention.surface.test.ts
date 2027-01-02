@@ -78,6 +78,7 @@ describe('AgentInterventionModel public surface', () => {
   });
   it('keeps the module exports', () => {
     expect(Object.keys(agentInterventionModule).sort()).toEqual([
+      'AGENT_INTERVENTION_AMBIGUOUS_CALLBACK',
       'AGENT_INTERVENTION_CUSTOM_EXECUTION_MAX_LEASE_MS',
       'AGENT_INTERVENTION_CUSTOM_EXECUTION_MIN_LEASE_MS',
       'AGENT_INTERVENTION_IDENTITY_CONFLICT',

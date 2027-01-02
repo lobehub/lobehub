@@ -18,6 +18,7 @@ import {
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import {
+  AGENT_INTERVENTION_AMBIGUOUS_CALLBACK,
   AGENT_INTERVENTION_IDENTITY_CONFLICT,
   AGENT_INTERVENTION_INVALID_ACTION,
   AGENT_INTERVENTION_INVALID_BATCH,
@@ -470,7 +471,7 @@ describe('AgentInterventionModel', () => {
     /** @example A pair-only legacy lookup must reject ambiguous native history. */
     await expect(
       AgentInterventionModel.locateByOperationAndToolCall(serverDB, operationId, 'native-item'),
-    ).rejects.toThrow('Ambiguous intervention callback');
+    ).rejects.toThrow(AGENT_INTERVENTION_AMBIGUOUS_CALLBACK);
     /** @example A cold producer receipt locates the second callback precisely. */
     expect(
       await AgentInterventionModel.locateByOperationAndToolCall(

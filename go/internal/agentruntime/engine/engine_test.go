@@ -1042,6 +1042,37 @@ func TestSeveralDecisionsAtOnce(t *testing.T) {
 	w.equal(w.sent(1), "system: Be brief.\nuser: hi\nassistant:  +3\ntool: removed\ntool: User reject this tool calling without reason\ntool: removed")
 }
 
+// What people decide is stored under the id of the batch. Calls that are asked
+// about again need another one, or their review cannot be stored.
+func TestCallsAskedAgainAreABatchOfTheirOwn(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("", `remove {"path":"a"}`, `remove {"path":"b"}`, `remove {"path":"c"}`), says("done")}
+	w.tools["remove"] = gives("removed")
+	w.start(w.request())
+	w.engine()
+	var batches []string
+	for i := range 3 {
+		var open []string
+		w.until("the open cards", func() bool {
+			n := 0
+			for _, e := range w.events {
+				if asked := e.GetApprovalRequested(); asked != nil {
+					n, open = n+1, asked.GetToolMessageIds()
+				}
+			}
+			return n == i+1
+		})
+		w.equal(len(open), 3-i)
+		batches = append(batches, w.read(`SELECT intervention ->> 'batchId' FROM message_plugins WHERE id = $1`, open[0]))
+		w.signal(fmt.Sprint(i), &agentruntimev1.SignalRequest{Kind: &agentruntimev1.SignalRequest_Decision{Decision: &agentruntimev1.Decision{Kind: "approve", ToolMessageId: open[0], ResolutionId: fmt.Sprint("r", i)}}})
+	}
+	w.finished("done", "done")
+	slices.Sort(batches)
+	if len(slices.Compact(slices.Clone(batches))) != 3 {
+		t.Fatalf("batches %v are not three", batches)
+	}
+}
+
 // The previous engine hung the next answer on the one that made the calls when
 // calls were approved together, and on the first card when none was.
 func TestWhereTheAnswerToSeveralDecisionsHangs(t *testing.T) {
