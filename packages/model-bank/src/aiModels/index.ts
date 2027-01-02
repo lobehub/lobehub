@@ -79,6 +79,7 @@ import { default as togetherai } from './togetherai';
 import { typeSafeModels as typesafe } from './typesafe';
 import { default as unsloth } from './unsloth';
 import { default as upstage } from './upstage';
+import { default as uttapen } from './uttapen';
 import { default as v0 } from './v0';
 import { default as vercelaigateway } from './vercelaigateway';
 import { default as vertexai } from './vertexai';
@@ -197,6 +198,7 @@ const staticModelMap: ModelsMap = {
   typesafe,
   unsloth,
   upstage,
+  uttapen,
   v0,
   vercelaigateway,
   vertexai,
@@ -341,6 +343,7 @@ export { default as togetherai } from './togetherai';
 export { typeSafeModels as typesafe } from './typesafe';
 export { default as unsloth } from './unsloth';
 export { default as upstage } from './upstage';
+export { default as uttapen } from './uttapen';
 export { default as v0 } from './v0';
 export { default as vercelaigateway } from './vercelaigateway';
 export { default as vertexai } from './vertexai';

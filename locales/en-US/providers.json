@@ -78,6 +78,7 @@
   "typesafe.description": "TypeSafe provides System One models that answer typed questions with calibrated probabilities for reliable application decisions.",
   "unsloth.description": "Unsloth is a framework for fine-tuning and running LLMs locally, exposing loaded GGUF models through an OpenAI-compatible API endpoint.",
   "upstage.description": "Upstage builds AI models for business needs, including Solar LLM and Document AI, with chat APIs that support function calling, translation, embeddings, and domain-specific use cases.",
+  "uttapen.description": "Uttapen is an OpenAI-compatible gateway to 400+ models from OpenAI, Anthropic, Google, DeepSeek and more, with one API key and a prepaid wallet.",
   "v0.description": "v0 is a pair-programming assistant that turns natural-language ideas into code and UI for your project.",
   "vercelaigateway.description": "Vercel AI Gateway provides a unified API for 100+ models across OpenAI, Anthropic, Google, and more, with budgeting, usage monitoring, load balancing, and failover.",
   "vertexai.description": "Google's Gemini family is its most advanced general-purpose AI, built by Google DeepMind for multimodal use across text, code, images, audio, and video. It scales from data centers to mobile devices, improving efficiency and deployment flexibility.",
