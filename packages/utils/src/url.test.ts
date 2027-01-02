@@ -291,3 +291,45 @@ describe('isLocalOrPrivateUrl', () => {
     });
   });
 });
+
+
+describe('isLocalOrPrivateUrl extended ranges', () => {
+  it.each([
+    'http://0.0.0.0',
+    'http://0.1.2.3',
+    'http://100.64.0.1',
+    'http://100.127.255.255',
+    'http://169.254.169.254/latest/meta-data/',
+    'http://localhost.',
+    'http://sub.localhost.',
+    'http://[::1]',
+    'http://[::]',
+    'http://[fc00::1]',
+    'http://[fd12:3456::1]',
+    'http://[fe80::1]',
+    'http://[febf::1]',
+    'http://[::ffff:127.0.0.1]',
+    'http://[::ffff:169.254.169.254]',
+    'http://[::127.0.0.1]',
+    'http://[64:ff9b::a9fe:a9fe]',
+    'http://[64:ff9b::169.254.169.254]',
+    'http://[64:ff9b::10.0.0.1]',
+  ])('returns true for %s', (url) => {
+    expect(isLocalOrPrivateUrl(url)).toBe(true);
+  });
+
+  it.each([
+    'http://100.63.255.255',
+    'http://100.128.0.1',
+    'http://169.253.0.1',
+    'http://169.255.0.1',
+    'http://8.8.8.8',
+    'https://example.com.',
+    'http://[2606:4700:4700::1111]',
+    'http://[::ffff:8.8.8.8]',
+    'http://[64:ff9b::808:808]',
+    'http://[fec0::1]',
+  ])('returns false for public %s', (url) => {
+    expect(isLocalOrPrivateUrl(url)).toBe(false);
+  });
+});
