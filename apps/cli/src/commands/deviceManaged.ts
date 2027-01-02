@@ -238,6 +238,7 @@ export function registerDeviceManagedCommands(device: Command) {
     .option('-y, --yes', 'Confirm extra billed disk expansion automatically without prompting')
     .option('--json', 'Output JSON')
     .action(async (options: CreateOptions) => {
+      let requestId = options.requestId;
       try {
         const hasCpu = options.cpu !== undefined;
         const hasMemory = options.memory !== undefined;
@@ -323,7 +324,7 @@ export function registerDeviceManagedCommands(device: Command) {
           if (!ok) return;
         }
 
-        const requestId = options.requestId ?? crypto.randomUUID();
+        requestId = options.requestId ?? crypto.randomUUID();
         const created = await managedApi.createCloudDevice.mutate({
           deviceClass,
           displayName,
@@ -418,7 +419,7 @@ export function registerDeviceManagedCommands(device: Command) {
           `${pc.green('✓')} Created ${pc.bold(friendlyName)} (${deviceId}) · ${specSummary}${diskSummary} · ${status}`,
         );
       } catch (error) {
-        return fail(formatCloudError(error, options.requestId));
+        return fail(formatCloudError(error, requestId));
       }
     });
 

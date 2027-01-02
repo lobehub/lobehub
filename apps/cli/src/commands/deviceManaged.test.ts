@@ -304,6 +304,19 @@ describe('device create / resize / options', () => {
     expect(errors()).toContain('not both');
   });
 
+  it('preserves generated requestId in timeout error guidance when --request-id is omitted', async () => {
+    mockPersonalManagedApi.createCloudDevice.mutate.mockRejectedValue(
+      new Error('MANAGED_DEVICE_CREATE_TIMEOUT'),
+    );
+
+    await expect(run('create', '--name', 'Timeout Box', '--size', 'small')).rejects.toThrow('EXIT');
+
+    const sentRequestId =
+      mockPersonalManagedApi.createCloudDevice.mutate.mock.calls[0][0].requestId;
+    expect(sentRequestId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(errors()).toContain(`--request-id ${sentRequestId}`);
+  });
+
   it('prints options as JSON', async () => {
     await run('options', '--json');
     const out = JSON.parse(printed());

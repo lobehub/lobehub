@@ -9,7 +9,7 @@ import { getPersonalTrpcClient, getTrpcClient } from './client';
  * Migrate to the dedicated managed-device extra/public API once exposed.
  */
 export const MANAGED_DEVICE_NOT_ENABLED_MESSAGE =
-  'Managed cloud devices are not enabled on this server (此服务器未启用托管云设备)';
+  'Managed cloud devices are not enabled on this server.';
 
 /** A server without managed cloud device procedures answers with tRPC NOT_FOUND. */
 export const isMissingManagedDeviceProcedure = (error: unknown) =>
@@ -18,7 +18,7 @@ export const isMissingManagedDeviceProcedure = (error: unknown) =>
   /No procedure found|-procedure on path/.test(error.message);
 
 export const managedDeviceProcedureNotSupportedMessage = (name: string) =>
-  `This server does not support device.${name} yet; update the server (此服务器暂不支持 device.${name}，请升级服务端)`;
+  `This server does not support device.${name} yet; update the server.`;
 
 const PROBE = 'getCloudDeviceAvailability';
 
