@@ -39,9 +39,7 @@ export const getGenerateObjectResponsesReasoningParams = ({
     return supportsGPTResponsesReasoningEffortNone(model) ? { reasoning: { effort: 'none' } } : {};
   }
 
-  return reasoning_effort && reasoning_effort !== 'max'
-    ? { reasoning: { effort: reasoning_effort } }
-    : {};
+  return reasoning_effort ? { reasoning: { effort: reasoning_effort } } : {};
 };
 
 /** Structured output through `text.format: { type: 'json_schema' }`. */
