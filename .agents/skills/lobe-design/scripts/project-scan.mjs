@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { RN_NAV_DEPS, RN_UI_DEPS } from './platform.mjs';
+import { RN_NAV_DEPS, RN_UI_DEPS, hasNativeProject } from './platform.mjs';
 
 const skillDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SKILL_VERSION = readFileSync(join(skillDir, 'SKILL.md'), 'utf8').match(/^version:\s*(\S+)/m)?.[1] ?? '0.0.0';
@@ -133,6 +133,9 @@ export function detectStack(root) {
   }
   const uiLibs = UI_DEPS.filter((d) => all[d] || depNames.some((n) => n === d || n.startsWith(`${d}/`)));
   const scripts = Object.keys(pkg.scripts ?? {}).sort();
+  // 原生 mobile：没有可判平台的 JS 依赖、却有 Xcode / Gradle 工程（UIKit / SwiftUI / Compose 等）
+  const native = platforms.size === 0 && hasNativeProject(root);
+  if (native) { frameworks.push('native'); platforms.add('mobile'); }
   // 主平台：mobile 信号优先（RN 项目常同时依赖 web 工具链）
   const platform = platforms.has('mobile') ? 'mobile' : platforms.has('desktop') && !platforms.has('web') ? 'desktop' : platforms.size ? 'web' : null;
   const aliases = readAliases(root);
@@ -151,6 +154,7 @@ export function detectStack(root) {
     frameworks,
     platforms: [...platforms].sort(),
     platform,
+    native,
     uiLibs: platform === 'mobile' ? [...new Set([...rnUi, ...uiLibs])] : uiLibs,
     primaryUi,
     // mobile 上 DOM 组件库（@lobehub/ui / antd）只是依赖，不是 RN 界面库
@@ -396,7 +400,7 @@ function renderHuman(facts) {
   lines.push('');
   lines.push('下一步（由 Agent 执行，本脚本不落盘）：');
   lines.push('  Round 1 → 写/更新 .agents/ux/product.md（平台、产品类型、用户、核心任务、适用性、copy-profile）');
-  lines.push(`  Round 2 → 写/更新 .agents/ux/components.md（${facts.componentScheme.join(' / ')}）${facts.stack.platform === 'mobile' ? '；mobile：项目组件库就是原子层，不要求改用 @lobehub/ui' : ''}`);
+  lines.push(`  Round 2 → 写/更新 .agents/ux/components.md（${facts.componentScheme.join(' / ')}）${facts.stack.native ? '；原生 mobile：两端各自的 Design 组件就是原子层，按场景对照列出' : facts.stack.platform === 'mobile' ? '；mobile：项目组件库就是原子层，不要求改用 @lobehub/ui' : ''}`);
   lines.push(`  文件头写入：${renderInitMeta(facts.skillVersion, facts.fingerprint)}`);
   return lines.join('\n');
 }

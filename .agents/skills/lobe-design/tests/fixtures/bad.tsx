@@ -37,6 +37,12 @@ export const Page = () => (
     <ActionIcon icon={Trash2} onClick={remove} /> {/* expect: LOBE-ICON-BUTTON-LABEL */}
     <div role="columnheader">标题</div> {/* expect: LOBE-HANDROLLED-TABLE */}
     <span role="rowheader">ID</span> {/* expect: LOBE-HANDROLLED-TABLE */}
+    <Text>{row.agentTitle || row.agentId}</Text> {/* expect: LOBE-RAW-ID-FALLBACK */}
+    <Avatar avatar={user?.avatar} title={user?.name ?? user?.id} /> {/* expect: LOBE-RAW-ID-FALLBACK */}
+    <Text>{user.email || user.id.slice(0, 8)}</Text> {/* expect: LOBE-RAW-ID-FALLBACK */}
+    <Text code>{record.userId}</Text> {/* expect: LOBE-RAW-ID-PRINTED */}
+    <span>{row.deviceId?.slice(0, 8)}</span> {/* expect: LOBE-RAW-ID-PRINTED */}
+    <Table columns={[{ dataIndex: 'topicId', title: '话题', width: 200 }]} /> {/* expect: LOBE-RAW-ID-PRINTED */}
     <ProTable loading={q.isFetching && !initialLoading} /> {/* expect: LOBE-REFETCH-OVERLAY */}
   </div>
 );

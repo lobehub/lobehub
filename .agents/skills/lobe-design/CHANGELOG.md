@@ -1,5 +1,85 @@
 # CHANGELOG
 
+## 6.11.0 — 2026-12-30
+
+K-43 从 15 条摘要重写成完整版，补上 Sheafing 频道（minor：只新增编号，不改 stage 拆分与路由）。用户指出「cloud 和 lobot，还有 sheafing 这里有这么多消息，才这么点」。
+
+- **K-43 重写**：三个频道里针对不同产品反复说过的做法，按参照与对齐、视觉、布局与密度、信息与结构、操作与入口、Agent 原生的交互、稳定与兜底七组列出，每条带频道、日期和原话（如「感觉没有必要」是出现最多的一句、「tag 要换成 status 点」在 Cloud / Lobot / Sheafing 都说过）。
+- **新增 K-44 Sheafing**：数据与评测平台类产品的细节（首页、评测文档与 eval init、两层指标、运行轨迹、子数据集与 collection、校准工作台、标签体系即数据模型、金标、脱敏、导出、空间与定位、landing）。
+- **pipeline.json**：40-flow / 50-visual 白名单加 K-44。stages 50 / 40 的检查清单更新。
+- learnings 记 LRN-20261230-04。
+
+## 6.10.0 — 2026-12-30
+
+Lobot 频道的反馈不只收 IM 界面，扩到全部产品体验（minor：只新增编号和加载项，不改 stage 拆分与路由）。
+
+- **拆成两份**：`feedback-im.md` 保留为 IM 模块（K-27..K-36，只在做聊天 / 频道 / 联系人界面时整组读）；新增 `feedback-product.md` 收不限于 IM 的产品体验。
+- **新增 K-43**：从 IM 反馈里扩散到所有产品的通用做法（成熟参照优先于平台原生、去线去阴影、发出即上屏、卡片外壳按需、状态用点不用 tag、AI 标识、失败给下一步、产物就地打开、文件链接渲染成 chip、菜单按频率排、时间显示、暗色对比、高度不跳、搜索独立页），每条指回 IM 模块的原话条目。
+- **新增体验部分 K-37..K-42**：K-37 引导、新建、导入与登录的默认值（onboarding 留在对话里、新建后马上打招呼、导入记住取消勾选、重流程深链到 LobeHub）；K-38 通知、弹窗与噪音（弹窗只弹一个、汇报 3~5 分钟一次、授权卡片进 inbox）；K-39 长任务、进展与失败恢复（主动汇报、错误说人话、重试不删轨迹、额度满不派活）；K-40 权限、授权与隐私（可撤销、部分人可见、不泄露 Workspace 成员）；K-41 Agent 在频道里的行为（不代发、在自己群里派活、不发本地路径）；K-42 速度、缓存与验证（先用本地缓存、不卡、弱网下验收）。同类的 Cloud 频道反馈写明日期一并收入。
+- **pipeline.json**：40-flow 加载 feedback-im.md 和 feedback-product.md，白名单加 K-37..K-43；50-visual 白名单加 K-37..K-43；ruleOwners 登记 K-37..K-42 → 40-flow（K-43 归 50-visual）。40-flow 的只加载、检查清单、症状表补对应条目。
+- learnings 记 LRN-20261230-03。
+
+## 6.9.0 — 2026-12-30
+
+用户近两个月在 Cloud 频道和团队会话里逐条提过的界面细节，按原话（带日期）写成 K-17..K-26（minor：只新增编号和加载项，不改 stage 拆分与路由）。只收用户本人的发言，不收其他成员和社区反馈；不做泛化，每条写到能直接照做。
+
+- **新增 references/feedback-ui.md**：K-17 状态标记（正常不标、在用绿点、未连接灰色、零值不显示）；K-18 边框圆角与底色（不加 border、头像不带底色、focus ring 蓝框是规范）；K-19 对齐间距高宽（数据页通宽、一排最多 4、弹窗底部不换行）；K-20 摆放位置与顺序；K-21 切换折叠与侧栏（只有一种内容不放 Segmented）；K-22 行操作与入口（眼睛预览、「…」菜单、删掉多余按钮）；K-23 加载等待与删除（全站不用转圈 loading、骨架屏、shiny text、删除不落 404）；K-24 名称标识与数值（Name / Title 分清、金额带 $、不露 agent id）；K-25 页面形态路由与一致性（画板全屏、频道话题和普通话题一样、通知不制造噪音）；K-26 被点名「太丑 / 太乱 / 看不懂」要重做的界面。
+- **pipeline.json**：50-visual / 40-flow / 70-detail 加载 feedback-ui.md；白名单 50-visual 加 K-17..K-26、40-flow 加 K-22 / K-25、70-detail 加 K-23；ruleOwners 登记 K-22 / K-25 → 40-flow、K-23 → 70-detail。
+- **stages**：50-visual、40-flow、70-detail 的只加载、检查清单、症状表各补对应条目。
+- **新增 references/feedback-im.md**：用户在 Lobot 频道（11-18 → 12-30）对桌面端和移动端 IM 界面逐条提过的细节，K-27 会话列表与置顶；K-28 消息流（2 分钟合并、ack 不通知、子区连线、失败接力）；K-29 输入框与发送；K-30 卡片（审批、授权、分享、打赏）；K-31 状态与 AI 标识；K-32 名片分享与 profile；K-33 搜索；K-34 颜色描边图标间距；K-35 移动端手感与原生；K-36 打开方式与产物渲染。40-flow 加载并登记 K-29 / K-35 / K-36，50-visual 白名单加 K-27..K-36。
+- learnings 记 LRN-20261230-01、LRN-20261230-02。
+
+## 6.8.0 — 2026-12-24
+
+C-27 补上直接打印 ID 的写法（minor：新增一条 WARN；不改 stage 拆分与路由）。
+
+6.7.0 的检查只认「没名称就退回 ID」。同一个后台把用户、话题、设备也改完后，发现还有十几张表从来没查过名称，列里直接打印 `{row.userId}`，或者只写了 `dataIndex: 'userId'`，检查一条都没报。
+
+- **新增 `LOBE-RAW-ID-PRINTED`**（WARN，C-27，30-structure）：JSX 里直接打印人 / 助手 / 话题 / 设备 / 群组 / 工作区的 ID（含 `slice` 截断），以及 `dataIndex` 是这类 ID 又没有 `render` 的列。
+- **`LOBE-RAW-ID-FALLBACK`** 多认两种：左边是 `email`，右边是截断后的 ID（`name ?? user.id.slice(0, 8)`）。
+- **C-27** 补四点：接口占位名按没起名处理、没有注册记录的 ID 单独命名、设备名的取值顺序、表头不写「用户 ID」。
+- learnings 记 LRN-20261224-02。
+
+## 6.7.0 — 2026-12-24
+
+引用对象时显示头像和名称，不显示 ID（minor：新增一条规则编号和一条 WARN；不改 stage 拆分与路由）。
+
+T-50 已经写了「界面上默认不露内部 ID」，但它在 75-copy，只管文案；做表格的人在 30-structure 读到的 P-02 反而写着「名称 + 头像 / 图标 + ID」。一个后台因此有 19 个文件各写各的 `title || agentId`，接口没查到名称的那一刻 ID 就上屏。
+
+- **新增 C-27**（components.md，30-structure）：主文字是名称加头像；没起名、内置、已删除、加载失败四种情况各有文案；重名补归属；每类对象一个只收 ID 的身份组件，同屏合并成一次查询。30-structure 症状表补一行。
+- **新增 `LOBE-RAW-ID-FALLBACK`**（WARN，C-27，30-structure）：`title || row.id`、`name ?? user?.id` 这类退回写法，跨行也认。模型和厂商 id 本身就是展示名，不报。
+- **P-02 身份列**改为「头像 / 图标 + 名称，ID 放悬停和复制」；T-50 补上没有名字时怎么写，并指向 C-27。
+- learnings 记 LRN-20261224-01。
+
+## 6.6.0 — 2026-12-22
+
+一个数据平台控制台（含官网）一轮打磨里用户纠正的设计判据，回写成编号规则（minor：只新增编号，不改 stage 拆分与路由）。来源是两天内约 150 条反馈中去掉产品名后仍成立的部分。
+
+- **30-structure（components.md）**：C-21 窄屏选择走统一封装、底部选择面板；C-22 页面分区一页签一段路径，双栏在窄屏用居中 `Segmented` 切两半；C-23 记录检查器（贴整个右侧、↑ / ↓ 切换、可拖宽、标题用记录名）；C-24 「…」行菜单的顺序、分组、图标；C-25 选项计数灰色右对齐、表头漏斗代替筛选胶囊；C-26 按钮与控件变体（次要入口 filled、成对的弱动作用文字按钮、编辑区默认尺寸、类型标识组件）。`pipeline.json` 30-structure 关键词加 inspector / 检查器 / 行菜单 / 菜单。
+- **50-visual（craft.md / aesthetics.md）**：K-12 分布单色相按明度排、强调色只给有语义的元素；K-13 多维总览看得出分布（合并成带、标签不截断、单图全宽、默认口径覆盖多数记录）；K-14 次要信息用中性色；K-15 版心居中、吸顶不留缝；K-16 类型和动作配图标、分组用区块标题、彩色 logo；A-10 官网功能卡（分色调 bento + 代码画的产品瞬间）；A-11 品牌标记的变体。`pipeline.json` 50-visual 白名单加 K-12..K-16。
+- **40-flow（新增 flow-patterns.md）**：W-08 Agent 操作型产品的空态和缺口给可复制的 Prompt；W-09 偏离默认时才出提示；W-10 一次性结果页。放在新的 flat reference `flow-patterns.md`，只登记进 40-flow 的 `loads`：copy.md 也被 70 整份加载，放进去会让 70-detail 超出 32KB 预算。`pipeline.json` 40-flow 白名单加 W-08..W-10，copy.md 开头加一行指路。
+- **70-detail（detail-checklist.md）**：X-6.6 触屏不靠悬停；X-6.7 窄屏边距与头部；X-6.8 窄屏数据表仍是表格；X-6.9 窄屏弹层不挡内容。X-6.3 去掉「卡片化」选项。
+- **75-copy（copy-core.md）**：通用核心新开 T-50 段（T-10..T-43 已被各 profile 占用）：T-50 名称、ID 与示例；T-51 说明与鼓励文案的语气。75-copy 与 copy-core 标题里的核心范围同步为 T-01..T-09、T-50..T-51。
+- 各 stage「症状 → 规则」表补对应行；learnings 记 LRN-20261222-02..07。X-6.6..X-6.9 写成一行可核对的判据，细节在对应的 C- 规则里。
+
+## 6.5.0 — 2026-12-22
+
+支持原生 mobile 项目（minor：平台判定多一种情形、托管块多一种平台节；不改 stage、路由与任何规则编号）。
+
+此前 mobile 只等于 React Native：UIKit / SwiftUI / Compose 写的原生 App 接入后，托管块会要求用 `@lobehub/ui-rn`、`useTheme()`、按 RN 规则跑 `lint-lobe.mjs`，全都对不上。现在 `platform.mjs` 认两种信号：`product.md` 的 `平台：` 行写了 `原生` / `native` / `SwiftUI` / `UIKit` / `Compose` / `Kotlin` / `ArkUI`，或仓库没有可判平台的 JS 依赖、却有 `*.xcodeproj` / `project.yml` / `Package.swift` / `build.gradle(.kts)`（根目录或 `ios/`、`android/`、`app/` 下）；有 `react-native` 等依赖时仍按 RN。原生时托管块写「平台：mobile（原生）」：原子层是两端各自的原生组件与 token，web 和 RN 专属条目都不适用，lint 一行改为说明 `lint-lobe.mjs` 查不到 Swift / Kotlin、以 `product.md` 写的项目检查为准；`project-scan` 把平台判为 mobile、框架记 `native`。init.md I-08 加原生的组件盘点写法，I-10 加判定来源。
+
+## 6.4.0 — 2026-12-03
+
+项目层规则也能回流（minor：`upstream.mjs` 新增一种输入格式与对应判据；不改 stage、路由与任何规则编号）。
+
+宿主项目按 I-03 和托管块第 3 节把纠正写进 `.agents/ux/lobe-design-rules.md`，不写 skill 的 `learnings/LOG.md`；而 `upstream.mjs` 只解析 LOG 的 learning 块，对宿主项目永远是 0 条候选，只纠正过一次的项目规则还会被 `occurrences ≥ 2` 挡下。
+
+- **项目规则字段约定**（I-03、托管块第 3 节）：每条规则一节 `## <ID> — <标题>`，节末可选 `Scope: generic | project`、`Layer: structure | lint | rule | style`、`Enforcement:`、`Source:`。精简托管块的「纠正要沉淀」同步一句「每条注明 Scope / Layer / Source」。
+- **`upstream.mjs` 自动识别输入格式**：有 learning 块按 LOG 解析，否则按项目规则小节解析。项目规则的判据：`Scope: generic`、`Layer` 为 structure、lint 或 rule（不写按 rule）、不含品牌词（默认词表 + `--deny`）、写了 `Source`、有标题和判据正文、不是组件问题。`occurrences ≥ 2` 只对 LOG 条目生效；项目规则由显式的 `Scope: generic` 代替（CONTRIBUTING「六条机械判据」）。候选清单与 `--write` 输出写规则 id 和标题。
+- **托管块第 4 节**：回流命令改为 `upstream.mjs --from .agents/ux/lobe-design-rules.md`（规则文件还不存在时写占位，不写成代码路径）。
+- **回归**：`tests/fixtures/project-rules.md` 覆盖 generic + rule 放行、缺 Layer 按 rule 放行、Scope project / Layer style / 品牌词 / 缺 Source / 组件问题各被挡；`upstream.mjs --from` 该文件的 CLI 输出；托管块含字段约定与新的回流命令。
+- **测试**：`install.sh` 默认改为拷贝后，两条 symlink 用例显式传 `--symlink`。
+
 ## 6.3.1 — 2026-11-11
 
 将第三方方法的出处、许可与改编对应关系集中到 `ATTRIBUTIONS.md` 与 `licenses/`；执行入口与 stage、reference 只保留设计规则与必要跨技能委托。不改规则含义。
