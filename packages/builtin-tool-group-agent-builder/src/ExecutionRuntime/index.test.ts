@@ -28,4 +28,16 @@ describe('GroupAgentBuilderExecutionRuntime.searchAgent', () => {
     expect(result.content).toContain('2. Coder (ID: agt_plain) - Writes code');
     expect(result.state.agents[0]).toMatchObject({ name: 'Dario 任务队列版', title: '美国100刀' });
   });
+
+  it('asks the query to include the inbox, which joins groups as a referenced member', async () => {
+    // The inclusion lives in the query: filtering the page afterwards would
+    // let the inbox spend a `limit` slot and hide an addable agent behind it.
+    mockQueryAgents.mockResolvedValue([
+      { description: null, id: 'agt_inbox', name: null, title: 'Lobe AI' },
+    ]);
+
+    await new GroupAgentBuilderExecutionRuntime().searchAgent({ query: '' });
+
+    expect(mockQueryAgents).toHaveBeenCalledWith({ includeInbox: true, keyword: '', limit: 10 });
+  });
 });
