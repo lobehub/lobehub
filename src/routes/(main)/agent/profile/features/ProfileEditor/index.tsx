@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { createAgentIdentityModal } from '@/features/AgentIdentityModal';
 import { AgentProfileArtwork, resolveArtworkStyle } from '@/features/AgentProfileArtwork';
 import AgentProfileStats from '@/features/AgentProfileStats';
+import AgentLobePet from '@/features/AgentSetting/AgentLobePet';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
@@ -112,6 +113,7 @@ const ProfileEditor = memo(() => {
       </Flexbox>
       <Flexbox gap={24}>
         <ProfileSummary agentId={agentId} canEdit={canEdit} />
+        <AgentLobePet agentId={agentId} canEdit={canEdit} />
         <AgentProfileStats agentId={agentId} />
       </Flexbox>
     </Flexbox>

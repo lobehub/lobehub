@@ -56,7 +56,29 @@ export interface TopicHarnessChange extends Omit<HarnessChange, 'source'> {
   to?: AgentHarness;
 }
 
-export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIterationChatConfig {
+export type LobePetLookKind = 'auto' | 'live2d' | 'studio' | 'vrm';
+
+export const LOBE_PET_DISPLAY_NAME_MAX_LENGTH = 20;
+export const LOBE_PET_GREETING_MAX_LENGTH = 120;
+
+export interface AgentLobePetChatConfig {
+  /**
+   * LobePet desktop companion display preferences for this agent.
+   */
+  lobePet?: {
+    /** Optional desktop display name override (defaults to the agent's own name). */
+    displayName?: string;
+    /** Whether desktop companion display is enabled for this agent. */
+    enabled?: boolean;
+    /** Optional short greeting or note shown in LobePet. */
+    greeting?: string;
+    /** Preferred character look type hint for LobePet. */
+    preferredLookKind?: LobePetLookKind;
+  };
+}
+
+export interface LobeAgentChatConfig
+  extends AgentLobePetChatConfig, AgentMemoryChatConfig, AgentSelfIterationChatConfig {
   /**
    * The last time the agent decided for all of its topics, kept while it only decides for new
    * ones. Written with `newTopicHarness`.
@@ -293,6 +315,17 @@ export const SelfIterationChatConfigSchema = z.object({
     .optional(),
 });
 
+export const LobePetChatConfigSchema = z.object({
+  lobePet: z
+    .object({
+      displayName: z.string().max(LOBE_PET_DISPLAY_NAME_MAX_LENGTH).optional(),
+      enabled: z.boolean().optional(),
+      greeting: z.string().max(LOBE_PET_GREETING_MAX_LENGTH).optional(),
+      preferredLookKind: z.enum(['auto', 'live2d', 'studio', 'vrm']).optional(),
+    })
+    .optional(),
+});
+
 export const AgentChatConfigSchema = z
   .object({
     disableContextCaching: z.boolean().optional(),
@@ -343,5 +376,6 @@ export const AgentChatConfigSchema = z
     useModelBuiltinSearch: z.boolean().optional(),
     workingStatusText: z.string().max(WORKING_STATUS_VALUE_MAX_LENGTH).optional(),
   })
+  .merge(LobePetChatConfigSchema)
   .merge(MemoryChatConfigSchema)
   .merge(SelfIterationChatConfigSchema);

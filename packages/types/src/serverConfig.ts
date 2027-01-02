@@ -113,6 +113,11 @@ export type IFeatureFlagsState = {
    */
   enableLargeDocument: boolean | undefined;
   /**
+   * LobePet desktop companion configuration on Agent Profile (`lobe_pet`): lets
+   * users configure desktop display preferences and download LobePet. Off by default.
+   */
+  enableLobePet: boolean | undefined;
+  /**
    * @deprecated The `voice_dictation` flag is retired: dictation is on wherever
    * business features are. Always equals `ENABLE_BUSINESS_FEATURES` (the value
    * Cloud already served) because released LobeHub Mobile clients still read
