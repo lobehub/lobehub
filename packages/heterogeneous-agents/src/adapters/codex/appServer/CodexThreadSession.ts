@@ -193,8 +193,30 @@ export class CodexThreadSession {
         this.provenance = options.provenance;
         this.threadParams = withCodexThreadEnv(this.options.threadParams, options.provenance);
       }
-      await this.ensureThread();
+      try {
+        await this.ensureThread();
+      } catch (error) {
+        // The host replays a failed startup through exec, which would send the stopped prompt.
+        if (!this.interruptRequested) throw error;
+        console.error('Codex thread failed to start after Stop:', error);
+      }
       if (this.closedByHost) return;
+      if (this.interruptRequested) {
+        // No native turn exists, so the adapter cannot report the end of this operation.
+        await this.emitEvents(
+          [
+            {
+              data: { reason: 'interrupted' },
+              stepIndex: 0,
+              timestamp: Date.now(),
+              type: 'agent_runtime_end',
+            },
+          ],
+          options.operationId,
+        );
+        this.emitStatus('idle', options.operationId);
+        return;
+      }
       const threadId = this.threadId;
       if (!threadId) throw new Error('Codex thread is not attached');
       traceUnsubscribers.push(this.options.client.onRawMessage(threadId, options.onRawMessage));
