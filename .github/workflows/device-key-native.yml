@@ -10,6 +10,7 @@ on:
       - '.github/workflows/device-key-native.yml'
       - 'packages/device-key/**'
       - 'packages/electron-device-key/**'
+      - 'packages/electron-win-stream/**'
       - 'packages/napi-loader/**'
   pull_request:
     paths: *paths
@@ -40,12 +41,26 @@ jobs:
       - name: Setup environment
         uses: ./.github/actions/setup-env
 
-      - name: Install the package alone
-        run: pnpm install --no-frozen-lockfile --ignore-scripts --filter '@lobechat/electron-device-key...' --filter '@lobechat/device-key...'
+      - name: Install the addons alone
+        run: pnpm install --no-frozen-lockfile --ignore-scripts --filter '@lobechat/electron-device-key...' --filter '@lobechat/device-key...' --filter '@lobechat/electron-win-stream...'
 
       - name: Build
         working-directory: packages/electron-device-key
         run: pnpm build:native
+
+      # `pnpm install` builds both at once. gyp writes the project files of a
+      # dependency next to its source, so neither may leave any in node-addon-api.
+      - name: Build together with the other Windows addon
+        if: matrix.os == 'windows-latest'
+        run: |
+          pnpm --parallel --filter '@lobechat/electron-device-key' --filter '@lobechat/electron-win-stream' build:native
+          cd packages/electron-device-key
+          node -e '
+            const fs = require("node:fs");
+            const dir = require("node:path").dirname(require.resolve("node-addon-api/package.json"));
+            const shared = fs.readdirSync(dir).filter((name) => /\.(sln|vcxproj.*)$/.test(name));
+            if (shared.length > 0) throw new Error(`Project files written to ${dir}: ${shared}`);
+          '
 
       - name: Is there a TPM
         if: runner.os == 'Windows'
