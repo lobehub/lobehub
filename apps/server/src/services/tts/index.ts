@@ -38,6 +38,7 @@ export const MAX_VOICE_CLONE_AUDIO_BYTES = 20 * 1024 * 1024;
 export const MAX_INLINE_VOICE_CLONE_AUDIO_BYTES = 3 * 1024 * 1024;
 
 const INLINE_INPUT_CAPPED_PROVIDERS = new Set<string>([
+  ModelProvider.Aniwaffle,
   ModelProvider.DoubaoSpeech,
   ModelProvider.ElevenLabs,
   ModelProvider.FishAudio,

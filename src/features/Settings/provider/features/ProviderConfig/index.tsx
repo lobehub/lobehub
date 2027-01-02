@@ -496,7 +496,9 @@ const ProviderConfig = memo<ProviderConfigProps>(
               // OAuth providers sell a subscription plan rather than the vendor
               // platform, so the plan name reads truer than the wordmark the
               // combined logo would render.
-              (isOAuthProvider ? (
+              // Aniwaffle has no artwork in @lobehub/icons yet, so its combined
+              // logo would show only the generic mark.
+              (isOAuthProvider || id === 'aniwaffle' ? (
                 <Flexbox horizontal align={'center'} gap={8}>
                   <ProviderIcon
                     provider={id}

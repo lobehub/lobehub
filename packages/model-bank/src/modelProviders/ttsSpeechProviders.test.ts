@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { LOBE_DEFAULT_MODEL_LIST } from '../aiModels';
 import { ModelProvider } from '../const/modelProvider';
+import AniwaffleProviderCard from './aniwaffle';
 import DoubaoSpeechProviderCard from './doubaospeech';
 import FishAudioProviderCard from './fishaudio';
 import {
+  AniwaffleProviderCard as ExportedAniwaffleCard,
   DoubaoSpeechProviderCard as ExportedDoubaoCard,
   FishAudioProviderCard as ExportedFishCard,
   getDefaultModelProviderList,
@@ -32,6 +34,16 @@ describe.each([
     models: ['seed-tts-2.0'],
     name: 'Doubao Speech',
     proxy: 'https://openspeech.bytedance.com',
+  },
+  {
+    apiKeyUrl: 'https://aniwaffle.com/app/keys',
+    card: AniwaffleProviderCard,
+    enumValue: ModelProvider.Aniwaffle,
+    exported: ExportedAniwaffleCard,
+    id: 'aniwaffle',
+    models: ['waffle:0.1-preview', 'waffle:0.1-flash-preview', 'waffle:0.1-stereo-preview'],
+    name: 'Aniwaffle',
+    proxy: 'https://aniwaffle.com',
   },
 ])('$name provider', ({ apiKeyUrl, card, enumValue, exported, id, models, name, proxy }) => {
   it(`is registered under the ${id} id`, () => {

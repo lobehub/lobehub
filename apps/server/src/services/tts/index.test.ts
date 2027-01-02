@@ -54,6 +54,17 @@ describe('resolveTTSModelRef', () => {
     });
   });
 
+  it('resolves Aniwaffle model references, whose ids contain a colon', () => {
+    expect(resolveTTSModelRef('aniwaffle/waffle:0.1-preview')).toEqual({
+      model: 'waffle:0.1-preview',
+      provider: 'aniwaffle',
+    });
+    expect(resolveTTSModelRef('waffle:0.1-stereo-preview')).toEqual({
+      model: 'waffle:0.1-stereo-preview',
+      provider: 'aniwaffle',
+    });
+  });
+
   it('resolves ElevenLabs model references', () => {
     expect(resolveTTSModelRef('elevenlabs/eleven_v4')).toEqual({
       model: 'eleven_v4',
