@@ -4,10 +4,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import {
-  HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV,
-  stripInheritedRunIdentity,
-} from '@lobechat/heterogeneous-agents/protocol';
+import { stripInheritedCommandRunEnv } from '@lobechat/heterogeneous-agents/protocol';
 
 import type { TermErrorCode, TermRequest, TermResponse } from './protocol';
 import { getTermHomeDir, getTermLogPath, TERM_PROTOCOL_VERSION } from './protocol';
@@ -38,16 +35,10 @@ const resolveHome = (options: TermClientOptions = {}) => options.home ?? getTerm
  * (set by the desktop's `lh` wrapper) would make an Electron app started in it
  * run as plain Node.
  */
-const SESSION_ENV_DENYLIST = [
-  'ELECTRON_RUN_AS_NODE',
-  HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV,
-  'LOBEHUB_JWT',
-  'LOBEHUB_OPERATION_ID',
-  'LOBEHUB_TOPIC_ID',
-];
+const SESSION_ENV_DENYLIST = ['ELECTRON_RUN_AS_NODE'];
 
 export const buildSessionEnv = (env: NodeJS.ProcessEnv): Record<string, string> => {
-  const next = stripInheritedRunIdentity(env);
+  const next = stripInheritedCommandRunEnv(env);
   for (const key of SESSION_ENV_DENYLIST) delete next[key];
   return Object.fromEntries(
     Object.entries(next).filter((entry): entry is [string, string] => entry[1] !== undefined),

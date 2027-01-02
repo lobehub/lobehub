@@ -38,4 +38,48 @@ describe('runCommand spawn options', () => {
     expect(spawnSpy).toHaveBeenCalledTimes(1);
     expect(spawnSpy.mock.calls[0][2]).toMatchObject({ windowsHide: true });
   });
+
+  it('should use baseEnv instead of process.env and layer params.env on top', async () => {
+    vi.stubEnv('LOBEHUB_JWT_FILE', '/tmp/ancestor/jwt');
+    try {
+      const baseEnv: Record<string, string | undefined> = { PATH: process.env.PATH };
+      const result = await runCommand(
+        {
+          command: 'echo env-check',
+          env: { LOBEHUB_JWT: 'current-run-jwt' },
+        },
+        {
+          baseEnv,
+          processManager,
+        },
+      );
+
+      expect(result.success).toBe(true);
+      const spawnedEnv = spawnSpy.mock.calls[0][2]?.env as Record<string, string | undefined>;
+      expect(spawnedEnv.LOBEHUB_JWT).toBe('current-run-jwt');
+      expect(spawnedEnv.LOBEHUB_JWT_FILE).toBeUndefined();
+      expect(baseEnv).not.toHaveProperty('LOBEHUB_JWT');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('should pass baseEnv directly without leaking process.env when params.env is omitted', async () => {
+    vi.stubEnv('LOBEHUB_JWT_FILE', '/tmp/ancestor/jwt');
+    try {
+      const result = await runCommand(
+        { command: 'echo env-only-base' },
+        {
+          baseEnv: { PATH: process.env.PATH },
+          processManager,
+        },
+      );
+
+      expect(result.success).toBe(true);
+      const spawnedEnv = spawnSpy.mock.calls[0][2]?.env as Record<string, string | undefined>;
+      expect(spawnedEnv.LOBEHUB_JWT_FILE).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
