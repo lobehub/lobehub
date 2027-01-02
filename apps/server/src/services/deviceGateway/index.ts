@@ -118,9 +118,14 @@ export class DeviceGateway {
   async runManagedCredentialCommand(
     address: { deviceId: string; userId: string; workspaceId?: string },
     ticket: string,
+    options?: { computer?: 'managed' | 'own' },
   ): Promise<ManagedCredentialCommandResult | undefined> {
     const response = await this.getClient()?.invokeRpc<ManagedCredentialCommandResult>(
-      { ...address, clientKinds: ['cli'], timeout: 55_000 },
+      {
+        ...address,
+        ...(options?.computer === 'own' ? {} : { clientKinds: ['cli'] }),
+        timeout: 55_000,
+      },
       { method: 'runManagedCredentialCommand', params: { ticket } },
     );
     if (!response) return undefined;

@@ -254,6 +254,20 @@ func (t *turn) withReminder(input object, offer *agentruntime.ToolOffer, message
 	return true
 }
 
+// withRepeatGuardReminder appends an ephemeral virtual_tail reminder when recent
+// tool results crossed a soft repeat threshold or compression folded active streak notes.
+func (t *turn) withRepeatGuardReminder(input object, messages []any, summary bool) bool {
+	if summary || t.Forced != "" {
+		return false
+	}
+	reminder := agentruntime.RepeatGuardReminder(t.Guard, messages)
+	if reminder == nil {
+		return false
+	}
+	atTheEnd(input, reminder)
+	return true
+}
+
 // atTheEnd adds a context behind those of the run.
 func atTheEnd(input, added object) {
 	input.Set("additionalContexts", append(slices.Clone(list(input.Get("additionalContexts"))), added))

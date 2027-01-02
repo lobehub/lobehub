@@ -103,6 +103,8 @@ export interface InputCompletionError {
   errorType?: string;
   httpStatus?: number;
   message: string;
+  /** When the pause ends by itself (epoch ms); absent when only the user can end it. */
+  resumeAt?: number;
 }
 
 export const DEFAULT_CHAT_INPUT_FEATURE = {

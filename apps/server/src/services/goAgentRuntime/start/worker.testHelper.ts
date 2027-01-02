@@ -22,14 +22,7 @@ import { requestScope } from '@/server/utils/requestScope';
 
 import { agentRuntimeHostOptions } from '../host/rpc';
 import { hostService } from '../host/service';
-
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const server = createServer().listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as AddressInfo;
-      server.close(() => resolve(port));
-    });
-  });
+import { freePorts } from './freePorts.testHelper';
 
 /** What the error hooks of a deployment tell the reader of an error. */
 export const SHOWN = { traceId: 'log-1' };
@@ -95,7 +88,9 @@ const withDevices = (gatewayUrl: string, deviceUrl: string) => {
   return server;
 };
 
-const go = path.resolve(import.meta.dirname, '../../../../../../go');
+/** `AGENT_RUNTIME_INTEROP_GO` is the folder `go` of another version, as during a deployment. */
+const go =
+  process.env.AGENT_RUNTIME_INTEROP_GO ?? path.resolve(import.meta.dirname, '../../../../../../go');
 
 /**
  * The Go engine and its gateway, built from this checkout and run against this process, whose
@@ -138,13 +133,7 @@ export async function openWorker({
         stdio: 'inherit',
       },
     );
-  const [enginePort, gatewayPort, applicationPort, hostPort, gatewayTlsPort] = [
-    await freePort(),
-    await freePort(),
-    await freePort(),
-    await freePort(),
-    await freePort(),
-  ];
+  const [enginePort, gatewayPort, applicationPort, hostPort, gatewayTlsPort] = await freePorts(5);
   const ownTlsDir = process.env.INTERNAL_TLS_DIR;
   const ca = ownTlsDir ? await createTestCa() : undefined;
   if (ca && deviceUrl) throw new Error('The stand-in for devices has no certificate');

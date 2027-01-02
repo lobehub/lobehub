@@ -722,7 +722,9 @@ export interface AgentRunAckMessage {
 
 // ─── Device streaming signaling ───
 
-export type StreamSignalKind = 'answer' | 'candidate' | 'close' | 'offer' | 'open' | 'reject';
+/** `invite`: asks the target to open a pairing session to the sender (see pairInvites). */
+export type StreamSignalKind =
+  'answer' | 'candidate' | 'close' | 'invite' | 'offer' | 'open' | 'reject';
 
 export interface StreamIceServer {
   credential?: string;

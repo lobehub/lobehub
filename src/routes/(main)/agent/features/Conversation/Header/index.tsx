@@ -10,7 +10,6 @@ import { useAgentContext } from '@/features/Conversation/useAgentContext';
 import NavHeader from '@/features/NavHeader';
 import OpenInAppButton from '@/features/OpenInAppButton';
 import TopicCommentButton from '@/features/TopicComment/TopicCommentButton';
-import TopicEngineSwitcher from '@/features/TopicEngine';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
 import { useAgentStore } from '@/store/agent';
 import { chatConfigByIdSelectors } from '@/store/agent/selectors';
@@ -37,6 +36,8 @@ const headerStyles = stylex.create({
     position: { default: 'relative', [Q]: 'absolute' },
     containerName: 'agent-conv-header',
     containerType: 'inline-size',
+    flexShrink: 0,
+    height: sidebarRow.headerHeight,
     borderBlockEndWidth: { default: '1px', [Q]: 'medium' },
     borderBlockEndStyle: { default: 'solid', [Q]: 'none' },
     borderBlockEndColor: { default: cssVar.colorBorderSecondary, [Q]: 'currentcolor' },
@@ -137,6 +138,7 @@ const Header = memo<HeaderProps>(({ showAgentAvatar }) => {
   return (
     <div {...stylex.props(headerStyles.container)}>
       <NavHeader
+        height={'100%'}
         left={
           <Flexbox
             allowShrink
@@ -162,7 +164,6 @@ const Header = memo<HeaderProps>(({ showAgentAvatar }) => {
                 <AgentMigrationBadge agentId={agentId} />
               </div>
             )}
-            <TopicEngineSwitcher agentId={agentId} topicId={topicId} />
             {isLocalSystemEnabled && workingDirectory && (
               <OpenInAppButton workingDirectory={workingDirectory} />
             )}

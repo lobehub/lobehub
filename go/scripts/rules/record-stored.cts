@@ -77,6 +77,8 @@ const QUOTAS = [
   'API Error: Request rejected (429) · [1234][已达到 5 小时使用上限，2026-06-19 22:00:00 后可继续使用。]', '已达到每周使用上限', '已达到 7 天使用上限，额度将于明天重置', '达到使用上限。请等待额度刷新', "You've reached your limit 额度。重置", 'Server is temporarily limiting requests (not your usage limit) · Rate limited', 'not your usage limit: limit reached', 'rate limited', '429 Too Many Requests', "You've hit your\nlimit", "You've reached your a\u2028limit", 'delimit reached', 'please login', 'Not logged in · Please run /login', '401 authentication_error', 'spawn claude ENOENT',
   ...['2026-12-21T07:23:20Z', 'at 2026-12-21t07:23:20.9z', '2026-12-21T07:23+0800', '2026-12-21T24:00:00+08:00', '2026-02-30T07:23:20Z', '2026-02-32T07:23:20Z', '2026-12-21T07:23:20+08:60', '1970-01-01T00:00:00Z', '2026-12-21 07:23:20'].map((at) => `Usage limit reached. It resets ${at}`),
   "You've hit your weekly limit. Reset 2026-12-21T07:23:20Z", 'You’ve hit your weekly limit. Reset 2026-12-21T07:23:20Z', 'You’ve reached your monthly limit', 'credit limit exceeded', 'Your spending limit covers only x', 'Run /usage-credits. Resets 2026-12-21T07:23:20Z',
+  "API Error: Request rejected (429) · This request would exceed your account's rate limit. Please try again later.",
+  "This request would exceed your organization's rate limit of 30,000 input tokens per minute.",
 ];
 /** What a CLI says of a failure, one text for each expression, and texts that nearly fit. */
 const FAILURES = [

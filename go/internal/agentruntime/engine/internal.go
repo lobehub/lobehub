@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"connectrpc.com/connect"
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
-	"github.com/lobehub/lobehub/go/pkg/contextengine"
 	"github.com/lobehub/lobehub/go/pkg/js"
 	"github.com/lobehub/lobehub/go/pkg/modelruntime"
 )
@@ -26,28 +24,39 @@ const imageTime = 2 * time.Minute
 
 // askHost makes an internal call. The host may need further facts of the run.
 func (t *turn) askHost(ctx context.Context, api string, arguments object, limit time.Duration, facts ...object) (object, error) {
-	step := js.Obj("mode", "single", "model", t.model().ID, "provider", t.model().Provider)
-	for _, more := range facts {
-		step.Assign(more)
-	}
-	o := t.send(ctx, t.Host, &agentruntimev1.ExecuteToolRequest{
-		DispatchId: t.NewID(), TurnId: t.id, Scope: t.plan.start.GetScope(), StepIndex: uint32(max(0, t.Step-1)),
-		AssistantMessageId: t.Answer, Identifier: InternalTool, Internal: true, ApiName: api, ArgumentsJson: string(js.Stringify(arguments)),
-		DeadlineMs: t.millis() + limit.Milliseconds(), Epoch: t.claim.Epoch,
-		RuntimeJson: string(js.Stringify(js.Obj(
-			"run", js.Coalesce(t.plan.materials.Get("toolRun"), js.Undefined),
-			"step", step,
-		))),
-	}, limit, replyTime)
+	request := t.internal(api, facts...)
+	request.DispatchId, request.ArgumentsJson, request.DeadlineMs = t.NewID(), string(js.Stringify(arguments)), t.millis()+limit.Milliseconds()
+	o := t.send(ctx, t.Host, request, limit, replyTime)
 	switch {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
 	case o.result == nil && o.err != nil:
 		return nil, o.err
-	case !o.result.GetSuccess():
-		return nil, connect.NewError(connect.CodeUnavailable, &internalError{api, o.result.GetContent()})
 	}
-	return parseObject(o.result.GetStateJson(), api)
+	return answered(api, o.result)
+}
+
+// internal is a call of the engine to the host, without its arguments.
+func (t *turn) internal(api string, facts ...object) *agentruntimev1.ExecuteToolRequest {
+	step := js.Obj("mode", "single", "model", t.model().ID, "provider", t.model().Provider)
+	for _, more := range facts {
+		step.Assign(more)
+	}
+	return &agentruntimev1.ExecuteToolRequest{
+		TurnId: t.id, Scope: t.plan.start.GetScope(), StepIndex: uint32(max(0, t.Step-1)),
+		AssistantMessageId: t.Answer, Identifier: InternalTool, Internal: true, ApiName: api, Epoch: t.claim.Epoch,
+		RuntimeJson: string(js.Stringify(js.Obj(
+			"run", js.Coalesce(t.plan.materials.Get("toolRun"), js.Undefined),
+			"step", step,
+		))),
+	}
+}
+
+func answered(api string, result *agentruntimev1.ToolResult) (object, error) {
+	if !result.GetSuccess() {
+		return nil, connect.NewError(connect.CodeUnavailable, &internalError{api, result.GetContent()})
+	}
+	return parseObject(result.GetStateJson(), api)
 }
 
 type internalError struct{ api, content string }
@@ -91,24 +100,6 @@ func (t *turn) question(ctx context.Context, ask func(context.Context) error) er
 	return &failure{gatewayAway().Detail}
 }
 
-// revoked returns the sources that the turn may no longer read.
-func (t *turn) revoked(ctx context.Context, sources []string) (out []string, err error) {
-	if len(sources) == 0 || t.trial != nil {
-		// A trial sends nothing, and the host knows no such turn yet.
-		return nil, nil
-	}
-	var state object
-	err = t.question(ctx, func(ctx context.Context) (err error) {
-		state, err = t.askHost(ctx, "check_context_sources", js.Obj("ids", anys(sources)), 25*time.Second)
-		return err
-	})
-	for _, id := range list(state.Get("revoked")) {
-		out = append(out, str(id))
-	}
-	t.withdrawn = t.withdrawn || len(out) > 0
-	return out, err
-}
-
 // place is what a message of the user that joins now follows: the last one of
 // the branch the user looks at, which need not be the one of the turn. Only
 // LobeHub knows how it shows a conversation.
@@ -121,32 +112,6 @@ func (t *turn) place(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return orElse(str(state.Get("parentId")), t.head()), nil
-}
-
-// heldDocuments returns which ids that tools named are documents of the agent,
-// each with the ids of its bindings.
-func (t *turn) heldDocuments(ctx context.Context, ids []string) (object, error) {
-	state, err := t.askNewer(ctx, "find_held_documents", js.Obj("ids", anys(ids)))
-	return obj(state.Get("held")), err
-}
-
-// deletedSources returns which of the revoked sources were deleted and not
-// merely closed to the user. What was deleted stays so.
-func (t *turn) deletedSources(ctx context.Context, ids []string) (out []string, err error) {
-	unknown := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return t.deleted[id] || !contextengine.IsLibrary(id) })
-	if len(unknown) > 0 {
-		state, err := t.askNewer(ctx, "find_deleted_sources", js.Obj("ids", anys(unknown)))
-		if err != nil {
-			return nil, err
-		}
-		if t.deleted == nil {
-			t.deleted = map[string]bool{}
-		}
-		for _, id := range list(state.Get("deleted")) {
-			t.deleted[str(id)] = true
-		}
-	}
-	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !t.deleted[id] }), nil
 }
 
 // askNewer asks what not every host in use knows. The answer is nil then.

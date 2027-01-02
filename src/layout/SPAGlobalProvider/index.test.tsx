@@ -68,6 +68,14 @@ vi.mock('@/features/DevDock', async () => {
   };
 });
 
+vi.mock('@/features/TaskDock', async () => {
+  const React = await import('react');
+
+  return {
+    default: () => React.createElement('div', { 'data-testid': 'task-dock' }),
+  };
+});
+
 vi.mock('@/layout/AuthProvider', async () => {
   const React = await import('react');
 
@@ -371,6 +379,32 @@ describe('SPAGlobalProvider', () => {
     );
 
     expect(screen.queryByTestId('dynamic-favicon')).not.toBeInTheDocument();
+  });
+
+  it('mounts TaskDock on normal working routes even before post-render completes, and omits it on /onboarding', async () => {
+    window.history.pushState({}, '', '/');
+    const { unmount } = render(
+      <SPAGlobalProvider>
+        <div />
+      </SPAGlobalProvider>,
+    );
+
+    expect(await screen.findByTestId('task-dock')).toBeInTheDocument();
+    unmount();
+
+    window.history.pushState({}, '', '/onboarding');
+    try {
+      setPostRenderReady(true);
+      render(
+        <SPAGlobalProvider>
+          <div />
+        </SPAGlobalProvider>,
+      );
+
+      expect(screen.queryByTestId('task-dock')).not.toBeInTheDocument();
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
   });
 
   it('ignores identity and runtime config in stale HTML', async () => {

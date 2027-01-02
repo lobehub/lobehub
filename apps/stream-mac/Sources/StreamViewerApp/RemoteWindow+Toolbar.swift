@@ -8,6 +8,17 @@ extension RemoteWindow {
   /// Whether what is copied crosses over while this window is in front: off until switched on, per Mac.
   var clipboardSyncOn: Bool { UserDefaults.standard.bool(forKey: syncKey) }
 
+  private var dockKey: String { "lobehub.streaming.keep-dock.\(deviceId)" }
+
+  /// Whether the other Mac's Dock stays shown while its desktop is here: off until switched on, per Mac.
+  var keepsDock: Bool { UserDefaults.standard.bool(forKey: dockKey) }
+
+  func toggleDock() {
+    let on = !keepsDock
+    UserDefaults.standard.set(on, forKey: dockKey)
+    send(["type": "show-dock", "enabled": on])
+  }
+
   /// How keys cross to the publisher: ⌘ as Ctrl (or the Windows key) for a PC, as it is for a Mac.
   func applyKeyMapping(platform: String?) {
     bar.keyRoute = KeyRoute(local: .mac, remote: KeyboardKind(publisher: platform))
@@ -106,7 +117,8 @@ extension RemoteWindow {
         guard let self else { return .init(statsShown: false, sound: false, clipboardSync: nil, pinned: false, live: false) }
         return .init(statsShown: self.bar.statsShown, sound: self.bar.sound, clipboardSync: self.bar.syncOffered ? self.bar.clipboardSync : nil,
                      pinned: self.toolbar.pinned, live: self.bar.live && !self.bar.windowsHost && self.rdp == nil,
-                     fullScreen: self.inFullScreen, toolbarShown: self.toolbarShown)
+                     fullScreen: self.inFullScreen, toolbarShown: self.toolbarShown,
+                     keepDock: self.hostKeepsDock ? self.keepsDock : nil)
       },
       fit: { [weak self] in self?.perform(.fit) },
       toggleStats: { [weak self] in self?.perform(.stats) },
@@ -119,7 +131,8 @@ extension RemoteWindow {
       },
       togglePin: { [weak self] in self?.toolbar.togglePin() },
       toggleToolbar: { [weak self] in self?.toggleToolbar() },
-      remoteGesture: { [weak self] in self?.remoteGesture($0) }))
+      remoteGesture: { [weak self] in self?.remoteGesture($0) },
+      toggleDock: { [weak self] in self?.toggleDock() }))
     menuBar.install()
     self.menuBar = menuBar
   }

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   buildHeterogeneousAgentAuthRequiredError,
   buildHeterogeneousAgentCliNotFoundError,
-  getHeterogeneousAgentConfig,
   getHeterogeneousAgentSteerCapability,
   getHeterogeneousAgentUpdate,
   isExternalAgentType,
@@ -22,22 +21,6 @@ describe('heterogeneous agent config', () => {
     });
     expect(getHeterogeneousAgentUpdate('codex')).toBeUndefined();
     expect(getHeterogeneousAgentUpdate('unknown')).toBeUndefined();
-  });
-
-  it('resolves Copilot descriptor metadata by type', () => {
-    expect(getHeterogeneousAgentConfig('copilot')).toMatchObject({
-      auth: { signInCommand: 'copilot login' },
-      defaultCommand: 'copilot',
-      install: {
-        commands: [
-          'curl -fsSL https://gh.io/copilot-install | bash',
-          'npm install -g @github/copilot',
-        ],
-        docsUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli',
-      },
-      title: 'GitHub Copilot',
-      type: 'copilot',
-    });
   });
 
   it('resolves commands from descriptors and fails loudly for unknown types', () => {

@@ -22,7 +22,7 @@ func serve(t *testing.T, pool *pgxpool.Pool) (*testoidc.Service, string) {
 	t.Helper()
 	oidc := testoidc.New(t)
 	s := httptest.NewUnstartedServer(nil)
-	s.Config = newServer(New(pool, identity.New(http.DefaultClient, oidc.URL, testoidc.Token, identity.Website{}, pool), newMetrics(pool), time.Now), defaultTimeouts)
+	s.Config = newServer(New(pool, nil, identity.New(http.DefaultClient, oidc.URL, testoidc.Token, identity.Website{}, pool), newMetrics(pool), time.Now), defaultTimeouts)
 	s.Start()
 	t.Cleanup(s.Close)
 	return oidc, s.URL

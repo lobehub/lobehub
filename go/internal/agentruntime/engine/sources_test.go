@@ -107,6 +107,36 @@ func ofLibrary(id string) object {
 			"messages", []any{js.Obj("id", "list", "role", "user", "content", "the list")})})
 }
 
+// What may be read is asked while a request is built, not each time it is sent.
+func TestAccessLostAfterTheRequestWasBuilt(t *testing.T) {
+	w := newWorld(t)
+	w.quick = true
+	w.tools["read"] = gives("text")
+	var asked []int
+	count := func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		asked = append(asked, len(w.checked))
+		w.revoked = []string{"knowledgeBase:tea"}
+	}
+	w.replies = []reply{func(ctx context.Context, r *Request) (*completion, error) {
+		count()
+		return gatewayLeaves(true, nil)(ctx, r)
+	}, func(ctx context.Context, r *Request) (*completion, error) {
+		count()
+		return says("", `read {}`)(ctx, r)
+	}, says("done")}
+	w.start(withSources(w, w.billed()))
+	w.engine()
+	w.finished("done", "done")
+	w.equal(len(w.requests), 3)
+	w.equal(asked[1], asked[0])
+	for i, shown := range []bool{true, true, false} {
+		// The history that came from the source.
+		w.equal(strings.Contains(w.sent(i), "first"), shown)
+	}
+}
+
 func TestADeletedLibraryDoesNotCostTheConversation(t *testing.T) {
 	const search = `,"tools":[{"id":"c","identifier":"builtin-knowledge-base","apiName":"searchKnowledgeBase","arguments":"{}","type":"builtin"}]`
 	for name, test := range map[string]struct {

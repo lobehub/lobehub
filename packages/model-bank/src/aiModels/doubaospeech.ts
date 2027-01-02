@@ -1,10 +1,11 @@
 import { doubaoSpeech20Voices, doubaoSpeechTTSSchema } from '../const/ttsParameters';
 import type { AITTSModelCard } from '../types/aiModel';
 
-// Pay-as-you-go price of Doubao Speech Synthesis 2.0: 3 CNY per 10,000 characters, every
-// character (Han, letter, punctuation, space) counting as one. The model id is the V3
-// `X-Api-Resource-Id`; 1.0 voices need another resource and are not offered.
-// @see https://www.volcengine.com/docs/6561/1359370
+// Pay-as-you-go international price of Seed Speech TTS 2.0 on BytePlus: $30 USD per million
+// characters (each Chinese character counts as two characters; each English letter, punctuation
+// mark, space or newline counts as one). The model id is the V3 `X-Api-Resource-Id`; 1.0
+// voices need another resource and are not offered.
+// @see https://docs.byteplus.com/en/docs/byteplusvoice/TTS_Billing
 const doubaoSpeechTTSModels: AITTSModelCard[] = [
   {
     description:
@@ -15,8 +16,8 @@ const doubaoSpeechTTSModels: AITTSModelCard[] = [
     isOfficial: true,
     parameters: doubaoSpeechTTSSchema,
     pricing: {
-      currency: 'CNY',
-      units: [{ name: 'textInput', rate: 300, strategy: 'fixed', unit: 'millionCharacters' }],
+      currency: 'USD',
+      units: [{ name: 'textInput', rate: 30, strategy: 'fixed', unit: 'millionCharacters' }],
     },
     type: 'tts',
     voices: doubaoSpeech20Voices,

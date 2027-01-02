@@ -36,11 +36,12 @@ import { useTranslation } from 'react-i18next';
 import SkeletonBar from '@/components/Skeleton/Bar';
 import UserAvatar from '@/components/UserAvatar';
 import HostPermissionsButton from '@/features/DeviceStreaming/HostPermissionsButton';
+import UnattendedAccess from '@/features/DeviceStreaming/Pairing/UnattendedAccess';
 import RemoteControlRow from '@/features/DeviceStreaming/RemoteControl/RemoteControlRow';
 import { useRemoteControlStatus } from '@/features/DeviceStreaming/RemoteControl/useRemoteControlStatus';
-import UnattendedViewers from '@/features/DeviceStreaming/UnattendedViewers';
 import { useGatewayKeepAwake } from '@/features/Electron/connection/useGatewayKeepAwake';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
+import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
 import { densityTokens } from '@/styles/density.stylex';
@@ -276,6 +277,8 @@ const KeepAwakeCard = () => {
   // Windows remote control sits behind the Remote view lab, like viewing other devices; once
   // installed it stays here, so it can be turned off with the lab off too.
   const remoteView = useUserStore(labPreferSelectors.enableDeviceStreaming);
+  // Remote view is a LobeHub Cloud feature: a self-hosted server shows no remote control here.
+  const cloud = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
 
   return (
     <DetailCard icon={MonitorIcon} title={t('devices.thisComputer')}>
@@ -293,20 +296,20 @@ const KeepAwakeCard = () => {
             onChange={(checked) => void setKeepAwake(checked)}
           />
         </Flexbox>
-        <RemoteControlRow labEnabled={remoteView} />
+        {cloud && <RemoteControlRow labEnabled={remoteView} />}
       </Flexbox>
     </DetailCard>
   );
 };
 
-/** This PC's "Always allow" viewers, while Windows remote control is on. */
+/** This PC's unattended access, while Windows remote control is on. */
 const WindowsUnattendedViewersCard = ({ rowClassName }: { rowClassName?: string }) => {
   const { t } = useTranslation('device');
   const { data } = useRemoteControlStatus();
   if (!data?.supported || data.state !== 'running') return null;
   return (
-    <DetailCard icon={ScreenShareIcon} padded={false} title={t('streaming.unattended.titlePc')}>
-      <UnattendedViewers rowClassName={rowClassName} />
+    <DetailCard icon={ScreenShareIcon} padded={false} title={t('streaming.access.title')}>
+      <UnattendedAccess rowClassName={rowClassName} />
     </DetailCard>
   );
 };
@@ -323,6 +326,7 @@ const DeviceOverview = ({
 }: DeviceOverviewProps) => {
   const { t } = useTranslation('setting');
   const { t: tDevice } = useTranslation('device');
+  const cloud = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
   const { data, error } = useDeviceMetricSeries(device.deviceId, device.scope);
   const usage = latestUsageView({ data, error });
   const latest = usage.loading ? null : usage.latest;
@@ -552,18 +556,18 @@ const DeviceOverview = ({
 
       {isDesktop && isCurrent && <KeepAwakeCard />}
 
-      {/* This Mac's "Always allow" viewers for desktop streaming; only a Mac publishes. */}
-      {isDesktop && isCurrent && isMacOS() && (
+      {/* This Mac's unattended access: paired devices view it without asking; Cloud only. */}
+      {cloud && isDesktop && isCurrent && isMacOS() && (
         <DetailCard
           extra={<HostPermissionsButton />}
           icon={ScreenShareIcon}
           padded={false}
-          title={tDevice('streaming.unattended.title')}
+          title={tDevice('streaming.access.title')}
         >
-          <UnattendedViewers rowClassName={stylex.props(overviewRowMarker, styles.row).className} />
+          <UnattendedAccess rowClassName={stylex.props(overviewRowMarker, styles.row).className} />
         </DetailCard>
       )}
-      {isDesktop && isCurrent && !isMacOS() && (
+      {cloud && isDesktop && isCurrent && !isMacOS() && (
         <WindowsUnattendedViewersCard
           rowClassName={stylex.props(overviewRowMarker, styles.row).className}
         />

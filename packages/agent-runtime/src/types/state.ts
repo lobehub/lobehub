@@ -504,6 +504,11 @@ export interface DiscoveredAgentFiles {
   skills: DiscoveredAgentSkill[];
 }
 
+export interface FailedCredentialInjection {
+  errorType: string;
+  message: string;
+}
+
 /**
  * Agent's serializable state.
  * This is the "passport" that can be persisted and transferred.
@@ -562,6 +567,13 @@ export interface AgentState {
   error?: any;
   /** @deprecated Use `world.expertise`. */
   expertise?: ExpertiseContextSnapshot;
+  /**
+   * Credential keys whose sandbox injection (`lobe-creds/injectCredsToSandbox`)
+   * failed in this run and have not yet succeeded on a subsequent retry.
+   * While non-empty, command/script/code execution and local credential reads
+   * are blocked so the run cannot fall back to a stale or local token.
+   */
+  failedCredentialInjections?: Record<string, FailedCredentialInjection>;
   /**
    * When true, the agent is in force-finish mode (maxSteps exceeded or
    * {@link timeLimit} passed). Tools are allowed to complete, but the next LLM
@@ -807,11 +819,32 @@ export interface AgentState {
     counts: Record<string, number>;
     /**
      * APIs whose latest call failed, keyed by tool identity without arguments:
-     * how many turns in a row they failed with the same (normalized) error.
+     * how many turns in a row they failed with the same (normalized) error,
+     * plus `anyCount`/`anyUninterrupted` when failures span different errors.
      * Written by the tool executors; dropped as soon as the API succeeds.
-     * `uninterrupted` starts over when any other tool call succeeds.
+     * `uninterrupted` starts over when any other tool produces a novel result.
      */
-    errorStreaks?: Record<string, { count: number; error: string; uninterrupted: number }>;
+    errorStreaks?: Record<
+      string,
+      {
+        anyCount?: number;
+        anyUninterrupted?: number;
+        count: number;
+        error: string;
+        uninterrupted: number;
+      }
+    >;
+    /**
+     * Incremented whenever a tool result introduces new images, so action-keyed
+     * repeat streaks reset after a fresh visual observation.
+     */
+    imageEpoch?: number;
+    /**
+     * APIs whose latest call returned `repeatSignal.effect === 'noop'`.
+     * Dropped once the API succeeds with a non-noop result; `uninterrupted`
+     * starts over when any other tool produces a novel non-noop result.
+     */
+    noopStreaks?: Record<string, { count: number; hint?: string; uninterrupted: number }>;
     /**
      * Consecutive LLM turns that asked for a budgeted API past its budget.
      * Each of those turns got a rejected tool result; the run stops once the
@@ -830,19 +863,30 @@ export interface AgentState {
      */
     novelResults?: number;
     /**
-     * Per hashed call signature (tool + normalized arguments): the hash of its
-     * latest result, the {@link novelResults} value when it came back, and how
-     * many times in a row it came back unchanged with nothing new in between.
-     * Unlike `counts` it spans the whole operation, so a model alternating
-     * between two reads (which resets `counts` every turn) is still caught.
-     * `resultKey` identifies the result (its tool message id, else the call
-     * id): a repeat only counts while that result is still in `messages`, not
-     * after compression folded it. `seen` holds the hashes of its different
-     * results once there is more than one.
+     * Per hashed call signature (or tool-supplied `repeatSignal.actionKey`):
+     * the hash of its latest result, the {@link novelResults} value when it
+     * came back, and how many times in a row it came back unchanged.
+     * `folded` counts consecutive re-runs with a previously seen result after
+     * context compression folded its prior copy; `unchanged` tracks consecutive
+     * unchanged runs for `actionKeyed` entries independently of unrelated tools.
      */
     staleResults?: Record<
       string,
-      { hash: string; novel: number; resultKey?: string; seen?: string[]; stale: number }
+      {
+        actionKeyed?: boolean;
+        apiKey?: string;
+        folded?: number;
+        hash: string;
+        hint?: string;
+        imageEpoch?: number;
+        novel: number;
+        polling?: boolean;
+        resultKey?: string;
+        scope?: string;
+        seen?: string[];
+        stale: number;
+        unchanged?: number;
+      }
     >;
     /**
      * Set on the turn the guard cut short. The run still lands in `status:

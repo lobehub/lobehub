@@ -24,6 +24,7 @@ import {
   MessagesSquareIcon,
   MonitorSmartphoneIcon,
   PaletteIcon,
+  ShieldCheckIcon,
   Sparkles,
   Stethoscope,
   TagIcon,
@@ -41,6 +42,7 @@ import {
   MARKETPLACE_INSTALLED_MCP_PATH,
   MARKETPLACE_INSTALLED_SKILLS_PATH,
 } from '@/features/Marketplace/paths';
+import { useAdvancedSecurityFeature } from '@/features/Settings/advanced-security/useAdvancedSecurityFeature';
 import { type SettingsScope } from '@/features/SettingsSwitch/settingsScope';
 import { useElectronStore } from '@/store/electron';
 import { electronSyncSelectors } from '@/store/electron/selectors';
@@ -88,7 +90,7 @@ export const useCategory = () => {
   const { t: tLabs } = useTranslation('labs');
   const { t: tSubscription } = useTranslation('subscription');
   const mobile = useServerConfigStore((s) => s.isMobile);
-  const { hideDocs, showApiKeyManage, showProvider } = useServerConfigStore(featureFlagsSelectors);
+  const { hideDocs, showProvider } = useServerConfigStore(featureFlagsSelectors);
   const [avatar, username] = useUserStore((s) => [
     userProfileSelectors.userAvatar(s),
     userProfileSelectors.nickName(s),
@@ -104,6 +106,7 @@ export const useCategory = () => {
   }, [avatar, remoteServerUrl]);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
   const codingPlansTab = useCodingPlansTab();
+  const { enabled: advancedSecurity } = useAdvancedSecurityFeature();
   const categoryGroups: CategoryGroup[] = useMemo(() => {
     const groups: CategoryGroup[] = [];
 
@@ -134,6 +137,12 @@ export const useCategory = () => {
         icon: BellIcon,
         key: SettingsTabs.Notification,
         label: t('tab.notification'),
+      },
+      // Device security so far, which gives this computer a key and a security code.
+      advancedSecurity && {
+        icon: ShieldCheckIcon,
+        key: SettingsTabs.AdvancedSecurity,
+        label: t('advancedSecurity.title'),
       },
     ].filter(Boolean) as CategoryItem[];
 
@@ -288,8 +297,7 @@ export const useCategory = () => {
       });
 
     // Data & developer group — what the space stores and spent, and the keys
-    // and OAuth apps that act on it. API Key has a single home whichever flag
-    // turned it on; OAuth apps are space-scoped.
+    // and OAuth apps that act on it. Both API Keys and OAuth apps are space-scoped.
     const dataItems: CategoryItem[] = [
       {
         icon: ChartColumnBigIcon,
@@ -306,7 +314,7 @@ export const useCategory = () => {
         key: SettingsTabs.Trash,
         label: t('tab.trash'),
       },
-      showApiKeyManage && {
+      {
         icon: KeyIcon,
         key: SettingsTabs.APIKey,
         label: tAuth('tab.apikey'),
@@ -374,9 +382,9 @@ export const useCategory = () => {
     tSubscription,
     enableBusinessFeatures,
     codingPlansTab,
+    advancedSecurity,
     hideDocs,
     mobile,
-    showApiKeyManage,
     showProvider,
     avatarUrl,
     username,

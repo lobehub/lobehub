@@ -240,7 +240,7 @@ const UnreadTopicItem = memo<UnreadTopicItemProps>(({ bare, topic, onFollowUpSen
             </Flexbox>
           ) : (
             <Flexbox horizontal align={'center'} justify={'space-between'}>
-              <Button size={'small'} variant={'ghost'} onClick={viewChat}>
+              <Button size={'small'} variant={'text'} onClick={viewChat}>
                 {t('inbox.unread.viewChat')}
               </Button>
               <Button

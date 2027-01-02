@@ -183,6 +183,24 @@ export const RULES = [
   { id: 'LOBE-HANDROLLED-TABLE', platforms: WEB, level: 'WARN', ref: 'C-08', stage: '30-structure', kind: 'line', since: '5.9.0',
     msg: '用 role="columnheader" / "rowheader" 手拼了一张表；记录列表用 ProTable（@lobehub/ui/pro-table），已在手上的数据用 Table',
     test: (l) => /\brole=["'{`]*(columnheader|rowheader)["'}`]/.test(l) },
+  { id: 'LOBE-RAW-ID-FALLBACK', level: 'WARN', ref: 'C-27', stage: '30-structure', kind: 'text', since: '6.7.0',
+    msg: '名称为空时退回显示 ID；用该对象的身份组件（头像 + 名称），没起名 / 已删除 / 加载失败各写各的文案，ID 放悬停和复制',
+    // 模型和厂商的 id 本身就是给人看的名字（T-41），不报；格式化后换行的写法也要认，所以按文本匹配。
+    test: (t) => [...t.matchAll(/\b\w*(?:title|name|label|email)\s*(?:\|\||\?\?)\s*((?:\w+!?(?:\?\.|\.))*(?:id|\w+Id))\b(?:\??\.(?:slice|substring)\([^)]*\)|(?!\s*[.?(\[:=]))/gi)]
+      .filter((m) => !/model|provider/i.test(m[0]))
+      .map((m) => ({ index: m.index, match: m[0] })) },
+  { id: 'LOBE-RAW-ID-PRINTED', level: 'WARN', ref: 'C-27', stage: '30-structure', kind: 'text', since: '6.8.0',
+    msg: '直接打印了人 / 助手 / 话题 / 设备的 ID；用该对象的身份组件（头像 + 名称），行里没带名称就按 ID 查。标着「ID」的属性行加 lobe-lint-ignore 并写理由',
+    // 两种写法：JSX 里的 {row.userId}（含截断），以及 dataIndex 是 ID、又没写 render 的列。
+    test: (t) => {
+      const id = '(?:uid|\\w*(?:user|owner|member|agent|topic|device|group|workspace)Id)';
+      const printed = new RegExp(`>\\s*\\{\\s*(?:\\w+!?(?:\\?\\.|\\.))*${id}(?:\\??\\.(?:slice|substring)\\([^)]*\\))?\\s*\\}`, 'gi');
+      const column = new RegExp(`\\{[^{}]*\\bdataIndex:\\s*['"]${id}['"][^{}]*\\}`, 'gi');
+      return [
+        ...[...t.matchAll(printed)].filter((m) => t[m.index - 1] !== '='),
+        ...[...t.matchAll(column)].filter((m) => !/\b(render|hideInTable)\b/.test(m[0])),
+      ].map((m) => ({ index: m.index + m[0].search(/[\w'"]*(?:uid|Id)\b/i), match: m[0].replace(/\s+/g, ' ').slice(0, 80) }));
+    } },
 
   // ---- 50-visual (D-/K-/A-) ----
   { id: 'LOBE-RAW-COLOR', level: 'FAIL', ref: 'D-10', stage: '50-visual', kind: 'line',

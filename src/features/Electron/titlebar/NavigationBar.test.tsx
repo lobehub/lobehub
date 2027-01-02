@@ -32,6 +32,7 @@ vi.mock('@/store/global', () => ({
 }));
 vi.mock('@/store/global/selectors', () => ({
   systemStatusSelectors: {
+    isNavPanelOverlay: () => false,
     leftPanelWidth: () => mocks.leftPanelWidth,
     showLeftPanel: () => mocks.leftPanelVisible,
   },

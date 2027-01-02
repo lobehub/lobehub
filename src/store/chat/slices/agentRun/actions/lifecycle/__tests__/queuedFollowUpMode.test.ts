@@ -31,4 +31,14 @@ describe('queueWaitsForRunEnd', () => {
     });
     expect(queueWaitsForRunEnd([taken], 'steer')).toBe(false);
   });
+
+  it('waits behind a message that cannot join the current run when canJoin is provided', () => {
+    const withFile = message({ files: ['f1'] });
+    const plain = message({ id: 'b' });
+    const noFiles = (m: QueuedMessage) => !m.files?.length;
+
+    expect(queueWaitsForRunEnd([withFile], 'steer', noFiles)).toBe(true);
+    expect(queueWaitsForRunEnd([plain], 'steer', noFiles)).toBe(false);
+    expect(queueWaitsForRunEnd([withFile, plain], 'steer', noFiles)).toBe(true);
+  });
 });

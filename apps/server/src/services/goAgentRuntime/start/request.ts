@@ -5,6 +5,7 @@ import type {
   ApprovalSchema,
   CompressionSchema,
   DeviceSchema,
+  SourceCheckSchema,
 } from '@lobechat/proto/agent-runtime/input';
 import { type Plan, PlanSchema } from '@lobechat/proto/agent-runtime/signal';
 import {
@@ -89,6 +90,8 @@ export interface RequestInput {
   run: CollectedRun;
   /** Snapshots only this server's own store has. */
   snapshots: Record<string, string>;
+  /** Who judges what the turn may still read, if not this server alone. */
+  sourceCheck?: MessageInitShape<typeof SourceCheckSchema>;
 }
 
 const milliseconds = (value: number | undefined) => BigInt(Math.ceil(value ?? 0));
@@ -126,6 +129,8 @@ export function scopeOf({ origin, principal }: AgentState, place: TurnPlace) {
     trigger: origin.trigger ?? '',
     userId: origin.userId,
     visitor: visitor && {
+      agentId: visitor.agentId,
+      allowReadMemory: !!visitor.allowReadMemory,
       canUseDevice: mayUseOwnComputers(visitor),
       shareId: visitor.shareId,
       userId: visitor.visitorUserId,
@@ -248,12 +253,13 @@ async function materialsOf({ db, deployment, hookTypes, run }: Omit<ContextReque
   };
 }
 
-const contextOf = async ({ snapshots, ...input }: ContextRequest) => ({
+const contextOf = async ({ snapshots, sourceCheck, ...input }: ContextRequest) => ({
   ...(input.run.assembled
     ? { firstMessagesJson: JSON.stringify(input.run.built.processedMessages) }
     : { fresh: true }),
   materialsJson: JSON.stringify(await materialsOf(input)),
   snapshotsJson: snapshots,
+  sourceCheck,
 });
 
 const compressionOf = async (

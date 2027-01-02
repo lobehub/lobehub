@@ -12,7 +12,7 @@
 - 判断是「建立」还是「追加托管块」；已有内容一律保留
 - 写入入口与顺序、触发条件、执行纪律、自迭代规则；托管块提醒「装完 / 升级后先跑两轮」（I-02）
 - **Round 1 产品画像**：扫描仓库 → 写 `.agents/ux/product.md`（平台、产品类型、用户、核心任务、适用性、**文案 profile**）（I-07）
-- **Round 2 组件盘点**：扫描项目组件 → 写 `.agents/ux/components.md`（web：薄包装 / 重复 / 业务组件；mobile：项目原子层 / 薄包装 / 业务组件）（I-08）
+- **Round 2 组件盘点**：扫描项目组件 → 写 `.agents/ux/components.md`（web：薄包装 / 重复 / 业务组件；mobile：项目原子层 / 薄包装 / 业务组件；原生 mobile 按场景对照两端）（I-08）
 - 项目层落在 `.agents/ux/`，**不改**已安装 skill；重装不覆盖（I-05）
 - 自迭代分两层：宿主项目记进项目层规则文件，通用经验回流后才在 skill 仓库里走版本 / CHANGELOG / LOG / 测试（I-03）
 - 幂等：重跑更新，不追加重复块；`--check` 发现缺失或过期（I-04 / I-09）
@@ -50,7 +50,7 @@
 
 5. 跑 `node scripts/project-scan.mjs --root <根>`（或 `--json`）收集事实。
 6. 结合 README、路由、i18n、已有 docs，判断平台 / 产品类型 / 用户 / 核心任务；据此定**文案 profile**（`consumer` / `saas` / `admin` / `devtool`，可按路由分区）与人称（无主语 / 你 / 您），写成一行 `copy-profile: …`（I-07）。
-7. 对照 skill 的 P-xx 与关键规则，标出**强调**与**不适用**（适用性表，一行一条；mobile 项目把 web 专属规则标为不适用）。平台写成机读一行 `平台：<web|desktop|mobile>`（I-10）。
+7. 对照 skill 的 P-xx 与关键规则，标出**强调**与**不适用**（适用性表，一行一条；mobile 项目把 web 专属规则标为不适用）。平台写成机读一行 `平台：<web|desktop|mobile>`，原生 mobile 写 `平台：mobile（原生）`（I-10）。
 8. 起草 `.agents/ux/product.md`（文件头带 `<!-- lobe-design-init: version=… fingerprint=… -->`），给用户看后写入。已有文件则**整份更新**，不追加第二份。
 
 ### C. Round 2・组件盘点

@@ -177,6 +177,54 @@ describe('useSignIn', () => {
       );
     });
 
+    it('should show requestFailed instead of redirecting to signup when check-user returns non-OK', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockFetch.mockResolvedValueOnce({
+        json: async () => ({ error: 'Too many requests', exists: false }),
+        ok: false,
+        status: 429,
+      });
+
+      const { result } = renderHook(() => useSignIn());
+
+      await act(async () => {
+        await result.current.handleCheckUser({ email: 'existing@example.com' });
+      });
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockForm.setErrors).toHaveBeenCalledWith({
+        email: 'betterAuth.errors.requestFailed',
+      });
+      expect(result.current.step).toBe('email');
+    });
+
+    it('should ignore duplicate check-user submissions while a request is in flight', async () => {
+      let resolveFetch!: (value: unknown) => void;
+      mockFetch.mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+      );
+
+      const { result } = renderHook(() => useSignIn());
+
+      let firstCall!: Promise<void>;
+      let secondCall!: Promise<void>;
+      act(() => {
+        firstCall = result.current.handleCheckUser({ email: 'user@example.com' });
+        secondCall = result.current.handleCheckUser({ email: 'user@example.com' });
+      });
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveFetch({ json: async () => ({ exists: true, hasPassword: true }), ok: true });
+        await Promise.all([firstCall, secondCall]);
+      });
+
+      expect(result.current.step).toBe('password');
+    });
+
     it('should go to password step when user exists with password', async () => {
       mockFetch.mockResolvedValueOnce({
         json: async () => ({ exists: true, hasPassword: true }),

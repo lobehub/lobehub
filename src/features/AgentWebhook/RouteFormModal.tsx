@@ -2,29 +2,37 @@
 
 import {
   INBOUND_WEBHOOK_DIRECT_CHANNEL,
-  type InboundWebhookChannelRouteInput,
+  type InboundWebhookBranchInput,
+  type InboundWebhookBranchItem,
   type InboundWebhookItem,
-  type InboundWebhookRouteItem,
+  MAX_INBOUND_WEBHOOK_BRANCH_TARGETS,
+  WEBHOOK_BRANCH_CONDITION_MAX,
   WEBHOOK_ROUTE_INSTRUCTIONS_MAX,
-  webhookRouteMode,
 } from '@lobechat/types';
 import {
+  ActionIcon,
   Button,
   createModal,
   Flexbox,
+  Icon,
   type ModalInstance,
-  Segmented,
   Select,
+  Switch,
+  Text,
   TextArea,
   toast,
   useModalContext,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { t as translate } from 'i18next';
+import { BanIcon, PlusIcon, SlidersHorizontalIcon, Trash2Icon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import { inboundWebhookService } from '@/services/inboundWebhook';
 
 import ChannelPicker, { type RouteChannelOption } from './ChannelPicker';
@@ -34,116 +42,214 @@ import {
   type DraftRouteMeta,
   firstAvailableThreadId,
   routeTargetKey,
-  takenRouteTargets,
+  takenBranchTargets,
 } from './routeTarget';
 
-interface BaseRouteFormProps {
-  agentId: string;
-  /** Edit this route; absent: add one. */
-  route?: InboundWebhookRouteItem;
+const styles = stylex.create({
+  emptyBox: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    paddingBlock: '8px',
+    paddingInline: '12px',
+    borderWidth: '1px',
+    borderStyle: 'dashed',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    fontSize: '13px',
+    color: cssVar.colorTextSecondary,
+  },
+  hint: {
+    fontSize: '12px',
+    lineHeight: 1.5,
+    color: cssVar.colorTextSecondary,
+  },
+  targetCard: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    paddingBlock: '8px',
+    paddingInline: '12px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorFillQuaternary,
+  },
+});
+
+interface TargetDraftRow {
+  channel?: RouteChannelOption;
+  enabled: boolean;
+  formatOpen: boolean;
+  instructions: string;
+  rowId: string;
+  targetId?: string;
+  threadId?: string;
+  unlistedThreadTitle?: string | null;
 }
 
-interface PersistedRouteFormProps extends BaseRouteFormProps {
-  /** The webhook the route belongs to. */
+interface BaseBranchFormProps {
+  agentId: string;
+  /** Edit this branch; absent: add a new conditional branch. */
+  branch?: InboundWebhookBranchItem;
+  /** Start with one empty Channel row when opening an empty fallback branch to add a Channel. */
+  defaultAddTarget?: boolean;
+  /** Whether the webhook already has conditional (`if / else-if`) branches above `else`. */
+  hasConditionalBranches?: boolean;
+}
+
+interface PersistedBranchFormProps extends BaseBranchFormProps {
   item: InboundWebhookItem;
   onSaved: (item: InboundWebhookItem) => void;
 }
 
-interface DraftRouteFormProps extends BaseRouteFormProps {
-  /** Unsaved routes on a webhook being created. */
-  existingRoutes: InboundWebhookRouteItem[];
-  onDraftSaved: (input: InboundWebhookChannelRouteInput, meta: DraftRouteMeta) => void;
+interface DraftBranchFormProps extends BaseBranchFormProps {
+  onDraftSaved: (input: InboundWebhookBranchInput, metas: DraftRouteMeta[]) => void;
 }
 
-type RouteFormProps = PersistedRouteFormProps | DraftRouteFormProps;
+export type BranchFormProps = PersistedBranchFormProps | DraftBranchFormProps;
 
-const RouteForm = (props: RouteFormProps) => {
-  const { agentId, route } = props;
+let nextDraftRowSeq = 1;
+const makeEmptyRow = (): TargetDraftRow => ({
+  enabled: true,
+  formatOpen: false,
+  instructions: '',
+  rowId: `draft_row_${nextDraftRowSeq++}`,
+});
+
+const initialRowsOf = (
+  branch: InboundWebhookBranchItem | undefined,
+  defaultAddTarget: boolean | undefined,
+): TargetDraftRow[] => {
+  if (!branch) return [makeEmptyRow()];
+  if (branch.targets.length === 0) return defaultAddTarget ? [makeEmptyRow()] : [];
+  return branch.targets.map((target) => ({
+    channel: {
+      id: target.channelId,
+      isDirect: target.isDirect || target.channelId === INBOUND_WEBHOOK_DIRECT_CHANNEL,
+      title: target.channelTitle,
+    },
+    enabled: target.enabled !== false,
+    formatOpen: Boolean(target.instructions.trim()),
+    instructions: target.instructions,
+    rowId: target.id,
+    targetId: target.id,
+    threadId: target.threadId ?? undefined,
+    unlistedThreadTitle: target.threadTitle,
+  }));
+};
+
+const BranchForm = (props: BranchFormProps) => {
+  const { agentId, branch, defaultAddTarget, hasConditionalBranches } = props;
   const { t } = useTranslation('agent');
   const { close } = useModalContext();
   const { targets } = useWebhookDeliveryTargets(agentId);
   const channels = targets.data?.channels ?? [];
   const directChannel = targets.data?.directChannel;
   const loading = targets.data === undefined && !targets.error;
-  const existingRoutes = 'item' in props ? props.item.routes : props.existingRoutes;
-  const taken = takenRouteTargets({ routes: existingRoutes }, route);
 
-  const [channel, setChannel] = useState<RouteChannelOption | undefined>(
-    route
-      ? {
-          id: route.channelId,
-          isDirect: route.isDirect || route.channelId === INBOUND_WEBHOOK_DIRECT_CHANNEL,
-          title: route.channelTitle,
-        }
-      : undefined,
+  const isFallback = Boolean(branch?.fallback);
+  const [condition, setCondition] = useState(branch?.condition ?? '');
+  const [rows, setRows] = useState<TargetDraftRow[]>(() => initialRowsOf(branch, defaultAddTarget));
+  const [showTargetSwitch] = useState(() =>
+    Boolean(branch?.targets.some((target) => target.enabled === false)),
   );
-  const [threadId, setThreadId] = useState<string | undefined>(route?.threadId ?? undefined);
-  const [mode, setMode] = useState(webhookRouteMode(route ?? {}));
-  const [instructions, setInstructions] = useState(route?.instructions ?? '');
   const [saving, setSaving] = useState(false);
-  // Missing answers are named when the form is submitted, not while it is still being filled in.
   const [submitted, setSubmitted] = useState(false);
-  /** Save failure, shown above the submit button: the modal stays open with what was typed. */
   const [error, setError] = useState<InlineErrorState | null>(null);
 
-  const enabled = route?.enabled ?? true;
-  const selectedChannel = channel?.isDirect
-    ? undefined
-    : channels.find((entry) => entry.channelId === channel?.id);
-  const showThreadPicker = !!selectedChannel && selectedChannel.threads.length > 0;
-  const keepUnlistedThread =
-    !!threadId &&
-    (!selectedChannel || !selectedChannel.threads.some((entry) => entry.threadId === threadId));
-  const missingChannel = submitted && !channel;
-  const missingCondition = mode === 'conditional' && !instructions.trim();
+  const missingCondition = !isFallback && !condition.trim();
+  const hasUnpickedRow = rows.some((row) => !row.channel);
+  const atTargetLimit = rows.length >= MAX_INBOUND_WEBHOOK_BRANCH_TARGETS;
 
-  const pickChannel = (next: RouteChannelOption) => {
-    if (next.id === channel?.id && !!next.isDirect === !!channel?.isDirect) return;
-    setChannel(next);
-    if (next.isDirect) {
-      setThreadId(undefined);
+  const takenExcept = (rowId: string) =>
+    takenBranchTargets(
+      rows
+        .filter((row) => row.rowId !== rowId && Boolean(row.channel))
+        .map((row) => ({
+          channelId: row.channel!.id,
+          id: row.rowId,
+          isDirect: row.channel!.isDirect,
+          threadId: row.threadId,
+        })),
+    );
+
+  const updateRow = (rowId: string, patch: Partial<TargetDraftRow>) => {
+    setRows((current) =>
+      current.map((entry) => (entry.rowId === rowId ? { ...entry, ...patch } : entry)),
+    );
+  };
+
+  const pickRowChannel = (row: TargetDraftRow, next: RouteChannelOption) => {
+    if (next.id === row.channel?.id && Boolean(next.isDirect) === Boolean(row.channel?.isDirect))
       return;
-    }
-    if (route && next.id === route.channelId) {
-      setThreadId(route.threadId ?? undefined);
+    const taken = takenExcept(row.rowId);
+    if (next.isDirect) {
+      updateRow(row.rowId, { channel: next, threadId: undefined, unlistedThreadTitle: null });
       return;
     }
     const target = channels.find((entry) => entry.channelId === next.id);
-    setThreadId(target ? firstAvailableThreadId(target, taken) : undefined);
+    updateRow(row.rowId, {
+      channel: next,
+      threadId: target ? firstAvailableThreadId(target, taken) : undefined,
+      unlistedThreadTitle: null,
+    });
+  };
+
+  const removeRow = (rowId: string) => {
+    setRows((current) => current.filter((entry) => entry.rowId !== rowId));
+  };
+
+  const addRow = () => {
+    if (atTargetLimit) return;
+    setRows((current) => [...current, makeEmptyRow()]);
   };
 
   const submit = async () => {
     setSubmitted(true);
-    if (!channel || missingCondition) return;
+    if (missingCondition || hasUnpickedRow) return;
     setSaving(true);
     setError(null);
     try {
-      const input: InboundWebhookChannelRouteInput = {
-        channelId: channel.id,
-        enabled,
-        fallback: mode === 'fallback',
-        instructions: mode === 'conditional' ? instructions.trim() : '',
-        ...(route && { id: route.id }),
-        ...(threadId && { threadId }),
+      const input: InboundWebhookBranchInput = {
+        ...(!isFallback ? { condition: condition.trim() } : {}),
+        enabled: branch?.enabled ?? true,
+        ...(isFallback ? { fallback: true } : {}),
+        ...(branch ? { id: branch.id } : {}),
+        targets: rows.map((row) => ({
+          channelId: row.channel!.id,
+          enabled: row.enabled,
+          ...(row.targetId ? { id: row.targetId } : {}),
+          ...(row.instructions.trim() ? { instructions: row.instructions.trim() } : {}),
+          ...(row.threadId ? { threadId: row.threadId } : {}),
+        })),
       };
+
       if ('item' in props) {
-        const result = await inboundWebhookService.upsertRoute(props.item.id, input);
+        const result = await inboundWebhookService.upsertBranch(props.item.id, input);
         props.onSaved(result.item);
-        toast.success(t(route ? 'webhook.route.form.saved' : 'webhook.route.form.added'));
+        toast.success(t(branch ? 'webhook.branch.form.saved' : 'webhook.branch.form.added'));
       } else {
-        const selectedThread = selectedChannel?.threads.find(
-          (entry) => entry.threadId === threadId,
-        );
-        const threadTitle = selectedThread
-          ? selectedThread.title
-          : route && route.threadId === threadId
-            ? route.threadTitle
-            : null;
-        props.onDraftSaved(input, {
-          channelTitle: channel.title,
-          ...(channel.isDirect ? { isDirect: true } : {}),
-          threadTitle,
+        const metas: DraftRouteMeta[] = rows.map((row) => {
+          const selectedGroup = row.channel?.isDirect
+            ? undefined
+            : channels.find((entry) => entry.channelId === row.channel?.id);
+          const selectedThread = selectedGroup?.threads.find(
+            (entry) => entry.threadId === row.threadId,
+          );
+          const threadTitle = selectedThread
+            ? selectedThread.title
+            : row.threadId
+              ? (row.unlistedThreadTitle ?? null)
+              : null;
+          return {
+            channelTitle: row.channel!.title,
+            ...(row.channel!.isDirect ? { isDirect: true } : {}),
+            threadTitle,
+          };
         });
+        props.onDraftSaved(input, metas);
       }
       close();
     } catch (err) {
@@ -156,113 +262,227 @@ const RouteForm = (props: RouteFormProps) => {
 
   return (
     <Flexbox gap={20}>
-      <FormField
-        error={missingChannel ? t('webhook.route.form.channel.required') : undefined}
-        label={t('webhook.route.form.channel.label')}
-        hint={
-          !showThreadPicker && keepUnlistedThread
-            ? t('webhook.route.form.thread.hint', {
-                thread: route?.threadTitle?.trim() || t('webhook.route.target.untitledThread'),
-              })
-            : t('webhook.route.form.channel.unifiedHint')
-        }
-      >
-        <ChannelPicker
-          channels={channels}
-          directChannel={directChannel}
-          error={targets.error}
-          invalid={missingChannel}
-          loading={loading}
-          taken={taken}
-          value={channel}
-          onChange={pickChannel}
-          onRetry={() => {
-            void webhookDeliveryTargets.revalidate(agentId);
-          }}
-        />
-        {showThreadPicker && (
-          <Select
-            aria-label={t('webhook.delivery.thread')}
-            value={threadId ?? 'timeline'}
-            options={[
-              {
-                disabled: taken.has(routeTargetKey(selectedChannel.channelId)),
-                label: t('webhook.delivery.timeline'),
-                value: 'timeline',
-              },
-              ...(keepUnlistedThread && threadId
-                ? [
-                    {
-                      label: route?.threadTitle?.trim() || t('webhook.route.target.untitledThread'),
-                      value: threadId,
-                    },
-                  ]
-                : []),
-              ...selectedChannel.threads.map((thread) => ({
-                disabled: taken.has(routeTargetKey(selectedChannel.channelId, thread.threadId)),
-                label: thread.title?.trim() || t('webhook.delivery.untitledThread'),
-                value: thread.threadId,
-              })),
-            ]}
-            onChange={(value) => {
-              if (!value) return;
-              setThreadId(value === 'timeline' ? undefined : value);
-            }}
-          />
-        )}
-      </FormField>
-      <FormField
-        hint={mode === 'fallback' && t('webhook.route.mode.fallbackHint')}
-        label={t('webhook.route.mode.label')}
-      >
-        <Segmented
-          block
-          aria-label={t('webhook.route.mode.label')}
-          value={mode}
-          options={[
-            { label: t('webhook.route.mode.conditional'), value: 'conditional' },
-            { label: t('webhook.route.mode.always'), value: 'always' },
-            { label: t('webhook.route.mode.fallback'), value: 'fallback' },
-          ]}
-          onChange={(value) => setMode(value as typeof mode)}
-        />
-      </FormField>
-      {mode === 'conditional' && (
+      {isFallback ? (
+        <span {...stylex.props(styles.hint)}>
+          {t(
+            hasConditionalBranches
+              ? 'webhook.branch.form.elseHint'
+              : 'webhook.branch.form.unconditionalHint',
+          )}
+        </span>
+      ) : (
         <FormField
-          label={t('webhook.route.form.instructions.label')}
+          hint={t('webhook.branch.form.condition.hint')}
+          label={t('webhook.branch.form.condition.label')}
           error={
-            submitted && missingCondition
-              ? t('webhook.route.form.instructions.required')
-              : undefined
+            submitted && missingCondition ? t('webhook.branch.form.condition.required') : undefined
           }
         >
           <TextArea
             aria-invalid={submitted && missingCondition}
-            aria-label={t('webhook.route.form.instructions.label')}
-            autoSize={{ maxRows: 8, minRows: 3 }}
-            maxLength={WEBHOOK_ROUTE_INSTRUCTIONS_MAX}
-            placeholder={t('webhook.route.form.instructions.placeholder')}
-            value={instructions}
-            onChange={(event) => setInstructions(event.target.value)}
+            aria-label={t('webhook.branch.form.condition.label')}
+            autoSize={{ maxRows: 6, minRows: 2 }}
+            maxLength={WEBHOOK_BRANCH_CONDITION_MAX}
+            placeholder={t('webhook.branch.form.condition.placeholder')}
+            value={condition}
+            onChange={(event) => setCondition(event.target.value)}
           />
         </FormField>
       )}
+
+      <Flexbox gap={8}>
+        <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
+          <Text weight={500}>{t('webhook.branch.form.targets.label')}</Text>
+          <Button
+            disabled={atTargetLimit}
+            icon={PlusIcon}
+            size={'small'}
+            variant={'ghost'}
+            onClick={addRow}
+          >
+            {t('webhook.branch.form.targets.add')}
+          </Button>
+        </Flexbox>
+
+        {rows.length === 0 ? (
+          <div {...stylex.props(styles.emptyBox)}>
+            <Icon icon={BanIcon} size={ICON_SIZE.sm} />
+            <span>
+              {t(
+                isFallback
+                  ? 'webhook.branch.form.targets.elseIgnoreHint'
+                  : 'webhook.branch.form.targets.ignoreHint',
+              )}
+            </span>
+          </div>
+        ) : (
+          <Flexbox gap={8}>
+            {rows.map((row) => {
+              const taken = takenExcept(row.rowId);
+              const selectedChannel = row.channel?.isDirect
+                ? undefined
+                : channels.find((entry) => entry.channelId === row.channel?.id);
+              const showThreadPicker = Boolean(
+                selectedChannel && selectedChannel.threads.length > 0,
+              );
+              const keepUnlistedThread =
+                Boolean(row.threadId) &&
+                (!selectedChannel ||
+                  !selectedChannel.threads.some((entry) => entry.threadId === row.threadId));
+              const missingChannel = submitted && !row.channel;
+              const hasCustomInstructions = Boolean(row.instructions.trim());
+
+              return (
+                <div key={row.rowId} {...stylex.props(styles.targetCard)}>
+                  <Flexbox horizontal align={'center'} gap={8}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <ChannelPicker
+                        channels={channels}
+                        directChannel={directChannel}
+                        error={targets.error}
+                        invalid={missingChannel}
+                        loading={loading}
+                        taken={taken}
+                        value={row.channel}
+                        onChange={(next) => pickRowChannel(row, next)}
+                        onRetry={() => {
+                          void webhookDeliveryTargets.revalidate(agentId);
+                        }}
+                      />
+                    </div>
+                    {showTargetSwitch && (
+                      <Switch
+                        checked={row.enabled}
+                        size={'small'}
+                        aria-label={t(
+                          row.enabled
+                            ? 'webhook.route.actions.pause'
+                            : 'webhook.route.actions.resume',
+                        )}
+                        title={t(
+                          row.enabled
+                            ? 'webhook.route.actions.pause'
+                            : 'webhook.route.actions.resume',
+                        )}
+                        onChange={(enabled) => updateRow(row.rowId, { enabled })}
+                      />
+                    )}
+                    <Button
+                      icon={SlidersHorizontalIcon}
+                      size={'small'}
+                      variant={row.formatOpen || hasCustomInstructions ? 'outline' : 'ghost'}
+                      onClick={() => updateRow(row.rowId, { formatOpen: !row.formatOpen })}
+                    >
+                      {t('webhook.branch.form.targetInstructions.toggle')}
+                    </Button>
+                    <ActionIcon
+                      aria-label={t('webhook.branch.form.targets.remove')}
+                      icon={Trash2Icon}
+                      size={'small'}
+                      title={t('webhook.branch.form.targets.remove')}
+                      onClick={() => removeRow(row.rowId)}
+                    />
+                  </Flexbox>
+
+                  {missingChannel && (
+                    <InlineErrorText>{t('webhook.route.form.channel.required')}</InlineErrorText>
+                  )}
+
+                  {showThreadPicker && selectedChannel && (
+                    <Select
+                      aria-label={t('webhook.delivery.thread')}
+                      value={row.threadId ?? 'timeline'}
+                      options={[
+                        {
+                          disabled: taken.has(routeTargetKey(selectedChannel.channelId)),
+                          label: t('webhook.delivery.timeline'),
+                          value: 'timeline',
+                        },
+                        ...(keepUnlistedThread && row.threadId
+                          ? [
+                              {
+                                label:
+                                  row.unlistedThreadTitle?.trim() ||
+                                  t('webhook.route.target.untitledThread'),
+                                value: row.threadId,
+                              },
+                            ]
+                          : []),
+                        ...selectedChannel.threads.map((thread) => ({
+                          disabled: taken.has(
+                            routeTargetKey(selectedChannel.channelId, thread.threadId),
+                          ),
+                          label: thread.title?.trim() || t('webhook.delivery.untitledThread'),
+                          value: thread.threadId,
+                        })),
+                      ]}
+                      onChange={(value) => {
+                        if (!value) return;
+                        updateRow(row.rowId, {
+                          threadId: value === 'timeline' ? undefined : value,
+                        });
+                      }}
+                    />
+                  )}
+
+                  {!showThreadPicker && keepUnlistedThread && (
+                    <span {...stylex.props(styles.hint)}>
+                      {t('webhook.route.form.thread.hint', {
+                        thread:
+                          row.unlistedThreadTitle?.trim() ||
+                          t('webhook.route.target.untitledThread'),
+                      })}
+                    </span>
+                  )}
+
+                  {row.formatOpen && (
+                    <Flexbox gap={6}>
+                      <span {...stylex.props(styles.hint)}>
+                        {t('webhook.branch.form.targetInstructions.hint')}
+                      </span>
+                      <TextArea
+                        aria-label={t('webhook.branch.form.targetInstructions.label')}
+                        autoSize={{ maxRows: 5, minRows: 2 }}
+                        maxLength={WEBHOOK_ROUTE_INSTRUCTIONS_MAX}
+                        placeholder={t('webhook.branch.form.targetInstructions.placeholder')}
+                        value={row.instructions}
+                        onChange={(event) =>
+                          updateRow(row.rowId, { instructions: event.target.value })
+                        }
+                      />
+                    </Flexbox>
+                  )}
+                </div>
+              );
+            })}
+          </Flexbox>
+        )}
+
+        <span {...stylex.props(styles.hint)}>{t('webhook.branch.form.targets.parallelHint')}</span>
+      </Flexbox>
+
       {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
       <Button block loading={saving} variant={'primary'} onClick={submit}>
-        {t(route ? 'webhook.form.save' : 'webhook.route.form.add')}
+        {t(branch ? 'webhook.form.save' : 'webhook.branch.form.addSubmit')}
       </Button>
     </Flexbox>
   );
 };
 
-/** Add a Channel target to a webhook, or edit one. */
-export const openWebhookRouteModal = (props: RouteFormProps): ModalInstance =>
-  createModal({
-    content: <RouteForm {...props} />,
+/** Add or edit an `if / else-if / else` delivery branch (with parallel Channel targets). */
+export const openWebhookBranchModal = (props: BranchFormProps): ModalInstance => {
+  const titleKey = props.branch
+    ? props.branch.fallback
+      ? 'webhook.branch.form.editElseTitle'
+      : 'webhook.branch.form.editTitle'
+    : 'webhook.branch.form.addTitle';
+  return createModal({
+    content: <BranchForm {...props} />,
     footer: null,
     styles: { content: { paddingBlock: 16, paddingInline: 24 } },
-    title: translate(props.route ? 'webhook.route.form.editTitle' : 'webhook.route.form.addTitle', {
-      ns: 'agent',
-    }),
-    width: 'min(90vw, 520px)',
+    title: translate(titleKey, { ns: 'agent' }),
+    width: 'min(92vw, 580px)',
   });
+};
+
+export const openWebhookRouteModal = openWebhookBranchModal;

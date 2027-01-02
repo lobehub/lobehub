@@ -7,6 +7,7 @@ import { type PropsWithChildren } from 'react';
 import { Activity, memo, useState } from 'react';
 
 import { useTopicDrawerPortalHostViewType } from '@/features/AgentTasks/hooks/useTopicDrawerArtifactPortal';
+import { useFoldNavPanelBesidePortal } from '@/features/NavPanel/hooks/useFoldNavPanelBesidePortal';
 import { usePortalPanelWidth } from '@/features/Portal/usePortalPanelWidth';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors, portalThreadSelectors } from '@/store/chat/selectors';
@@ -37,6 +38,7 @@ const PortalPanel = memo(({ children }: PropsWithChildren) => {
     chatPortalSelectors.showStandalonePortal(s),
     portalThreadSelectors.showThread(s),
   ]);
+  useFoldNavPanelBesidePortal(showPortal);
   const currentViewType = useTopicDrawerPortalHostViewType();
 
   // legacy threads live outside the view stack, so they surface as an empty stack

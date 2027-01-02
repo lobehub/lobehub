@@ -1,4 +1,5 @@
 import { LocalSystemApiName } from '../..';
+import { ExecuteCodeStreaming } from './ExecuteCode';
 import { RunCommandStreaming } from './RunCommand';
 import { WriteFileStreaming } from './WriteFile';
 
@@ -9,6 +10,7 @@ import { WriteFileStreaming } from './WriteFile';
  * long name so old DB messages keep rendering after the rename.
  */
 export const LocalSystemStreamings = {
+  [LocalSystemApiName.executeCode]: ExecuteCodeStreaming,
   [LocalSystemApiName.runCommand]: RunCommandStreaming,
   [LocalSystemApiName.writeFile]: WriteFileStreaming,
   // Legacy aliases — keep these so historical messages keep rendering

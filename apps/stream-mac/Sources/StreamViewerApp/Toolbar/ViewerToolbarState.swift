@@ -136,6 +136,12 @@ public struct ViewerToolbarState: Equatable {
     return groups
   }
 
+  /// Sharp (2×) chosen where it applies: the one choice that sends more than automatic would, the
+  /// others being ceilings (NetworkHint.qualityAuto).
+  public var sharpChosen: Bool {
+    live && !consentPending && sources.quality == true && scalable && quality.scale == 2
+  }
+
   private var qualityLimited: Bool {
     guard live, !consentPending, sources.quality == true else { return false }
     return quality.maxBitrate != nil || (resizable && quality.maxShortSide != nil) || (scalable && quality.scale != nil)

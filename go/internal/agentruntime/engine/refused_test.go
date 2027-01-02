@@ -264,7 +264,6 @@ func TestAnInternalErrorOfTheDatabase(t *testing.T) {
 	t.Run("passes", func(t *testing.T) {
 		w := newWorld(t)
 		w.exec(`CREATE SEQUENCE tries`)
-		w.exec(`GRANT USAGE ON SEQUENCE tries TO lobehub_agent_runtime`)
 		w.exec(`CREATE FUNCTION flaky() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
 			IF nextval('tries') < 3 THEN RAISE EXCEPTION 'tuple concurrently updated' USING ERRCODE = 'XX000'; END IF; RETURN NEW; END $$`)
 		w.exec(`CREATE TRIGGER flaky BEFORE UPDATE ON messages FOR EACH ROW WHEN (NEW.content = 'done') EXECUTE FUNCTION flaky()`)

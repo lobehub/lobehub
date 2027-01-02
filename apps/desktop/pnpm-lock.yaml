@@ -92,6 +92,9 @@ importers:
       '@lobechat/device-identity':
         specifier: workspace:*
         version: link:../../packages/device-identity
+      '@lobechat/device-key':
+        specifier: workspace:*
+        version: link:../../packages/device-key
       '@lobechat/device-mcp':
         specifier: workspace:*
         version: link:../../packages/device-mcp
@@ -101,6 +104,9 @@ importers:
       '@lobechat/electron-client-ipc':
         specifier: workspace:*
         version: link:../../packages/electron-client-ipc
+      '@lobechat/electron-device-key':
+        specifier: workspace:*
+        version: link:../../packages/electron-device-key
       '@lobechat/electron-mac-keychain':
         specifier: workspace:*
         version: link:../../packages/electron-mac-keychain
@@ -446,6 +452,25 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.1)(happy-dom@21.0.4)(vite@8.4.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  ../../packages/device-key:
+    dependencies:
+      '@noble/curves':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@noble/hashes':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@noble/post-quantum':
+        specifier: 0.8.1
+        version: 0.8.1
+    devDependencies:
+      '@types/node':
+        specifier: ^24.13.3
+        version: 24.19.1
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+
   ../../packages/device-mcp:
     dependencies:
       '@lobechat/const':
@@ -477,6 +502,9 @@ importers:
 
   ../../packages/electron-client-ipc:
     dependencies:
+      '@lobechat/device-key':
+        specifier: workspace:*
+        version: link:../device-key
       '@lobechat/heterogeneous-agents':
         specifier: workspace:*
         version: link:../heterogeneous-agents
@@ -493,6 +521,19 @@ importers:
       electron:
         specifier: ^43.2.0
         version: 43.7.7(supports-color@9.4.0)
+
+  ../../packages/electron-device-key:
+    dependencies:
+      '@lobechat/napi-loader':
+        specifier: workspace:*
+        version: link:../napi-loader
+    devDependencies:
+      node-addon-api:
+        specifier: ^8.5.0
+        version: 8.9.2
+      node-gyp:
+        specifier: ^12.4.0
+        version: 12.4.0
 
   ../../packages/electron-mac-keychain:
     dependencies:
@@ -1116,6 +1157,9 @@ importers:
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
+      undici:
+        specifier: ^7.29.0
+        version: 7.30.0
       url-join:
         specifier: ^5.0.0
         version: 5.0.0
@@ -2878,12 +2922,24 @@ packages:
     resolution: {integrity: sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew==}
     engines: {node: '>= 20.19.0'}
 
+  '@noble/curves@2.5.2':
+    resolution: {integrity: sha512-3bU/EFdhd0MOqZOtnbY3LleUMT4ZFoGJxSWo8vZkmDnsxcQ3iUPHJ0F9PV6nQHo3RAaAG9VGy/OJYQUCk93meQ==}
+    engines: {node: '>= 20.19.0'}
+
   '@noble/hashes@1.8.0':
     resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
     engines: {node: ^14.21.3 || >=16}
 
   '@noble/hashes@2.4.0':
     resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
+    engines: {node: '>= 20.19.0'}
+
+  '@noble/hashes@2.5.1':
+    resolution: {integrity: sha512-mhnBGOEFngMqupzVZ3fN0kiDrb5SMM9mXnG3FE4FlUSR+wRlaUr1P5GGvTc7aaiZfW5ZtDwPMILuy7IyNpIE4g==}
+    engines: {node: '>= 20.19.0'}
+
+  '@noble/post-quantum@0.8.1':
+    resolution: {integrity: sha512-Z0xcFaLfURnLVOv5cr2a++ISaHxYd8a61lJAYjwMYfEWZvhC6tdaacSK5mIuLTnDEjVNq63CHJv9Y4Xm4rDdvg==}
     engines: {node: '>= 20.19.0'}
 
   '@node-datachannel/android-arm64@0.33.7':
@@ -10922,9 +10978,20 @@ snapshots:
     dependencies:
       '@noble/hashes': 2.4.0
 
+  '@noble/curves@2.5.2':
+    dependencies:
+      '@noble/hashes': 2.5.1
+
   '@noble/hashes@1.8.0': {}
 
   '@noble/hashes@2.4.0': {}
+
+  '@noble/hashes@2.5.1': {}
+
+  '@noble/post-quantum@0.8.1':
+    dependencies:
+      '@noble/curves': 2.5.2
+      '@noble/hashes': 2.5.1
 
   '@node-datachannel/android-arm64@0.33.7':
     optional: true

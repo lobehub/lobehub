@@ -53,6 +53,16 @@ describe('serverConfigSelectors', () => {
     });
   });
 
+  describe('enableLobePet', () => {
+    it('is off by default and on only when the lobe_pet flag resolves to true', () => {
+      expect(serverConfigSelectors.enableLobePet(initServerConfigStore({}).getState())).toBe(false);
+      const on = initServerConfigStore({
+        featureFlags: mapFeatureFlagsEnvToState({ ...DEFAULT_FEATURE_FLAGS, lobe_pet: true }),
+      });
+      expect(serverConfigSelectors.enableLobePet(on.getState())).toBe(true);
+    });
+  });
+
   describe('enableGatewayMode', () => {
     it('should return true when gateway mode is enabled', () => {
       const store = initServerConfigStore({

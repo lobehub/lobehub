@@ -60,7 +60,9 @@ func runPair(viewer dir: String?) -> Never {
                                 ? SystemInput(globalPoints: global) : RecordingInput(global: global)
                             })
   })
-  sessions.requestConsent = { (_: String, _: String, _: String?) in ConsentResult(granted: true, credential: nil) }
+  sessions.requestConsent = { (_: String, _: String, _: String?, _: ConsentIdentity, _: @escaping @Sendable () -> Void) in
+    ConsentResult(granted: true, credential: nil)
+  }
   sessions.bindAddress = bind
   sessions.log = { emit(["event": ["type": "log", "line": $0]]) }
   readSignals { signal in sessions.handle(delivery(signal, from: "viewer", ice: signal.kind == "open")) }

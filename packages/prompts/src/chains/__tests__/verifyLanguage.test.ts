@@ -35,4 +35,10 @@ describe('verify output language', () => {
     expect(system(report('ja-JP'))).toContain('Write both fields in ja-JP');
     expect(system(report())).toContain('Ignore the English system wording');
   });
+
+  it('instructs the plan generator to mark at least one criterion required=true', () => {
+    const prompt = system(chainVerifyPlan({ goal: taskGoal, maxCriteria: 4 }));
+
+    expect(prompt).toContain('at least one criterion must be required=true');
+  });
 });

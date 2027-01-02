@@ -1,9 +1,12 @@
 import { toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
+import type { AgentState } from '@lobechat/agent-runtime';
+import { SourceCheck_By } from '@lobechat/proto/agent-runtime/input';
 import { type StartRequest, StartRequestSchema } from '@lobechat/proto/agent-runtime/turn';
 import type { RunEngineNote, SerializedAgentHook } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 
+import type { SourceCheckBy } from '@/business/server/agent-run/agentRuntimeSourceCheck';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -19,7 +22,7 @@ import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 import { recordTimings, timePart, type WorkTimings } from '@/server/utils/workTimings';
 
 import { goAgentRuntimeAdmissionError, withSwitchHint } from '../admissionError';
-import type { HostOperation } from '../host/operation';
+import { documentsAgentOf, type HostOperation } from '../host/operation';
 import { toolCatalog } from '../toolCatalog';
 import { turnClient } from '../turn/client';
 import { turnServices } from '../turn/services';
@@ -63,6 +66,11 @@ export interface AcceptedTurn extends TurnTrace {
    */
   hostStore?: typeof ENGINE_REDIS;
   parentDispatchId?: string;
+  /**
+   * Who judges what the turn may still read, unless this server does it alone. Settled like
+   * `firstRequestBy`, for the whole turn.
+   */
+  sourceCheckBy?: Exclude<SourceCheckBy, 'host'>;
   /** When a child is stopped, as epoch milliseconds. */
   stopAtMs?: number;
   trigger?: string;
@@ -104,6 +112,22 @@ const waitsForGo = (operation: HostOperation | undefined): operation is HostOper
 
 export const storedHooks = ({ metadata }: HostOperation) =>
   ((metadata?._hooks as SerializedAgentHook[] | undefined) ?? []).map(({ type }) => type);
+
+const checks = {
+  compared: SourceCheck_By.HOST_COMPARED,
+  engine: SourceCheck_By.ENGINE,
+};
+const checkNames: Partial<Record<SourceCheck_By, SourceCheckBy>> = {
+  [SourceCheck_By.ENGINE]: 'engine',
+  [SourceCheck_By.HOST_COMPARED]: 'compared',
+};
+
+/** Absent when only this server judges the sources. */
+const sourceCheckOf = (operation: HostOperation) => {
+  const by = acceptedTurn(operation)?.sourceCheckBy;
+  // Without an agent the engine finds that the conversation has no documents.
+  return by && { agentId: documentsAgentOf(operation) ?? '', by: checks[by] };
+};
 
 type Client = Pick<ReturnType<typeof turnClient>, 'getView' | 'start'>;
 
@@ -155,6 +179,7 @@ async function collect(
     place: turn,
     run,
     snapshots: previous,
+    sourceCheck: sourceCheckOf(operation),
   });
 }
 
@@ -208,6 +233,8 @@ async function send(
         hostStore: hostStore ?? 'main',
         operationId: turnId,
         parts: collected.parts,
+        // Who judges what the turn may still read.
+        sourceCheckBy: checkNames[request.context?.sourceCheck?.by ?? 0] ?? 'host',
       });
       return true;
     } catch (cause) {

@@ -1,7 +1,7 @@
 'use client';
 
 import { AGENT_CHAT_TOPIC_PAGE_URL, AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
-import { ActionIcon, Flexbox } from '@lobehub/ui';
+import { ActionIcon, cssVar, Flexbox } from '@lobehub/ui';
 import { ArrowLeft, X } from 'lucide-react';
 import { type CSSProperties, Fragment, memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -41,7 +41,6 @@ const Header = memo<{
   return (
     <NavHeader
       showTogglePanelButton={false}
-      style={{ paddingInline, width: '100%', ...style }}
       left={
         <Flexbox horizontal align="center" flex={1} gap={4} style={{ minWidth: 0 }}>
           {canGoBack && (
@@ -83,6 +82,12 @@ const Header = memo<{
           />
         </Fragment>
       }
+      style={{
+        borderBlockEnd: `1px solid ${cssVar.colorBorderSecondary}`,
+        paddingInline,
+        width: '100%',
+        ...style,
+      }}
       styles={{
         left: {
           flex: 1,

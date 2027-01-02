@@ -61,7 +61,7 @@ export const MemorySections = memo<MemorySectionsProps>(
           items={[
             ...fields,
             {
-              label: t('builtins.lobe-user-memory.field.involved'),
+              label: t('builtins.builtin-user-memory.field.involved'),
               value: entities.length > 0 && (
                 <Flexbox horizontal gap={4} wrap={'wrap'}>
                   {entities.map(({ extra, name }, index) => {

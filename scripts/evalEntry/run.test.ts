@@ -65,6 +65,7 @@ describe('run', () => {
       plugins: ['lobe-cloud-sandbox', 'gmail'],
       provider: 'p',
     });
+    expect(calls[2].input.config.chatConfig).toBeUndefined();
     expect(calls[3].input.maxSteps).toBe(60);
     expect(save).toHaveBeenCalledWith({
       ...state,
@@ -100,6 +101,33 @@ describe('run', () => {
     });
     expect(input('agent.createAgent').config.agencyConfig).toEqual({ executionTarget: 'local' });
     expect(input('aiAgent.execAgent').localDeviceId).toBe('eval-local-system');
+  });
+
+  it('passes toolMode, searchMode and systemPrompt to agent.createAgent', async () => {
+    const calls = stubApi({
+      'agent.createAgent': { agentId: 'agt_1' },
+      'aiAgent.execAgent': { operationId: 'op_1', success: true, topicId: 'tpc_1' },
+      'aiAgent.getOperationStatus': { currentState: { status: 'done' }, isCompleted: true },
+    });
+
+    await run(
+      {
+        instruction: 'Hi',
+        model: 'm',
+        provider: 'p',
+        searchMode: 'off',
+        systemPrompt: 'Be concise.',
+        toolMode: 'custom',
+        tools: ['lobe-cloud-sandbox'],
+      },
+      state,
+      vi.fn(),
+    );
+
+    expect(calls.find((call) => call.path === 'agent.createAgent')?.input.config).toMatchObject({
+      chatConfig: { searchMode: 'off', toolMode: 'custom' },
+      systemRole: 'Be concise.',
+    });
   });
 
   it('stops waiting when the run is abandoned, which does not count as completed', async () => {

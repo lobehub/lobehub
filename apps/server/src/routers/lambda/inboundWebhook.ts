@@ -7,9 +7,10 @@ import type {
 import {
   GENERIC_WEBHOOK_TOPIC_MODES,
   INBOUND_WEBHOOK_KINDS,
+  InboundWebhookBranchInputSchema,
   InboundWebhookChannelDeliverySchema,
-  InboundWebhookChannelRouteInputSchema,
-  MAX_INBOUND_WEBHOOK_ROUTES,
+  MAX_INBOUND_WEBHOOK_BRANCHES,
+  MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -95,9 +96,9 @@ export const inboundWebhookRouter = router({
     .input(
       z.object({
         agentId: z.string().min(1),
-        routes: z
-          .array(InboundWebhookChannelRouteInputSchema)
-          .max(MAX_INBOUND_WEBHOOK_ROUTES)
+        branches: z
+          .array(InboundWebhookBranchInputSchema)
+          .max(MAX_INBOUND_WEBHOOK_BRANCHES)
           .optional(),
         ...genericSettings,
       }),
@@ -158,45 +159,42 @@ export const inboundWebhookRouter = router({
   sendTest: writeProcedure
     .input(idInput)
     .mutation(({ ctx, input }) => run(() => ctx.webhooks.sendTest(input.id))),
-  /** Add or update a Layer 2 Channel delivery route on a custom webhook. */
-  upsertRoute: writeProcedure
+  /** Add or update an ordered `if / else-if / else` delivery branch on a custom webhook. */
+  upsertBranch: writeProcedure
     .input(
       z.object({
         autoApprove: z.boolean().optional(),
+        branch: InboundWebhookBranchInputSchema,
         id: z.string().uuid(),
-        route: InboundWebhookChannelRouteInputSchema,
       }),
     )
     .mutation(({ ctx, input }) =>
       run(() =>
-        ctx.webhooks.upsertRoute(input.id, {
-          ...input.route,
+        ctx.webhooks.upsertBranch(input.id, {
+          ...input.branch,
           ...(input.autoApprove !== undefined && { autoApprove: input.autoApprove }),
         }),
       ),
     ),
-  /** Remove a Layer 2 Channel delivery route from a custom webhook. */
-  removeRoute: writeProcedure
+  /** Remove a conditional branch (or clear targets on the trailing `else` branch). */
+  removeBranch: writeProcedure
     .input(
-      z
-        .object({
-          channelId: z.string().min(1).optional(),
-          id: z.string().uuid(),
-          routeId: z.string().min(1).optional(),
-          threadId: z.string().min(1).optional(),
-        })
-        .refine((v) => !!(v.routeId || v.channelId), {
-          message: 'Pass routeId or channelId.',
-        }),
+      z.object({
+        branchId: z.string().min(1).max(64),
+        id: z.string().uuid(),
+      }),
+    )
+    .mutation(({ ctx, input }) => run(() => ctx.webhooks.removeBranch(input.id, input.branchId))),
+  /** Reorder the conditional (`if / else-if`) branches on a custom webhook. */
+  reorderBranches: writeProcedure
+    .input(
+      z.object({
+        branchIds: z.array(z.string().min(1).max(64)).max(MAX_INBOUND_WEBHOOK_CONDITIONAL_BRANCHES),
+        id: z.string().uuid(),
+      }),
     )
     .mutation(({ ctx, input }) =>
-      run(() =>
-        ctx.webhooks.removeRoute(input.id, {
-          channelId: input.channelId,
-          routeId: input.routeId,
-          threadId: input.threadId,
-        }),
-      ),
+      run(() => ctx.webhooks.reorderBranches(input.id, input.branchIds)),
     ),
   update: writeProcedure
     .input(z.object({ id: z.string().uuid(), paused: z.boolean().optional(), ...genericSettings }))

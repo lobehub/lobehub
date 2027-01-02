@@ -23,6 +23,8 @@ import ChannelTarget, {
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 
+import { uniqueActiveWebhookTargets } from './routeTarget';
+
 const styles = stylex.create({
   agentLink: {
     minInlineSize: 0,
@@ -138,7 +140,7 @@ WebhookStatusCell.displayName = 'AgentWebhookStatusCell';
 export const WebhookDeliveryCell = memo<{ item: InboundWebhookItem }>(({ item }) => {
   const { t } = useTranslation('agent');
   const channelsEnabled = useChannelsEnabled();
-  const routes = channelsEnabled ? (item.routes?.filter((route) => route.enabled) ?? []) : [];
+  const routes = channelsEnabled ? uniqueActiveWebhookTargets(item) : [];
   const total = routes.length + (channelsEnabled ? (item.hiddenRouteCount ?? 0) : 0);
 
   if (total > 0) {

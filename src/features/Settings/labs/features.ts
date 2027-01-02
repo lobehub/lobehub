@@ -120,6 +120,8 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
+    // Remote view runs on LobeHub Cloud only: a self-hosted server has none.
+    businessOnly: true,
     desktopOnly: true,
     flag: 'enableDeviceStreaming',
     i18nKey: 'deviceStreaming',

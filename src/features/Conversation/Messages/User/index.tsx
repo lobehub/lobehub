@@ -50,6 +50,7 @@ import { UserMessageExtra } from './Extra';
 import { McpAppSourceFooter } from './McpAppSourceFooter';
 import { getAgentSender, getBotSender, resolveSenderIdentity } from './resolveSenderIdentity';
 import ScheduledRunFooter from './ScheduledRunFooter';
+import { resolveSenderVisibility } from './senderVisibility';
 import {
   SubAgentSenderTags,
   SubAgentThreadLink,
@@ -106,15 +107,18 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   // hidden-avatar behavior. Self identity applies only to the viewer's own
   // rows — see resolveSenderIdentity.
   // A bot-channel row is authored by someone else even in personal mode, so
-  // its sender is always shown. Same for an agent → agent turn and a
-  // background sub-agent's report.
-  const showSender =
-    Boolean(activeWorkspaceId) ||
-    !!botSender ||
-    !!scmSource ||
-    !!mcpSource ||
-    !!agentSender ||
-    !!subAgentSender;
+  // its sender is always shown. Same for an agent → agent turn, a background
+  // sub-agent's report, and an event source (SCM, MCP, webhook), whose header
+  // addon stands in for the title.
+  const { showAvatar: showSender, showTitle } = resolveSenderVisibility({
+    hasAgentSender: !!agentSender,
+    hasBotSender: !!botSender,
+    hasMcpSource: !!mcpSource,
+    hasScmSource: !!scmSource,
+    hasSubAgentSender: !!subAgentSender,
+    hasWebhookSource: !!webhookSource,
+    inWorkspace: Boolean(activeWorkspaceId),
+  });
   const currentUserId = useUserStore(userProfileSelectors.userId);
   const { avatar, title } = resolveSenderIdentity({
     currentUserId,
@@ -180,7 +184,7 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
       placement={'right'}
       ref={metadata?.steer ? animateSteerBubble : undefined}
       showAvatar={showSender}
-      showTitle={showSender && !scmSource && !mcpSource}
+      showTitle={showTitle}
       time={createdAt}
       actionAddon={
         isUploadPending ? (

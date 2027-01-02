@@ -270,13 +270,6 @@ func TestStoppingWhileNoHostAnswersAQuestion(t *testing.T) {
 			gone()
 			return withSources(w, w.billed())
 		}},
-		"before a request goes again": {check, func(w *world, gone func()) *agentruntimev1.StartRequest {
-			w.replies = []reply{func(ctx context.Context, r *Request) (*completion, error) {
-				gone()
-				return gatewayLeaves(true, &completion{Content: "half"})(ctx, r)
-			}}
-			return withSources(w, w.billed())
-		}},
 		"after a summary": {check, func(w *world, gone func()) *agentruntimev1.StartRequest {
 			r := w.long(func(ctx context.Context, r *Request) (*completion, error) {
 				gone()
@@ -330,8 +323,8 @@ func TestStoppingWhileNoHostAnswersAQuestion(t *testing.T) {
 	}
 }
 
-// What the turn asks before it sends the request again waits no longer than the
-// request itself.
+// A worker that takes over a request that was lost builds it anew. What it asks
+// for that waits no longer than the request itself.
 func TestNoHostComesBack(t *testing.T) {
 	for _, sent := range []bool{false, true} {
 		t.Run(fmt.Sprintf("sent %t", sent), func(t *testing.T) {
@@ -339,14 +332,20 @@ func TestNoHostComesBack(t *testing.T) {
 			w.outage = time.Second
 			var gone atomic.Bool
 			w.absent = func(string) bool { return gone.Load() }
-			w.replies = []reply{func(ctx context.Context, r *Request) (*completion, error) {
+			reached := make(chan struct{})
+			w.replies = []reply{gatewayLeaves(sent, nil), func(ctx context.Context, _ *Request) (*completion, error) {
 				gone.Store(true)
-				return gatewayLeaves(sent, nil)(ctx, r)
+				close(reached)
+				<-ctx.Done()
+				return nil, ctx.Err()
 			}}
 			w.start(withSources(w, w.billed()))
+			_, kill := w.engine()
+			<-reached
+			kill()
 			w.engine()
 			w.finished("error", "error")
-			w.equal(len(w.requests), 1)
+			w.equal(len(w.requests), 2)
 			w.is(`{"type":"ProviderNetworkError","message":"LobeHub's model gateway could not be reached"}`,
 				`SELECT jsonb_build_object('type', error -> 'type', 'message', error -> 'message') FROM messages WHERE id = 'a1'`)
 		})

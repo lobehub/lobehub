@@ -310,12 +310,12 @@ const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
             )}
             <span {...stylex.props(styles.sectionDesc)}>{summary}</span>
           </Flexbox>
-          <Flexbox horizontal align={'center'} gap={4} style={{ flex: 'none' }}>
+          <Flexbox horizontal align={'center'} gap={12} style={{ flex: 'none' }}>
             {customCount > 0 && (
               <Button
                 disabled={!canManage}
                 size={'small'}
-                variant={'ghost'}
+                variant={'text'}
                 onClick={() => restoreTier(key, rows)}
               >
                 {t('serviceModel.advanced.restoreAll')}
@@ -326,7 +326,7 @@ const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
               icon={<Icon icon={open ? ChevronUp : ChevronDown} />}
               iconPosition={'end'}
               size={'small'}
-              variant={'ghost'}
+              variant={'text'}
               onClick={toggle}
             >
               {open ? t('serviceModel.advanced.collapse') : t('serviceModel.advanced.expand')}

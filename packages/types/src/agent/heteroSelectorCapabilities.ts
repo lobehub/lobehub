@@ -63,10 +63,16 @@ export const GROK_BUILD_REASONING_EFFORT_FLAGS = ['--effort', '--reasoning-effor
  */
 const CODEX_COMMON_REASONING_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh'] as const;
 
-const CODEX_REASONING_EFFORT_LEVELS = [
+const CODEX_ULTRA_REASONING_EFFORT_LEVELS = [
   ...CODEX_COMMON_REASONING_EFFORT_LEVELS,
   'max',
   'ultra',
+] as const;
+
+/** Every value Codex accepts; `persistent` keeps a long-running task going. */
+const CODEX_REASONING_EFFORT_LEVELS = [
+  ...CODEX_ULTRA_REASONING_EFFORT_LEVELS,
+  'persistent',
 ] as const;
 
 export type CodexReasoningEffort = (typeof CODEX_REASONING_EFFORT_LEVELS)[number];
@@ -194,7 +200,7 @@ export const getCodexReasoningEffortLevels = (model: string): readonly CodexReas
   if (
     CODEX_ULTRA_REASONING_MODELS.includes(model as (typeof CODEX_ULTRA_REASONING_MODELS)[number])
   ) {
-    return CODEX_REASONING_EFFORT_LEVELS;
+    return CODEX_ULTRA_REASONING_EFFORT_LEVELS;
   }
 
   if (CODEX_MAX_REASONING_MODELS.includes(model as (typeof CODEX_MAX_REASONING_MODELS)[number])) {
@@ -202,6 +208,38 @@ export const getCodexReasoningEffortLevels = (model: string): readonly CodexReas
   }
 
   return CODEX_COMMON_REASONING_EFFORT_LEVELS;
+};
+
+/**
+ * The catalog entry a selection runs on: the entry itself, or the one the CLI
+ * resolves its default model to.
+ */
+export const findHeteroCatalogModel = (
+  models: readonly HeterogeneousAgentModel[] | undefined,
+  model: string,
+): HeterogeneousAgentModel | undefined =>
+  models?.find((entry) =>
+    model === HETEROGENEOUS_AGENT_DEFAULT_SELECTION ? entry.isDefault : entry.id === model,
+  );
+
+/**
+ * Codex levels for a model. The device catalog reports each model's levels, so
+ * it wins. Without one, a model the static table knows keeps its levels, and
+ * with no catalog at all (validating a saved pick) an unknown model accepts
+ * every Codex level, leaving the CLI to judge instead of dropping the pick.
+ */
+const getCodexModelEffortLevels = (
+  model: string,
+  models?: readonly HeterogeneousAgentModel[],
+): readonly CodexReasoningEffort[] => {
+  const reported = findHeteroCatalogModel(models, model)?.effortLevels?.filter(
+    isCodexReasoningEffort,
+  );
+  if (reported?.length) return reported;
+  const known = getCodexReasoningEffortLevels(model);
+  return !models && known === CODEX_COMMON_REASONING_EFFORT_LEVELS
+    ? CODEX_REASONING_EFFORT_LEVELS
+    : known;
 };
 
 export interface HeteroSelectionSource {
@@ -462,7 +500,7 @@ export const HETERO_SELECTOR_CAPABILITIES = {
   'codex': {
     effort: {
       encodings: [{ key: CODEX_REASONING_EFFORT_CONFIG_KEY, kind: 'config' }],
-      levels: getCodexReasoningEffortLevels,
+      levels: getCodexModelEffortLevels,
       resolve: resolveCodexReasoningEffort,
     },
     model: {

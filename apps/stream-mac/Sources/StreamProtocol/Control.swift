@@ -75,6 +75,8 @@ public enum ControlMessage: Equatable, Sendable {
     public struct Decoders: Codable, Equatable, Sendable { public var h264, hevc: Bool }
     public struct Viewport: Codable, Equatable, Sendable { public var height, width: Int }
     public var android: Bool?
+    /// The viewer trusts this Mac's changed identity key again: ask with the six digits.
+    public var confirmCode: Bool?
     public var decoders: Decoders
     public var `protocol`: Int
     public var unattendedCredential: String?
@@ -84,6 +86,9 @@ public enum ControlMessage: Equatable, Sendable {
     public var windows: Bool?
     /// The viewer takes RDP-UDP on an rdp-udp track (a Windows publisher adds one for it).
     public var rdpUdp: Bool?
+    /// "pair": the viewer only pairs. It is asked about with the six digits and gets its credential;
+    /// nothing is listed or streamed (protocol.ts hello.purpose).
+    public var purpose: String?
   }
   public struct Select: Codable, Equatable, Sendable { public var source: StreamSource }
   public struct Audio: Codable, Equatable, Sendable {
@@ -91,6 +96,11 @@ public enum ControlMessage: Equatable, Sendable {
     public init(enabled: Bool) { self.enabled = enabled }
   }
   public struct Hinge: Codable, Equatable, Sendable { public var angle: Double }
+  /// The viewer wants the streamed Mac's Dock shown while it has the desktop, auto-hide or not.
+  public struct ShowDock: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public init(enabled: Bool) { self.enabled = enabled }
+  }
   public struct Unlock: Codable, Equatable, Sendable { public var password: String }
   public struct Ping: Codable, Equatable, Sendable { public var t: Double
     public init(t: Double) { self.t = t } }
@@ -103,6 +113,8 @@ public enum ControlMessage: Equatable, Sendable {
     public var android: [AndroidEntry]?
     public var androidUnavailableReason: String?
     public var display: Display
+    /// Follows `show-dock`; absent from publishers that predate it and from PCs.
+    public var dock: Bool?
     /// True: files dragged out of the picture come to the viewer (pull on the files channel,
     /// DragOut.swift). Absent from publishers that cannot.
     public var dragOut: Bool?
@@ -185,7 +197,8 @@ public enum ControlMessage: Equatable, Sendable {
     public init(bitrate: Int, link: StreamLink?) { self.bitrate = bitrate; self.link = link }
   }
   public struct Consent: Codable, Equatable, Sendable {
-    public enum State: String, Codable, Sendable { case pending, granted, denied }
+    /// `confirm-code`: still pending, and the person at the Mac compares the six digits.
+    public enum State: String, Codable, Sendable { case pending, granted, denied, confirmCode = "confirm-code" }
     public var state: State
     public init(state: State) { self.state = state }
   }
@@ -240,6 +253,7 @@ public enum ControlMessage: Equatable, Sendable {
   case quality(StreamQuality)
   case bye
   case hinge(Hinge)
+  case showDock(ShowDock)
   case unlock(Unlock)
   case ping(Ping)
   case pong(Ping)
@@ -273,7 +287,6 @@ public enum ControlMessage: Equatable, Sendable {
   case windowClosed(WindowRef)
   case windowFrame(WindowFrameChanged)
   case windowPlacement(WindowPlacement)
-  case peerActivity(PeerActivity)
   case appAudio(AppAudio)
 }
 
@@ -296,6 +309,7 @@ extension ControlMessage: Codable {
     case "quality": self = .quality(try .init(from: decoder))
     case "bye": self = .bye
     case "hinge": self = .hinge(try .init(from: decoder))
+    case "show-dock": self = .showDock(try .init(from: decoder))
     case "unlock": self = .unlock(try .init(from: decoder))
     case "ping": self = .ping(try .init(from: decoder))
     case "pong": self = .pong(try .init(from: decoder))
@@ -329,7 +343,6 @@ extension ControlMessage: Codable {
     case "window-closed": self = .windowClosed(try .init(from: decoder))
     case "window-frame": self = .windowFrame(try .init(from: decoder))
     case "window-placement": self = .windowPlacement(try .init(from: decoder))
-    case "peer-activity": self = .peerActivity(try .init(from: decoder))
     case "app-audio": self = .appAudio(try .init(from: decoder))
     default:
       throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "unknown control type \(type)"))
@@ -353,6 +366,7 @@ extension ControlMessage: Codable {
     case .quality: "quality"
     case .bye: "bye"
     case .hinge: "hinge"
+    case .showDock: "show-dock"
     case .unlock: "unlock"
     case .ping: "ping"
     case .pong: "pong"
@@ -386,7 +400,6 @@ extension ControlMessage: Codable {
     case .windowClosed: "window-closed"
     case .windowFrame: "window-frame"
     case .windowPlacement: "window-placement"
-    case .peerActivity: "peer-activity"
     case .appAudio: "app-audio"
     }
   }
@@ -407,6 +420,7 @@ extension ControlMessage: Codable {
     case let .audio(p): p
     case let .quality(p): p
     case let .hinge(p): p
+    case let .showDock(p): p
     case let .unlock(p): p
     case let .ping(p), let .pong(p): p
     case let .sources(p): p
@@ -433,7 +447,6 @@ extension ControlMessage: Codable {
     case let .windowOpened(p): p
     case let .windowFrame(p): p
     case let .windowPlacement(p): p
-    case let .peerActivity(p): p
     case let .appAudio(p): p
     }
   }
@@ -460,7 +473,7 @@ extension ControlMessage: Validated {
     case let .rdpDragCopied(p): (0...Int(Int32.max)).contains(p.id) && (p.error?.within(512) ?? true)
     case let .rdpFrameRate(p): p.fps == 30 || p.fps == 60
     case let .hello(p):
-      (p.unattendedCredential?.within(128) ?? true) && p.viewerName.within(200)
+      (p.unattendedCredential?.within(128) ?? true) && p.viewerName.within(200) && (p.purpose == nil || p.purpose == "pair")
         && (p.viewport.map { (1...16_384).contains($0.height) && (1...16_384).contains($0.width) } ?? true)
     case let .select(p): p.source.isValid
     case .listWindows, .bye, .audio, .ping, .pong, .consent, .bootProgress, .screenLock, .unlockResult, .error: true

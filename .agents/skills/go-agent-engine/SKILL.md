@@ -70,7 +70,7 @@ The replay runs the real `engine` with recorded implementations of those interfa
 - During a deployment, a turn can move between workers of the old and the new version. A new field of the stored state needs a meaning when it is absent, and an existing one keeps its meaning.
 - Nothing in Redis outlives the turn. New keys belong in `internal/redisdb`.
 
-**Interfaces.** The protocol is in `proto/lobehub/agentruntime/v1`. Only add fields. After changing it, an SQL query or a table in Drizzle, run `bun run go:generate`. A query on another table or column also needs the right in `go/internal/agentruntime/store/grants.sql`. Go never migrates the database.
+**Interfaces.** The protocol is in `proto/lobehub/agentruntime/v1`. Only add fields. After changing it, an SQL query or a table in Drizzle, run `bun run go:generate`. Its account may read and write the rows of every table, see `go/internal/agentruntime/store/grants.sql`. An installation can be behind with these rights, so what a turn cannot do without one has to say so in the log. Go never migrates the database.
 
 ## 4. Compare the engines
 
@@ -120,6 +120,8 @@ Then:
 5. Before the pull request, run the full `go/scripts/compare.sh` when a request, the reading of an answer or the course of a turn changed. [`go/internal/parity/README.md`](../../../go/internal/parity/README.md) has the commands, the known limits, and the tests that run both engines with real processes.
 
 `sealed` values in `upstream.jsonl`, and `mark` and `trace` in `contexts.jsonl.gz`, are random and change with every recording. Leave such a file out of the commit when nothing else in it changed. `compare.sh` also exits with 1 as long as your change of Go is not committed; the lines of `go test` above that message have the result.
+
+Which sources a turn may still read, and which documents a long snapshot need not name, has cases of its own, answered by LobeHub Server and repeated in Go against a real database: `UPDATE_ENGINE_CASES=1 bunx vitest run --project server apps/server/src/services/contextReplay/bothEngines`, then `./internal/agentruntime/store`. A new kind of source needs a rule on both sides one release before anything records it, see `CONTRACT.md` of `services/goAgentRuntime/host`.
 
 CI does not record anything. It runs the Go tests with the committed recordings, and a few cases that both engines read, in `apps/server/src/modules/AgentRuntime/__tests__/bothEngines`. When one of those fails, make the change in the other engine first. Then `UPDATE_ENGINE_CASES=1` writes the new answers of the TypeScript engine. `Go Engine Comparison` also plays whole conversations on both engines with real processes, for changes of the paths it lists; `go/internal/parity/README.md` tells how to run that.
 

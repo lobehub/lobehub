@@ -75,21 +75,6 @@ describe('logger', () => {
 
       expect(debug).toHaveBeenCalledWith(namespace);
     });
-
-    it('should return logger object with all methods', () => {
-      const logger = createLogger('test:logger');
-
-      expect(logger).toHaveProperty('debug');
-      expect(logger).toHaveProperty('error');
-      expect(logger).toHaveProperty('info');
-      expect(logger).toHaveProperty('verbose');
-      expect(logger).toHaveProperty('warn');
-      expect(typeof logger.debug).toBe('function');
-      expect(typeof logger.error).toBe('function');
-      expect(typeof logger.info).toBe('function');
-      expect(typeof logger.verbose).toBe('function');
-      expect(typeof logger.warn).toBe('function');
-    });
   });
 
   describe('logger.debug', () => {

@@ -12,6 +12,7 @@ import InlineErrorText from '@/components/InlineErrorText';
 import AuthCard from '@/features/AuthCard';
 import AuthAgreement from '@/features/AuthShell/AuthAgreement';
 
+import { handleAuthInputMouseDown } from '../utils/handleAuthInputMouseDown';
 import { PASSKEY_PROVIDER, type PasskeyKind } from './usePasskeySignIn';
 
 const styles = stylex.create({
@@ -49,6 +50,8 @@ export interface SignInEmailStepProps {
   agreementChecked: boolean;
   continueWithAgreement: (continueAction: () => void) => void;
   disableEmailPassword?: boolean;
+  /** Resolved email shown when the card switches to the social-only hint */
+  email?: string;
   form: FormInstance<{ email: string }>;
   isSocialOnly: boolean;
   lastAuthProvider?: string | null;
@@ -78,6 +81,7 @@ export const SignInEmailStep = ({
   agreementChecked,
   continueWithAgreement,
   disableEmailPassword,
+  email,
   form,
   isSocialOnly,
   lastAuthProvider,
@@ -133,7 +137,10 @@ export const SignInEmailStep = ({
     );
 
   return (
-    <AuthCard title={t('signin.subtitle', { appName: BRANDING_NAME })}>
+    <AuthCard
+      subtitle={isSocialOnly && email ? email : undefined}
+      title={t('signin.subtitle', { appName: BRANDING_NAME })}
+    >
       {sessionExpired && (
         <Alert
           showIcon
@@ -213,33 +220,34 @@ export const SignInEmailStep = ({
         <Alert showIcon description={t('betterAuth.signin.ssoOnlyNoProviders')} type="warning" />
       )}
       {showEmailForm && (
-        <Form form={form} gap={0} layout="vertical">
-          <Form.Field
-            name="email"
-            style={{ gap: 0, paddingBlock: '0 24px' }}
-            validateOn="submit"
-            validate={(value: string) => {
-              if (!value) return t('betterAuth.errors.emailRequired');
-              const trimmedValue = value.trim();
-              if (EMAIL_REGEX.test(trimmedValue) || USERNAME_REGEX.test(trimmedValue)) return;
-              return t('betterAuth.errors.emailInvalid');
-            }}
-          >
-            <Input
-              autoComplete="username"
-              inputMode="email"
-              placeholder={t('betterAuth.signin.emailPlaceholder')}
-              prefix={<Icon icon={Mail} style={{ marginInline: 6 }} />}
-              ref={emailInputRef}
-              size="large"
-              style={{ padding: 6 }}
-            />
-          </Form.Field>
-          <AuthAgreement checked={agreementChecked} onChange={setAgreementChecked} />
-          <Button block htmlType="submit" loading={loading} size="large" variant="primary">
-            {t('betterAuth.signin.nextStep')}
-          </Button>
-        </Form>
+        <div onMouseDown={handleAuthInputMouseDown}>
+          <Form form={form} gap={0} layout="vertical">
+            <Form.Field
+              name="email"
+              style={{ gap: 0, paddingBlock: '0 24px' }}
+              validateOn="submit"
+              validate={(value: string) => {
+                if (!value) return t('betterAuth.errors.emailRequired');
+                const trimmedValue = value.trim();
+                if (EMAIL_REGEX.test(trimmedValue) || USERNAME_REGEX.test(trimmedValue)) return;
+                return t('betterAuth.errors.emailInvalid');
+              }}
+            >
+              <Input
+                autoComplete="username"
+                inputMode="email"
+                placeholder={t('betterAuth.signin.emailPlaceholder')}
+                prefix={<Icon icon={Mail} style={{ marginInline: 6 }} />}
+                ref={emailInputRef}
+                size="large"
+              />
+            </Form.Field>
+            <AuthAgreement checked={agreementChecked} onChange={setAgreementChecked} />
+            <Button block htmlType="submit" loading={loading} size="large" variant="primary">
+              {t('betterAuth.signin.nextStep')}
+            </Button>
+          </Form>
+        </div>
       )}
       {isSocialOnly && (
         <Alert

@@ -122,7 +122,7 @@ describe('resolveToolRules', () => {
     expect(unbound.excludedIdentifiers.has('builtin-knowledge-base')).toBe(false);
     expect(unbound.allowExplicitActivation).toBe(true);
     // Other runtime-managed tools keep their walls.
-    expect(unbound.excludedIdentifiers.has('lobe-user-memory')).toBe(true);
+    expect(unbound.excludedIdentifiers.has('builtin-user-memory')).toBe(true);
 
     expect(
       resolveToolRules(request({ hasEnabledKnowledgeBases: true })).rules['builtin-knowledge-base'],

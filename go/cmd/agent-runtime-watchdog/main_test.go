@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"net"
 	"net/http"
 	"testing"
 	"time"
@@ -11,15 +10,11 @@ import (
 	"github.com/lobehub/lobehub/go/internal/observe"
 	"github.com/lobehub/lobehub/go/internal/testutil/testredis"
 	"github.com/lobehub/lobehub/go/pkg/shutdown"
+	"github.com/lobehub/lobehub/go/pkg/shutdown/shutdowntest"
 )
 
 func TestTheProbesAreNextToTheMetrics(t *testing.T) {
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := free.Addr().String()
-	free.Close()
+	addr := shutdowntest.Address(t)
 	t.Setenv(observe.Addr, addr)
 	t.Setenv("AGENT_RUNTIME_REDIS_URL", testredis.URL(t))
 	t.Setenv("AGENT_RUNTIME_DEPLOYMENT_ID", rand.Text())

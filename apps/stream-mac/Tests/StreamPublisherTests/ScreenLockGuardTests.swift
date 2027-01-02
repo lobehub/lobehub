@@ -56,3 +56,13 @@ final class FakeLock: ScreenLockSystem, @unchecked Sendable {
   }
   #expect(!notLocked)
 }
+
+// The lock stops the display's capture (no source is showing), and the viewer then asks to unlock:
+// the desktop it was shown is still what the password opens, so it is typed rather than refused.
+@Test func aDesktopTheLockStoppedMayStillBeUnlocked() {
+  #expect(DesktopPublisher.mayUnlock(desktopAllowed: true, showing: nil, stoppedByLock: .display, accessibility: true))
+  #expect(DesktopPublisher.mayUnlock(desktopAllowed: true, showing: .display, stoppedByLock: nil, accessibility: true))
+  #expect(!DesktopPublisher.mayUnlock(desktopAllowed: true, showing: nil, stoppedByLock: nil, accessibility: true))
+  #expect(!DesktopPublisher.mayUnlock(desktopAllowed: false, showing: nil, stoppedByLock: .display, accessibility: true))
+  #expect(!DesktopPublisher.mayUnlock(desktopAllowed: true, showing: nil, stoppedByLock: .display, accessibility: false))
+}

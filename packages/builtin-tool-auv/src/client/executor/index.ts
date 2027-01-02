@@ -3,6 +3,7 @@ import type { BuiltinToolResult } from '@lobechat/types';
 import { BaseExecutor } from '@lobechat/types';
 
 import { AUV_HELP_ARGV, withAuvCommandHint } from '../../commands';
+import { withAuvRepeatSignal } from '../../repeatSignal';
 import { AuvApiName, AuvIdentifier, type AuvRunCommandParams } from '../../types';
 
 class AuvExecutor extends BaseExecutor<typeof AuvApiName> {
@@ -14,7 +15,10 @@ class AuvExecutor extends BaseExecutor<typeof AuvApiName> {
    * -> Electron `auv.runCommand`; preserve CLI failures in the tool result.
    */
   runCommand = async (params: AuvRunCommandParams): Promise<BuiltinToolResult> =>
-    withAuvCommandHint(await this.run(params), () => this.run({ argv: AUV_HELP_ARGV }));
+    withAuvRepeatSignal(
+      params,
+      await withAuvCommandHint(await this.run(params), () => this.run({ argv: AUV_HELP_ARGV })),
+    );
 
   private async run(params: AuvRunCommandParams): Promise<BuiltinToolResult & { content: string }> {
     try {

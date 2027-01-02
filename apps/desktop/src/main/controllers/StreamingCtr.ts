@@ -1,6 +1,7 @@
 import { app, powerMonitor, safeStorage } from 'electron';
 
 import { ProxyUrlBuilder } from '@/modules/networkProxy/urlBuilder';
+import { streamingAvailable } from '@/modules/streaming/availability';
 import { openLoopbackViewer } from '@/modules/streaming/host/loopbackViewer';
 import {
   createNativeStreaming,
@@ -39,6 +40,7 @@ import { openLocalNetworkSettings } from '@/modules/streaming/sessions/localNetw
 import { fitViewerWindow } from '@/modules/streaming/sessions/viewerWindow';
 import { readFoldableModel } from '@/modules/streaming/sources/foldableModel';
 import GatewayConnectionService from '@/services/gatewayConnectionSrv';
+import { setStreamingOffered } from '@/services/gatewayDeviceRegistration';
 import { setStreamingServer } from '@/services/gatewayDeviceSessions';
 import { getIpcContext } from '@/utils/ipc';
 import { createLogger } from '@/utils/logger';
@@ -57,6 +59,7 @@ export default class StreamingCtr extends ControllerModule {
   private remoteControl?: WindowsRemoteControl;
   private remoteControlSetup?: RemoteControlSetup;
   private remoteControlHost?: RemoteControlHost;
+  private publishersStarted = false;
 
   private get streaming() {
     this.runtime ??= new StreamingRuntime(this.app);
@@ -68,19 +71,41 @@ export default class StreamingCtr extends ControllerModule {
    * viewer at startup, `LOBE_STREAM_PROBE=1` makes it tap repeatedly and log touch→picture latency.
    */
   afterAppReady() {
+    if (this.available) this.startPublishers();
+    // The device row claims streaming only for a server that offers it.
+    setStreamingOffered(() => this.available);
+    // Before GatewayConnectionCtr connects (afterFirstFrame), so the first auth declares streaming.
+    // Each personal connection is served for the server it signed in to: none on a self-hosted one,
+    // so its device neither declares streaming nor hands the helpers its sign-in.
+    setStreamingServer((client) => {
+      if (!this.available) return;
+      this.startPublishers();
+      this.streaming.serve(client, () =>
+        this.app.getService(GatewayConnectionService)?.getStatus(),
+      );
+    });
+
+    const udid = process.env.LOBE_STREAM_LOOPBACK_UDID;
+    if (app.isPackaged || !udid || !this.available) return;
+    void this.openLoopbackViewer({ probe: process.env.LOBE_STREAM_PROBE === '1', udid });
+  }
+
+  /** Whether the signed-in server offers remote view (LobeHub Cloud, not a self-hosted server). */
+  private get available() {
+    return streamingAvailable(this.app.storeManager.get('dataSyncConfig'));
+  }
+
+  private assertAvailable() {
+    if (!this.available) throw new Error('Remote view is only available on LobeHub Cloud');
+  }
+
+  /** The Mac helper and the Windows remote control service, once per run, for a Cloud sign-in. */
+  private startPublishers() {
+    if (this.publishersStarted) return;
+    this.publishersStarted = true;
     if (nativeStreamEnabled()) this.startNativeHelper();
     if (process.platform === 'win32' && remoteControlShipped(process.resourcesPath))
       this.startWindowsRemoteControl();
-    // Before GatewayConnectionCtr connects (afterFirstFrame), so the first auth declares streaming.
-    setStreamingServer((client) =>
-      this.streaming.serve(client, () =>
-        this.app.getService(GatewayConnectionService)?.getStatus(),
-      ),
-    );
-
-    const udid = process.env.LOBE_STREAM_LOOPBACK_UDID;
-    if (app.isPackaged || !udid) return;
-    void this.openLoopbackViewer({ probe: process.env.LOBE_STREAM_PROBE === '1', udid });
   }
 
   /**
@@ -92,8 +117,27 @@ export default class StreamingCtr extends ControllerModule {
     const native = createNativeStreaming({
       appVersion: app.getVersion(),
       authorize: this.streaming.authorizeDesktop,
+      authorizePair: this.streaming.authorizePair,
+      authorizeSimulator: this.streaming.authorizeSimulator,
       log: (message) => logger.info(message),
       onLocalNetworkDenied: () => this.streaming.notifyLocalNetworkDenied(),
+      // LobeHub Remote's pair sheet; its progress comes back through the pairing's broadcast.
+      onPairCancel: (sessionId) => this.streaming.pairing.cancel(sessionId),
+      onPairStart: (deviceId) => {
+        try {
+          this.streaming.pairing.pairWith(deviceId);
+        } catch (error) {
+          logger.warn(`pairing from LobeHub Remote failed to start: ${(error as Error).message}`);
+          this.native?.pairStateChanged({
+            deviceId,
+            reason: 'not_started',
+            sessionId: `failed:${deviceId}`,
+            stage: 'failed',
+          });
+        }
+      },
+      onPeerIdentity: (deviceId, publicKey, verified) =>
+        this.streaming.pinPeerFromHelper(deviceId, publicKey, verified),
       // The helper picks up a new grant in a new helper process: LobeHub need not restart.
       // Local Network has no guide: macOS lists LobeHub there already, so its pane is enough.
       onPermissionNeeded: (permission) =>
@@ -115,11 +159,13 @@ export default class StreamingCtr extends ControllerModule {
           logger.warn(message),
         );
       },
+      peerIdentities: () => this.streaming.peerIdentities.records(),
       saveViewerCredential: (deviceId, credential) =>
         this.streaming.saveViewerCredential(deviceId, credential),
+      signStreamIdentity: this.streaming.signStreamIdentity,
       userDataDir: app.getPath('userData'),
       viewerCredentials: () => this.streaming.allViewerCredentials(),
-      viewers: () => this.app.storeManager.get('streamingUnattendedViewers', {}),
+      viewers: () => this.streaming.unattendedViewers.records(),
     });
     this.native = native;
     this.streaming.attachNative(native);
@@ -138,10 +184,14 @@ export default class StreamingCtr extends ControllerModule {
     const remote = createWindowsRemoteControl({
       appVersion: app.getVersion(),
       authorize: this.streaming.authorizeDesktop,
+      authorizePair: this.streaming.authorizePair,
       locale: () => resolveUILocale(store.get('locale', 'auto') as string),
       log: (message) => logger.info(message),
+      onPeerIdentity: (deviceId, publicKey) =>
+        this.streaming.pinPeerFromHelper(deviceId, publicKey),
       onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
       onStateChange: () => this.remoteControlHost?.changed(),
+      peerIdentities: () => this.streaming.peerIdentities.records(),
       proxy: () => {
         // What the app's own gateway connection goes through (Settings › Network proxy).
         const proxy = store.get('networkProxy');
@@ -150,7 +200,8 @@ export default class StreamingCtr extends ControllerModule {
           : undefined;
       },
       secret: () => this.remoteControlSecret(),
-      viewers: () => store.get('streamingUnattendedViewers', {}),
+      signStreamIdentity: this.streaming.signStreamIdentity,
+      viewers: () => this.streaming.unattendedViewers.records(),
     });
     this.streaming.attachNative(remote);
     this.remoteControl = remote;
@@ -253,8 +304,11 @@ export default class StreamingCtr extends ControllerModule {
     deviceId: string;
     deviceName?: string;
     relayOnly?: boolean;
+    /** From the viewer's "identity changed" page: compare digits and trust the new key. */
+    retrust?: boolean;
     udid?: string;
   }): Promise<{ sessionId: string }> {
+    this.assertAvailable();
     // Another Mac opens in its native viewer app, a Simulator of it too (shown first); while no
     // helper is there (it does not start on this Mac, or not yet), the Electron viewer does.
     if (this.native?.supervisor.isAttached) return this.native.openViewer(params);
@@ -270,6 +324,7 @@ export default class StreamingCtr extends ControllerModule {
     deviceId?: string;
     relayOnly?: boolean;
   }): Promise<{ sessionId: string }> {
+    this.assertAvailable();
     const sender = getIpcContext()?.sender;
     if (!sender) throw new Error('openStreamPortal needs a calling page');
     return this.streaming.openPortalViewer(sender, params.deviceId, params.relayOnly);
@@ -342,9 +397,56 @@ export default class StreamingCtr extends ControllerModule {
     return { revoked: this.streaming.unattendedViewers.revoke(params.deviceId) };
   }
 
+  /**
+   * Pairing for unattended access (see streaming/sessions/pairing): which devices may view this
+   * computer without asking (`viewers`), and which computers this device may view that way
+   * (`hosts`), by device id.
+   */
+  @IpcMethod()
+  async getPairingStatus(): Promise<{ hosts: string[]; viewers: string[] }> {
+    return {
+      hosts: Object.keys(this.streaming.allViewerCredentials()),
+      viewers: this.streaming.unattendedViewers.list().map((viewer) => viewer.deviceId),
+    };
+  }
+
+  /** Pairs this device with `deviceId`, so it may view that computer later with nobody there. */
+  @IpcMethod()
+  async pairDevice(params: { deviceId: string }): Promise<{ sessionId: string }> {
+    return this.streaming.pairing.pairWith(params.deviceId);
+  }
+
+  /** Asks `deviceId` to pair with this computer; the answer is asked in this window. */
+  @IpcMethod()
+  async invitePairing(params: { deviceId: string }): Promise<{ sessionId: string }> {
+    return this.streaming.pairing.invite(params.deviceId);
+  }
+
+  @IpcMethod()
+  async answerPairing(params: { choice: 'allow' | 'deny'; requestId: number }) {
+    this.streaming.pairing.answer(params.requestId, params.choice);
+  }
+
+  @IpcMethod()
+  async cancelPairing(params: { sessionId: string }) {
+    this.streaming.pairing.cancel(params.sessionId);
+  }
+
+  /** Whether the account's devices open this Mac's Simulators without asking (default on). */
+  @IpcMethod()
+  async getSimulatorTrust(): Promise<boolean> {
+    return this.app.storeManager.get('streamingSimulatorsTrustAccount', true);
+  }
+
+  @IpcMethod()
+  async setSimulatorTrust(params: { enabled: boolean }) {
+    this.app.storeManager.set('streamingSimulatorsTrustAccount', params.enabled);
+  }
+
   /** M0 harness: stream a local Simulator to a viewer window over localhost. */
   @IpcMethod()
   async openLoopbackViewer(params: { probe?: boolean; udid: string }): Promise<void> {
+    this.assertAvailable();
     openLoopbackViewer({
       browsers: this.app.browserManager,
       keyboard: this.streaming.viewerKeyboard,

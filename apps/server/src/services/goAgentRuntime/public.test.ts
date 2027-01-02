@@ -8,7 +8,7 @@ import { agentOperations, messages } from '@/database/schemas';
 import { useGoDeployment } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 
 import { getTestDB } from '../../../../../packages/database/src/core/getTestDB';
-import { clean, ids, seed } from './host/host.testHelper';
+import { clean, cleanOnceBeforeCases, ids, seed } from './host/host.testHelper';
 import { inspectTurn, runsOnGo, stopTurn } from './public';
 import { type FakeTurn, fakeTurn, signals, turnId } from './turn/turn.testHelper';
 
@@ -34,6 +34,7 @@ const phase = (value: string) =>
   services.view.mockResolvedValue(create(GetViewResponseSchema, { found: true, phase: value }));
 
 useGoDeployment();
+cleanOnceBeforeCases(db);
 beforeEach(() => {
   vi.clearAllMocks();
   writer.mockResolvedValue(true);
@@ -79,6 +80,19 @@ describe('a Channel', () => {
     await start({});
     expect(await inspectTurn(db, turnId, channel)).toBeUndefined();
     expect(services.signal).not.toHaveBeenCalled();
+  });
+
+  it('controls a turn started in its topic only once its caller vouches for it', async () => {
+    const handedOver = { ...channel, startedInTopic: true };
+    await start({});
+    expect(await inspectTurn(db, turnId, handedOver)).toMatchObject({ phase: 'queued' });
+    for (const wrong of [
+      { ...handedOver, topicId: 'other' },
+      { ...handedOver, shareId: 'unrelated' },
+    ])
+      expect(await inspectTurn(db, turnId, wrong)).toBeUndefined();
+    await expect(stopTurn(db, turnId, channel)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(await stopTurn(db, turnId, handedOver)).toMatchObject({ success: true });
   });
 
   it('keeps the writer for as long as a device may still work', async () => {

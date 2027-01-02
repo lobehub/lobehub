@@ -13,7 +13,9 @@ final class StageOverlay: NSView {
   enum Stage {
     case progress(String)
     /// `code`: the code it ended with and its session, small and selectable, for whoever looks into it.
-    case card(title: String, detail: String?, steps: [String], actions: [Action], code: String? = nil)
+    /// `digits`: what the person here compares with another screen, large, right below the title.
+    case card(title: String, detail: String?, steps: [String], actions: [Action], code: String? = nil,
+              digits: String? = nil)
   }
 
   private let stack = NSStackView()
@@ -54,8 +56,20 @@ final class StageOverlay: NSView {
       spinner.startAnimation(nil)
       stack.addArrangedSubview(spinner)
       stack.addArrangedSubview(label(text, size: 13, weight: .medium, color: .white))
-    case let .card(title, detail, steps, actions, code):
+    case let .card(title, detail, steps, actions, code, digits):
       stack.addArrangedSubview(label(title, size: 15, weight: .semibold, color: .white))
+      if let digits {
+        let field = label(digits, size: 34, weight: .semibold, color: .white)
+        field.font = .monospacedDigitSystemFont(ofSize: 34, weight: .semibold)
+        field.attributedStringValue = NSAttributedString(string: digits, attributes: [
+          .font: field.font!, .foregroundColor: NSColor.white, .kern: 4,
+          .paragraphStyle: { let p = NSMutableParagraphStyle(); p.alignment = .center; return p }(),
+        ])
+        field.setAccessibilityLabel(digits.replacingOccurrences(of: " ", with: ""))
+        stack.setCustomSpacing(14, after: stack.arrangedSubviews.last!)
+        stack.addArrangedSubview(field)
+        stack.setCustomSpacing(14, after: field)
+      }
       if let detail { stack.addArrangedSubview(label(detail, size: 13, weight: .regular, color: NSColor.white.withAlphaComponent(0.75))) }
       for (index, step) in steps.enumerated() {
         stack.addArrangedSubview(label("\(index + 1). \(step)", size: 13, weight: .regular, color: NSColor.white.withAlphaComponent(0.85)))

@@ -2,15 +2,15 @@
 // @generated from file lobehub/agentruntime/v1/input.proto (package lobehub.agentruntime.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file lobehub/agentruntime/v1/input.proto.
  */
 export const file_lobehub_agentruntime_v1_input: GenFile = /*@__PURE__*/
-  fileDesc("CiNsb2JlaHViL2FnZW50cnVudGltZS92MS9pbnB1dC5wcm90bxIXbG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEi2AMKCVR1cm5TY29wZRIPCgd1c2VyX2lkGAEgASgJEhkKDHdvcmtzcGFjZV9pZBgCIAEoCUgAiAEBEhAKCGFnZW50X2lkGAMgASgJEhAKCHRvcGljX2lkGAQgASgJEhYKCXRocmVhZF9pZBgFIAEoCUgBiAEBEhEKCWJyYW5jaF9pZBgGIAEoCRITCgtoaXN0b3J5X3JldhgHIAEoBBISCgpnZW5lcmF0aW9uGAggASgEEg8KB3RyaWdnZXIYCSABKAkSGwoOcGFyZW50X3R1cm5faWQYCiABKAlIAogBARIfChJwYXJlbnRfZGlzcGF0Y2hfaWQYCyABKAlIA4gBARIVCghncm91cF9pZBgMIAEoCUgEiAEBEjEKB3Zpc2l0b3IYDSABKAsyIC5sb2JlaHViLmFnZW50cnVudGltZS52MS5WaXNpdG9yEjgKC2VuZ2luZV9ub3RlGA4gASgLMiMubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEuRW5naW5lTm90ZUIPCg1fd29ya3NwYWNlX2lkQgwKCl90aHJlYWRfaWRCEQoPX3BhcmVudF90dXJuX2lkQhUKE19wYXJlbnRfZGlzcGF0Y2hfaWRCCwoJX2dyb3VwX2lkIlgKCkVuZ2luZU5vdGUSCgoCYnkYASABKAkSEgoFc2hhcmUYAiABKAlIAIgBARIUCgdwZXJjZW50GAMgASgBSAGIAQFCCAoGX3NoYXJlQgoKCF9wZXJjZW50IkQKB1Zpc2l0b3ISDwoHdXNlcl9pZBgBIAEoCRIQCghzaGFyZV9pZBgCIAEoCRIWCg5jYW5fdXNlX2RldmljZRgDIAEoCCLYAQoLVHVybkNvbnRleHQSGwoTZmlyc3RfbWVzc2FnZXNfanNvbhgBIAEoCRIWCg5tYXRlcmlhbHNfanNvbhgCIAEoCRJPCg5zbmFwc2hvdHNfanNvbhgDIAMoCzI3LmxvYmVodWIuYWdlbnRydW50aW1lLnYxLlR1cm5Db250ZXh0LlNuYXBzaG90c0pzb25FbnRyeRINCgVmcmVzaBgEIAEoCBo0ChJTbmFwc2hvdHNKc29uRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKAAgoHVG9vbHNldBIUCgxjYXRhbG9nX2hhc2gYASABKAkSFAoMY2F0YWxvZ19qc29uGAIgASgJEiwKBXRvb2xzGAMgAygLMh0ubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEuVG9vbBIYChBkZWZpbml0aW9uc19qc29uGAQgASgJEhMKC2VuYWJsZWRfaWRzGAUgAygJEi8KBmRldmljZRgGIAEoCzIfLmxvYmVodWIuYWdlbnRydW50aW1lLnYxLkRldmljZRI7CgpyZXBlYXRhYmxlGAcgAygLMicubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEuUmVwZWF0YWJsZVRvb2wiMgoOUmVwZWF0YWJsZVRvb2wSEgoKaWRlbnRpZmllchgBIAEoCRIMCgRhcGlzGAIgAygJIlMKBFRvb2wSEgoKaWRlbnRpZmllchgBIAEoCRIVCg1tYW5pZmVzdF9qc29uGAIgASgJEg4KBnNvdXJjZRgDIAEoCRIQCghleGVjdXRvchgEIAEoCSJCCgZEZXZpY2USCgoCaWQYASABKAkSGQoRd29ya2luZ19kaXJlY3RvcnkYAiABKAkSEQoJaW5mb19qc29uGAMgASgJInAKCEFwcHJvdmFsEgwKBG1vZGUYASABKAkSEgoKYWxsb3dfbGlzdBgCIAMoCRISCgp1bmF0dGVuZGVkGAMgASgIEhsKDmJsYWNrbGlzdF9qc29uGAQgASgJSACIAQFCEQoPX2JsYWNrbGlzdF9qc29uItwCCgpNb2RlbFJvdXRlEhAKCHByb3ZpZGVyGAEgASgJEg0KBW1vZGVsGAIgASgJEhAKCGFwaV90eXBlGAMgASgJEhQKDG9wdGlvbnNfanNvbhgEIAEoCRIRCgljYXJkX2pzb24YBSABKAkSNwoKY3JlZGVudGlhbBgGIAEoCzIjLmxvYmVodWIuYWdlbnRydW50aW1lLnYxLkNyZWRlbnRpYWwSDgoGYmlsbGVkGAcgASgIEhUKDXJld3JpdGVzX2pzb24YCCABKAkSEAoIcmV2aXNpb24YCSABKAkSEQoJcm91dGVyX2lkGAogASgJEhIKCmNoYW5uZWxfaWQYCyABKAkSLQoFcmVsYXkYDCABKAsyHi5sb2JlaHViLmFnZW50cnVudGltZS52MS5SZWxheRIZCgxwcmljaW5nX2pzb24YDSABKAlIAIgBAUIPCg1fcHJpY2luZ19qc29uIiEKBVJlbGF5EhgKEHJ1bnRpbWVfcHJvdmlkZXIYASABKAkiNQoKQ3JlZGVudGlhbBIOCgZzZWFsZWQYASABKAwSFwoPcHJvdmlkZXJfcm93X2lkGAIgASgJInEKC0NvbXByZXNzaW9uEg8KB2VuYWJsZWQYASABKAgSOgoNc3VtbWFyeV9yb3V0ZRgCIAEoCzIjLmxvYmVodWIuYWdlbnRydW50aW1lLnYxLk1vZGVsUm91dGUSFQoNc3VtbWFyeV9tb2RlbBgDIAEoCSKJAQoKVHVybkxpbWl0cxIRCgltYXhfc3RlcHMYASABKA0SEAoIbWF4X2Nvc3QYAiABKAESEwoLZGVhZGxpbmVfbXMYAyABKAMSGQoRcmVzdWx0X21heF9sZW5ndGgYBCABKA0SDwoHc3RvcF9tcxgFIAEoAxIVCg1tYXhfbGxtX2NhbGxzGAYgASgNIkYKC1RyYWNlUG9saWN5Eg4KBnJlY29yZBgBIAEoCBIOCgZwcmVmaXgYAiABKAkSFwoPY2FwdHVyZV9zaWduYWxzGAMgASgIQvEBChtjb20ubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjFCCklucHV0UHJvdG9QAVpIZ2l0aHViLmNvbS9sb2JlaHViL2xvYmVodWIvZ28vZ2VuL2xvYmVodWIvYWdlbnRydW50aW1lL3YxO2FnZW50cnVudGltZXYxogIDTEFYqgIXTG9iZWh1Yi5BZ2VudHJ1bnRpbWUuVjHKAhdMb2JlaHViXEFnZW50cnVudGltZVxWMeICI0xvYmVodWJcQWdlbnRydW50aW1lXFYxXEdQQk1ldGFkYXRh6gIZTG9iZWh1Yjo6QWdlbnRydW50aW1lOjpWMWIGcHJvdG8z");
+  fileDesc("CiNsb2JlaHViL2FnZW50cnVudGltZS92MS9pbnB1dC5wcm90bxIXbG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEi2AMKCVR1cm5TY29wZRIPCgd1c2VyX2lkGAEgASgJEhkKDHdvcmtzcGFjZV9pZBgCIAEoCUgAiAEBEhAKCGFnZW50X2lkGAMgASgJEhAKCHRvcGljX2lkGAQgASgJEhYKCXRocmVhZF9pZBgFIAEoCUgBiAEBEhEKCWJyYW5jaF9pZBgGIAEoCRITCgtoaXN0b3J5X3JldhgHIAEoBBISCgpnZW5lcmF0aW9uGAggASgEEg8KB3RyaWdnZXIYCSABKAkSGwoOcGFyZW50X3R1cm5faWQYCiABKAlIAogBARIfChJwYXJlbnRfZGlzcGF0Y2hfaWQYCyABKAlIA4gBARIVCghncm91cF9pZBgMIAEoCUgEiAEBEjEKB3Zpc2l0b3IYDSABKAsyIC5sb2JlaHViLmFnZW50cnVudGltZS52MS5WaXNpdG9yEjgKC2VuZ2luZV9ub3RlGA4gASgLMiMubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEuRW5naW5lTm90ZUIPCg1fd29ya3NwYWNlX2lkQgwKCl90aHJlYWRfaWRCEQoPX3BhcmVudF90dXJuX2lkQhUKE19wYXJlbnRfZGlzcGF0Y2hfaWRCCwoJX2dyb3VwX2lkIlgKCkVuZ2luZU5vdGUSCgoCYnkYASABKAkSEgoFc2hhcmUYAiABKAlIAIgBARIUCgdwZXJjZW50GAMgASgBSAGIAQFCCAoGX3NoYXJlQgoKCF9wZXJjZW50InEKB1Zpc2l0b3ISDwoHdXNlcl9pZBgBIAEoCRIQCghzaGFyZV9pZBgCIAEoCRIWCg5jYW5fdXNlX2RldmljZRgDIAEoCBIQCghhZ2VudF9pZBgEIAEoCRIZChFhbGxvd19yZWFkX21lbW9yeRgFIAEoCCKUAgoLVHVybkNvbnRleHQSGwoTZmlyc3RfbWVzc2FnZXNfanNvbhgBIAEoCRIWCg5tYXRlcmlhbHNfanNvbhgCIAEoCRJPCg5zbmFwc2hvdHNfanNvbhgDIAMoCzI3LmxvYmVodWIuYWdlbnRydW50aW1lLnYxLlR1cm5Db250ZXh0LlNuYXBzaG90c0pzb25FbnRyeRINCgVmcmVzaBgEIAEoCBI6Cgxzb3VyY2VfY2hlY2sYBSABKAsyJC5sb2JlaHViLmFnZW50cnVudGltZS52MS5Tb3VyY2VDaGVjaxo0ChJTbmFwc2hvdHNKc29uRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKTAQoLU291cmNlQ2hlY2sSMwoCYnkYASABKA4yJy5sb2JlaHViLmFnZW50cnVudGltZS52MS5Tb3VyY2VDaGVjay5CeRIQCghhZ2VudF9pZBgCIAEoCSI9CgJCeRISCg5CWV9VTlNQRUNJRklFRBAAEhQKEEJZX0hPU1RfQ09NUEFSRUQQARINCglCWV9FTkdJTkUQAiKAAgoHVG9vbHNldBIUCgxjYXRhbG9nX2hhc2gYASABKAkSFAoMY2F0YWxvZ19qc29uGAIgASgJEiwKBXRvb2xzGAMgAygLMh0ubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEuVG9vbBIYChBkZWZpbml0aW9uc19qc29uGAQgASgJEhMKC2VuYWJsZWRfaWRzGAUgAygJEi8KBmRldmljZRgGIAEoCzIfLmxvYmVodWIuYWdlbnRydW50aW1lLnYxLkRldmljZRI7CgpyZXBlYXRhYmxlGAcgAygLMicubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjEuUmVwZWF0YWJsZVRvb2wiMgoOUmVwZWF0YWJsZVRvb2wSEgoKaWRlbnRpZmllchgBIAEoCRIMCgRhcGlzGAIgAygJIlMKBFRvb2wSEgoKaWRlbnRpZmllchgBIAEoCRIVCg1tYW5pZmVzdF9qc29uGAIgASgJEg4KBnNvdXJjZRgDIAEoCRIQCghleGVjdXRvchgEIAEoCSJCCgZEZXZpY2USCgoCaWQYASABKAkSGQoRd29ya2luZ19kaXJlY3RvcnkYAiABKAkSEQoJaW5mb19qc29uGAMgASgJInAKCEFwcHJvdmFsEgwKBG1vZGUYASABKAkSEgoKYWxsb3dfbGlzdBgCIAMoCRISCgp1bmF0dGVuZGVkGAMgASgIEhsKDmJsYWNrbGlzdF9qc29uGAQgASgJSACIAQFCEQoPX2JsYWNrbGlzdF9qc29uItwCCgpNb2RlbFJvdXRlEhAKCHByb3ZpZGVyGAEgASgJEg0KBW1vZGVsGAIgASgJEhAKCGFwaV90eXBlGAMgASgJEhQKDG9wdGlvbnNfanNvbhgEIAEoCRIRCgljYXJkX2pzb24YBSABKAkSNwoKY3JlZGVudGlhbBgGIAEoCzIjLmxvYmVodWIuYWdlbnRydW50aW1lLnYxLkNyZWRlbnRpYWwSDgoGYmlsbGVkGAcgASgIEhUKDXJld3JpdGVzX2pzb24YCCABKAkSEAoIcmV2aXNpb24YCSABKAkSEQoJcm91dGVyX2lkGAogASgJEhIKCmNoYW5uZWxfaWQYCyABKAkSLQoFcmVsYXkYDCABKAsyHi5sb2JlaHViLmFnZW50cnVudGltZS52MS5SZWxheRIZCgxwcmljaW5nX2pzb24YDSABKAlIAIgBAUIPCg1fcHJpY2luZ19qc29uIiEKBVJlbGF5EhgKEHJ1bnRpbWVfcHJvdmlkZXIYASABKAkiNQoKQ3JlZGVudGlhbBIOCgZzZWFsZWQYASABKAwSFwoPcHJvdmlkZXJfcm93X2lkGAIgASgJInEKC0NvbXByZXNzaW9uEg8KB2VuYWJsZWQYASABKAgSOgoNc3VtbWFyeV9yb3V0ZRgCIAEoCzIjLmxvYmVodWIuYWdlbnRydW50aW1lLnYxLk1vZGVsUm91dGUSFQoNc3VtbWFyeV9tb2RlbBgDIAEoCSKJAQoKVHVybkxpbWl0cxIRCgltYXhfc3RlcHMYASABKA0SEAoIbWF4X2Nvc3QYAiABKAESEwoLZGVhZGxpbmVfbXMYAyABKAMSGQoRcmVzdWx0X21heF9sZW5ndGgYBCABKA0SDwoHc3RvcF9tcxgFIAEoAxIVCg1tYXhfbGxtX2NhbGxzGAYgASgNIkYKC1RyYWNlUG9saWN5Eg4KBnJlY29yZBgBIAEoCBIOCgZwcmVmaXgYAiABKAkSFwoPY2FwdHVyZV9zaWduYWxzGAMgASgIQvEBChtjb20ubG9iZWh1Yi5hZ2VudHJ1bnRpbWUudjFCCklucHV0UHJvdG9QAVpIZ2l0aHViLmNvbS9sb2JlaHViL2xvYmVodWIvZ28vZ2VuL2xvYmVodWIvYWdlbnRydW50aW1lL3YxO2FnZW50cnVudGltZXYxogIDTEFYqgIXTG9iZWh1Yi5BZ2VudHJ1bnRpbWUuVjHKAhdMb2JlaHViXEFnZW50cnVudGltZVxWMeICI0xvYmVodWJcQWdlbnRydW50aW1lXFYxXEdQQk1ldGFkYXRh6gIZTG9iZWh1Yjo6QWdlbnRydW50aW1lOjpWMWIGcHJvdG8z");
 
 /**
  * @generated from message lobehub.agentruntime.v1.TurnScope
@@ -160,6 +160,21 @@ export type Visitor = Message<"lobehub.agentruntime.v1.Visitor"> & {
    * @generated from field: bool can_use_device = 3;
    */
   canUseDevice: boolean;
+
+  /**
+   * The agent that is shared, which need not be the one that runs. Both are only
+   * needed to judge sources, and a host that leaves that to Go sets them.
+   *
+   * @generated from field: string agent_id = 4;
+   */
+  agentId: string;
+
+  /**
+   * Whether the visitor may read what the owner's memory says.
+   *
+   * @generated from field: bool allow_read_memory = 5;
+   */
+  allowReadMemory: boolean;
 };
 
 /**
@@ -206,6 +221,13 @@ export type TurnContext = Message<"lobehub.agentruntime.v1.TurnContext"> & {
    * @generated from field: bool fresh = 4;
    */
   fresh: boolean;
+
+  /**
+   * Settled for the whole turn. Without it the host judges the sources.
+   *
+   * @generated from field: lobehub.agentruntime.v1.SourceCheck source_check = 5;
+   */
+  sourceCheck?: SourceCheck | undefined;
 };
 
 /**
@@ -214,6 +236,64 @@ export type TurnContext = Message<"lobehub.agentruntime.v1.TurnContext"> & {
  */
 export const TurnContextSchema: GenMessage<TurnContext> = /*@__PURE__*/
   messageDesc(file_lobehub_agentruntime_v1_input, 3);
+
+/**
+ * Who finds out before each model request which sources of the context the turn
+ * may still read.
+ *
+ * @generated from message lobehub.agentruntime.v1.SourceCheck
+ */
+export type SourceCheck = Message<"lobehub.agentruntime.v1.SourceCheck"> & {
+  /**
+   * @generated from field: lobehub.agentruntime.v1.SourceCheck.By by = 1;
+   */
+  by: SourceCheck_By;
+
+  /**
+   * The agent whose documents the conversation has, which need not be the one
+   * that runs. Empty when it has none: no document can be read then.
+   *
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+};
+
+/**
+ * Describes the message lobehub.agentruntime.v1.SourceCheck.
+ * Use `create(SourceCheckSchema)` to create a new message.
+ */
+export const SourceCheckSchema: GenMessage<SourceCheck> = /*@__PURE__*/
+  messageDesc(file_lobehub_agentruntime_v1_input, 4);
+
+/**
+ * @generated from enum lobehub.agentruntime.v1.SourceCheck.By
+ */
+export enum SourceCheck_By {
+  /**
+   * @generated from enum value: BY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The host. Go finds it out as well, and only logs where they differ.
+   *
+   * @generated from enum value: BY_HOST_COMPARED = 1;
+   */
+  HOST_COMPARED = 1,
+
+  /**
+   * Go, from the database. It asks the host nothing about sources.
+   *
+   * @generated from enum value: BY_ENGINE = 2;
+   */
+  ENGINE = 2,
+}
+
+/**
+ * Describes the enum lobehub.agentruntime.v1.SourceCheck.By.
+ */
+export const SourceCheck_BySchema: GenEnum<SourceCheck_By> = /*@__PURE__*/
+  enumDesc(file_lobehub_agentruntime_v1_input, 4, 0);
 
 /**
  * @generated from message lobehub.agentruntime.v1.Toolset
@@ -267,7 +347,7 @@ export type Toolset = Message<"lobehub.agentruntime.v1.Toolset"> & {
  * Use `create(ToolsetSchema)` to create a new message.
  */
 export const ToolsetSchema: GenMessage<Toolset> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 4);
+  messageDesc(file_lobehub_agentruntime_v1_input, 5);
 
 /**
  * @generated from message lobehub.agentruntime.v1.RepeatableTool
@@ -289,7 +369,7 @@ export type RepeatableTool = Message<"lobehub.agentruntime.v1.RepeatableTool"> &
  * Use `create(RepeatableToolSchema)` to create a new message.
  */
 export const RepeatableToolSchema: GenMessage<RepeatableTool> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 5);
+  messageDesc(file_lobehub_agentruntime_v1_input, 6);
 
 /**
  * @generated from message lobehub.agentruntime.v1.Tool
@@ -327,7 +407,7 @@ export type Tool = Message<"lobehub.agentruntime.v1.Tool"> & {
  * Use `create(ToolSchema)` to create a new message.
  */
 export const ToolSchema: GenMessage<Tool> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 6);
+  messageDesc(file_lobehub_agentruntime_v1_input, 7);
 
 /**
  * @generated from message lobehub.agentruntime.v1.Device
@@ -354,7 +434,7 @@ export type Device = Message<"lobehub.agentruntime.v1.Device"> & {
  * Use `create(DeviceSchema)` to create a new message.
  */
 export const DeviceSchema: GenMessage<Device> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 7);
+  messageDesc(file_lobehub_agentruntime_v1_input, 8);
 
 /**
  * @generated from message lobehub.agentruntime.v1.Approval
@@ -390,7 +470,7 @@ export type Approval = Message<"lobehub.agentruntime.v1.Approval"> & {
  * Use `create(ApprovalSchema)` to create a new message.
  */
 export const ApprovalSchema: GenMessage<Approval> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 8);
+  messageDesc(file_lobehub_agentruntime_v1_input, 9);
 
 /**
  * @generated from message lobehub.agentruntime.v1.ModelRoute
@@ -484,7 +564,7 @@ export type ModelRoute = Message<"lobehub.agentruntime.v1.ModelRoute"> & {
  * Use `create(ModelRouteSchema)` to create a new message.
  */
 export const ModelRouteSchema: GenMessage<ModelRoute> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 9);
+  messageDesc(file_lobehub_agentruntime_v1_input, 10);
 
 /**
  * @generated from message lobehub.agentruntime.v1.Relay
@@ -503,7 +583,7 @@ export type Relay = Message<"lobehub.agentruntime.v1.Relay"> & {
  * Use `create(RelaySchema)` to create a new message.
  */
 export const RelaySchema: GenMessage<Relay> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 10);
+  messageDesc(file_lobehub_agentruntime_v1_input, 11);
 
 /**
  * Encrypted with the deployment key. Never logged, stored or traced.
@@ -529,7 +609,7 @@ export type Credential = Message<"lobehub.agentruntime.v1.Credential"> & {
  * Use `create(CredentialSchema)` to create a new message.
  */
 export const CredentialSchema: GenMessage<Credential> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 11);
+  messageDesc(file_lobehub_agentruntime_v1_input, 12);
 
 /**
  * @generated from message lobehub.agentruntime.v1.Compression
@@ -561,7 +641,7 @@ export type Compression = Message<"lobehub.agentruntime.v1.Compression"> & {
  * Use `create(CompressionSchema)` to create a new message.
  */
 export const CompressionSchema: GenMessage<Compression> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 12);
+  messageDesc(file_lobehub_agentruntime_v1_input, 13);
 
 /**
  * @generated from message lobehub.agentruntime.v1.TurnLimits
@@ -613,7 +693,7 @@ export type TurnLimits = Message<"lobehub.agentruntime.v1.TurnLimits"> & {
  * Use `create(TurnLimitsSchema)` to create a new message.
  */
 export const TurnLimitsSchema: GenMessage<TurnLimits> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 13);
+  messageDesc(file_lobehub_agentruntime_v1_input, 14);
 
 /**
  * @generated from message lobehub.agentruntime.v1.TracePolicy
@@ -640,5 +720,5 @@ export type TracePolicy = Message<"lobehub.agentruntime.v1.TracePolicy"> & {
  * Use `create(TracePolicySchema)` to create a new message.
  */
 export const TracePolicySchema: GenMessage<TracePolicy> = /*@__PURE__*/
-  messageDesc(file_lobehub_agentruntime_v1_input, 14);
+  messageDesc(file_lobehub_agentruntime_v1_input, 15);
 

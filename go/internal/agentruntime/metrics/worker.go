@@ -21,7 +21,8 @@ type Metrics struct {
 	waits                                    *prometheus.HistogramVec
 	starts, renewals, breaks, events, traces *prometheus.CounterVec
 	lease                                    prometheus.Histogram
-	redis, database, calls, stored           *prometheus.HistogramVec
+	redis, database, calls, stored, checks   *prometheus.HistogramVec
+	comparisons                              *prometheus.CounterVec
 	gaps, moves                              prometheus.Counter
 }
 
@@ -62,8 +63,10 @@ func build(to, worker prometheus.Registerer, prefix string) *Metrics {
 		redis:    histogram(to, "redis_seconds", "Commands and pipelines sent to Redis.", quick, "outcome"),
 		database: histogram(to, "database_seconds", "Statements sent to PostgreSQL.", quick, "outcome"),
 		calls:    histogram(worker, "host_rpc_seconds", "Calls to LobeHub Server, by method and code of ConnectRPC. A tool call lasts as long as its tool, and a relayed model call as long as its answer.", slow, "method", "code"),
+		checks:   histogram(worker, "source_check_seconds", "How long a turn waited to know what of its context it may still read. Question is revoked, held, deleted or unused. By is host (LobeHub Server) or engine (this process, from the database).", quick, "question", "by"),
 		stored:   histogram(worker, "trace_seconds", "How long successful work on a trace took.", slow, "work"),
 	}
+	m.comparisons = counter(worker, "source_comparisons_total", "Answers of LobeHub Server about sources that the engine compared with its own: same, settled (they only differed for a moment), different, unanswered (one of both did not answer), nothing (the engine has no rule for any of them) or skipped (too many at once).", "question", "outcome")
 	m.lease = prometheus.NewHistogram(prometheus.HistogramOpts{
 		Name: "agent_runtime_worker_lease_interval_seconds", Help: "Time between two renewals of a lease that succeeded. It runs out after 20 seconds.",
 		Buckets: []float64{1, 4, 5, 5.5, 6, 8, 10, 15, 20},
@@ -88,6 +91,11 @@ func build(to, worker prometheus.Registerer, prefix string) *Metrics {
 	for _, work := range []string{"upload", "final", "clean"} {
 		for _, outcome := range []string{"ok", "error"} {
 			m.traces.WithLabelValues(work, outcome)
+		}
+	}
+	for _, question := range []string{"revoked", "held", "deleted"} {
+		for _, outcome := range []string{"same", "settled", "different", "unanswered", "nothing", "skipped"} {
+			m.comparisons.WithLabelValues(question, outcome)
 		}
 	}
 	for _, outcome := range []string{"ok", "error"} {
@@ -157,6 +165,20 @@ func (m *Metrics) Trace(work string, took time.Duration, err error) {
 	}
 	m.traces.WithLabelValues(work, "ok").Inc()
 	m.stored.WithLabelValues(work).Observe(took.Seconds())
+}
+
+// Checked counts how long a turn waited for an answer about its sources.
+func (m *Metrics) Checked(question, by string, took time.Duration) {
+	if m != nil {
+		m.checks.WithLabelValues(question, by).Observe(took.Seconds())
+	}
+}
+
+// Compared counts an answer of LobeHub Server that the engine gave as well.
+func (m *Metrics) Compared(question, outcome string) {
+	if m != nil {
+		m.comparisons.WithLabelValues(question, outcome).Inc()
+	}
 }
 
 func result(failed bool) string {

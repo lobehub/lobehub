@@ -18,6 +18,7 @@ import { KEY_ESCAPE_COMMAND } from 'lexical';
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { usePasteFile, useUploadFiles } from '@/components/DragUploadZone';
 import { useEnterToSend } from '@/hooks/useEnterToSend';
 import { useIMECompositionEvent } from '@/hooks/useIMECompositionEvent';
@@ -55,7 +56,13 @@ import {
   useSlashActionItems,
 } from './ActionTag';
 import { useImageRefTagSync } from './ImageRefTag';
-import { createInputCompletionError, isInputCompletionAbortError } from './inputCompletionError';
+import {
+  createInputCompletionError,
+  getInputCompletionPauseReason,
+  INPUT_COMPLETION_COOLDOWN_MS,
+  INPUT_COMPLETION_MAX_FAILURES,
+  isInputCompletionAbortError,
+} from './inputCompletionError';
 import InputHistoryPopup, { getHistoryPreviewText } from './InputHistoryPopup';
 import { INSERT_LOCAL_FILE_TAG_COMMAND } from './LocalFileTag';
 import { searchMarketForMention, toMarketAgentItem, toMarketSkillItem } from './marketMentionItems';
@@ -334,9 +341,24 @@ const InputEditor = memo<{
   const inputCompletionConfig = useUserStore(systemAgentSelectors.inputCompletion);
   const isAutoCompleteEnabled = isInputCompletionEnabled && inputCompletionConfig.enabled;
 
+  const activeWorkspaceId = useActiveWorkspaceId();
+  const completionFailuresRef = useRef(0);
+
+  // Another model, or a workspace with other keys, may well work.
   useEffect(() => {
+    completionFailuresRef.current = 0;
     storeApi.getState().clearInputCompletionError();
-  }, [inputCompletionConfig.model, inputCompletionConfig.provider, storeApi]);
+  }, [activeWorkspaceId, inputCompletionConfig.model, inputCompletionConfig.provider, storeApi]);
+
+  const completionResumeAt = useChatInputStore((s) => s.inputCompletionError?.resumeAt);
+  useEffect(() => {
+    if (completionResumeAt === undefined) return;
+    const timer = setTimeout(
+      () => storeApi.getState().clearInputCompletionError(),
+      completionResumeAt - Date.now(),
+    );
+    return () => clearTimeout(timer);
+  }, [completionResumeAt, storeApi]);
 
   const getMessagesRef = useSingleton(() => ({
     current: storeApi.getState().getMessages,
@@ -411,11 +433,28 @@ const InputEditor = memo<{
           abortController,
         )) as { data?: { completion?: string } | null; tracingId?: string } | null;
       } catch (error) {
-        if (!isInputCompletionAbortError(error)) {
-          storeApi.getState().pauseInputCompletion(createInputCompletionError(error));
+        if (abortSignal.aborted || isInputCompletionAbortError(error)) return null;
+        if (storeApi.getState().inputCompletionError) return null;
+
+        const completionError = createInputCompletionError(error);
+        if (getInputCompletionPauseReason(completionError) !== 'temporary') {
+          storeApi.getState().pauseInputCompletion(completionError);
+          return null;
+        }
+
+        // Nobody asked for this suggestion, so one that fails is just not shown.
+        completionFailuresRef.current += 1;
+        if (completionFailuresRef.current >= INPUT_COMPLETION_MAX_FAILURES) {
+          completionFailuresRef.current = 0;
+          storeApi.getState().pauseInputCompletion({
+            ...completionError,
+            resumeAt: Date.now() + INPUT_COMPLETION_COOLDOWN_MS,
+          });
         }
         return null;
       }
+
+      completionFailuresRef.current = 0;
 
       if (abortSignal.aborted) return null;
 

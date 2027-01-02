@@ -95,6 +95,21 @@ type Access interface {
 	OwnerDenied(ctx context.Context, start *agentruntimev1.StartRequest) *store.Denied
 }
 
+// Sources judges what a conversation may still read by itself, where the turn
+// leaves that to this engine. *store.Store is the real one.
+type Sources interface {
+	// JudgeSources also says which sources it cannot tell about.
+	JudgeSources(ctx context.Context, by store.Reader, sources []string) store.Judgement
+	// HeldDocuments returns which ids are documents of the agent, with their
+	// bindings.
+	HeldDocuments(ctx context.Context, by store.Reader, ids []string) (map[string][]string, error)
+	// DeletedSources returns which of the sources nobody can read any more.
+	DeletedSources(ctx context.Context, sources []string) ([]string, error)
+	// UnusedDocuments returns which bindings no request can have shown, and whether
+	// that can be told.
+	UnusedDocuments(ctx context.Context, by store.Reader, in store.Snapshots) (unused []string, known bool, err error)
+}
+
 // Snapshots keeps what context each request added, by user and answer.
 type Snapshots interface {
 	Load(ctx context.Context, user string, ids []string) (map[string]*js.Object, error)
@@ -171,12 +186,14 @@ type Config struct {
 	LargeStates int
 	// Patience is how long people wait for a model before they are told, by
 	// default that of LobeHub Server.
-	Patience  Patience
-	Store     Store
-	Host      Host
-	Device    Tools
-	Models    Models
-	Access    Access
+	Patience Patience
+	Store    Store
+	Host     Host
+	Device   Tools
+	Models   Models
+	Access   Access
+	// Sources is nil where the host judges all sources.
+	Sources   Sources
 	Snapshots Snapshots
 	Viewer    Viewer
 	Recorder  Recorder

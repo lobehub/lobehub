@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { route } from '../scripts/route.mjs';
 import { isDomComponentImport, isZhLocaleJson, lintPaths, lintText, RULES } from '../scripts/lint-lobe.mjs';
-import { globToRe, parseAllow, parseApplicability, parsePlatform, projectContext } from '../scripts/platform.mjs';
+import { globToRe, hasNativeProject, parseAllow, parseApplicability, parseNative, parsePlatform, projectContext } from '../scripts/platform.mjs';
 const lintPathsHas = (p) => isZhLocaleJson(p);
 import { checkText } from '../scripts/check-detail.mjs';
 import { checkLearnings } from '../scripts/check-learnings.mjs';
@@ -16,7 +16,7 @@ import { translate } from '../scripts/intent.mjs';
 import { allMeta, matchRoute, resolveRefs } from '../scripts/refs.mjs';
 import { applyBlock, BEGIN, detectContext, detectLang, detectProjectLayer, END, findGuideFile, readBlockMode, renderBlock, resolveMode } from '../scripts/bootstrap.mjs';
 import { assessProjectLayer, classifyComponent, fingerprintOf, parseInitMeta, renderInitMeta, scanProject } from '../scripts/project-scan.mjs';
-import { assess } from '../scripts/upstream.mjs';
+import { assess, detectFormat, parseProjectRules } from '../scripts/upstream.mjs';
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const skill = join(dir, '..');
@@ -228,6 +228,7 @@ console.log('== bootstrap');
   t('bootstrap: 指针节在第 1 节之前', withUx.indexOf('项目层规范') < withUx.indexOf('### 1. 入口与顺序'));
   const iHost = withUx.indexOf('在本项目里记'), iRepo = withUx.indexOf('回流落地后（在 skill 仓库里');
   t('bootstrap: 自迭代分宿主 / skill 仓库两层', iHost > 0 && iRepo > iHost && withUx.slice(iHost, iRepo).includes('`.agents/ux/lobe-design-rules.md`') && !withUx.slice(iHost, iRepo).includes('CHANGELOG'));
+  t('bootstrap: 项目规则写 Scope / Layer，回流从规则文件提取', withUx.includes('`Scope: generic | project`') && withUx.includes('`Layer: structure | lint | rule | style`') && withUx.includes('upstream.mjs" --from .agents/ux/lobe-design-rules.md') && plain.includes('upstream.mjs" --from <项目规则文件>'));
   t('bootstrap: 同一上下文输出确定', renderBlock('4.1.0', undefined, undefined, { localSkill: true, ux: ['product.md'] }) === renderBlock('4.1.0', undefined, undefined, { localSkill: true, ux: ['product.md'] }));
   const uxOnce = applyBlock('# x\n', withUx);
   t('bootstrap: 带指针的块幂等', applyBlock(uxOnce.text, withUx).action === 'unchanged');
@@ -271,7 +272,7 @@ console.log('== bootstrap');
     writeFileSync(join(tmp3, 'AGENTS.md'), '# host\n');
     const ctx3 = detectContext(tmp3);
     t('bootstrap fs: 探测到仓库内安装与 ux 文件（固定顺序）', ctx3.localSkill && JSON.stringify(ctx3.ux) === JSON.stringify(['product.md', 'lobe-design-rules.md', 'audit/']), JSON.stringify(ctx3));
-    t('bootstrap fs: 无 .agents 时上下文为空', JSON.stringify(detectContext(join(tmp3, '.agents/ux/audit'))) === JSON.stringify({ localSkill: false, ux: null, platform: 'web' }));
+    t('bootstrap fs: 无 .agents 时上下文为空', JSON.stringify(detectContext(join(tmp3, '.agents/ux/audit'))) === JSON.stringify({ localSkill: false, ux: null, platform: 'web', native: false }));
     run('bootstrap.mjs', ['--root', tmp3]);
     const host1 = readFileSync(join(tmp3, 'AGENTS.md'), 'utf8');
     t('bootstrap fs: 宿主项目块指向仓库内安装与 ux', /^export LOBE_DESIGN="\.\/\.agents\/skills\/lobe-design"(?:\s|$)/m.test(host1) && host1.includes('.agents/ux/product.md') && host1.startsWith('# host\n'));
@@ -391,6 +392,29 @@ console.log('== platform (mobile / RN)');
     t('bootstrap: web 托管块无 mobile 节、同样用新优先级', !wb.includes('平台：mobile') && !wb.includes('冲突时以 skill 为准') && wb.includes('优先于 skill 的通用规则'));
     t('bootstrap: skill 内文件写成 $LOBE_DESIGN/scripts/…，缺的项目层文件不写成代码路径', wb.includes('`$LOBE_DESIGN/scripts/pipeline.json`') && !wb.includes('`scripts/pipeline.json`') && !wb.includes('`.agents/ux/lobe-design-rules.md`') && !wb.includes('`.agents/ux/components.md`'));
   } finally { rmSync(tmp, { recursive: true, force: true }); }
+  // 6.5.0 · 原生 mobile（UIKit / SwiftUI / Compose）：不按 RN 写托管块
+  t('native: parseNative 认「原生」/ native / Compose，不认普通 mobile', parseNative('平台：mobile（原生）') && parseNative('platform: mobile, native') && parseNative('| 平台 | mobile（SwiftUI + Compose） |') && !parseNative('平台：mobile'));
+  const nat = mkdtempSync(join(tmpdir(), 'ld-native-'));
+  try {
+    mkdirSync(join(nat, 'ios/App.xcodeproj'), { recursive: true });
+    mkdirSync(join(nat, 'android'), { recursive: true });
+    writeFileSync(join(nat, 'android/build.gradle.kts'), '// gradle\n');
+    writeFileSync(join(nat, 'package.json'), JSON.stringify({ name: 'native-app', private: true }));
+    t('native: Xcode / Gradle 工程标记被识别', hasNativeProject(nat));
+    const nc = projectContext(nat);
+    t('native: 无 JS 平台依赖 + 原生工程 → mobile 且 native', nc.platform === 'mobile' && nc.native && nc.source === 'native-project', JSON.stringify({ ...nc, off: [...nc.off] }));
+    const ns = scanProject(nat);
+    t('native: project-scan 平台 mobile、框架 native', ns.stack.platform === 'mobile' && ns.stack.native && ns.stack.frameworks.includes('native'));
+    mkdirSync(join(nat, '.agents/ux'), { recursive: true });
+    writeFileSync(join(nat, '.agents/ux/product.md'), '# 产品画像\n平台：mobile（原生）\n');
+    writeFileSync(join(nat, '.agents/ux/components.md'), '# 组件盘点\n');
+    for (const [label, blk] of [['full', renderBlock('6.5.0', undefined, undefined, detectContext(nat))], ['compact zh', renderBlock('6.5.0', undefined, undefined, { ...detectContext(nat), compact: true, lang: 'zh' })], ['compact en', renderBlock('6.5.0', undefined, undefined, { ...detectContext(nat), compact: true, lang: 'en' })]]) {
+      t(`native: ${label} 托管块写原生、不指示 RN 写法`, /mobile（原生）|mobile \(native\)/.test(blk) && blk.split('\n').filter((l) => /ui-rn|useTheme|StyleSheet|react-native/i.test(l)).every((l) => /不适用|不引入|不要\*\*引入|do not apply|do not bring/.test(l)), blk);
+      t(`native: ${label} 托管块说明 lint 查不到 Swift / Kotlin`, /Swift \/ Kotlin/.test(blk));
+    }
+    writeFileSync(join(nat, 'package.json'), JSON.stringify({ name: 'rn-app', dependencies: { 'react-native': '0.80.0' } }));
+    t('native: 有 react-native 依赖时即使有原生工程也按 RN', projectContext(nat).native === false);
+  } finally { rmSync(nat, { recursive: true, force: true }); }
   // project-scan：Round 2 分类与 UI 库字段按平台
   const facts = scanProject(rn);
   t('project-scan: RN → platform mobile', facts.stack.platform === 'mobile' && facts.stack.platforms.includes('mobile'));
@@ -583,7 +607,7 @@ console.log('== install.sh backup');
 
     // symlink over a prior --copy: backup real dir to cache, then link
     writeFileSync(join(skillsDir, 'lobe-design', 'LOCAL_EDIT5'), 'x');
-    const r6 = runInstall([]); // default symlink
+    const r6 = runInstall(['--symlink']);
     t('install.sh symlink over copy → 0', r6.status === 0, (r6.stderr || '') + (r6.stdout || ''));
     t('install.sh symlink over copy: dest is symlink', lstatSync(join(skillsDir, 'lobe-design')).isSymbolicLink());
     t('install.sh symlink over copy: no .bak in project', bakInside().length === 0);
@@ -591,7 +615,7 @@ console.log('== install.sh backup');
 
     // symlink reinstall: just replace the link, no backup needed
     const beforeSym = cacheBackups().length;
-    const r7 = runInstall([]);
+    const r7 = runInstall(['--symlink']);
     t('install.sh symlink reinstall → 0', r7.status === 0, (r7.stderr || '') + (r7.stdout || ''));
     t('install.sh symlink reinstall: removed symlink note', /removed\s+symlink/.test(r7.stdout));
     t('install.sh symlink reinstall: no extra backup', cacheBackups().length === beforeSym);
@@ -618,6 +642,21 @@ console.log('== upstream');
   const compBug = { ...good, root_cause: 'DateRangePicker 的组件 bug：flex 估宽偏窄导致提前换行' };
   t('upstream: 组件问题不回流', !assess(compBug).ok && assess(compBug).reasons.some((x) => x.includes('组件问题')));
   t('upstream: scope=component-bug 不回流', !assess({ ...good, scope: 'component-bug' }).ok);
+
+  const rulesText = readFileSync(join(fx, 'project-rules.md'), 'utf8');
+  const rules = Object.fromEntries(parseProjectRules(rulesText).map((e) => [e.id, { e, ...assess(e) }]));
+  const why = (id) => rules[id]?.reasons.join('；') ?? '未解析';
+  t('upstream rules: 识别项目规则文件', detectFormat(rulesText) === 'rules' && Object.keys(rules).length === 7, Object.keys(rules).join(','));
+  t('upstream rules: LOG 仍按 learning 块解析', detectFormat(readFileSync(join(skill, 'learnings/LOG.md'), 'utf8')) === 'log');
+  t('upstream rules: Scope generic + Layer rule 放行（不看 occurrences）', rules['R-01']?.ok, why('R-01'));
+  t('upstream rules: Scope project 不回流', !rules['R-02'].ok && why('R-02').includes('Scope=project'), why('R-02'));
+  t('upstream rules: Layer style 不回流', !rules['R-03'].ok && why('R-03').includes('Layer=style'), why('R-03'));
+  t('upstream rules: 品牌印记被挡', !rules['R-04'].ok && why('R-04').includes('印记'), why('R-04'));
+  t('upstream rules: 缺 Source 不回流', !rules['R-05'].ok && why('R-05').includes('Source'), why('R-05'));
+  t('upstream rules: 组件问题不回流', !rules['R-06'].ok && why('R-06').includes('组件问题'), why('R-06'));
+  t('upstream rules: 缺 Layer 按 rule 放行', rules['R-07']?.ok && rules['R-07'].e.layer === undefined, why('R-07'));
+  const cliRules = run('upstream.mjs', ['--from', 'tests/fixtures/project-rules.md']);
+  t('upstream.mjs project rules → exit 0，按 id 和标题列出候选', cliRules.status === 0 && /✓ R-01\s+rule\s+图标与文字/.test(cliRules.stdout) && !/✓ R-02/.test(cliRules.stdout), cliRules.stdout);
 }
 
 console.log('== learnings');

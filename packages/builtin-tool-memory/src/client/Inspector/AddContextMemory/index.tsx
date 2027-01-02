@@ -18,7 +18,7 @@ export const AddContextMemoryInspector = memo<
     <InspectorRow
       active={isArgumentsStreaming || isLoading}
       subject={title}
-      title={t('builtins.lobe-user-memory.apiName.addContextMemory')}
+      title={t('builtins.builtin-user-memory.apiName.addContextMemory')}
     />
   );
 });

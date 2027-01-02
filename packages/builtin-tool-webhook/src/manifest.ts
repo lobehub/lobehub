@@ -99,19 +99,34 @@ export const WebhookManifest: BuiltinToolManifest = {
       name: WebhookApiName.setWebhookRoute,
       humanIntervention: 'required',
       description:
-        'Attach or update a Channel delivery target on an existing custom webhook for this Channel (or Thread) — works identically in a direct Channel and group Channels. Leave instructions blank to post on every call using the webhook task, or specify screening and formatting rules.',
+        'Attach or update this Channel (or Thread) on an existing custom webhook’s ordered if / else-if / else branches. Pass branchId to add this Channel in parallel to an existing branch, condition to create/update a conditional branch, or fallback: true for the trailing otherwise branch.',
       parameters: {
         type: 'object',
         required: ['webhookId'],
         properties: {
+          branchId: {
+            description:
+              'Existing branch id (br_…) from listWebhooks (webhooks[].branches[].id) to attach this Channel/Thread onto in parallel, or update its condition/formatting.',
+            type: 'string',
+          },
+          condition: {
+            description:
+              'Natural-language matching condition for an if / else-if branch. Omit when attaching to the trailing otherwise branch (`fallback: true`) or keeping an existing branch condition.',
+            type: 'string',
+          },
           enabled: {
             description:
-              'Whether this route is active (default true). Pass false to pause deliveries to this Channel without deleting it.',
+              'Whether this branch/route is active (default true). Pass false to pause it without deleting.',
+            type: 'boolean',
+          },
+          fallback: {
+            description:
+              'When true, attaches this Channel/Thread to the trailing otherwise (else) branch that receives events matching no earlier conditional branch.',
             type: 'boolean',
           },
           instructions: {
             description:
-              'Optional screening criteria and formatting instructions for this Channel. When adding a route, omit or leave blank to post on every call. When updating an existing route, omit to keep its current rule, or pass an empty string to clear it and post on every call.',
+              'Optional Channel-specific formatting instructions for messages posted to this Channel (or legacy combined screening rule when condition is omitted). Pass an empty string to use the webhook main task output.',
             type: 'string',
           },
           target: {
@@ -128,19 +143,19 @@ export const WebhookManifest: BuiltinToolManifest = {
       name: WebhookApiName.removeWebhookRoute,
       humanIntervention: 'required',
       description:
-        'Remove a Channel delivery target from a custom webhook, stopping deliveries to that Channel without affecting other Channels or the webhook itself.',
+        'Remove a delivery branch or detach the current Channel/Thread target from a custom webhook without affecting other Channels or the webhook itself.',
       parameters: {
         type: 'object',
         required: ['webhookId'],
         properties: {
-          routeId: {
+          branchId: {
             description:
-              'Specific route id (rt_…) from listWebhooks (webhooks[].routes[].id). Omit to remove the route for the current Channel or Thread.',
+              'Specific branch id (br_…) or target id (tg_…) from listWebhooks (webhooks[].branches[]). Omit to detach the current Channel or Thread.',
             type: 'string',
           },
           target: {
             description:
-              "When routeId is omitted: 'channel' (default) removes the route for this Channel's main timeline; 'thread' removes the route for this Thread.",
+              "When branchId is omitted: 'channel' (default) detaches this Channel's main timeline; 'thread' detaches this Thread.",
             enum: ['channel', 'thread'],
             type: 'string',
           },

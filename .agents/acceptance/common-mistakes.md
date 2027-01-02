@@ -41,7 +41,7 @@ the next free number of that prefix.
 - **L-E21** Publish against production even when the subject exists only locally; a local ingest may supplement, never replace.
 - **L-E22** `requiredEvidence: text` is satisfied only by `.txt`/`.json`-style files; an `.md` file ingests as `markdown` and leaves the check `uncertain`.
 - **L-E23** Published evidence never shows a real person's private content (photos, faces, personal messages); rebuild the case on placeholder fixtures instead of the user's real page.
-- **L-E24** Any acceptance case covering changes to existing user-visible UI requires a real `before` (`canary`) / `after` (delivered branch) `comparison` pair against the same view and fixture, gated by a measured version signal; `acceptance-checker` must reject after-only plans and reports.
+- **L-E24** Any acceptance case covering changes to existing user-visible UI (including bug fixes, UX/interaction fixes, and perf/Web Vitals optimizations) requires a real `before` (branch `merge-base` with `origin/canary`) / `after` (delivered branch) `comparison` pair against the same view, viewport, and fixture, gated by a measured version signal, plus native `metric-comparison` visualizations for quantitative metrics; `acceptance-checker` must reject after-only plans and reports.
 - **L-E25** Flicker, animation, hover-transition, or sub-second timing-window UI checks require 30fps+ video evidence (`agent-browser record start <path.mp4> --fps 30 --cursor`) with timeline `chapters` (and a before/after video `comparison` pair when changing existing UI), never static screenshots or synthetic pulse workarounds; `acceptance-checker` must reject screenshot-only plans and reports for temporal UI claims.
 
 **Product and interaction contracts**
@@ -638,19 +638,25 @@ teardown. When only the real page reproduces the case, redact faces, photos and
 personal text before ingest. Open every image before ingest; if a published
 round still leaks content, `lh acceptance run delete <runId> --yes` and republish.
 
-### L-E24 — Passing a modified-UI case on after-only screenshots without a canary before/after pair
+### L-E24 — Passing a modified-UI, bug-fix, or perf case on after-only evidence without a canary before/after pair
 
-`since 2026-12-24` · `holds-while: ingest does not verify that UI-changing checks attach a comparison pair`
+`since 2026-12-24` · `holds-while: ingest does not verify that UI-changing or perf-optimization checks attach a before/after comparison pair`
 
-**Trap:** capturing only the delivered branch's screenshots for a UI overhaul and
-approving the round because every post-change check renders cleanly; reviewers
-cannot see what actually changed or verify that old clutter/bugs were removed.
+**Trap:** capturing only the delivered branch's screenshots, videos, or metrics
+(`CLS = 0`, error shown) for a UI overhaul, focus/click bug fix, error-handling
+fix, or CLS/LCP optimization and approving the round because every post-change
+check renders cleanly; reviewers cannot see what was broken before, verify that
+old clutter/bugs were removed, or judge how much improved.
 
-**Rule:** for every check that changes existing user-visible UI, require a
-`comparison` pair (`role: "before"` on base/canary, `role: "after"` on the
-delivered branch) captured on the exact same view, viewport, and fixture data,
-gated by a measured DOM/style version signal (`probe-mock-patterns.md` A6) so
-stale HMR/Turbopack builds cannot masquerade as the other half. Both plan
+**Rule:** for every check that changes existing user-visible UI or optimizes an
+existing flow, require a `comparison` pair (`role: "before"` on the branch's
+`merge-base` with `origin/canary`, `role: "after"` on the delivered branch,
+shared `id`, `layout: "horizontal"`, measured `label`) captured on the exact
+same view, viewport, and fixture data, gated by a measured DOM/style version
+signal (`probe-mock-patterns.md` A6) so stale HMR/Turbopack builds cannot
+masquerade as the other half. Attach native `metric-comparison` visualizations
+(`datasets[]` + `visualizations[]`) alongside raw JSON/text evidence for
+quantitative deltas (CLS, LCP/timing, request/font/chunk counts). Both plan
 review and final evidence review must reject modified-UI cases missing their
 `comparison` pair unless the UI had no prior state.
 

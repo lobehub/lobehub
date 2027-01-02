@@ -7,14 +7,16 @@ public struct HomeActions {
   public var highPerformance: (HomeDevice) -> Void
   public var openApp: (URL) -> Void
   public var openLobeHub: () -> Void
-  public var showAppsFolder: () -> Void
   /// Read the computers again (after "Couldn't load").
   public var retry: () -> Void
+  /// Pair this device with a computer (the stage's Pair…, the sheet's Try Again); cancel that pairing.
+  public var pair: (HomeDevice) -> Void = { _ in }
+  public var cancelPair: (String) -> Void = { _ in }
 
   public init(openDesktop: @escaping (HomeDevice) -> Void, highPerformance: @escaping (HomeDevice) -> Void, openApp: @escaping (URL) -> Void,
-              openLobeHub: @escaping () -> Void, showAppsFolder: @escaping () -> Void, retry: @escaping () -> Void) {
+              openLobeHub: @escaping () -> Void, retry: @escaping () -> Void) {
     self.openDesktop = openDesktop; self.highPerformance = highPerformance; self.openApp = openApp
-    self.openLobeHub = openLobeHub; self.showAppsFolder = showAppsFolder; self.retry = retry
+    self.openLobeHub = openLobeHub; self.retry = retry
   }
 }
 
@@ -22,20 +24,20 @@ public struct HomeActions {
 /// it, or told the list could not be read.
 public enum HomeStatus: Equatable, Sendable { case live, connecting, noHost, unavailable }
 
-/// LobeHub Remote's home window (design "LobeHub Remote 首页"): the system sidebar of computers, a
-/// toolbar with Computers / Apps / Recent and a search field, and the page the tab picks.
+/// LobeHub Remote's home window: the sidebar of computers and the Library (Recent, All Apps), a toolbar
+/// with the search field, and the selected computer on stage or the Library page picked.
 public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
   public let window: NSWindow
   private let actions: HomeActions
   private let split = NSSplitViewController()
   private let sidebar = HomeSidebar()
   private let content = NSViewController()
-  private let tabs = NSSegmentedControl(labels: [T("streaming.home.computers"), T("streaming.home.apps"), T("streaming.home.recent")],
-                                        trackingMode: .selectOne, target: nil, action: nil)
+  private var section: HomeSection = .computer
   private var model: HomeModel?
   private var status: HomeStatus = .connecting
   private var selected: String?
   private var query = ""
+  private var pairSheet: HomePairSheet?
 
   public init(actions: HomeActions) {
     self.actions = actions
@@ -58,19 +60,15 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
     main.titlebarSeparatorStyle = .none
     split.addSplitViewItem(main)
     window.contentViewController = split
-    tabs.selectedSegment = 0
-    tabs.target = self
-    tabs.action = #selector(tabChanged)
     let toolbar = NSToolbar(identifier: "home")
     toolbar.delegate = self
     toolbar.displayMode = .iconOnly
     window.toolbar = toolbar
     sidebar.onSelect = { [weak self] id in
       self?.selected = id
-      self?.sidebar.select(id)
-      if self?.tabs.selectedSegment != 0 { self?.tabs.selectedSegment = 0 }
-      self?.render()
+      self?.show(.computer)
     }
+    sidebar.onLibrary = { [weak self] section in self?.show(section) }
     sidebar.onAddComputer = { [weak self] in self?.showAddComputer() }
     if window.frame.origin == .zero { window.center() }
   }
@@ -79,10 +77,9 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
     window.makeKeyAndOrderFront(nil)
   }
 
-  /// Computers, Apps or Recent (0, 1, 2).
+  /// The selected computer, All Apps or Recent (0, 1, 2).
   public func select(tab: Int) {
-    tabs.selectedSegment = tab
-    render()
+    show(tab == 1 ? .apps : tab == 2 ? .recent : .computer)
   }
 
   public func setStatus(_ next: HomeStatus) {
@@ -95,11 +92,53 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
     guard next != model else { return }
     model = next
     if selected == nil || !next.computers.contains(where: { $0.device.id == selected }) { selected = next.defaultSelection }
-    sidebar.show(filtered(next.computers), selected: selected)
+    showSidebar()
     render()
   }
 
+  /// How a pairing of this device goes: the open pair sheet follows it.
+  public func showPairState(_ state: HomePairState) {
+    pairSheet?.update(state)
+  }
+
+  /// Opens the pair sheet for `device` and asks LobeHub to pair with it.
+  func startPair(_ device: HomeDevice) {
+    pairSheet?.close()
+    let sheet = HomePairSheet(device: device)
+    sheet.onCancel = { [actions] sessionId in if let sessionId { actions.cancelPair(sessionId) } }
+    sheet.onOpenDesktop = actions.openDesktop
+    sheet.onTryAgain = { [actions] in actions.pair($0) }
+    sheet.onClose = { [weak self, weak sheet] in if self?.pairSheet === sheet { self?.pairSheet = nil } }
+    pairSheet = sheet
+    sheet.present(over: window)
+    actions.pair(device)
+  }
+
+  #if LOBEHUB_TEST_HOOKS
+  /// Screenshots: the pair sheet of `deviceId` at `state`, without LobeHub.
+  public func previewPair(_ state: HomePairState) {
+    guard let device = model?.computers.first(where: { $0.device.id == state.deviceId })?.device else { return }
+    let sheet = HomePairSheet(device: device)
+    pairSheet = sheet
+    sheet.present(over: window)
+    sheet.update(state)
+  }
+  #endif
+
   // MARK: -
+
+  private func show(_ next: HomeSection) {
+    section = next
+    sidebar.select(next, computer: selected)
+    render()
+  }
+
+  private func showSidebar() {
+    guard let model else { return }
+    let recents = model.recentSections.reduce(0) { $0 + $1.rows.count }
+    let apps = model.computers.reduce(0) { $0 + $1.apps.count }
+    sidebar.show(filtered(model.computers), recents: recents, apps: apps, section: section, selected: selected)
+  }
 
   private func filtered(_ computers: [HomeComputer]) -> [HomeComputer] {
     guard !query.isEmpty else { return computers }
@@ -149,16 +188,16 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
 
   private func tabPage() -> NSView {
     guard let model else { return NSView() }
-    switch tabs.selectedSegment {
-    case 1:
+    switch section {
+    case .apps:
       let page = HomeAppsPage()
       page.onOpenApp = { [actions] in actions.openApp($0.url) }
       page.onOpenDesktop = actions.openDesktop
       page.show(filtered(model.computers))
       return page
-    case 2:
+    case .recent:
       let page = HomeRecentPage()
-      page.picture = { [weak self] entry in self?.picture(for: entry) ?? HomeStyle.placeholder(platform: nil) }
+      page.picture = { [weak self] entry in self?.picture(for: entry) }
       page.onOpen = { [weak self] in self?.openRecent($0) }
       let sections = query.isEmpty ? model.recentSections : model.recentSections.compactMap { section in
         var only = section
@@ -167,24 +206,24 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
       }
       page.show(sections)
       return page
-    default:
+    case .computer:
       let stage = HomeStage()
       if let computer = model.computers.first(where: { $0.device.id == selected }) { stage.show(computer) }
       stage.onOpenDesktop = actions.openDesktop
       stage.onHighPerformance = actions.highPerformance
       stage.onOpenApp = { [actions] in actions.openApp($0.url) }
-      stage.onShowAppsFolder = actions.showAppsFolder
+      stage.onPair = { [weak self] in self?.startPair($0) }
       return stage
     }
   }
 
-  private func picture(for entry: RecentEntry) -> NSImage {
+  private func picture(for entry: RecentEntry) -> NSImage? {
     let computer = model?.computers.first { $0.device.id == entry.deviceId }
     if let bundleId = entry.bundleId, let app = computer?.apps.first(where: { $0.bundleId == bundleId }) {
       return NSWorkspace.shared.icon(forFile: app.url.path)
     }
     return HomeStyle.picture(computer?.thumbnail ?? RemoteHistory.shared.thumbnailURL(deviceId: entry.deviceId),
-                             platform: computer?.device.platform)
+                             platform: computer?.device.platform, name: computer?.device.name ?? entry.name)
   }
 
   private func openRecent(_ entry: RecentEntry) {
@@ -203,19 +242,16 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
     sheet.present(over: window)
   }
 
-  @objc private func tabChanged() { render() }
-
   @objc private func searchChanged(_ sender: NSSearchField) {
     query = sender.stringValue.trimmingCharacters(in: .whitespaces)
-    if let model { sidebar.show(filtered(model.computers), selected: selected) }
+    showSidebar()
     render()
   }
 
   // MARK: - NSToolbarDelegate
 
   public func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    // The tabs start where the content does, right of the sidebar.
-    [.sidebarTrackingSeparator, .homeTabs, .flexibleSpace, .homeSearch]
+    [.sidebarTrackingSeparator, .flexibleSpace, .homeSearch]
   }
 
   public func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -225,17 +261,12 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
   public func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
                       willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
     switch identifier {
-    case .homeTabs:
-      let item = NSToolbarItem(itemIdentifier: identifier)
-      item.view = tabs
-      item.label = T("streaming.home.computers")
-      return item
     case .homeSearch:
       let item = NSSearchToolbarItem(itemIdentifier: identifier)
       item.searchField.placeholderString = T("streaming.home.search")
       item.searchField.target = self
       item.searchField.action = #selector(searchChanged(_:))
-      item.preferredWidthForSearchField = 200
+      item.preferredWidthForSearchField = 240
       return item
     default: return nil
     }
@@ -243,6 +274,5 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
 }
 
 private extension NSToolbarItem.Identifier {
-  static let homeTabs = NSToolbarItem.Identifier("home.tabs")
   static let homeSearch = NSToolbarItem.Identifier("home.search")
 }

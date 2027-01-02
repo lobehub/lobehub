@@ -349,12 +349,14 @@ describe('DeviceGateway', () => {
 
       expect(result).toEqual(systemInfo);
       // The key carries user, pool and device so two principals never share an answer.
-      expect(cacheRedis.get).toHaveBeenCalledWith('device_system_info:v1:user-1:ws-1:dev-1');
+      expect(cacheRedis.get).toHaveBeenCalledWith('device_system_info:v2:user-1:ws-1:dev-1');
       expect(cacheRedis.set).toHaveBeenCalledWith(
-        'device_system_info:v1:user-1:ws-1:dev-1',
-        JSON.stringify(systemInfo),
-        { px: 180_000 },
+        'device_system_info:v2:user-1:ws-1:dev-1',
+        expect.any(String),
+        { px: 86_400_000 },
       );
+      const [[, kept]] = cacheRedis.set.mock.calls as unknown as [[string, string]];
+      expect(JSON.parse(kept).info).toEqual(systemInfo);
     });
   });
 

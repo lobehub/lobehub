@@ -386,6 +386,39 @@ describe('localSystemRuntime', () => {
       expect(parseArgs().sandboxNetwork).toBe(true);
     });
 
+    it('hands a code snippet over exactly like a command', async () => {
+      // `executeCode` starts its interpreter through the very shell a command
+      // uses, so whatever the host attaches to one belongs to the other: the
+      // sandbox, and the scope that a nested `lh` works in.
+      mockExecuteToolCall.mockResolvedValue({ content: '', success: true });
+      const proxy = localSystemRuntime.factory({
+        activeDeviceId: 'device-1',
+        agentId: 'agt-1',
+        localSandbox: true,
+        localSandboxNetwork: true,
+        operationId: 'op-1',
+        toolManifestMap: {},
+        topicId: 'tpc-1',
+        userId: 'user-1',
+        workingDirectory: '/Users/me/repo',
+      });
+      const guessed = { sandbox: false, sandboxRoot: '/Users/me' };
+
+      await proxy[LocalSystemApiName.runCommand]({ ...guessed, command: 'pwd' } as never);
+      const { command: _command, ...attached } = parseArgs();
+      mockExecuteToolCall.mockClear();
+      await proxy[LocalSystemApiName.executeCode]({ ...guessed, code: 'print(1)' } as never);
+
+      expect(parseArgs()).toEqual({ ...attached, code: 'print(1)' });
+      expect(attached).toMatchObject({
+        cwd: '/Users/me/repo',
+        env: { LOBEHUB_OPERATION_ID: 'op-1' },
+        sandbox: true,
+        sandboxNetwork: true,
+      });
+      expect(attached).not.toHaveProperty('sandboxRoot');
+    });
+
     it('omits the network flag when the run is not fenced', async () => {
       // `sandboxNetwork` is meaningless without a sandbox — don't add noise to
       // an unfenced command's args.

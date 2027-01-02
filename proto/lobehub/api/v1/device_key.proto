@@ -1,0 +1,281 @@
+syntax = "proto3";
+
+package lobehub.api.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// DeviceKeyService keeps the public keys of the devices that were added
+// for advanced security. Keys belong to the signed-in user, in every
+// workspace.
+//
+// Binary values are base64url without padding, as the apps store and show them.
+//
+// It has no counterpart in tRPC, and uses nothing of the other services here, so
+// that it can move to a service of its own.
+service DeviceKeyService {
+  // Returns what a device has to sign to register its key. It is valid once, for
+  // this user, only for a few minutes, and only until the user asks for another.
+  rpc CreateDeviceKeyChallenge(CreateDeviceKeyChallengeRequest) returns (CreateDeviceKeyChallengeResponse);
+  // Adds the key, or updates what the device says about it. Fails with
+  // invalid_argument when the signature is not of this key, and with
+  // failed_precondition when the challenge cannot be used any more.
+  rpc RegisterDeviceKey(RegisterDeviceKeyRequest) returns (RegisterDeviceKeyResponse);
+  // Returns all keys of the user, the oldest first.
+  rpc ListDeviceKeys(ListDeviceKeysRequest) returns (ListDeviceKeysResponse);
+  // Removes a key, and what the device has of the master key. The master key is
+  // gone with the last device that has it, unless there is a way to recover it. Succeeds too when there is no such key,
+  // so it can be repeated.
+  rpc RemoveDeviceKey(RemoveDeviceKeyRequest) returns (RemoveDeviceKeyResponse);
+  // Returns the master key of the user, encrypted for each device that has it, and
+  // which ways there are to recover it. Both are empty when there is none.
+  rpc GetMasterKey(GetMasterKeyRequest) returns (GetMasterKeyResponse);
+  // Keeps the first share of a new master key. Fails with already_exists when the
+  // user has one.
+  rpc CreateMasterKey(CreateMasterKeyRequest) returns (CreateMasterKeyResponse);
+  // Gives the master key to another device, or again to one that has it. Fails
+  // with failed_precondition when the user has another master key by now.
+  rpc ShareMasterKey(ShareMasterKeyRequest) returns (ShareMasterKeyResponse);
+  // Deletes the master key for every device, and the ways to recover it. Succeeds too when it is gone, but
+  // leaves another one alone.
+  rpc RemoveMasterKey(RemoveMasterKeyRequest) returns (RemoveMasterKeyResponse);
+  // Keeps the master key for a way to recover it, in place of what was kept for the
+  // same one. Fails with failed_precondition when the device that made it does not
+  // have the master key, or the user has another one by now.
+  rpc AddMasterKeyRecovery(AddMasterKeyRecoveryRequest) returns (AddMasterKeyRecoveryResponse);
+  // Returns the encrypted master key to who proves to have the recovery code or the
+  // passkey. Fails with permission_denied when auth is wrong, and with not_found
+  // when there is no such way.
+  rpc OpenMasterKeyRecovery(OpenMasterKeyRecoveryRequest) returns (OpenMasterKeyRecoveryResponse);
+  // Removes a way to recover the master key. Succeeds too when there is no such
+  // one.
+  rpc RemoveMasterKeyRecovery(RemoveMasterKeyRecoveryRequest) returns (RemoveMasterKeyRecoveryResponse);
+  // Keeps what an app, which cannot use passkeys, asks of a page in the browser. It
+  // replaces the one before, and is gone after a few minutes.
+  rpc CreatePasskeyRequest(CreatePasskeyRequestRequest) returns (CreatePasskeyRequestResponse);
+  // Returns it, with the answer once there is one. Fails with not_found when it is
+  // gone, or is of another user.
+  rpc GetPasskeyRequest(GetPasskeyRequestRequest) returns (GetPasskeyRequestResponse);
+  // Answers it. Fails with failed_precondition when it has an answer or is gone.
+  rpc AnswerPasskeyRequest(AnswerPasskeyRequestRequest) returns (AnswerPasskeyRequestResponse);
+  // Returns how the user wants the tag of a quantum-resistant key to look.
+  rpc GetQuantumTagStyle(GetQuantumTagStyleRequest) returns (GetQuantumTagStyleResponse);
+  // Keeps that choice, for every app of the user.
+  rpc SetQuantumTagStyle(SetQuantumTagStyleRequest) returns (SetQuantumTagStyleResponse);
+}
+
+message CreateDeviceKeyChallengeRequest {}
+
+message CreateDeviceKeyChallengeResponse {
+  string challenge = 1;
+}
+
+message RegisterDeviceKeyRequest {
+  string challenge = 1;
+  // An uncompressed point on P-256 (65 bytes), or an ML-DSA-65 key (1952
+  // bytes). The length tells which.
+  string public_key = 2;
+  // r and s of ECDSA, 32 bytes each, or an ML-DSA-65 signature without a
+  // context, over the digest that packages/device-key/src/protocol.ts
+  // describes: the purpose is "register", the payload the bytes of the
+  // challenge.
+  string signature = 3;
+  // What follows is what the device says. Nobody can check it.
+  string name = 4;
+  // Such as darwin, win32 or linux.
+  string platform = 5;
+  // hardware, system or file.
+  string level = 6;
+  // Why the level is not hardware. Empty when it is.
+  string degraded_reason = 7;
+  // The id the device has in the person's own list of devices (`device_id` in the
+  // table `devices`), not the one it has in a workspace. Empty when the app is
+  // too old to send it.
+  string device_id = 8;
+  // What others encrypt to for this device, as the device's own key only signs:
+  // an uncompressed point on P-256 and an ML-KEM-768 key (1249 bytes). Empty when
+  // the app is too old to send it.
+  string encryption_key = 9;
+  // By public_key, for the purpose "encryption-key". The payload are the bytes of
+  // encryption_key.
+  string encryption_key_signature = 10;
+}
+
+message RegisterDeviceKeyResponse {
+  DeviceKey key = 1;
+}
+
+message ListDeviceKeysRequest {}
+
+message ListDeviceKeysResponse {
+  repeated DeviceKey keys = 1;
+}
+
+message RemoveDeviceKeyRequest {
+  string public_key = 1;
+}
+
+message RemoveDeviceKeyResponse {}
+
+message GetQuantumTagStyleRequest {}
+
+message GetQuantumTagStyleResponse {
+  // Empty when the user has not chosen one. An app that does not know it shows
+  // its default.
+  string style = 1;
+}
+
+message SetQuantumTagStyleRequest {
+  // A name such as black-gold. The apps decide which there are.
+  string style = 1;
+}
+
+message SetQuantumTagStyleResponse {}
+
+message DeviceKey {
+  string public_key = 1;
+  string name = 2;
+  string platform = 3;
+  string level = 4;
+  string degraded_reason = 5;
+  google.protobuf.Timestamp registered_at = 6;
+  // Empty when it was registered without one.
+  string device_id = 7;
+  // Empty until the device registers with an app that sends it. Devices check the
+  // signature themselves before they encrypt anything to it.
+  string encryption_key = 8;
+  string encryption_key_signature = 9;
+}
+
+message GetMasterKeyRequest {}
+
+message GetMasterKeyResponse {
+  repeated MasterKeyShare shares = 1;
+  // The oldest first.
+  repeated MasterKeyRecoveryMethod recovery_methods = 2;
+  // Also there when no device has a share any more.
+  string master_key_id = 3;
+}
+
+message CreateMasterKeyRequest {
+  MasterKeyShare share = 1;
+}
+
+message CreateMasterKeyResponse {}
+
+message ShareMasterKeyRequest {
+  MasterKeyShare share = 1;
+}
+
+message ShareMasterKeyResponse {}
+
+message RemoveMasterKeyRequest {
+  string master_key_id = 1;
+}
+
+message RemoveMasterKeyResponse {}
+
+// MasterKeyShare is the master key, encrypted for one device. Only that device can
+// open it: this service never has the master key or anything that opens a share.
+message MasterKeyShare {
+  // Says which master key it is. All shares a user has are of the same one.
+  string master_key_id = 1;
+  // The key of the device it is for.
+  string public_key = 2;
+  // See packages/device-key/src/seal.ts.
+  string sealed = 3;
+  // The key of the device that made the share.
+  string sealed_by = 4;
+  // By sealed_by, for the purpose "master-key-share". masterKeySharePayload in
+  // packages/device-key/src/protocol.ts describes the payload.
+  string signature = 5;
+}
+
+// MasterKeyRecovery is the master key, encrypted with a secret that a recovery code
+// contains or a passkey derives. This service never has that secret, nor anything to
+// derive it from. packages/device-key/src/recovery.ts describes it.
+message MasterKeyRecovery {
+  string master_key_id = 1;
+  // code or passkey.
+  string kind = 2;
+  // The credential ID of the passkey, or "code": there is one recovery code at a
+  // time.
+  string id = 3;
+  // The SHA-256 of what OpenMasterKeyRecovery asks for.
+  string auth_hash = 4;
+  string sealed = 5;
+  // The key of the device that made it.
+  string sealed_by = 6;
+  // By sealed_by, for the purpose "master-key-recovery". masterKeyRecoveryPayload
+  // describes the payload.
+  string signature = 7;
+  // The name of the passkey, for the person. It is not signed.
+  string name = 8;
+}
+
+// MasterKeyRecoveryMethod leaves out the ciphertext, which takes more to get.
+message MasterKeyRecoveryMethod {
+  string kind = 1;
+  string id = 2;
+  google.protobuf.Timestamp created_at = 3;
+  string name = 4;
+}
+
+message AddMasterKeyRecoveryRequest {
+  MasterKeyRecovery recovery = 1;
+}
+
+message AddMasterKeyRecoveryResponse {}
+
+message OpenMasterKeyRecoveryRequest {
+  string kind = 1;
+  string id = 2;
+  // The half of the recovery code that is for this service, or what is derived from
+  // the passkey for it.
+  string auth = 3;
+}
+
+message OpenMasterKeyRecoveryResponse {
+  string master_key_id = 1;
+  string sealed = 2;
+}
+
+message RemoveMasterKeyRecoveryRequest {
+  string kind = 1;
+  string id = 2;
+}
+
+message RemoveMasterKeyRecoveryResponse {}
+
+message CreatePasskeyRequestRequest {
+  // What the page encrypts its answer to, in the form of a device's encryption key.
+  // The app makes one for each request. The ID of the request is a hash of it, see
+  // packages/device-key/src/passkey.ts.
+  string encryption_key = 1;
+  string id = 2;
+  // add, to recover the master key with the passkey later, or recover.
+  string purpose = 3;
+  // The name of the computer that asks, for the person. Nobody can check it.
+  string name = 4;
+}
+
+message CreatePasskeyRequestResponse {}
+
+message GetPasskeyRequestRequest {
+  string id = 1;
+}
+
+message GetPasskeyRequestResponse {
+  // The page checks that the ID is a hash of it.
+  string encryption_key = 1;
+  string purpose = 2;
+  string name = 3;
+  // Empty until the page has answered. Only the app can decrypt it.
+  string answer = 4;
+}
+
+message AnswerPasskeyRequestRequest {
+  string id = 1;
+  string answer = 2;
+}
+
+message AnswerPasskeyRequestResponse {}

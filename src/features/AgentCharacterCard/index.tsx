@@ -13,6 +13,7 @@ import { AgentEmojiPacks } from '@/business/client/features/AgentEmojiPacks';
 import { AgentProfileArtwork, resolveAgentBackground } from '@/features/AgentProfileArtwork';
 import { openFilePicker } from '@/features/AgentProfileArtwork/utils';
 import AgentProfileTabs, { AGENT_PROFILE_TABS_CENTER_STYLE } from '@/features/AgentProfileTabs';
+import AgentLobePet from '@/features/AgentSetting/AgentLobePet';
 import AgentOpening from '@/features/AgentSetting/AgentOpening';
 import AgentSpeaking from '@/features/AgentSetting/AgentSpeaking';
 import NavHeader from '@/features/NavHeader';
@@ -301,6 +302,7 @@ const AgentCharacterCard = memo(() => {
           <AgentSpeaking />
           <AgentOpening />
         </Flexbox>
+        <AgentLobePet agentId={card.agentId} />
       </WideScreenContainer>
       <input
         hidden

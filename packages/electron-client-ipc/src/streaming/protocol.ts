@@ -166,8 +166,6 @@ const windowingSchemas = [
     ssrc: z.number().int().min(0).max(0xff_ff_ff_ff),
     type: z.literal('app-audio'),
   }),
-  /** Someone is using the streamed Mac: its windows are not raised for the viewer meanwhile. */
-  z.object({ active: z.boolean(), type: z.literal('peer-activity') }),
 ] as const;
 
 const deviceScreenSchema = z.object({
@@ -242,8 +240,19 @@ const controlSchema = z.discriminatedUnion('type', [
      * installed runs nothing new for a viewer that predates Android sources.
      */
     android: z.boolean().optional(),
+    /**
+     * The viewer is trusting this Mac's changed identity key again: the person here is asked with
+     * the six digits to compare, even when the viewer holds an unattended credential.
+     */
+    confirmCode: z.boolean().optional(),
     decoders: z.object({ h264: z.boolean(), hevc: z.boolean() }),
     protocol: z.number().int(),
+    /**
+     * `pair`: the viewer only pairs. The publisher asks the person there to compare the six digits
+     * and allow this device from now on, streams nothing, and lists no sources; a publisher that
+     * lists them predates pairing.
+     */
+    purpose: z.literal('pair').optional(),
     type: z.literal('hello'),
     unattendedCredential: z.string().max(128).optional(),
     viewerName: z.string().max(200),
@@ -267,6 +276,8 @@ const controlSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('bye') }),
   // viewer → publisher: how far a foldable Simulator is opened, 0 closed and 180 flat
   z.object({ angle: z.number().min(0).max(180), type: z.literal('hinge') }),
+  // viewer → publisher: keep the Mac's Dock shown while this viewer has the desktop, auto-hide or not
+  z.object({ enabled: z.boolean(), type: z.literal('show-dock') }),
   // viewer → publisher
   z.object({ password: z.string().min(1).max(512), type: z.literal('unlock') }),
   // either direction: round-trip probe for the latency panel's `net` segment, echoed verbatim
@@ -278,6 +289,8 @@ const controlSchema = z.discriminatedUnion('type', [
     android: z.array(androidEntry).max(64).optional(),
     androidUnavailableReason: z.string().optional(),
     display: z.object({ available: z.boolean(), reason: z.string().optional() }),
+    /** Follows `show-dock`; absent from publishers that predate it and from PCs. */
+    dock: z.boolean().optional(),
     /**
      * False: dropped files are not taken (a Windows PC whose publisher predates them). True from a
      * Windows PC that takes them; absent from Macs, which all do.
@@ -323,7 +336,14 @@ const controlSchema = z.discriminatedUnion('type', [
     link: streamLinkSchema.optional(),
     type: z.literal('encoder'),
   }),
-  z.object({ state: z.enum(['pending', 'granted', 'denied']), type: z.literal('consent') }),
+  /**
+   * `confirm-code`: still pending, and the person at the Mac is comparing the six digits; the
+   * viewer shows its own. Sent only to a viewer that signed its session.
+   */
+  z.object({
+    state: z.enum(['pending', 'confirm-code', 'granted', 'denied']),
+    type: z.literal('consent'),
+  }),
   z.object({
     type: z.literal('boot-progress'),
     udid: z.string(),

@@ -386,13 +386,23 @@ func TestATurnFromEndToEnd(t *testing.T) {
 	}
 }
 
-// A worker's account reaches no more than grants.sql says.
+// A worker's account has the rows of all tables, also of later ones, and nothing else.
 func TestAccount(t *testing.T) {
 	l := newLobehub(t)
+	_, err := l.sql.Exec(t.Context(), `CREATE TABLE later (id serial PRIMARY KEY, name text)`)
+	ok(t, err)
 	for _, statement := range []string{
-		`SELECT key_vaults FROM user_settings`, `SELECT email FROM users`, `SELECT id FROM agent_share_grants`, `SELECT source FROM agent_share_grants`, `SELECT created_at FROM agent_share_grants`, `UPDATE agent_share_grants SET revoked_at = NULL`, `SELECT user_id FROM ai_providers`, `SELECT credentials FROM user_connectors`, `DELETE FROM topics`,
-		`DELETE FROM agent_operations`, `INSERT INTO agents (id, slug, user_id) VALUES ('x', 'x', 'u')`, `UPDATE agents SET slug = 'x'`, `CREATE TABLE mine ()`,
-		`SELECT id FROM fts_search_sync_outbox`, `UPDATE fts_search_sync_outbox SET document_id = 'x'`, `DELETE FROM fts_search_sync_outbox`,
+		`INSERT INTO later (name) VALUES ('x')`, `UPDATE later SET name = 'y' WHERE id = 1`, `SELECT name FROM later`, `DELETE FROM later`,
+		`SELECT metadata FROM documents`, `SELECT id FROM user_memories`, `DELETE FROM agent_share_grants`, `SELECT last_value FROM fts_search_sync_revision_seq`,
+	} {
+		if _, err := l.account.Exec(t.Context(), statement); err != nil {
+			t.Errorf("%s: %v", statement, err)
+		}
+	}
+	for _, statement := range []string{
+		`CREATE TABLE mine ()`, `ALTER TABLE later ADD COLUMN more text`, `DROP TABLE later`, `TRUNCATE later`, `CREATE INDEX ON later (name)`,
+		`CREATE TRIGGER t BEFORE UPDATE ON later FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger()`, `CREATE TABLE child (id int REFERENCES later (id))`,
+		`CREATE ROLE somebody`,
 	} {
 		if _, err := l.account.Exec(t.Context(), statement); err == nil || !strings.Contains(err.Error(), "42501") {
 			t.Errorf("%s: %v", statement, err)

@@ -32,6 +32,11 @@ export interface LiveFacts {
   mentionedAgents?: RuntimeMentionedAgent[];
   /** Digests of what the engine has, by name. */
   sent: Record<string, string>;
+  /**
+   * Digest of what the shown documents in `sent` were made from, once that is
+   * known. While it stays the same, nobody has to make them again.
+   */
+  shownDocuments?: string;
   /** Versions of widgets the approval rules know. */
   widgetVersions: string[];
 }

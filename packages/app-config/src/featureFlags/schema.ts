@@ -16,7 +16,6 @@ export const FeatureFlagsSchema = z.object({
   openai_proxy_url: FeatureFlagValue.optional(),
 
   // profile
-  api_key_manage: FeatureFlagValue.optional(),
   edit_agent: FeatureFlagValue.optional(),
 
   ai_image: FeatureFlagValue.optional(),
@@ -126,6 +125,13 @@ export const FeatureFlagsSchema = z.object({
    */
   subscription_account_workspaces: FeatureFlagValue.optional(),
 
+  /**
+   * Advanced security: the settings page that gives this computer a key of its own and a
+   * security code (LobeHub and Lobot desktop). Off: no entry, and the page does not open. Array
+   * values are user ids.
+   */
+  advanced_security: FeatureFlagValue.optional(),
+
   topic_preview: FeatureFlagValue.optional(),
 
   /**
@@ -137,6 +143,13 @@ export const FeatureFlagsSchema = z.object({
    * are user ids (with an optional `rollout:<n>` token), evaluated per writer.
    */
   large_document: FeatureFlagValue.optional(),
+
+  /**
+   * LobePet desktop companion: shows the LobePet download and binding guide at the bottom of
+   * a personal Agent's Character Card. Off by default; array values are user ids (with
+   * optional `rollout:<n>` token).
+   */
+  lobe_pet: FeatureFlagValue.optional(),
 
   // internal flag
   dev_dock: FeatureFlagValue.optional(),
@@ -211,7 +224,6 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   openai_api_key: true,
   openai_proxy_url: true,
 
-  api_key_manage: false,
   edit_agent: true,
 
   ai_image: true,
@@ -250,11 +262,15 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   subscription_account: false,
   subscription_account_workspaces: false,
 
+  // Off until an admin publishes a user allowlist or flips it to true.
+  advanced_security: false,
+
   // Off until the backend replaces the preview read; allowlist first.
   topic_preview: false,
 
   // Off until an admin publishes a user allowlist, a rollout or flips it to true.
   large_document: false,
+  lobe_pet: false,
 
   dev_dock: isDev,
   auth_captcha: true,
@@ -323,14 +339,18 @@ export const mapFeatureFlagsEnvToState = (
     enableChannels: evaluateFeatureFlag(config.channel, userId, 'channel'),
     // Deprecated compatibility field for released desktop clients; see IFeatureFlagsState.
     enableManagedCloudDevice: ENABLE_BUSINESS_FEATURES,
+    enableAdvancedSecurity: evaluateFeatureFlag(
+      config.advanced_security,
+      userId,
+      'advanced_security',
+    ),
     enableTopicPreview: evaluateFeatureFlag(config.topic_preview, userId, 'topic_preview'),
     enableLargeDocument: evaluateFeatureFlag(config.large_document, userId, 'large_document'),
+    enableLobePet: evaluateFeatureFlag(config.lobe_pet, userId, 'lobe_pet'),
     showProvider: evaluateFeatureFlag(config.provider_settings, userId, 'provider_settings'),
 
     showOpenAIApiKey: evaluateFeatureFlag(config.openai_api_key, userId, 'openai_api_key'),
     showOpenAIProxyUrl: evaluateFeatureFlag(config.openai_proxy_url, userId, 'openai_proxy_url'),
-
-    showApiKeyManage: evaluateFeatureFlag(config.api_key_manage, userId, 'api_key_manage'),
 
     showAiImage: evaluateFeatureFlag(config.ai_image, userId, 'ai_image'),
     showChangelog: evaluateFeatureFlag(config.changelog, userId, 'changelog'),

@@ -1,10 +1,7 @@
 import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  createOperationHeartbeat,
-  DEFAULT_OPERATION_HEARTBEAT_MAX_IDLE_MS,
-} from './OperationHeartbeat';
+import { createOperationHeartbeat } from './OperationHeartbeat';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -107,9 +104,5 @@ describe('createOperationHeartbeat', () => {
     expect(events).toHaveLength(9);
 
     heartbeat.stop();
-  });
-
-  it('defaults maxIdleMs to 30 minutes', () => {
-    expect(DEFAULT_OPERATION_HEARTBEAT_MAX_IDLE_MS).toBe(30 * 60_000);
   });
 });

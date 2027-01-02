@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -24,15 +25,30 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
-// Address is one that nothing listens on now.
+// given are the ports that Address returned.
+var given sync.Map
+
+// Address is one that nothing listens on now, for a program that has to be told its port.
+// A port that the system chose (port 0) is not safe for that: once it is closed, the system can
+// give it to the next listener or connection of any test. It never chooses one of these, which are
+// below the range it takes them from, on Linux (32768) as on macOS (49152).
 func Address(t testing.TB) string {
 	t.Helper()
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 1000 {
+		port := 20_000 + rand.IntN(10_000)
+		if _, again := given.LoadOrStore(port, true); again {
+			continue
+		}
+		address := fmt.Sprintf("127.0.0.1:%d", port)
+		free, err := net.Listen("tcp", address)
+		if err != nil {
+			continue
+		}
+		free.Close()
+		return address
 	}
-	defer free.Close()
-	return free.Addr().String()
+	t.Fatal("there is no free port")
+	return ""
 }
 
 // Process is one that runs. Probes is the base of the address for its probes.

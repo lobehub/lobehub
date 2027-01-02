@@ -252,6 +252,7 @@ export const RedisKeys = {
     managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
     managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
     managedHandExecEnv: (digest: string): string => `managed_hand_exec_env:v1:${digest}`,
+    ownCredentialCommand: (digest: string): string => `own_credential_command:v1:${digest}`,
     ownCredentialRun: (digest: string): string => `own_credential_run:v1:${digest}`,
     ownHandExecEnv: (digest: string): string => `own_hand_exec_env:v1:${digest}`,
     /**
@@ -492,10 +493,10 @@ export const RedisKeys = {
   sendPathCache: {
     /**
      * A routed device's system info, per principal pool.
-     * Full key: sendPathCache:device_system_info:v1:{userId}:{pool}:{deviceId}
+     * Full key: sendPathCache:device_system_info:v2:{userId}:{pool}:{deviceId}
      */
     deviceSystemInfo: (userId: string, pool: string, deviceId: string): string =>
-      `device_system_info:v1:${userId}:${pool}:${deviceId}`,
+      `device_system_info:v2:${userId}:${pool}:${deviceId}`,
     /**
      * The MCP features a device client reports for tunneled MCP calls.
      * Full key: sendPathCache:mcp_device_features:v1:{userId}:{pool}:{deviceId}:{clientKinds}

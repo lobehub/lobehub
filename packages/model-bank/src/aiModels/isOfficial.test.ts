@@ -46,10 +46,11 @@ describe('isOfficial model cards', () => {
     );
   });
 
-  it('mark official audio model cards with international USD MiniMax TTS prices', () => {
+  it('mark official audio model cards with international USD TTS prices', () => {
     const official = officialCards.map((card) => `${card.providerId}/${card.id}/${card.type}`);
     expect(official).toEqual(
       expect.arrayContaining([
+        'doubaospeech/seed-tts-2.0/tts',
         'google/gemini-3.5-transcribe/asr',
         'google/gemini-3.8-flash-tts/tts',
         'google/gemini-3.8-flash-lite-tts/tts',
@@ -69,6 +70,9 @@ describe('isOfficial model cards', () => {
     const speechTurbo = officialCards.find(
       (card) => card.providerId === 'minimax' && card.id === 'speech-2.8-turbo',
     );
+    const doubaoSpeech = officialCards.find(
+      (card) => card.providerId === 'doubaospeech' && card.id === 'seed-tts-2.0',
+    );
     expect(speechHd?.pricing).toEqual({
       currency: 'USD',
       units: [{ name: 'textInput', rate: 100, strategy: 'fixed', unit: 'millionCharacters' }],
@@ -76,6 +80,10 @@ describe('isOfficial model cards', () => {
     expect(speechTurbo?.pricing).toEqual({
       currency: 'USD',
       units: [{ name: 'textInput', rate: 60, strategy: 'fixed', unit: 'millionCharacters' }],
+    });
+    expect(doubaoSpeech?.pricing).toEqual({
+      currency: 'USD',
+      units: [{ name: 'textInput', rate: 30, strategy: 'fixed', unit: 'millionCharacters' }],
     });
   });
 });

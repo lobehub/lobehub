@@ -53,10 +53,7 @@ import {
 } from '@lobechat/types';
 import { isPlainRecord } from '@lobechat/utils/object';
 
-import {
-  assertOutsideAgentCredentialRoot,
-  fileRpcGuardedPaths,
-} from './agentCredentials/pathGuard';
+import { assertOutsideProtectedRoots, fileRpcGuardedPaths } from './agentCredentials/pathGuard';
 import { toRedactedAgentCredentialError } from './agentCredentials/redact';
 import { defaultAgentCredentialRootDir } from './agentCredentials/store';
 import { getAntigravityQuota } from './antigravityQuota';
@@ -98,6 +95,7 @@ import type {
   UnenrollWorkspaceParams,
   WriteTerminalParams,
 } from './types';
+import { defaultVaultFilesRootDir } from './vaultFiles/store';
 import { browseDirectory, initWorkspace, listProjectSkills, statPath } from './workspace';
 import { assertEntriesWithinWorkspace, WORKSPACE_ESCAPE_MESSAGE } from './workspaceGuard';
 
@@ -302,14 +300,14 @@ export const executeDeviceRpc = async (
   params: unknown,
   deps: DeviceControlDeps,
 ): Promise<unknown> => {
-  // No file RPC may read, list or write inside the agent-credential store,
-  // whatever `..` or symlink the path takes to get there.
+  // No file RPC may read, list or write inside the agent-credential or staged
+  // vault-files stores, whatever `..` or symlink the path takes to get there.
   const guardedPaths = fileRpcGuardedPaths(method, params);
   if (guardedPaths.length > 0) {
-    await assertOutsideAgentCredentialRoot(
-      guardedPaths,
+    await assertOutsideProtectedRoots(guardedPaths, [
       deps.agentCredentialRootDir ?? defaultAgentCredentialRootDir(),
-    );
+      deps.vaultFilesRootDir ?? defaultVaultFilesRootDir(),
+    ]);
   }
 
   switch (method) {

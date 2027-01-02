@@ -2,7 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { buffer } from 'node:stream/consumers';
 
 import { projectChannelHistory } from '@lobechat/prompts/channel';
-import type { ChannelRequestDecisionsParams } from '@lobechat/types';
+import type {
+  ChannelCliPosted,
+  ChannelCliPostParams,
+  ChannelRequestDecisionsParams,
+} from '@lobechat/types';
 import { TRPCClientError } from '@trpc/client';
 import type { Command } from 'commander';
 
@@ -15,7 +19,29 @@ import {
 } from '../api/channelUser';
 import { outputJson } from '../utils/format';
 import { defaultRequestKey } from '../utils/requestKey';
+import { parseCardFile } from './card';
 import { hasOperationToken, inChannelRun } from './goal/reads';
+
+const collectOption = (value: string, previous: string[]) => [...previous, value];
+
+const readPostCards = async (files: string[]): Promise<unknown[]> => {
+  if (files.filter((file) => file === '-').length > 1)
+    throw new Error('Only one --card can read from stdin (-)');
+  const cards: unknown[] = [];
+  for (const file of files) {
+    let text: string;
+    try {
+      text =
+        file === '-'
+          ? (await buffer(process.stdin)).toString('utf8')
+          : await readFile(file, 'utf8');
+    } catch (error) {
+      throw new Error(`Cannot read ${file}: ${(error as Error).message}`, { cause: error });
+    }
+    cards.push(parseCardFile(text));
+  }
+  return cards;
+};
 
 const numberOption = (value: string) => {
   const result = Number(value);
@@ -403,9 +429,25 @@ export const registerChannelCommand = (program: Command) => {
     .description(
       'Post as the running Agent, or your own --agent-id outside a run. From a Topic or terminal, specify --user or --channel. Private replies stay in direct Channel conversations with the Agent.',
     )
-    .requiredOption(
+    .option(
       '-c, --content <text>',
-      'The message, self-contained: people there do not see this conversation',
+      'The message, self-contained: people there do not see this conversation. Optional when posting cards',
+    )
+    .option(
+      '--card <file>',
+      'JSON file with the A2UI 1.0 messages of one card (renderUI operations); repeatable, - reads stdin',
+      collectOption,
+      [],
+    )
+    .option(
+      '--surface-id <id>',
+      'Run only. Carry specific card(s) already drawn in this run by surfaceId (each in its latest drawing, including one already posted); repeatable',
+      collectOption,
+      [],
+    )
+    .option(
+      '--no-cards',
+      'Run only. Do not automatically attach unposted cards drawn earlier in this run',
     )
     .option(
       '--thread <threadId>',
@@ -439,14 +481,23 @@ export const registerChannelCommand = (program: Command) => {
     .action(
       async (options: {
         agentId?: string;
+        card?: string[];
+        cards?: boolean;
         channel?: string;
-        content: string;
+        content?: string;
         needsAction?: boolean;
         progress?: boolean;
         requestKey?: string;
+        surfaceId?: string[];
         thread?: string;
         user?: string;
       }) => {
+        const cardFiles = options.card ?? [];
+        const surfaceIds = (options.surfaceId ?? []).map((id) => id.trim()).filter(Boolean);
+        const noCards = options.cards === false;
+        const content = options.content;
+        const hasContent = !!content?.trim();
+
         if (options.needsAction && !options.progress)
           throw new Error('--needs-action goes with --progress');
         if (options.progress && (options.channel || options.thread || options.user))
@@ -457,19 +508,40 @@ export const registerChannelCommand = (program: Command) => {
           throw new Error(
             'Give either --user, or --channel/--thread: a person is reached in their direct conversation with you',
           );
+        if (noCards && surfaceIds.length > 0)
+          throw new Error('Cannot combine --no-cards with --surface-id');
         const running = inChannelRun();
         if (running && options.agentId)
           throw new Error('A running conversation already has a sending Agent. Omit --agent-id.');
         if (!running && options.progress)
           throw new Error('--progress requires a running Channel conversation');
+        if (!running && surfaceIds.length > 0)
+          throw new Error('--surface-id requires a running Agent conversation');
+        if (!running && noCards)
+          throw new Error('--no-cards requires a running Agent conversation');
         if (!running && !options.channel && !options.user)
           throw new Error('Outside a running Agent conversation, specify --user or --channel');
+        if (!running && !hasContent && cardFiles.length === 0)
+          throw new Error('Specify -c/--content or --card <file>');
+        if (
+          running &&
+          !hasContent &&
+          cardFiles.length === 0 &&
+          surfaceIds.length === 0 &&
+          (noCards || options.progress)
+        )
+          throw new Error('Specify -c/--content, --card <file>, or --surface-id <id>');
+
+        const cards = cardFiles.length > 0 ? await readPostCards(cardFiles) : [];
         const input = {
+          ...(cards.length > 0 && { cards }),
           channelId: options.channel,
-          content: options.content,
+          ...(content !== undefined && { content }),
+          ...(noCards && { includeCards: false }),
           ...(options.progress && {
             progress: options.needsAction ? ('action' as const) : ('update' as const),
           }),
+          ...(surfaceIds.length > 0 && { surfaceIds }),
           threadId: options.thread,
           userId: options.user,
         };
@@ -479,11 +551,24 @@ export const registerChannelCommand = (program: Command) => {
           if (!agentId)
             throw new Error('Outside a run, specify your sending Agent with --agent-id');
           const api = await getChannelUserApi();
-          outputJson(await api.postAsAgent.mutate({ ...input, agentId, requestKey }));
+          outputJson(
+            await api.postAsAgent.mutate({
+              agentId,
+              ...(cards.length > 0 && { cards }),
+              channelId: options.channel,
+              ...(content !== undefined && { content }),
+              requestKey,
+              threadId: options.thread,
+              userId: options.user,
+            }),
+          );
           return;
         }
         const channel = await getChannelApi();
-        outputJson(await channel.postMessage.mutate({ ...input, requestKey }));
+        const postMessage = channel.postMessage.mutate as (
+          payload: ChannelCliPostParams & { requestKey: string },
+        ) => Promise<ChannelCliPosted>;
+        outputJson(await postMessage({ ...input, requestKey }));
       },
     );
   channel

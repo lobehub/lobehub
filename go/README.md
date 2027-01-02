@@ -36,6 +36,7 @@ Both engines have to behave the same. Before changing one, read the [`go-agent-e
 | **API service**                                                                                                            |                                                                                                                          |
 | `pkg/api/server`                                                                                                           | Configuration, start and stop, where the methods are, health checks, metrics                                             |
 | `pkg/api/identity`                                                                                                         | Who sent a request: the token, the account, the workspace                                                                |
+| `pkg/api/devicekey`                                                                                                        | `DeviceKeyService`: the public keys of devices, for advanced security. Not in tRPC                                       |
 | `pkg/api/stats`                                                                                                            | `StatsService`: the numbers of the Stats page                                                                            |
 | `pkg/api/store`                                                                                                            | Queries, the generated code for them, and `grants.sql`                                                                   |
 | **Agent Runtime**                                                                                                          |                                                                                                                          |
@@ -63,7 +64,7 @@ bun run go:generate
 - **Protobuf:** the definitions are in [`proto/`](../proto). `buf` writes Go code to `gen` and TypeScript code to [`packages/proto`](../packages/proto).
 - **Database:** the tables are defined only in Drizzle. `schema.sql` is an export of all of them, and sqlc checks the queries against it. `bun run db:generate` updates the export too. Go never migrates the database.
 
-`schema.sql` is for sqlc and cannot create a database. Which tables a service may touch is decided by its `grants.sql`. That includes what the triggers of the search sync write, as they act with the rights of whoever changes a row. A script installs them instead of a migration, so `triggers.sql` is an export of them, and every test database has them. Defaults that Drizzle fills in from code, such as a new `updated_at` on every update, are not part of the SQL, so a query has to set them itself.
+`schema.sql` is for sqlc and cannot create a database. Which tables a service may touch is decided by its `grants.sql`; the one of the agent engine opens the rows of all tables, and without it runs can stop, see [who judges the sources](internal/agentruntime/README.md#who-judges-the-sources). That includes what the triggers of the search sync write, as they act with the rights of whoever changes a row. A script installs them instead of a migration, so `triggers.sql` is an export of them, and every test database has them. Defaults that Drizzle fills in from code, such as a new `updated_at` on every update, are not part of the SQL, so a query has to set them itself.
 
 ## OIDC service
 
@@ -112,7 +113,7 @@ func main() {
 
 ## API service
 
-Answers some of the tRPC procedures of the main server with [ConnectRPC](https://connectrpc.com). The definitions are in [`proto/lobehub/api`](../proto/lobehub/api/v1). The app asks it once the main server has `GO_API_URL` and the user has chosen it in Labs.
+Answers some of the tRPC procedures of the main server with [ConnectRPC](https://connectrpc.com). The definitions are in [`proto/lobehub/api`](../proto/lobehub/api/v1). The app asks it once the main server has `GO_API_URL` and the user has chosen it in Labs. `DeviceKeyService` is only here, so the app asks it without that choice.
 
 Each method has two addresses on the same port:
 
@@ -123,6 +124,7 @@ Each method has two addresses on the same port:
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `API_ADDR`                               | Where it listens, `127.0.0.1:3314` by default                                                                                                     |
 | `API_DATABASE_URL`, else `DATABASE_URL`  | LobeHub's database. Use an account with the rights in [`grants.sql`](pkg/api/store/grants.sql)                                                    |
+| `CONFIG_REDIS_URL`                       | The same value as in the main server. `DeviceKeyService` keeps its data there, below `device-keys:`, and is not offered without it                |
 | `OIDC_SERVICE_URL`, `OIDC_SERVICE_TOKEN` | Required. The address of the OIDC service's internal port, and the credential for it, which is the one named `api` in `OIDC_SERVICE_TOKENS` there |
 | `APP_URL`, `AUTH_SECRET`                 | Required. The same values as in the main server, to read the cookie of a session. Also `AUTH_COOKIE_PREFIX`, if the main server has it            |
 | `API_METRICS_ADDR`                       | Where Prometheus reads `/metrics`. It asks for no credential, so do not expose it. Off when empty                                                 |
@@ -134,7 +136,7 @@ The service checks by itself who sent a request, and takes what tRPC takes from 
 
 It keeps the keys in memory, so it goes on answering while the OIDC service is down. A process that never got them answers a token with `unavailable`, which signs nobody out. The main server and the OIDC service need the same `JWKS_KEY`, unless the main server has `OIDC_SERVICE_URL` and lets that one sign.
 
-`GET /healthz` answers while the process runs, `GET /readyz` when the database answers too. They are on the port of `API_ADDR`, outside of `/rpc`, so clients do not reach them through a gateway, and on that of `API_METRICS_ADDR`, which stays open until the process ends.
+`GET /healthz` answers while the process runs, `GET /readyz` when the database answers too. Redis is not asked, because only `DeviceKeyService` needs it. They are on the port of `API_ADDR`, outside of `/rpc`, so clients do not reach them through a gateway, and on that of `API_METRICS_ADDR`, which stays open until the process ends.
 
 ## How a service stops
 

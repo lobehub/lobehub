@@ -1,4 +1,4 @@
-import type { UserMemoryConfig } from '../engine/messages/types';
+import type { UserMemoryConfig, UserMemoryPersonaItem } from '../engine/messages/types';
 
 export const memoryPersonaRevision = async (persona: {
   narrative?: string | null;
@@ -12,6 +12,11 @@ export const memoryPersonaRevision = async (persona: {
     .join('');
 };
 
+const memoryPersonaSourceId = async (persona: UserMemoryPersonaItem) =>
+  persona.id
+    ? `memory-persona:${persona.id}`
+    : `unverified-memory:${await memoryPersonaRevision(persona)}`;
+
 export const memorySourceIds = async (config?: UserMemoryConfig): Promise<string[]> => {
   if (!config?.enabled || !config.memories) return [];
   const ids: string[] = [];
@@ -24,8 +29,7 @@ export const memorySourceIds = async (config?: UserMemoryConfig): Promise<string
       );
     }
   }
-  if (config.memories.persona)
-    ids.push(`memory-persona:${await memoryPersonaRevision(config.memories.persona)}`);
+  if (config.memories.persona) ids.push(await memoryPersonaSourceId(config.memories.persona));
   return ids;
 };
 
@@ -48,10 +52,7 @@ export const filterMemorySources = async (
     );
     Object.assign(memories, { [kind]: items.filter((_, index) => allowed[index]) });
   }
-  if (
-    memories.persona &&
-    denied.has(`memory-persona:${await memoryPersonaRevision(memories.persona)}`)
-  )
+  if (memories.persona && denied.has(await memoryPersonaSourceId(memories.persona)))
     memories.persona = undefined;
   return { ...config, memories };
 };

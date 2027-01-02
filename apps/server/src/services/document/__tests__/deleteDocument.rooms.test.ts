@@ -18,6 +18,10 @@ vi.mock('../../pageCollab/notify', () => ({ dropPageRooms: vi.fn() }));
 
 describe('DocumentService.deleteDocument — collaboration rooms', () => {
   const documentModel = { delete: vi.fn(), findById: vi.fn() };
+  // The body sweeper checks which of the deleted document ids still have a row.
+  const db = {
+    select: () => ({ from: () => ({ where: async () => [] }) }),
+  } as unknown as LobeChatDatabase;
 
   beforeEach(() => {
     vi.mocked(dropPageRooms).mockClear();
@@ -40,7 +44,7 @@ describe('DocumentService.deleteDocument — collaboration rooms', () => {
       workspaceId: 'ws-1',
     });
 
-    await new DocumentService({} as LobeChatDatabase, 'user-1', 'ws-1').deleteDocument('doc-1');
+    await new DocumentService(db, 'user-1', 'ws-1').deleteDocument('doc-1');
 
     expect(vi.mocked(dropPageRooms)).toHaveBeenCalledWith(['doc-1']);
   });
@@ -53,7 +57,7 @@ describe('DocumentService.deleteDocument — collaboration rooms', () => {
       workspaceId: null,
     });
 
-    await new DocumentService({} as LobeChatDatabase, 'user-1').deleteDocument('doc-1');
+    await new DocumentService(db, 'user-1').deleteDocument('doc-1');
 
     expect(vi.mocked(dropPageRooms)).not.toHaveBeenCalled();
   });

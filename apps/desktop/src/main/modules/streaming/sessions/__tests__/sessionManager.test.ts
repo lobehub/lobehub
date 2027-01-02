@@ -75,6 +75,34 @@ describe('StreamingSessionManager', () => {
   afterEach(() => vi.useRealTimers());
 
   describe('as the viewer', () => {
+    it('says an open that only pairs is a pairing, so the gateway keeps a remote view of that computer', () => {
+      manager.openViewer('pc');
+      manager.openViewer('pc', { purpose: 'pair', sessionId: 'pair-0001' });
+      expect(gateway.sent.filter((signal) => signal.kind === 'open').at(-1)).toEqual({
+        kind: 'open',
+        payload: { purpose: 'pair' },
+        sessionId: 'pair-0001',
+        targetDeviceId: 'pc',
+      });
+    });
+
+    it('hands the app a reject for a session it does not hold: the answer to an invite', () => {
+      const strays: unknown[][] = [];
+      const inviting = new StreamingSessionManager({
+        createHost: () => new FakeHost(),
+        onStrayReject: (...args) => strays.push(args),
+      });
+      const link = new FakeGateway();
+      inviting.attachGateway(link);
+      link.deliver({
+        fromDeviceId: 'air',
+        kind: 'reject',
+        payload: { reason: 'target_offline' },
+        sessionId: 'invite-1',
+      });
+      expect(strays).toEqual([['invite-1', 'air', 'target_offline']]);
+    });
+
     it('waits while the PC asks to turn remote control on, opening again until it answers', () => {
       const { sessionId } = manager.openViewer('pc');
       gateway.deliver({ fromDeviceId: 'pc', iceServers: ICE, kind: 'ice_servers', sessionId });
@@ -97,6 +125,26 @@ describe('StreamingSessionManager', () => {
       expect(ended).toEqual([]);
       reject('remote_control_declined');
       expect(ended).toEqual([{ reason: 'remote_control_declined', sessionId }]);
+    });
+
+    it('opens again while the Mac is away from its app, within the connect deadline', () => {
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
+      const away = () =>
+        gateway.deliver({
+          fromDeviceId: 'mac',
+          kind: 'reject',
+          payload: { reason: 'publisher_app_away' },
+          sessionId,
+        });
+      away();
+      expect(ended).toEqual([]);
+      vi.advanceTimersByTime(2000);
+      expect(gateway.sent.filter((signal) => signal.kind === 'open')).toHaveLength(2);
+      // Unlike a PC asking its user, an app that never comes back runs out the connect clock.
+      away();
+      vi.advanceTimersByTime(29_000);
+      expect(ended).toEqual([{ reason: 'connect_timeout', sessionId }]);
     });
 
     it('gives up waiting once the PC stops answering that it asks', () => {
@@ -480,7 +528,14 @@ describe('StreamingSessionManager', () => {
         viewerName: 'Air',
       });
       await flush();
-      expect(authorizeDesktop).toHaveBeenCalledWith('laptop', 'Air', 'old');
+      expect(authorizeDesktop).toHaveBeenCalledWith(
+        'laptop',
+        'Air',
+        'old',
+        { status: 'unsigned' },
+        expect.any(Function),
+        expect.any(AbortSignal),
+      );
       expect(hosts[0].commands.at(-1)).toEqual({
         credential: 'cred',
         granted: true,
@@ -510,7 +565,7 @@ describe('StreamingSessionManager', () => {
       });
     });
 
-    it('presents and keeps the credential of each publisher as the viewer', () => {
+    it('presents and keeps the credential of each publisher as the viewer without identities', () => {
       const saved: Array<[string, string]> = [];
       const local = open({
         viewerCredentials: {
@@ -633,5 +688,30 @@ describe('StreamingSessionManager', () => {
       },
     ]);
     expect(lines).toEqual(['stream session s1: open from viewer turned down: remote_control_off']);
+  });
+
+  it('hands an invite to pair to the app, starting nothing itself, even on a desktop that does not publish', () => {
+    const quiet = new FakeGateway();
+    const started: FakeHost[] = [];
+    const invites: unknown[][] = [];
+    const off = new StreamingSessionManager({
+      canPublish: () => false,
+      createHost: () => {
+        const host = new FakeHost();
+        started.push(host);
+        return host;
+      },
+      onInvite: (...args) => invites.push(args),
+    });
+    off.attachGateway(quiet);
+    quiet.deliver({
+      fromDeviceId: 'studio',
+      kind: 'invite',
+      payload: { purpose: 'pair' },
+      sessionId: 'invite-1',
+    });
+    expect(invites).toEqual([['studio', 'invite-1', { purpose: 'pair' }]]);
+    expect(started).toEqual([]);
+    expect(quiet.sent).toEqual([]);
   });
 });

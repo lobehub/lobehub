@@ -21,6 +21,57 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type SourceCheck_By int32
+
+const (
+	SourceCheck_BY_UNSPECIFIED SourceCheck_By = 0
+	// The host. Go finds it out as well, and only logs where they differ.
+	SourceCheck_BY_HOST_COMPARED SourceCheck_By = 1
+	// Go, from the database. It asks the host nothing about sources.
+	SourceCheck_BY_ENGINE SourceCheck_By = 2
+)
+
+// Enum value maps for SourceCheck_By.
+var (
+	SourceCheck_By_name = map[int32]string{
+		0: "BY_UNSPECIFIED",
+		1: "BY_HOST_COMPARED",
+		2: "BY_ENGINE",
+	}
+	SourceCheck_By_value = map[string]int32{
+		"BY_UNSPECIFIED":   0,
+		"BY_HOST_COMPARED": 1,
+		"BY_ENGINE":        2,
+	}
+)
+
+func (x SourceCheck_By) Enum() *SourceCheck_By {
+	p := new(SourceCheck_By)
+	*p = x
+	return p
+}
+
+func (x SourceCheck_By) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SourceCheck_By) Descriptor() protoreflect.EnumDescriptor {
+	return file_lobehub_agentruntime_v1_input_proto_enumTypes[0].Descriptor()
+}
+
+func (SourceCheck_By) Type() protoreflect.EnumType {
+	return &file_lobehub_agentruntime_v1_input_proto_enumTypes[0]
+}
+
+func (x SourceCheck_By) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SourceCheck_By.Descriptor instead.
+func (SourceCheck_By) EnumDescriptor() ([]byte, []int) {
+	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{4, 0}
+}
+
 type TurnScope struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Execution identity. For a shared agent this is its creator.
@@ -245,9 +296,14 @@ type Visitor struct {
 	// Whether the run may use the computers of the owner. False also for a
 	// visitor behind a fence on a cloud machine, which `deviceRun.visitorFence` of
 	// the materials says: a worker that does not know it then runs nothing.
-	CanUseDevice  bool `protobuf:"varint,3,opt,name=can_use_device,json=canUseDevice,proto3" json:"can_use_device,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CanUseDevice bool `protobuf:"varint,3,opt,name=can_use_device,json=canUseDevice,proto3" json:"can_use_device,omitempty"`
+	// The agent that is shared, which need not be the one that runs. Both are only
+	// needed to judge sources, and a host that leaves that to Go sets them.
+	AgentId string `protobuf:"bytes,4,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// Whether the visitor may read what the owner's memory says.
+	AllowReadMemory bool `protobuf:"varint,5,opt,name=allow_read_memory,json=allowReadMemory,proto3" json:"allow_read_memory,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Visitor) Reset() {
@@ -301,6 +357,20 @@ func (x *Visitor) GetCanUseDevice() bool {
 	return false
 }
 
+func (x *Visitor) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *Visitor) GetAllowReadMemory() bool {
+	if x != nil {
+		return x.AllowReadMemory
+	}
+	return false
+}
+
 type TurnContext struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The messages the previous engine would send first, before any conversion
@@ -316,7 +386,9 @@ type TurnContext struct {
 	// for this Start. first_messages_json is empty then, and snapshots_json has
 	// only what the store of the previous engine holds. Go need not ask the host
 	// again for what may have changed before that request.
-	Fresh         bool `protobuf:"varint,4,opt,name=fresh,proto3" json:"fresh,omitempty"`
+	Fresh bool `protobuf:"varint,4,opt,name=fresh,proto3" json:"fresh,omitempty"`
+	// Settled for the whole turn. Without it the host judges the sources.
+	SourceCheck   *SourceCheck `protobuf:"bytes,5,opt,name=source_check,json=sourceCheck,proto3" json:"source_check,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -379,6 +451,69 @@ func (x *TurnContext) GetFresh() bool {
 	return false
 }
 
+func (x *TurnContext) GetSourceCheck() *SourceCheck {
+	if x != nil {
+		return x.SourceCheck
+	}
+	return nil
+}
+
+// Who finds out before each model request which sources of the context the turn
+// may still read.
+type SourceCheck struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	By    SourceCheck_By         `protobuf:"varint,1,opt,name=by,proto3,enum=lobehub.agentruntime.v1.SourceCheck_By" json:"by,omitempty"`
+	// The agent whose documents the conversation has, which need not be the one
+	// that runs. Empty when it has none: no document can be read then.
+	AgentId       string `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SourceCheck) Reset() {
+	*x = SourceCheck{}
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SourceCheck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SourceCheck) ProtoMessage() {}
+
+func (x *SourceCheck) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SourceCheck.ProtoReflect.Descriptor instead.
+func (*SourceCheck) Descriptor() ([]byte, []int) {
+	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *SourceCheck) GetBy() SourceCheck_By {
+	if x != nil {
+		return x.By
+	}
+	return SourceCheck_BY_UNSPECIFIED
+}
+
+func (x *SourceCheck) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
 type Toolset struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	CatalogHash string                 `protobuf:"bytes,1,opt,name=catalog_hash,json=catalogHash,proto3" json:"catalog_hash,omitempty"`
@@ -398,7 +533,7 @@ type Toolset struct {
 
 func (x *Toolset) Reset() {
 	*x = Toolset{}
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[4]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -410,7 +545,7 @@ func (x *Toolset) String() string {
 func (*Toolset) ProtoMessage() {}
 
 func (x *Toolset) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[4]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -423,7 +558,7 @@ func (x *Toolset) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Toolset.ProtoReflect.Descriptor instead.
 func (*Toolset) Descriptor() ([]byte, []int) {
-	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{4}
+	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Toolset) GetCatalogHash() string {
@@ -485,7 +620,7 @@ type RepeatableTool struct {
 
 func (x *RepeatableTool) Reset() {
 	*x = RepeatableTool{}
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[5]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -497,7 +632,7 @@ func (x *RepeatableTool) String() string {
 func (*RepeatableTool) ProtoMessage() {}
 
 func (x *RepeatableTool) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[5]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -510,7 +645,7 @@ func (x *RepeatableTool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepeatableTool.ProtoReflect.Descriptor instead.
 func (*RepeatableTool) Descriptor() ([]byte, []int) {
-	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{5}
+	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RepeatableTool) GetIdentifier() string {
@@ -542,7 +677,7 @@ type Tool struct {
 
 func (x *Tool) Reset() {
 	*x = Tool{}
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[6]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -554,7 +689,7 @@ func (x *Tool) String() string {
 func (*Tool) ProtoMessage() {}
 
 func (x *Tool) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[6]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -567,7 +702,7 @@ func (x *Tool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Tool.ProtoReflect.Descriptor instead.
 func (*Tool) Descriptor() ([]byte, []int) {
-	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{6}
+	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Tool) GetIdentifier() string {
@@ -609,7 +744,7 @@ type Device struct {
 
 func (x *Device) Reset() {
 	*x = Device{}
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[7]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -621,7 +756,7 @@ func (x *Device) String() string {
 func (*Device) ProtoMessage() {}
 
 func (x *Device) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[7]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -634,7 +769,7 @@ func (x *Device) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Device.ProtoReflect.Descriptor instead.
 func (*Device) Descriptor() ([]byte, []int) {
-	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{7}
+	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Device) GetId() string {
@@ -672,7 +807,7 @@ type Approval struct {
 
 func (x *Approval) Reset() {
 	*x = Approval{}
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[8]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -684,7 +819,7 @@ func (x *Approval) String() string {
 func (*Approval) ProtoMessage() {}
 
 func (x *Approval) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[8]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -697,7 +832,7 @@ func (x *Approval) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Approval.ProtoReflect.Descriptor instead.
 func (*Approval) Descriptor() ([]byte, []int) {
-	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{8}
+	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Approval) GetMode() string {
@@ -759,7 +894,7 @@ type ModelRoute struct {
 
 func (x *ModelRoute) Reset() {
 	*x = ModelRoute{}
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[9]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -771,7 +906,7 @@ func (x *ModelRoute) String() string {
 func (*ModelRoute) ProtoMessage() {}
 
 func (x *ModelRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[9]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -784,7 +919,7 @@ func (x *ModelRoute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelRoute.ProtoReflect.Descriptor instead.
 func (*ModelRoute) Descriptor() ([]byte, []int) {
-	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{9}
+	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ModelRoute) GetProvider() string {
@@ -888,7 +1023,7 @@ type Relay struct {
 
 func (x *Relay) Reset() {
 	*x = Relay{}
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[10]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -900,7 +1035,7 @@ func (x *Relay) String() string {
 func (*Relay) ProtoMessage() {}
 
 func (x *Relay) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[10]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -913,7 +1048,7 @@ func (x *Relay) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Relay.ProtoReflect.Descriptor instead.
 func (*Relay) Descriptor() ([]byte, []int) {
-	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{10}
+	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Relay) GetRuntimeProvider() string {
@@ -935,7 +1070,7 @@ type Credential struct {
 
 func (x *Credential) Reset() {
 	*x = Credential{}
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[11]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -947,7 +1082,7 @@ func (x *Credential) String() string {
 func (*Credential) ProtoMessage() {}
 
 func (x *Credential) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[11]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -960,7 +1095,7 @@ func (x *Credential) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Credential.ProtoReflect.Descriptor instead.
 func (*Credential) Descriptor() ([]byte, []int) {
-	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{11}
+	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Credential) GetSealed() []byte {
@@ -991,7 +1126,7 @@ type Compression struct {
 
 func (x *Compression) Reset() {
 	*x = Compression{}
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[12]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1003,7 +1138,7 @@ func (x *Compression) String() string {
 func (*Compression) ProtoMessage() {}
 
 func (x *Compression) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[12]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1016,7 +1151,7 @@ func (x *Compression) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Compression.ProtoReflect.Descriptor instead.
 func (*Compression) Descriptor() ([]byte, []int) {
-	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{12}
+	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Compression) GetEnabled() bool {
@@ -1060,7 +1195,7 @@ type TurnLimits struct {
 
 func (x *TurnLimits) Reset() {
 	*x = TurnLimits{}
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[13]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1072,7 +1207,7 @@ func (x *TurnLimits) String() string {
 func (*TurnLimits) ProtoMessage() {}
 
 func (x *TurnLimits) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[13]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1085,7 +1220,7 @@ func (x *TurnLimits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnLimits.ProtoReflect.Descriptor instead.
 func (*TurnLimits) Descriptor() ([]byte, []int) {
-	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{13}
+	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *TurnLimits) GetMaxSteps() uint32 {
@@ -1141,7 +1276,7 @@ type TracePolicy struct {
 
 func (x *TracePolicy) Reset() {
 	*x = TracePolicy{}
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[14]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1153,7 +1288,7 @@ func (x *TracePolicy) String() string {
 func (*TracePolicy) ProtoMessage() {}
 
 func (x *TracePolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[14]
+	mi := &file_lobehub_agentruntime_v1_input_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1166,7 +1301,7 @@ func (x *TracePolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TracePolicy.ProtoReflect.Descriptor instead.
 func (*TracePolicy) Descriptor() ([]byte, []int) {
-	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{14}
+	return file_lobehub_agentruntime_v1_input_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *TracePolicy) GetRecord() bool {
@@ -1228,19 +1363,29 @@ const file_lobehub_agentruntime_v1_input_proto_rawDesc = "" +
 	"\apercent\x18\x03 \x01(\x01H\x01R\apercent\x88\x01\x01B\b\n" +
 	"\x06_shareB\n" +
 	"\n" +
-	"\b_percent\"c\n" +
+	"\b_percent\"\xaa\x01\n" +
 	"\aVisitor\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x19\n" +
 	"\bshare_id\x18\x02 \x01(\tR\ashareId\x12$\n" +
-	"\x0ecan_use_device\x18\x03 \x01(\bR\fcanUseDevice\"\x9c\x02\n" +
+	"\x0ecan_use_device\x18\x03 \x01(\bR\fcanUseDevice\x12\x19\n" +
+	"\bagent_id\x18\x04 \x01(\tR\aagentId\x12*\n" +
+	"\x11allow_read_memory\x18\x05 \x01(\bR\x0fallowReadMemory\"\xe5\x02\n" +
 	"\vTurnContext\x12.\n" +
 	"\x13first_messages_json\x18\x01 \x01(\tR\x11firstMessagesJson\x12%\n" +
 	"\x0ematerials_json\x18\x02 \x01(\tR\rmaterialsJson\x12^\n" +
 	"\x0esnapshots_json\x18\x03 \x03(\v27.lobehub.agentruntime.v1.TurnContext.SnapshotsJsonEntryR\rsnapshotsJson\x12\x14\n" +
-	"\x05fresh\x18\x04 \x01(\bR\x05fresh\x1a@\n" +
+	"\x05fresh\x18\x04 \x01(\bR\x05fresh\x12G\n" +
+	"\fsource_check\x18\x05 \x01(\v2$.lobehub.agentruntime.v1.SourceCheckR\vsourceCheck\x1a@\n" +
 	"\x12SnapshotsJsonEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd2\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa0\x01\n" +
+	"\vSourceCheck\x127\n" +
+	"\x02by\x18\x01 \x01(\x0e2'.lobehub.agentruntime.v1.SourceCheck.ByR\x02by\x12\x19\n" +
+	"\bagent_id\x18\x02 \x01(\tR\aagentId\"=\n" +
+	"\x02By\x12\x12\n" +
+	"\x0eBY_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10BY_HOST_COMPARED\x10\x01\x12\r\n" +
+	"\tBY_ENGINE\x10\x02\"\xd2\x02\n" +
 	"\aToolset\x12!\n" +
 	"\fcatalog_hash\x18\x01 \x01(\tR\vcatalogHash\x12!\n" +
 	"\fcatalog_json\x18\x02 \x01(\tR\vcatalogJson\x123\n" +
@@ -1335,40 +1480,45 @@ func file_lobehub_agentruntime_v1_input_proto_rawDescGZIP() []byte {
 	return file_lobehub_agentruntime_v1_input_proto_rawDescData
 }
 
-var file_lobehub_agentruntime_v1_input_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_lobehub_agentruntime_v1_input_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_lobehub_agentruntime_v1_input_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_lobehub_agentruntime_v1_input_proto_goTypes = []any{
-	(*TurnScope)(nil),      // 0: lobehub.agentruntime.v1.TurnScope
-	(*EngineNote)(nil),     // 1: lobehub.agentruntime.v1.EngineNote
-	(*Visitor)(nil),        // 2: lobehub.agentruntime.v1.Visitor
-	(*TurnContext)(nil),    // 3: lobehub.agentruntime.v1.TurnContext
-	(*Toolset)(nil),        // 4: lobehub.agentruntime.v1.Toolset
-	(*RepeatableTool)(nil), // 5: lobehub.agentruntime.v1.RepeatableTool
-	(*Tool)(nil),           // 6: lobehub.agentruntime.v1.Tool
-	(*Device)(nil),         // 7: lobehub.agentruntime.v1.Device
-	(*Approval)(nil),       // 8: lobehub.agentruntime.v1.Approval
-	(*ModelRoute)(nil),     // 9: lobehub.agentruntime.v1.ModelRoute
-	(*Relay)(nil),          // 10: lobehub.agentruntime.v1.Relay
-	(*Credential)(nil),     // 11: lobehub.agentruntime.v1.Credential
-	(*Compression)(nil),    // 12: lobehub.agentruntime.v1.Compression
-	(*TurnLimits)(nil),     // 13: lobehub.agentruntime.v1.TurnLimits
-	(*TracePolicy)(nil),    // 14: lobehub.agentruntime.v1.TracePolicy
-	nil,                    // 15: lobehub.agentruntime.v1.TurnContext.SnapshotsJsonEntry
+	(SourceCheck_By)(0),    // 0: lobehub.agentruntime.v1.SourceCheck.By
+	(*TurnScope)(nil),      // 1: lobehub.agentruntime.v1.TurnScope
+	(*EngineNote)(nil),     // 2: lobehub.agentruntime.v1.EngineNote
+	(*Visitor)(nil),        // 3: lobehub.agentruntime.v1.Visitor
+	(*TurnContext)(nil),    // 4: lobehub.agentruntime.v1.TurnContext
+	(*SourceCheck)(nil),    // 5: lobehub.agentruntime.v1.SourceCheck
+	(*Toolset)(nil),        // 6: lobehub.agentruntime.v1.Toolset
+	(*RepeatableTool)(nil), // 7: lobehub.agentruntime.v1.RepeatableTool
+	(*Tool)(nil),           // 8: lobehub.agentruntime.v1.Tool
+	(*Device)(nil),         // 9: lobehub.agentruntime.v1.Device
+	(*Approval)(nil),       // 10: lobehub.agentruntime.v1.Approval
+	(*ModelRoute)(nil),     // 11: lobehub.agentruntime.v1.ModelRoute
+	(*Relay)(nil),          // 12: lobehub.agentruntime.v1.Relay
+	(*Credential)(nil),     // 13: lobehub.agentruntime.v1.Credential
+	(*Compression)(nil),    // 14: lobehub.agentruntime.v1.Compression
+	(*TurnLimits)(nil),     // 15: lobehub.agentruntime.v1.TurnLimits
+	(*TracePolicy)(nil),    // 16: lobehub.agentruntime.v1.TracePolicy
+	nil,                    // 17: lobehub.agentruntime.v1.TurnContext.SnapshotsJsonEntry
 }
 var file_lobehub_agentruntime_v1_input_proto_depIdxs = []int32{
-	2,  // 0: lobehub.agentruntime.v1.TurnScope.visitor:type_name -> lobehub.agentruntime.v1.Visitor
-	1,  // 1: lobehub.agentruntime.v1.TurnScope.engine_note:type_name -> lobehub.agentruntime.v1.EngineNote
-	15, // 2: lobehub.agentruntime.v1.TurnContext.snapshots_json:type_name -> lobehub.agentruntime.v1.TurnContext.SnapshotsJsonEntry
-	6,  // 3: lobehub.agentruntime.v1.Toolset.tools:type_name -> lobehub.agentruntime.v1.Tool
-	7,  // 4: lobehub.agentruntime.v1.Toolset.device:type_name -> lobehub.agentruntime.v1.Device
-	5,  // 5: lobehub.agentruntime.v1.Toolset.repeatable:type_name -> lobehub.agentruntime.v1.RepeatableTool
-	11, // 6: lobehub.agentruntime.v1.ModelRoute.credential:type_name -> lobehub.agentruntime.v1.Credential
-	10, // 7: lobehub.agentruntime.v1.ModelRoute.relay:type_name -> lobehub.agentruntime.v1.Relay
-	9,  // 8: lobehub.agentruntime.v1.Compression.summary_route:type_name -> lobehub.agentruntime.v1.ModelRoute
-	9,  // [9:9] is the sub-list for method output_type
-	9,  // [9:9] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	3,  // 0: lobehub.agentruntime.v1.TurnScope.visitor:type_name -> lobehub.agentruntime.v1.Visitor
+	2,  // 1: lobehub.agentruntime.v1.TurnScope.engine_note:type_name -> lobehub.agentruntime.v1.EngineNote
+	17, // 2: lobehub.agentruntime.v1.TurnContext.snapshots_json:type_name -> lobehub.agentruntime.v1.TurnContext.SnapshotsJsonEntry
+	5,  // 3: lobehub.agentruntime.v1.TurnContext.source_check:type_name -> lobehub.agentruntime.v1.SourceCheck
+	0,  // 4: lobehub.agentruntime.v1.SourceCheck.by:type_name -> lobehub.agentruntime.v1.SourceCheck.By
+	8,  // 5: lobehub.agentruntime.v1.Toolset.tools:type_name -> lobehub.agentruntime.v1.Tool
+	9,  // 6: lobehub.agentruntime.v1.Toolset.device:type_name -> lobehub.agentruntime.v1.Device
+	7,  // 7: lobehub.agentruntime.v1.Toolset.repeatable:type_name -> lobehub.agentruntime.v1.RepeatableTool
+	13, // 8: lobehub.agentruntime.v1.ModelRoute.credential:type_name -> lobehub.agentruntime.v1.Credential
+	12, // 9: lobehub.agentruntime.v1.ModelRoute.relay:type_name -> lobehub.agentruntime.v1.Relay
+	11, // 10: lobehub.agentruntime.v1.Compression.summary_route:type_name -> lobehub.agentruntime.v1.ModelRoute
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_lobehub_agentruntime_v1_input_proto_init() }
@@ -1378,20 +1528,21 @@ func file_lobehub_agentruntime_v1_input_proto_init() {
 	}
 	file_lobehub_agentruntime_v1_input_proto_msgTypes[0].OneofWrappers = []any{}
 	file_lobehub_agentruntime_v1_input_proto_msgTypes[1].OneofWrappers = []any{}
-	file_lobehub_agentruntime_v1_input_proto_msgTypes[8].OneofWrappers = []any{}
 	file_lobehub_agentruntime_v1_input_proto_msgTypes[9].OneofWrappers = []any{}
+	file_lobehub_agentruntime_v1_input_proto_msgTypes[10].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_agentruntime_v1_input_proto_rawDesc), len(file_lobehub_agentruntime_v1_input_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   16,
+			NumEnums:      1,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_lobehub_agentruntime_v1_input_proto_goTypes,
 		DependencyIndexes: file_lobehub_agentruntime_v1_input_proto_depIdxs,
+		EnumInfos:         file_lobehub_agentruntime_v1_input_proto_enumTypes,
 		MessageInfos:      file_lobehub_agentruntime_v1_input_proto_msgTypes,
 	}.Build()
 	File_lobehub_agentruntime_v1_input_proto = out.File

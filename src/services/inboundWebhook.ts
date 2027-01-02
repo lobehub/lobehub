@@ -1,6 +1,6 @@
 import type {
   GenericWebhookTopicMode,
-  InboundWebhookChannelRouteInput,
+  InboundWebhookBranchInput,
   InboundWebhookDeliverySelection,
   InboundWebhookKind,
 } from '@lobechat/types';
@@ -9,11 +9,11 @@ import { lambdaClient } from '@/libs/trpc/client';
 
 export interface GenericWebhookSettings {
   autoApprove?: boolean;
+  /** Ordered `if / else-if / else` delivery branches when creating a webhook. */
+  branches?: InboundWebhookBranchInput[];
   delivery?: InboundWebhookDeliverySelection;
   instructions?: string | null;
   name?: string | null;
-  /** Initial Channel targets when creating a webhook. */
-  routes?: InboundWebhookChannelRouteInput[];
   /** `reuse` only: an existing topic of the agent to continue; null clears it. */
   topicId?: string | null;
   topicMode?: GenericWebhookTopicMode;
@@ -71,13 +71,17 @@ class InboundWebhookService {
   listDeliveries = async (id: string, cursor?: { createdAt: string; id: string }) =>
     lambdaClient.inboundWebhook.listDeliveries.query({ cursor, id });
 
-  /** Add a Channel route to a webhook, or change one (`route.id`). */
-  upsertRoute = async (id: string, route: InboundWebhookChannelRouteInput) =>
-    lambdaClient.inboundWebhook.upsertRoute.mutate({ id, route });
+  /** Add or update an ordered `if / else-if / else` delivery branch on a webhook. */
+  upsertBranch = async (id: string, branch: InboundWebhookBranchInput) =>
+    lambdaClient.inboundWebhook.upsertBranch.mutate({ branch, id });
 
-  /** Remove one Channel route; returns the webhook without it. */
-  removeRoute = async (id: string, routeId: string) =>
-    lambdaClient.inboundWebhook.removeRoute.mutate({ id, routeId });
+  /** Remove a conditional branch (or clear targets on the trailing `else` branch). */
+  removeBranch = async (id: string, branchId: string) =>
+    lambdaClient.inboundWebhook.removeBranch.mutate({ branchId, id });
+
+  /** Reorder the conditional `if / else-if` branches on a webhook. */
+  reorderBranches = async (id: string, branchIds: string[]) =>
+    lambdaClient.inboundWebhook.reorderBranches.mutate({ branchIds, id });
 }
 
 export const inboundWebhookService = new InboundWebhookService();

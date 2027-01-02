@@ -28,6 +28,15 @@ const businessV2 = vi.hoisted(() => ({
 }));
 vi.mock('@/business/server/agent-run/agentInterventionReview', () => businessV2);
 
+const handover = vi.hoisted(() => ({
+  hooks: [],
+  onOperationCreated: vi.fn(),
+  onStartSettled: vi.fn(),
+}));
+vi.mock('@/business/server/agent-run/runHandover', () => ({
+  claimRunContinuation: vi.fn(async () => handover),
+}));
+
 // By default the source tool row is still pending, so the dispatch probe reads
 // the claim as never started and the dispatcher rolls it back. A test can swap
 // in a claimed row and a scheduled continuation operation instead.
@@ -114,6 +123,68 @@ describe('dispatchClaimedAgentIntervention', () => {
       }),
     );
     expect(businessV2.onAgentInterventionResolutionPublished).not.toHaveBeenCalled();
+  });
+
+  it('hands what waits for the answer back only when the continuation is built again', async () => {
+    await dispatchWith(async () => {
+      throw new Error('before anything was written');
+    }).catch(() => {});
+    expect(handover.onStartSettled).toHaveBeenCalledExactlyOnceWith({ success: false });
+
+    // The continuation is complete and only its queue message was lost: the next try sends that
+    // message again and builds nothing, so what it was handed has to stay with it.
+    handover.onStartSettled.mockClear();
+    const identity = { resolutionRequestId: resolution.resolutionRequestId, userId: OWNER };
+    const id = deriveAgentInterventionContinuationOperationId(identity);
+    const continuation = {
+      resolutionRequestId: resolution.resolutionRequestId,
+      sourceOperationId: 'operation-source',
+      sourceToolMessageIds: ['tool-message-2'],
+    };
+    const prepared = {
+      agentInterventionPreparation: {
+        deduplicationId: deriveAgentInterventionQueueDeduplicationId(id, 0),
+        resolutionRequestId: resolution.resolutionRequestId,
+        state: 'ready',
+        stepIndex: 0,
+      },
+    };
+    const state = {
+      metadata: prepared,
+      operationId: id,
+      origin: {
+        agentId: 'agent-1',
+        continuation,
+        scope: 'main',
+        sourceMessageId: 'tool-message-2',
+        topicId: 'topic-1',
+        userId: OWNER,
+      },
+      status: 'idle',
+    };
+    await dispatchClaimedAgentIntervention(resolution, {
+      aiAgentService: {
+        execAgent: async () => {
+          probe.sourceIntervention = {
+            resolutionRequestId: resolution.resolutionRequestId,
+            status: 'approved',
+          };
+          probe.continuationOperation = {
+            agentId: 'agent-1',
+            appContext: { scope: 'main', sourceMessageId: 'tool-message-2' },
+            id,
+            metadata: { agentInterventionContinuation: continuation, ...prepared },
+            status: 'running',
+            topicId: 'topic-1',
+          };
+          throw new Error('the queue did not answer');
+        },
+        loadInterventionContinuationState: vi.fn(async () => state),
+      } as any,
+      serverDB: {} as any,
+      userId: OWNER,
+    }).catch(() => {});
+    expect(handover.onStartSettled).not.toHaveBeenCalled();
   });
 
   it('reports a topic driven by another member as a conflict', async () => {

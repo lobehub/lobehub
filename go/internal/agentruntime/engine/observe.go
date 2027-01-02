@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"errors"
 	"math"
 	"time"
@@ -59,7 +60,7 @@ func (t *turn) stopped(status, reason string, at int64) {
 	if t.End != nil && t.End.Error != nil {
 		// Its message can quote what somebody wrote.
 		kind, _ := t.End.Error.Get("type").(string)
-		line = append(line, "errorType", kind, "attribution", stop.Attribution)
+		line = append(line, "errorType", cmp.Or(kind, t.End.Kind), "attribution", stop.Attribution)
 	}
 	t.log.Info("agent.run", append(line, observe.Rate()...)...)
 }
@@ -91,12 +92,23 @@ type replyLine struct {
 	Finish   string `json:"finishReason,omitempty"`
 }
 
+// checksLine is how long a step waited to know what it may still read, in its
+// line. Host is the part that the host took.
+type checksLine struct {
+	Count int   `json:"count"`
+	Took  int64 `json:"ms"`
+	Host  int64 `json:"hostMs"`
+	// took and host are exact: most checks take a few milliseconds.
+	took, host time.Duration
+}
+
 // observeStep counts a step where the previous engine did, and logs its line
 // agent.step.
 func (t *turn) observeStep(kind, status string, index int) {
 	t.Metrics.Step()
 	replies := t.replies
-	t.replies = nil
+	checks := t.checks
+	t.replies, t.checks = nil, checksLine{}
 	if !observe.Sampled(t.id) {
 		return
 	}
@@ -106,6 +118,10 @@ func (t *turn) observeStep(kind, status string, index int) {
 	}
 	if len(replies) > 0 {
 		line = append(line, "llm", replies)
+	}
+	if checks.Count > 0 {
+		checks.Took, checks.Host = checks.took.Milliseconds(), checks.host.Milliseconds()
+		line = append(line, "sourceChecks", checks)
 	}
 	t.log.Info("agent.step", append(line, observe.Rate()...)...)
 }

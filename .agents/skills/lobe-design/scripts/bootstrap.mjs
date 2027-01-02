@@ -30,7 +30,7 @@ export const LOCAL_SKILL = '.agents/skills/lobe-design';
 export const UX_DIR = '.agents/ux';
 export const UX_FILES = [
   ['product.md', '产品画像：平台、产品类型、用户、核心任务、规则适用性、文案 profile（05-init Round 1）'],
-  ['components.md', '组件盘点：按平台分类（web：薄包装 / 与 lobe-ui 重复 / 业务组件；mobile：项目原子层 / 薄包装 / 业务组件）（05-init Round 2）'],
+  ['components.md', '组件盘点：按平台分类（web：薄包装 / 与 lobe-ui 重复 / 业务组件；mobile：项目原子层 / 薄包装 / 业务组件，原生按场景对照两端）（05-init Round 2）'],
   ['lobe-design-rules.md', '项目层规则：skill 没收录的编号（`C-` / `D-` / `K-` / `E-`）按 id 查，不要整份读'],
   ['cases.md', '本项目的实例与判例'],
   ['stack.md', '本项目的技术栈与组件来源'],
@@ -42,16 +42,24 @@ export function detectContext(root) {
   const localSkill = existsSync(join(root, LOCAL_SKILL));
   const uxRoot = join(root, UX_DIR);
   const ux = existsSync(uxRoot) ? UX_FILES.map(([f]) => f).filter((f) => existsSync(join(uxRoot, f.replace(/\/$/, '')))) : null;
-  const { platform } = projectContext(root);
-  return { localSkill, ux, platform };
+  const { platform, native } = projectContext(root);
+  return { localSkill, ux, platform, native };
 }
 
 // 优先级（5.5.0）：项目层的平台与适用性 > skill 通用规则 > 其余冲突以 skill 为准
 export const PRECEDENCE = '**优先级**：本项目 `product.md` 里的平台与适用性（标为「不适用」的规则、按平台限定的规则）优先于 skill 的通用规则；其余冲突以 skill 为准。项目层规则要违背通用原则（可达性、P-xx 原型）时，必须在项目层写明理由。';
 
-/** mobile（React Native）项目的平台说明：替代 web 专属指令。 */
-function renderPlatform(platform) {
+/** mobile 项目的平台说明：替代 web 专属指令。native = 原生（UIKit / SwiftUI / Compose…），否则按 React Native。 */
+function renderPlatform(platform, native = false) {
   if (platform !== 'mobile') return '';
+  if (native) return `
+
+### 平台：mobile（原生）
+
+- 原子层是本项目两端各自的原生组件与 token（\`components.md\` 里记录的那一套）；**不要**引入 \`@lobehub/ui\`、\`@lobehub/ui-rn\` 或 React Native。
+- 取值走项目自己的 token（颜色、字号、间距、圆角），不写死；skill 里 \`cssVar\`、\`createStaticStyles\`、antd、CSS 类名、\`outline\`、\`font-family\`、\`StyleSheet\`、\`useTheme()\` 等 web / RN 专属条目在本项目不适用。
+- 可达性照常要求：图标按钮有读屏名（iOS \`accessibilityLabel\`，Android \`contentDescription\`），跟系统字号，可点区域 iOS ≥ 44pt、Android ≥ 48dp。
+- \`lint-lobe.mjs\` 只扫 JS / CSS，查不到 Swift / Kotlin；机械检查用项目自己的（token 守卫测试、UI catalog 截图等），写在 \`product.md\`。`;
   return `
 
 ### 平台：mobile（React Native）
@@ -176,10 +184,12 @@ const T = {
       ? `- **先读项目层**：${[p && `\`${UX_DIR}/product.md\`（平台与适用性）`, c && `\`${UX_DIR}/components.md\`（用哪个组件）`].filter(Boolean).join('、')}；缺的那份跑 05-init 补上。`
       : '- **先读项目层**：还没有时先跑 05-init，生成 .agents/ux/ 下的 product.md（平台与适用性）与 components.md（用哪个组件）。',
     web: '- **平台：web**：原子层取自 `@lobehub/ui`，取值走 `cssVar`。',
+    native: '- **平台：mobile（原生）**：原子层是本项目两端各自的原生组件与 token（见 components.md），不引入 `@lobehub/ui`、`@lobehub/ui-rn` 或 React Native；skill 里 web / RN 专属的条目（`cssVar`、`createStaticStyles`、antd、CSS 类名、`StyleSheet`、`useTheme()`）在本项目不适用。',
+    nativeLint: '- **改完代码**：`lint-lobe.mjs` 只扫 JS / CSS，查不到 Swift / Kotlin；跑 product.md 里写的项目检查（token 守卫、UI catalog 截图等），不通过必须修。',
     mobile: '- **平台：mobile（React Native）**：原子层用项目组件库（如 `@lobehub/ui-rn`）与 `react-native` 原语，取值走 `useTheme()` token；skill 里 web 专属的条目（`@lobehub/ui` 原子层、`cssVar`、`createStaticStyles`、antd、CSS 类名）在本项目不适用。',
     precedence: () => `- ${PRECEDENCE}`,
     lint: (m) => `- **改完代码**：跑 \`node "$LOBE_DESIGN/scripts/lint-lobe.mjs" <改动路径>\`（按 product.md 的平台自动选规则集），FAIL 必须修${m ? '，修法用本项目的主题与组件库' : ''}。`,
-    learn: (rules) => `- **纠正要沉淀**：写进${rules}；判据、选层与回流见 \`$LOBE_DESIGN/learnings/README.md\`、\`$LOBE_DESIGN/CONTRIBUTING.md\`。`,
+    learn: (rules) => `- **纠正要沉淀**：写进${rules}，每条注明 \`Scope\` / \`Layer\` / \`Source\`；判据、选层与回流见 \`$LOBE_DESIGN/learnings/README.md\`、\`$LOBE_DESIGN/CONTRIBUTING.md\`。`,
     init: '- **装完 / 升级后**：跑 05-init 两轮；`node "$LOBE_DESIGN/scripts/project-scan.mjs" --check` 查项目层是否缺失或过期。',
     rulesHas: ` \`${UX_DIR}/lobe-design-rules.md\``,
     rulesNew: '项目自己的规则文件（建议新建 .agents/ux/lobe-design-rules.md）',
@@ -195,10 +205,12 @@ const T = {
       ? `- **Read the project layer first**: ${[p && `\`${UX_DIR}/product.md\` (platform and applicability)`, c && `\`${UX_DIR}/components.md\` (which component to use)`].filter(Boolean).join(', ')}; run 05-init to create any missing one.`
       : '- **Read the project layer first**: if it does not exist yet, run 05-init to create product.md (platform and applicability) and components.md (which component to use) under .agents/ux/.',
     web: '- **Platform: web**: atoms come from `@lobehub/ui`; values come from `cssVar` tokens.',
+    native: '- **Platform: mobile (native)**: atoms are the project\'s own native components and tokens on each platform (see components.md); do not bring in `@lobehub/ui`, `@lobehub/ui-rn` or React Native. Web and RN skill items (`cssVar`, `createStaticStyles`, antd, CSS class names, `StyleSheet`, `useTheme()`) do not apply here.',
+    nativeLint: '- **After code changes**: `lint-lobe.mjs` only scans JS / CSS and cannot see Swift / Kotlin; run the project checks listed in product.md (token guards, UI catalog screenshots) and fix every failure.',
     mobile: '- **Platform: mobile (React Native)**: atoms come from the project component library (e.g. `@lobehub/ui-rn`) and `react-native` primitives; values come from `useTheme()` tokens. Web-only skill items (`@lobehub/ui` atoms, `cssVar`, `createStaticStyles`, antd, CSS class names) do not apply here.',
     precedence: () => '- **Precedence**: platform and applicability in `product.md` (rules marked not applicable, platform-scoped rules) override the skill\'s generic rules; other conflicts follow the skill. A project rule that contradicts a universal principle (accessibility, P-xx archetypes) must state its reason.',
     lint: (m) => `- **After code changes**: run \`node "$LOBE_DESIGN/scripts/lint-lobe.mjs" <changed paths>\` (rule set follows the platform in product.md); every FAIL must be fixed${m ? ' using the project theme and component library' : ''}.`,
-    learn: (rules) => `- **Record corrections**: in ${rules}; criteria, layering and upstreaming are in \`$LOBE_DESIGN/learnings/README.md\` and \`$LOBE_DESIGN/CONTRIBUTING.md\`.`,
+    learn: (rules) => `- **Record corrections**: in ${rules}, each with \`Scope\` / \`Layer\` / \`Source\` lines; criteria, layering and upstreaming are in \`$LOBE_DESIGN/learnings/README.md\` and \`$LOBE_DESIGN/CONTRIBUTING.md\`.`,
     init: '- **After install or upgrade**: run 05-init (two rounds); `node "$LOBE_DESIGN/scripts/project-scan.mjs" --check` reports a missing or stale project layer.',
     rulesHas: `\`${UX_DIR}/lobe-design-rules.md\``,
     rulesNew: 'the project rules file (suggested: create .agents/ux/lobe-design-rules.md)',
@@ -208,27 +220,30 @@ const T = {
 
 /** 精简托管块（~16 行）：入口、先读项目层、平台与适用性、优先级、lint、沉淀、升级。 */
 export function renderCompact(version, repo, marker, ctx = {}) {
-  const { localSkill = false, ux = null, platform = 'web', lang = 'zh' } = ctx;
-  const L = T[lang] ?? T.zh, mobile = platform === 'mobile';
+  const { localSkill = false, ux = null, platform = 'web', native = false, lang = 'zh' } = ctx;
+  const L = T[lang] ?? T.zh, mobile = platform === 'mobile', nat = mobile && native;
   const rules = ux?.includes('lobe-design-rules.md') ? L.rulesHas : L.rulesNew;
   return [
     modeLine('compact', lang in T ? lang : 'zh'),
     L.title, '', L.intro(repo, version), '',
     '```bash', localSkill ? L.local : L.global, '```', '',
     L.entry, L.layer(ux?.includes('product.md'), ux?.includes('components.md')),
-    mobile ? L.mobile : L.web, L.precedence(), L.lint(mobile), L.learn(rules), L.init, '',
+    nat ? L.native : mobile ? L.mobile : L.web, L.precedence(), nat ? L.nativeLint : L.lint(mobile), L.learn(rules), L.init, '',
     L.footer(marker),
   ].join('\n');
 }
 
 export function renderBlock(version = SKILL_VERSION, repo = REPO, marker = '$LOBE_DESIGN/scripts/bootstrap.mjs', ctx = {}) {
   if (ctx.compact) return renderCompact(version, repo, marker, ctx);
-  const { localSkill = false, ux = null, platform = 'web' } = ctx;
-  const mobile = platform === 'mobile';
+  const { localSkill = false, ux = null, platform = 'web', native = false } = ctx;
+  const mobile = platform === 'mobile', nat = mobile && native;
   // 尚不存在的项目层文件不写成代码样式的路径（宿主的路径检查会把它当成死链）
   const rulesFile = ux?.includes('lobe-design-rules.md') ? `\`${UX_DIR}/lobe-design-rules.md\`` : '项目自己的规则文件（建议新建 .agents/ux/lobe-design-rules.md）';
+  const rulesArg = ux?.includes('lobe-design-rules.md') ? `${UX_DIR}/lobe-design-rules.md` : '<项目规则文件>';
   const hasP = ux?.includes('product.md'), hasC = ux?.includes('components.md');
-  const lintLine = mobile
+  const lintLine = nat
+    ? `- 改过代码的 stage，结束前跑 product.md 里写的项目检查（token 守卫、UI catalog 截图等），不通过必须修；\`lint-lobe.mjs\` 只扫 JS / CSS，查不到 Swift / Kotlin。`
+    : mobile
     ? `- 改过代码的 stage，结束前跑 \`node "$LOBE_DESIGN/scripts/lint-lobe.mjs" <改动路径>\`（按 mobile 规则集运行），FAIL 必须修；修法用本项目的主题与组件库，不要改成 web 写法。`
     : `- 改过代码的 stage，结束前跑 \`node "$LOBE_DESIGN/scripts/lint-lobe.mjs" <改动路径>\`，FAIL 必须修。`;
   const readLayer = hasP || hasC
@@ -245,7 +260,7 @@ export function renderBlock(version = SKILL_VERSION, repo = REPO, marker = '$LOB
 本项目在做界面相关工作（新增页面、改交互、调视觉、统一设计系统、还原设计稿、上线前审查）时，
 走 **lobe-design** 这条单入口 pipeline。安装：\`${repo}\`（skill 版本 ${version}）。
 ${initLine}
-${renderInstall(localSkill)}${renderUx(ux)}${renderPlatform(platform)}
+${renderInstall(localSkill)}${renderUx(ux)}${renderPlatform(platform, nat)}
 
 ### 1. 入口与顺序
 
@@ -277,14 +292,14 @@ ${readLayer}${ux ? '' : `\n- ${PRECEDENCE}`}
 ### 3. 自迭代：纠正要沉淀下来
 
 - **何时记**：用户纠正了一次输出；80 审查发现同类问题本轮复发；60 或 lint 扫描发现可机械识别的漂移 ≥ 2 处。
-- **在本项目里记**：写进 ${rulesFile}，续编号，删除的编号不复用；新的产品事实写 \`product.md\`，组件用法写 \`components.md\`，一次性决定不记。
+- **在本项目里记**：写进 ${rulesFile}，续编号，删除的编号不复用；每条一节 \`## <ID> — <标题>\`，节末写 \`Scope: generic | project\`、\`Layer: structure | lint | rule | style\`、\`Source:\`（有检查时加 \`Enforcement:\`）；新的产品事实写 \`product.md\`，组件用法写 \`components.md\`，一次性决定不记。
   不改 \`$LOBE_DESIGN\` 下的 skill 文件（重装会覆盖），也不在本项目里 bump skill 版本或写 skill 的 \`learnings/LOG.md\`。
 - **选层（由强到弱，选当前可行的最强一层）**：\`structure > lint > rule > style\`
   - 能用「出现了 X」「做了 X 却没有 Y」或数数描述 → **lint**
   - 需要看渲染但要判据可写清 → **rule**（编号规则）
   - 只能主观判断 → **style**，且必须写 \`why_not_code\`
   - 同一现象第二次出现必须升层，不能停在 style。
-- **通用经验走回流**：去掉项目名之后还成立 → 按第 4 节回流上游；不成立 → 留在项目层。
+- **通用经验走回流**：去掉项目名之后还成立 → 写 \`Scope: generic\`，按第 4 节回流上游；不成立 → 写 \`Scope: project\`，留在项目层。
 - **回流落地后（在 skill 仓库里，由维护者执行）**：先写失败用例 → 再写反例 → 加规则（默认 WARN）→ 登记 reference
   → bump 版本 + CHANGELOG → 记账（\`learnings/LOG.md\`）→ \`node tests/run.mjs\` 全绿才算完成。
   lint 落地必须有真实规则 id 和回归样例；landed 必须带版本且 CHANGELOG 有该版本。
@@ -295,7 +310,7 @@ ${readLayer}${ux ? '' : `\n- ${PRECEDENCE}`}
 通用经验（不依赖本项目品牌与业务）应该回流到 \`${repo}\`，见其 \`CONTRIBUTING.md\`：
 
 - 提之前先自检：去掉项目名之后还成立吗？场景是通用的还是本项目特有的？
-- 本地先跑 \`node "$LOBE_DESIGN/scripts/upstream.mjs" --from <你的 learnings/LOG.md>\` 提取候选条目。
+- 本地先跑 \`node "$LOBE_DESIGN/scripts/upstream.mjs" --from ${rulesArg}\` 提取 \`Scope: generic\` 的候选条目。
 - 回流的是**判据**（可机械校验的规则、可复用的 stage 契约），不是本项目的具体取值。
 
 > 本节由 \`${marker}\` 维护。块外内容属于项目自己，不会被本脚本改写。

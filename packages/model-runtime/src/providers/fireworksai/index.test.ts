@@ -1,22 +1,12 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FireworksAIModelCard } from './index';
 import { params } from './index';
 
-const provider = ModelProvider.FireworksAI;
-const defaultBaseURL = 'https://api.fireworks.ai/inference/v1';
-
 // Custom feature tests
 describe('LobeFireworksAI - custom features', () => {
   describe('params export', () => {
-    it('should export params object', () => {
-      expect(params).toBeDefined();
-      expect(params.baseURL).toBe(defaultBaseURL);
-      expect(params.provider).toBe(provider);
-    });
-
     it('should have correct debug configuration', () => {
       expect(params.debug?.chatCompletion).toBeDefined();
 

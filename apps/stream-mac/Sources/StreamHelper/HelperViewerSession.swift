@@ -11,6 +11,12 @@ final class HelperViewerSession {
   let id: String
   let peer: String
   var relayOnly: Bool
+  /// Trusting the publisher's changed key again: its hello asks for the six digits.
+  var retrust = false
+  /// The publisher's last consent state was confirm-code: the person there is comparing the digits.
+  var codeCompared = false
+  /// Signs this end's answers and checks the publisher's offers; set once the session is made.
+  var identity: SessionIdentityGate!
   var viewer: ViewerSession?
   var pending: [StreamSignalDelivery] = []
   var links: [ObjectIdentifier: FrameSocket] = [:]

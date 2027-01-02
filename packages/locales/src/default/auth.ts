@@ -508,6 +508,7 @@ export default {
   'profile.passkey.delete.description':
     'You will no longer be able to sign in with "{{name}}". It may still appear in your device\'s password manager, where you can remove it.',
   'profile.passkey.delete.failed': "Couldn't delete the passkey",
+  'profile.passkey.delete.recovery': "It can't recover your master key any more either.",
   'profile.passkey.delete.success': 'Passkey deleted',
   'profile.passkey.delete.title': 'Delete passkey',
   'profile.passkey.empty':

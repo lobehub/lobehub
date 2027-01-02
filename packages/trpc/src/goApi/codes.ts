@@ -10,6 +10,7 @@ const CODES: readonly (readonly [trpc: TRPCCode, connect: string, httpStatus: nu
   ['NOT_FOUND', 'not_found', 404],
   ['TIMEOUT', 'deadline_exceeded', 408],
   ['CONFLICT', 'aborted', 409],
+  ['CONFLICT', 'already_exists', 409],
   ['PRECONDITION_FAILED', 'failed_precondition', 412],
   ['TOO_MANY_REQUESTS', 'resource_exhausted', 429],
   ['CLIENT_CLOSED_REQUEST', 'canceled', 499],

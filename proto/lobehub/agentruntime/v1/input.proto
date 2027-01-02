@@ -43,6 +43,11 @@ message Visitor {
   // visitor behind a fence on a cloud machine, which `deviceRun.visitorFence` of
   // the materials says: a worker that does not know it then runs nothing.
   bool can_use_device = 3;
+  // The agent that is shared, which need not be the one that runs. Both are only
+  // needed to judge sources, and a host that leaves that to Go sets them.
+  string agent_id = 4;
+  // Whether the visitor may read what the owner's memory says.
+  bool allow_read_memory = 5;
 }
 
 message TurnContext {
@@ -60,6 +65,25 @@ message TurnContext {
   // only what the store of the previous engine holds. Go need not ask the host
   // again for what may have changed before that request.
   bool fresh = 4;
+  // Settled for the whole turn. Without it the host judges the sources.
+  SourceCheck source_check = 5;
+}
+
+// Who finds out before each model request which sources of the context the turn
+// may still read.
+message SourceCheck {
+  By by = 1;
+  // The agent whose documents the conversation has, which need not be the one
+  // that runs. Empty when it has none: no document can be read then.
+  string agent_id = 2;
+
+  enum By {
+    BY_UNSPECIFIED = 0;
+    // The host. Go finds it out as well, and only logs where they differ.
+    BY_HOST_COMPARED = 1;
+    // Go, from the database. It asks the host nothing about sources.
+    BY_ENGINE = 2;
+  }
 }
 
 message Toolset {

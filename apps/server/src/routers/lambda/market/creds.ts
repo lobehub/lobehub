@@ -26,6 +26,7 @@ import { SandboxExecutionBlockedError } from '@/server/services/sandbox/errors';
 import { resolveCredKey } from '@/server/utils/credKey';
 
 import { throwSandboxExecutionBlocked } from '../_helpers/sandboxExecutionBlocked';
+import { mapMarketError } from './marketError';
 import { marketPathParam } from './pathParam';
 
 const log = debug('lambda-router:market:creds');
@@ -495,6 +496,10 @@ export const credsRouter = router({
           success: result.success,
         });
 
+        if (result.success === false) {
+          return result;
+        }
+
         const envVarsByKey = await resolveInjectedEnvVarsByKey(input.keys, result, (key) =>
           marketService.market.creds.inject({
             keys: [key],
@@ -527,11 +532,7 @@ export const credsRouter = router({
       } catch (error) {
         log('inject error: %O', error);
         if (error instanceof SandboxExecutionBlockedError) throwSandboxExecutionBlocked(error);
-        throw new TRPCError({
-          cause: error,
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'Failed to inject credentials',
-        });
+        throw mapMarketError(error, 'Failed to inject credentials');
       }
     }),
 

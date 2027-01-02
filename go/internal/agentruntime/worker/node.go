@@ -198,7 +198,7 @@ func New(c Config) (*Node, error) {
 	}
 	runs := engine.Config{
 		Slots: mostTurns, Memory: engine.Memory{Limit: procmem.Limit(), Used: procmem.Used, Collect: procmem.Collect},
-		Store: db, Host: server, Device: devicetool.New(devices), Models: models, Access: db, Snapshots: snapshots, Viewer: views, Names: c.names(), Log: c.Log, Metrics: counted,
+		Store: db, Host: server, Device: devicetool.New(devices), Models: models, Access: db, Sources: db, Snapshots: snapshots, Viewer: views, Names: c.names(), Log: c.Log, Metrics: counted,
 		LargeStates: LargeStates(),
 	}
 	calls := rpc.Config{Ledger: turns, Views: views, Peers: peers, Snapshots: snapshots, Log: c.Log, Metrics: counted}

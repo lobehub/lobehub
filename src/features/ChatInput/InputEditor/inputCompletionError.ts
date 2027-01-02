@@ -1,3 +1,4 @@
+import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils';
 
 import type { InputCompletionError } from '../store/initialState';
@@ -48,4 +49,44 @@ export const createInputCompletionError = (error: unknown): InputCompletionError
     httpStatus: getNumberField(data, 'httpStatus'),
     message,
   };
+};
+
+/** Failures in a row that pause suggestions when each could pass by itself. */
+export const INPUT_COMPLETION_MAX_FAILURES = 3;
+export const INPUT_COMPLETION_COOLDOWN_MS = 5 * 60 * 1000;
+
+export type InputCompletionPauseReason = 'credential' | 'quota' | 'temporary';
+
+const CREDENTIAL_ERRORS = new Set<string>([
+  AgentRuntimeErrorType.InvalidBedrockCredentials,
+  AgentRuntimeErrorType.InvalidGithubCopilotToken,
+  AgentRuntimeErrorType.InvalidGithubToken,
+  AgentRuntimeErrorType.InvalidProviderAPIKey,
+  AgentRuntimeErrorType.InvalidVertexCredentials,
+  AgentRuntimeErrorType.NoOpenAIAPIKey,
+]);
+
+const QUOTA_ERRORS = new Set<string>([
+  AgentRuntimeErrorType.InsufficientQuota,
+  ChatErrorType.FreePlanLimit,
+  ChatErrorType.InsufficientBudgetForModel,
+  ChatErrorType.SubscriptionPlanLimit,
+]);
+
+/**
+ * A key or quota problem fails every call until the user acts. Anything else (a
+ * dropped connection, a busy provider, one refused draft) may pass by itself.
+ *
+ * The server may put the runtime error type in `message` alone, next to a
+ * transport code such as `UNAUTHORIZED`, so both are read.
+ */
+export const getInputCompletionPauseReason = ({
+  errorType,
+  httpStatus,
+  message,
+}: InputCompletionError): InputCompletionPauseReason => {
+  const types = [errorType ?? '', message];
+  if (httpStatus === 402 || types.some((type) => QUOTA_ERRORS.has(type))) return 'quota';
+  if (types.some((type) => CREDENTIAL_ERRORS.has(type))) return 'credential';
+  return 'temporary';
 };

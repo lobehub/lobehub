@@ -21,7 +21,6 @@ const webhook = (patch: Partial<InboundWebhookItem> = {}): InboundWebhookItem =>
   lastDeliveryAt: null,
   lastError: null,
   name: 'Support',
-  routes: [],
   source: { autoApprove: false, kind: 'generic', topicMode: 'new' },
   status: 'active',
   topic: null,
@@ -31,16 +30,29 @@ const webhook = (patch: Partial<InboundWebhookItem> = {}): InboundWebhookItem =>
 describe('hasWebhookDetails', () => {
   it('hides route-only details when Channels are disabled', () => {
     const item = webhook({
-      routes: [
+      branches: [
         {
-          channelId: 'ch_1',
-          channelTitle: 'Support',
+          condition: 'Refunds',
           enabled: true,
-          id: 'rt_1',
-          instructions: 'Refunds',
-          projectId: null,
-          threadId: null,
-          threadTitle: null,
+          id: 'br_1',
+          targets: [
+            {
+              channelId: 'ch_1',
+              channelTitle: 'Support',
+              id: 'tg_1',
+              instructions: '',
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+          ],
+        },
+        {
+          condition: '',
+          enabled: true,
+          fallback: true,
+          id: 'br_else',
+          targets: [],
         },
       ],
     });

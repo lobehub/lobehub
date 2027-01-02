@@ -3,7 +3,7 @@
 import { ConfigProvider, ThemeScope } from '@lobehub/ui';
 import * as m from 'motion/react-m';
 import { type ComponentType, type ReactElement, type ReactNode } from 'react';
-import { lazy, memo, Suspense } from 'react';
+import { memo, Suspense } from 'react';
 import type { RouteObject } from 'react-router';
 import { Navigate, Outlet, useRouteError } from 'react-router';
 
@@ -13,79 +13,18 @@ import Loading from '@/components/Loading/BrandTextLoading';
 import { useIsDark } from '@/hooks/useIsDark';
 import SPAGlobalProvider from '@/layout/SPAGlobalProvider';
 import AppLayer from '@/spa/AppLayer';
+import { notifyRouteLocationChange } from '@/spa/initialize/routeLocation';
 import { registerRoutePreloadLoader } from '@/spa/router/routePreloadRegistry';
 import { createSPABrowserRouter } from '@/spa/runtime';
 import { isChunkLoadError, notifyChunkError } from '@/utils/chunkError';
 
 import { NavigatorRegistrar } from './NavigatorRegistrar';
-
-async function importModule<T>(importFn: () => Promise<T>): Promise<T> {
-  return importFn();
-}
-
-function resolveLazyModule<P>(module: { default: ComponentType<P> } | ComponentType<P>) {
-  if (module == null) {
-    throw new Error(
-      'Dynamic import resolved to undefined. This usually means a chunk failed to load.',
-    );
-  }
-  if (typeof module === 'function') {
-    return { default: module };
-  }
-  if ('default' in module) {
-    return module as { default: ComponentType<P> };
-  }
-  return { default: module as unknown as ComponentType<P> };
-}
+import { createPreloadableComponent } from './preloadableLazy';
 
 interface DynamicRouteOptions {
   fallback?: ReactNode;
   preloadId?: string;
 }
-
-const createPreloadableComponent = <P,>(
-  importFn: () => Promise<{ default: ComponentType<P> } | ComponentType<P>>,
-) => {
-  let loadPromise: Promise<{ default: ComponentType<P> }> | undefined;
-  let ResolvedComponent: ComponentType<P> | undefined;
-
-  const load = () => {
-    if (!loadPromise) {
-      loadPromise = importModule(importFn)
-        .then(resolveLazyModule<P>)
-        .then((module) => {
-          ResolvedComponent = module.default;
-          return module;
-        })
-        .catch((error) => {
-          loadPromise = undefined;
-          throw error;
-        });
-    }
-
-    return loadPromise;
-  };
-
-  const LazyComponent = lazy(load);
-  const PreloadableComponent = (props: P) => {
-    const Component = ResolvedComponent;
-
-    if (Component) {
-      // @ts-ignore generic route props are resolved by the imported component
-      return <Component {...props} />;
-    }
-
-    // @ts-ignore generic route props are resolved by the imported component
-    return <LazyComponent {...props} />;
-  };
-
-  return {
-    Component: PreloadableComponent,
-    preload: async () => {
-      await load();
-    },
-  };
-};
 
 /**
  * Helper function to create a dynamic page element directly for router configuration
@@ -188,7 +127,7 @@ RouterRoot.displayName = 'RouterRoot';
  * );
  */
 export function createAppRouter(routes: RouteObject[], options?: CreateAppRouterOptions) {
-  return createSPABrowserRouter(
+  const router = createSPABrowserRouter(
     [
       {
         children: routes,
@@ -199,6 +138,12 @@ export function createAppRouter(routes: RouteObject[], options?: CreateAppRouter
     ],
     { basename: options?.basename },
   );
+
+  router.subscribe((state) => {
+    notifyRouteLocationChange(state.location.pathname);
+  });
+
+  return router;
 }
 
 /**

@@ -152,7 +152,7 @@ describe('ActivatorExecutionRuntime.activateTools — request-name resolution', 
     expect(result.content).toContain('Not found: search');
   });
 
-  it('reports already-active for a wire name whose plugin is already activated', async () => {
+  it('reports already-active and emits a noop repeatSignal when no new tools activate', async () => {
     const service = buildService([webBrowsingManifest]);
     service.getActivatedToolIds.mockReturnValue(['lobe-web-browsing']);
     const runtime = new ActivatorExecutionRuntime({ service });
@@ -164,9 +164,13 @@ describe('ActivatorExecutionRuntime.activateTools — request-name resolution', 
 
     expect(result.content).toContain('Already active: lobe-web-browsing');
     expect(result.state?.notFound).toEqual([]);
+    expect(result.repeatSignal).toEqual({
+      effect: 'noop',
+      hint: 'No new tools or skills were activated.',
+    });
   });
 
-  it('keeps the exact plugin identifier working unchanged', async () => {
+  it('keeps the exact plugin identifier working unchanged without a noop repeatSignal', async () => {
     const service = buildService([webBrowsingManifest]);
     const runtime = new ActivatorExecutionRuntime({ service });
 
@@ -176,6 +180,7 @@ describe('ActivatorExecutionRuntime.activateTools — request-name resolution', 
     });
 
     expect(result.content).toContain('Successfully activated tools: lobe-web-browsing.search');
+    expect(result.repeatSignal).toBeUndefined();
   });
 
   it('deduplicates identifiers when one request carries two wire names of the same plugin', async () => {

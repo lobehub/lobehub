@@ -1,6 +1,6 @@
 ---
 name: go-api
-description: 'Keep the API service in Go (`go/pkg/api`, ConnectRPC below `/rpc`) and the tRPC procedures it also answers the same. Use before changing `packages/database/src/models/message/stats.ts` or another counterpart in the map, in either language, before adding a method to `proto/lobehub/api`, and when `Go Follows TypeScript` names the Go API.'
+description: 'Keep the API service in Go (`go/pkg/api`, ConnectRPC below `/rpc`) and the tRPC procedures it also answers the same. Use before changing `packages/database/src/models/message/stats.ts` or another counterpart in the map, in either language, before adding a method or a service to `proto/lobehub/api`, and when `Go Follows TypeScript` names the Go API.'
 ---
 
 # APIs in Go
@@ -8,6 +8,8 @@ description: 'Keep the API service in Go (`go/pkg/api`, ConnectRPC below `/rpc`)
 Some tRPC procedures are answered by a second service too, `go/cmd/api`. A user chooses in Labs (`enableGoApi`) which one the app asks, and must see the same from both. `AGENTS.md` has the policy: change both in one pull request. This skill tells how.
 
 For now the service is optional: without `GO_API_URL` on the main server the choice is not offered, and tRPC answers everything. As long as that is so, a procedure stays in tRPC when Go has it too. The service must not need the main server to work.
+
+A service can also exist in Go alone, such as `DeviceKeyService`. See [a service without a procedure](#a-service-without-a-procedure).
 
 ## How a request gets there
 
@@ -73,6 +75,15 @@ Take a query that only reads, and that the app calls through tRPC as it is. A pr
 Old apps keep calling what they know. Do not rename or remove a method or a field, and give a new request field a meaning when it is absent.
 
 Deploy Go before the main server when a method is new: the main server tells the app to call it.
+
+## A service without a procedure
+
+Only when the owner of the feature has decided that it needs no tRPC: without `GO_API_URL` the feature is not there at all.
+
+- **Calling it:** `createGoApiClient` (`packages/trpc/src/goApi/client.ts`), in a file in `src/services`. It does not ask for the choice in Labs, and there is nothing to fall back to. Nothing goes into `GO_API_METHODS`, `calls.ts` or `PAIRS`.
+- **Without the service:** ask `serverConfigSelectors.enableGoApi`, and say on the page that the feature is not available.
+- **Writing:** tables are still defined and migrated in Drizzle, with a comment that Go writes them. What is only tried out can be in Redis instead, below a prefix of its own, as `DeviceKeyService` does. Grant each right by itself in `grants.sql`. Change what belongs together in one statement or transaction, and make a repeated call harmless, because a client repeats what it got no answer for. Connect never takes a write as `GET`, and a page of another site cannot send its content types, so the cookie needs no further protection; do not mark a method that writes with `NO_SIDE_EFFECTS`.
+- **The map:** list it under "Only in Go".
 
 ## Running it
 

@@ -55,7 +55,7 @@ Do not accept groups 1-4 from \`getAgentDetail\`: its text leaves out the avatar
 2. **Profile** — every field under Fields is there and not blank; \`characterNotes\` has 4 entries, each with a \`title\` and a \`description\`.
 3. **Way of speaking** — \`chatConfig.speakingStyle\` and \`chatConfig.workingStatusText\` (the 「回复中」 text: up to 10 texts of at most 20 characters, separated by \`|\`) are both not blank.
 4. **Opening** — \`openingMessage\` is not blank and \`openingQuestions\` has at least one entry. Both are top-level fields, not under \`chatConfig\` or \`profile\`.
-5. **Emoji packs** — stored apart from the agent's configuration. Add them with \`lh emoji add <files...> --pack <name>\` (see \`references/emoji\`), then check all three in \`lh emoji list --json\`:
+5. **Emoji packs** — stored apart from the agent's configuration. Add them with \`lh emoji add <files...> --pack <name>\` (see \`references/emoji.md\`), then check all three in \`lh emoji list --json\`:
    - Owner: in an agent run the command reaches the emojis of the agent that is running, and outside one those of the logged-in person. When the target is another agent, your own list says nothing about it: have the target agent run the command, or have someone open its character card page. Until then this group is not verified.
    - Pack name: each entry's \`pack\` is the name you meant.
    - Count: the number of entries in that pack is the number of images you meant to add.

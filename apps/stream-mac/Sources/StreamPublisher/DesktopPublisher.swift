@@ -9,6 +9,16 @@ public struct ConsentAnswer: Equatable, Sendable {
   public init(granted: Bool, credential: String? = nil) { self.granted = granted; self.credential = credential }
 }
 
+/// One consent question, for a host that checks identities (the helper).
+public struct ConsentRequest: Sendable {
+  public var viewerName: String
+  public var credential: String?
+  /// The viewer trusts this Mac's changed key again: the person here is asked with the six digits.
+  public var confirmCode: Bool
+  /// The person here compares the six digits: the viewer shows its own.
+  public var showCode: @Sendable () -> Void
+}
+
 /// What is streamed, for the streaming indicator on this Mac.
 public struct PublishingSource: Equatable, Sendable {
   public var kind: String
@@ -18,6 +28,15 @@ public struct PublishingSource: Equatable, Sendable {
 public struct DesktopPublisherOptions: Sendable {
   /// Whether this viewer may see the desktop, presenting its unattended credential.
   public var requestConsent: @Sendable (_ viewerName: String, _ credential: String?) async -> ConsentAnswer
+  /// Asks in place of `requestConsent` when set, with what the viewer's hello says about the digits.
+  public var requestConsentWith: (@Sendable (ConsentRequest) async -> ConsentAnswer)?
+  /// Whether this viewer may see this Mac's Simulators, asked apart from the desktop once per session
+  /// (a viewer allowed the desktop sees them anyway). Nil: no one is asked.
+  /// `showCode`: the person here compares the six digits, so the viewer shows its own.
+  public var requestSimulatorConsent: (@Sendable (_ viewerName: String, _ showCode: @escaping @Sendable () -> Void) async -> Bool)?
+  /// Whether this viewer, which only pairs, is allowed from now on: asked with the six digits
+  /// (`showCode`), it gets the credential the answer carries. Nil: a pairing is refused.
+  public var requestPairConsent: (@Sendable (_ viewerName: String, _ showCode: @escaping @Sendable () -> Void) async -> ConsentAnswer)?
   /// The input a source drives; nil leaves it view-only. `globalPoints` for a window's input.
   public var openInput: @Sendable (_ globalPoints: Bool) -> PointerKeyboard?
   /// The plan's relay bitrate, applied while the session goes through the relay.
@@ -32,12 +51,14 @@ public struct DesktopPublisherOptions: Sendable {
   /// Drops saved files at a global point, as dragging them there would; nil keeps them in Downloads.
   public var place: (@Sendable (_ files: [URL], _ point: CGPoint) async -> DropOutcome)?
   public var reveal: @Sendable (URL) -> Void = { file in NSWorkspaceReveal(file) }
+  /// Shows this Mac's Dock although it hides by itself, or puts that back; nil where it cannot.
+  public var showDock: (@Sendable (Bool) -> Void)?
   /// The plan's file limit while the session goes through the relay.
   public var relayFileBytes: Int?
   /// The titles of the windows streamed on their own, whenever they change (the menu bar lists them).
   public var onWindows: (@Sendable (_ titles: [String]) -> Void)?
-  /// Whether someone is using this Mac; the hardware input check outside tests.
-  public var localActive: (@Sendable () -> Bool)?
+  /// Brings a window in front for the viewer; a recorder in tests.
+  public var focusWindow: @Sendable (UInt32) -> Void = { _ = LHWindows.focusWindow($0) }
 
   public init(requestConsent: @escaping @Sendable (String, String?) async -> ConsentAnswer,
               openInput: @escaping @Sendable (Bool) -> PointerKeyboard? = { global in
@@ -79,7 +100,10 @@ public final class DesktopPublisher: @unchecked Sendable {
   // Only on `queue`.
   var hello: ControlMessage.Hello?
   private var quality = StreamQuality()
-  private var desktopAllowed = false
+  var desktopAllowed = false
+  var simulatorsAllowed = false
+  /// Consent questions still open; closing cancels them, which closes their dialogs.
+  var consentAsks: [Task<Void, Never>] = []
   var generation = 0
   var active: Active?
   /// The names of Simulators selected, for the streaming indicator.
@@ -108,6 +132,9 @@ public final class DesktopPublisher: @unchecked Sendable {
     guardian.onUnlocked = { [weak self] in self?.resumeAfterLock() }
     return guardian
   }()
+  /// The viewer's switch for the Dock, and what the option was last told.
+  private var dockWanted = false
+  private var dockShown = false
   /// The display whose capture the lock stopped, opened again at unlock.
   private var stoppedByLock: StreamSource?
   /// What the clipboard and files queues may know of the control queue's state.
@@ -121,11 +148,6 @@ public final class DesktopPublisher: @unchecked Sendable {
   /// Input for windows streamed on their own, when no window or desktop is selected.
   private var windowInput: PointerKeyboard?
   private var raisedWindow: UInt32?
-  private let activity = LocalActivity()
-  private var peerActive = false
-  private var activityTimer: DispatchSourceTimer?
-  /// Someone is at this Mac: windows are not raised or focused for the viewer.
-  private var localActive: Bool { options.localActive?() ?? activity.active }
 
   public init(session: PublisherSession, options: DesktopPublisherOptions) {
     self.session = session
@@ -192,9 +214,11 @@ public final class DesktopPublisher: @unchecked Sendable {
   public func close() {
     queue.sync {
       closed = true
+      for ask in consentAsks { ask.cancel() }
+      consentAsks = []
       generation += 1
       closeActive()
-      activityTimer?.cancel()
+      updateDock()
     phoneWatch?.cancel()
       menuWatch?.stop()
       windowStreams.closeAll()
@@ -211,15 +235,22 @@ public final class DesktopPublisher: @unchecked Sendable {
 
   private func onControl(_ message: ControlMessage) {
     guard !closed else { return }
+    // A viewer that only pairs gets its answer and nothing else: no sources, no capture, no input.
+    guard hello?.purpose != "pair" else { return }
     switch message {
+    case let .hello(next) where next.purpose == "pair":
+      hello = next
+      pair()
     case let .hello(next):
       hello = next
-      watchActivity()
       options.onPublishing?(next.viewerName, nil)
       sendSources()
     case let .select(selection): select(selection.source)
     case .listWindows: sendWindows()
     case let .hinge(hinge): active?.device?.hinge(hinge.angle)
+    case let .showDock(choice):
+      dockWanted = choice.enabled
+      updateDock()
     case let .quality(next): setQuality(next)
     case let .audio(choice):
       audioChoice = choice.enabled
@@ -230,7 +261,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     case let .closeWindow(ref): windowStreams.close(UInt32(ref.windowId), notify: false)
     case let .focusWindow(ref):
       guard desktopAllowed, windowStreams.frame(of: UInt32(ref.windowId)) != nil else { return }
-      if !localActive { _ = LHWindows.focusWindow(UInt32(ref.windowId)) }
+      options.focusWindow(UInt32(ref.windowId))
       windowStreams.focus(UInt32(ref.windowId))
     case let .resizeWindow(request):
       guard desktopAllowed, windowStreams.frame(of: UInt32(request.windowId)) != nil else { return }
@@ -263,6 +294,28 @@ public final class DesktopPublisher: @unchecked Sendable {
       withConsent { [self] in resolveLaunch(app.bundleId) }
     default: break
     }
+  }
+
+  /// The viewer only pairs: the person here compares the digits and allows it from now on. It gets
+  /// the answer and its credential; the viewer then closes the session.
+  private func pair() {
+    session.sendControl(.consent(.init(state: .pending)))
+    let viewerName = hello?.viewerName ?? ""
+    let ask = options.requestPairConsent
+    let showCode: @Sendable () -> Void = { [weak self] in
+      self?.queue.async {
+        guard let self, !self.closed else { return }
+        self.session.sendControl(.consent(.init(state: .confirmCode)))
+      }
+    }
+    consentAsks.append(Task {
+      let answer = await ask?(viewerName, showCode) ?? ConsentAnswer(granted: false)
+      self.queue.async {
+        guard !self.closed else { return }
+        self.session.sendControl(.consent(.init(state: answer.granted ? .granted : .denied)))
+        if let issued = answer.credential { self.session.sendControl(.unattendedCredential(.init(credential: issued))) }
+      }
+    })
   }
 
   /// Streams one more window on its own SSRC, after the same consent as selecting a source.
@@ -309,7 +362,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     generation += 1
     let current = generation
     if case let .simulator(udid) = source {
-      selectSimulator(udid, generation: current)
+      withSimulatorConsent(generation: current) { [self] in selectSimulator(udid, generation: current) }
       return
     }
     if case let .android(serial) = source {
@@ -334,9 +387,20 @@ public final class DesktopPublisher: @unchecked Sendable {
     session.sendControl(.consent(.init(state: .pending)))
     let viewerName = hello?.viewerName ?? ""
     let credential = hello?.unattendedCredential
-    let ask = options.requestConsent
-    Task {
-      let answer = await ask(viewerName, credential)
+    let confirmCode = hello?.confirmCode ?? false
+    let ask = options.requestConsent, askWith = options.requestConsentWith
+    let showCode: @Sendable () -> Void = { [weak self] in
+      self?.queue.async {
+        guard let self, !self.closed else { return }
+        self.session.sendControl(.consent(.init(state: .confirmCode)))
+      }
+    }
+    consentAsks.append(Task {
+      let answer = if let askWith {
+        await askWith(ConsentRequest(viewerName: viewerName, credential: credential, confirmCode: confirmCode, showCode: showCode))
+      } else {
+        await ask(viewerName, credential)
+      }
       self.queue.async {
         guard !self.closed else { return }
         self.session.sendControl(.consent(.init(state: answer.granted ? .granted : .denied)))
@@ -351,7 +415,7 @@ public final class DesktopPublisher: @unchecked Sendable {
           self.sendError("consent_denied", "The person at the streamed Mac did not allow this.")
         }
       }
-    }
+    })
   }
 
   private func openSelected(_ source: StreamSource) {
@@ -369,6 +433,7 @@ public final class DesktopPublisher: @unchecked Sendable {
 
   func openNow(_ source: StreamSource) {
     closeActive()
+    defer { updateDock() }
     do {
       activate(try open(source))
     } catch let failure as SourceFailure {
@@ -397,6 +462,16 @@ public final class DesktopPublisher: @unchecked Sendable {
     access.deviceClipboard = next.clipboard
     announce(next.source)
     activateExtras(next.source)
+    updateDock()
+  }
+
+  /// Only for a viewer that controls the whole desktop: one window, a Simulator or a phone has no
+  /// Dock to reach. Between two sources (closeActive) it stays as it is, so it does not slide twice.
+  private func updateDock() {
+    let show = dockWanted && !closed && desktopAllowed && active?.source.kind == .display && active?.input != nil
+    guard show != dockShown else { return }
+    dockShown = show
+    options.showDock?(show)
   }
 
   private struct SourceFailure: Error { var code: String; var message: String }
@@ -461,7 +536,7 @@ public final class DesktopPublisher: @unchecked Sendable {
     var input: PointerKeyboard?
     var watcher: DispatchSourceTimer?
     if case let .window(windowId) = source {
-      _ = LHWindows.focusWindow(UInt32(windowId))
+      options.focusWindow(UInt32(windowId))
       watcher = watch(windowId: UInt32(windowId), frame: windowFrame)
     }
     input = options.openInput(source.kind == .window)
@@ -505,8 +580,9 @@ public final class DesktopPublisher: @unchecked Sendable {
       select(.display)
       return
     }
-    // Input goes with the picture: nothing reaches a Mac the viewer cannot see.
+    // Input goes with the picture: nothing reaches a Mac the viewer cannot see. So does the Dock.
     closeActive()
+    updateDock()
     // macOS 27 stops a display's capture when the Mac locks. The viewer hears about the lock (and can
     // unlock it); the picture comes back at the unlock instead of ending here.
     let current = generation
@@ -683,15 +759,13 @@ public final class DesktopPublisher: @unchecked Sendable {
     if case let .mouse(mouse) = message, mouse.button == .left { dragOut.pressed(mouse.phase == .down) }
     if let windowId = message.windowId.map(UInt32.init) {
       guard desktopAllowed, let input = windowInput ?? active?.input, windowStreams.frame(of: windowId) != nil else { return }
-      let someoneHere = localActive
       // Without a virtual display windows overlap: the one the input is for goes in front first.
-      if windowStreams.inPlace, raisedWindow != windowId, !someoneHere {
+      if windowStreams.inPlace, raisedWindow != windowId {
         raisedWindow = windowId
-        _ = LHWindows.focusWindow(windowId)
+        options.focusWindow(windowId)
       }
-      activity.markOurs()
       InputBridge.apply(message, to: input, map: { InputBridge.windowPoint(id: windowId, $0, $1) },
-                        onPress: { if !someoneHere { _ = LHWindows.focusWindow(windowId) } })
+                        onPress: { options.focusWindow(windowId) })
       return
     }
     if let device = active?.device {
@@ -702,30 +776,11 @@ public final class DesktopPublisher: @unchecked Sendable {
     switch current.source {
     case let .window(windowId):
       let id = UInt32(windowId)
-      let someoneHere = localActive
-      activity.markOurs()
       InputBridge.apply(message, to: input, map: { InputBridge.windowPoint(id: id, $0, $1) },
-                        onPress: { if !someoneHere { _ = LHWindows.focusWindow(id) } })
+                        onPress: { options.focusWindow(id) })
     default:
-      activity.markOurs()
       InputBridge.apply(message, to: input, map: { ($0, $1) })
     }
-  }
-
-  /// Every half second: whether someone is using this Mac changed; the viewer is told.
-  private func watchActivity() {
-    guard activityTimer == nil else { return }
-    let timer = DispatchSource.makeTimerSource(queue: queue)
-    timer.schedule(deadline: .now() + 0.5, repeating: 0.5)
-    timer.setEventHandler { [weak self] in
-      guard let self, !self.closed else { return }
-      let now = self.localActive
-      guard now != self.peerActive else { return }
-      self.peerActive = now
-      self.session.sendControl(.peerActivity(.init(active: now)))
-    }
-    activityTimer = timer
-    timer.resume()
   }
 
   /// Where files let go at a point (0..1) of the picture would land: the window on top there, or the
@@ -782,11 +837,18 @@ public final class DesktopPublisher: @unchecked Sendable {
 
   /// The password is the desktop's key: typed only for a viewer already shown the desktop.
   private func unlockScreen(_ password: String) {
-    guard desktopAllowed, active != nil, SystemInput.hasAccessibilityAccess else {
+    guard Self.mayUnlock(desktopAllowed: desktopAllowed, showing: active?.source, stoppedByLock: stoppedByLock,
+                         accessibility: SystemInput.hasAccessibilityAccess) else {
       session.sendControl(.unlockResult(.init(outcome: .notAllowed)))
       return
     }
     screenLock.unlock(password)
+  }
+
+  /// macOS 27 stops the display's capture at the lock (`captureStopped` closes it and keeps `stoppedByLock`),
+  /// so the desktop the viewer was shown counts until the unlock opens it again.
+  static func mayUnlock(desktopAllowed: Bool, showing: StreamSource?, stoppedByLock: StreamSource?, accessibility: Bool) -> Bool {
+    desktopAllowed && (showing != nil || stoppedByLock != nil) && accessibility
   }
 
   func sendError(_ code: String, _ message: String) {

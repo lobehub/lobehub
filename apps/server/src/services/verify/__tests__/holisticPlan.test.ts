@@ -210,6 +210,95 @@ describe('verify plan generation model', () => {
   });
 
   /**
+   * Regression: plan-generation models occasionally emit `required: false` on
+   * every generated criterion. With zero required checks,
+   * `VerifyStatusService.recompute` rolled up `passed` while
+   * `reviewGoalDelivery` errored with "Goal Acceptance has no required checks".
+   */
+  describe('required check guard', () => {
+    const criterion = (title: string, required: boolean) => ({
+      description: `Verify ${title}`,
+      onFail: 'auto_repair' as const,
+      required,
+      requiredEvidence: [],
+      title,
+      verifierType: 'agent' as const,
+    });
+
+    it('promotes all AI-generated items to required when every generated criterion is optional', async () => {
+      generateObjectMock.mockResolvedValue({
+        criteria: [criterion('Menu actions', false), criterion('Shortcut bindings', false)],
+      });
+
+      await new VerifyPlanGeneratorService(db, 'user-1').generateDraftPlan({
+        enableAiGeneration: true,
+        goal: 'Bind menus and shortcuts',
+        holisticFallback: true,
+        operationId: 'op-1',
+      });
+
+      const plan = lastPlan();
+      expect(plan).toHaveLength(2);
+      expect(plan.map((item) => item.required)).toEqual([true, true]);
+    });
+
+    it('preserves optional items when at least one AI-generated criterion is required', async () => {
+      generateObjectMock.mockResolvedValue({
+        criteria: [criterion('Menu actions', true), criterion('Nice-to-have polish', false)],
+      });
+
+      await new VerifyPlanGeneratorService(db, 'user-1').generateDraftPlan({
+        enableAiGeneration: true,
+        goal: 'Bind menus and shortcuts',
+        holisticFallback: true,
+        operationId: 'op-1',
+      });
+
+      expect(lastPlan().map((item) => item.required)).toEqual([true, false]);
+    });
+
+    it('preserves an optional AI-generated complement when a mounted criterion is already required', async () => {
+      getCriteriaMock.mockResolvedValue([
+        {
+          description: null,
+          documentId: null,
+          id: 'c1',
+          onFail: 'manual',
+          required: true,
+          title: 'Mounted required check',
+          verifierConfig: {},
+          verifierType: 'llm',
+        },
+      ]);
+      generateObjectMock.mockResolvedValue({
+        criteria: [criterion('Nice-to-have polish', false)],
+      });
+
+      await new VerifyPlanGeneratorService(db, 'user-1').generateDraftPlan({
+        enableAiGeneration: true,
+        goal: 'Bind menus and shortcuts',
+        operationId: 'op-1',
+        verifyRubricId: 'rub-1',
+      });
+
+      expect(lastPlan().map((item) => item.required)).toEqual([true, false]);
+    });
+
+    it('promotes all drafts in generateCriteria when every generated criterion is optional', async () => {
+      generateObjectMock.mockResolvedValue({
+        criteria: [criterion('Menu actions', false), criterion('Shortcut bindings', false)],
+      });
+
+      const drafts = await new VerifyPlanGeneratorService(db, 'user-1').generateCriteria({
+        goal: 'Bind menus and shortcuts',
+      });
+
+      expect(drafts).toHaveLength(2);
+      expect(drafts.map((item) => item.required)).toEqual([true, true]);
+    });
+  });
+
+  /**
    * Regression: a Task's run goal opens with English scaffolding ("Verify only
    * this Task…") around a Chinese brief, and "write in the language of the run
    * goal" produced English check titles on a Chinese account's acceptance page.

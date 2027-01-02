@@ -30,7 +30,7 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
   },
-  more: { alignSelf: 'flex-start', height: 'auto', padding: '0', color: cssVar.colorTextTertiary },
+  more: { alignSelf: 'flex-start', height: 'auto' },
   rowDescription: { color: cssVar.colorTextTertiary },
   rowTarget: { fontWeight: 500, color: cssVar.colorTextSecondary },
 });
@@ -115,7 +115,7 @@ const SelfReviewBriefDetails = ({ agentName, content, details }: SelfReviewBrief
             <Button
               className={stylex.props(styles.more).className}
               size={'small'}
-              variant={'ghost'}
+              variant={'text'}
               onClick={() => setExpanded(true)}
             >
               {t('brief.agentSignal.selfReview.list.more', { count: String(hidden) })}
@@ -125,7 +125,7 @@ const SelfReviewBriefDetails = ({ agentName, content, details }: SelfReviewBrief
             <Button
               className={stylex.props(styles.more).className}
               size={'small'}
-              variant={'ghost'}
+              variant={'text'}
               onClick={() => createSelfReviewProposalModal(content)}
             >
               {t('brief.agentSignal.selfReview.detail.open')}

@@ -7,6 +7,7 @@ import { type auth } from '@/auth';
 import { PASSKEY_RP_HEADER } from '@/libs/better-auth/constants';
 
 export const {
+  $fetch,
   changeEmail,
   linkSocial,
   accountInfo,
@@ -51,3 +52,21 @@ export const signInWithLegacyPasskey = () =>
     },
     plugins: [passkeyClient()],
   }).signIn.passkey({ returnWebAuthnResponse: true });
+
+export interface PasskeyAssertionOptions {
+  allowCredentials?: { id: string; transports?: AuthenticatorTransport[] }[];
+  rpId: string;
+}
+
+/**
+ * What the browser needs to ask for a passkey of the signed-in user without signing in again: the
+ * domain the passkeys belong to, and which ones there are.
+ */
+export const getPasskeyAssertionOptions = async (): Promise<PasskeyAssertionOptions> => {
+  const { data, error } = await $fetch<PasskeyAssertionOptions>(
+    '/passkey/generate-authenticate-options',
+    { method: 'GET' },
+  );
+  if (error) throw error;
+  return data;
+};

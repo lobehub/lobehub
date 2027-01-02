@@ -102,6 +102,8 @@ export type IFeatureFlagsState = {
    * `AGENT_RUNTIME_SLIM_STATE` (`0` / `1`) overrides it.
    */
   enableSlimAgentState: boolean | undefined;
+  /** The Advanced security settings page (`advanced_security`). Off by default. */
+  enableAdvancedSecurity: boolean | undefined;
   /** Hover previews of a topic's final answer (`topic_preview`). */
   enableTopicPreview: boolean | undefined;
   /**
@@ -110,6 +112,11 @@ export type IFeatureFlagsState = {
    * Off by default.
    */
   enableLargeDocument: boolean | undefined;
+  /**
+   * LobePet desktop companion guide on personal Agent Character Cards (`lobe_pet`): lets
+   * users download LobePet and copy the Agent ID for binding. Off by default.
+   */
+  enableLobePet: boolean | undefined;
   /**
    * @deprecated The `voice_dictation` flag is retired: dictation is on wherever
    * business features are. Always equals `ENABLE_BUSINESS_FEATURES` (the value
@@ -131,7 +138,6 @@ export type IFeatureFlagsState = {
   hideGitHub: boolean | undefined;
   isAgentEditable: boolean | undefined;
   showAiImage: boolean | undefined;
-  showApiKeyManage: boolean | undefined;
   showChangelog: boolean | undefined;
   showCloudPromotion: boolean | undefined;
   showMarket: boolean | undefined;

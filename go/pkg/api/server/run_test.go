@@ -41,8 +41,17 @@ func TestConfigFromEnv(t *testing.T) {
 	if err != nil || config.DatabaseURL != "postgres://own" || config.KeepAlive != 5*time.Second {
 		t.Errorf("got %+v, %v", config, err)
 	}
+	if config.Redis != nil {
+		t.Errorf("got %+v", config.Redis)
+	}
+	for _, name := range []string{"CONFIG_REDIS_URL", "INTERNAL_REDIS_URL"} {
+		config, err = read(map[string]string{name: "rediss://:password@redis.test:6380"})
+		if err != nil || config.Redis == nil || config.Redis.Addr != "redis.test:6380" || config.Redis.Password != "password" || config.Redis.TLSConfig == nil {
+			t.Errorf("%s: got %+v, %v", name, config.Redis, err)
+		}
+	}
 	for name, value := range map[string]string{
-		"APP_URL": "", "AUTH_SECRET": "", "DATABASE_URL": "", "OIDC_SERVICE_TOKEN": "", "OIDC_SERVICE_URL": "secret", "KEEP_ALIVE_TIMEOUT": "secret",
+		"CONFIG_REDIS_URL": "secret", "APP_URL": "", "AUTH_SECRET": "", "DATABASE_URL": "", "OIDC_SERVICE_TOKEN": "", "OIDC_SERVICE_URL": "secret", "KEEP_ALIVE_TIMEOUT": "secret",
 	} {
 		if _, err := read(map[string]string{name: value}); err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "secret") {
 			t.Errorf("%s=%s: got %v", name, value, err)

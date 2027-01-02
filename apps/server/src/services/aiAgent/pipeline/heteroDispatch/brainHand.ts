@@ -16,8 +16,8 @@ import {
   getWorkingDirSessionPath,
   isShellSafeRunCredential,
   isWorkingDirectorySelectionFixed,
-  localProxyRuntimeOf,
   MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+  requiredLocalProxyRuntimesOf,
 } from '@lobechat/types';
 import debug from 'debug';
 
@@ -199,7 +199,7 @@ export const dispatchBrainHandRun = async (
     );
   }
 
-  const localProxyRuntime = localProxyRuntimeOf(brainRoute.runCredential);
+  const localProxyRuntimes = requiredLocalProxyRuntimesOf(brainRoute.runCredential);
 
   const probeBrain = () => {
     const read = (clientKinds: DeviceClient[]) =>
@@ -207,8 +207,8 @@ export const dispatchBrainHandRun = async (
         clientKinds,
       });
     return isDeviceExecMode
-      ? checkBrainExecSupport(read, { localProxyRuntime })
-      : checkHandProxySupport(read);
+      ? checkBrainExecSupport(read, { localProxyRuntimes })
+      : checkHandProxySupport(read, { localProxyRuntimes });
   };
 
   // ── Resolve Hand target (never on the Brain) ──────────────────────────────

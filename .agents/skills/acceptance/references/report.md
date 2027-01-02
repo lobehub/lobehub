@@ -215,10 +215,13 @@ supersedes? }`.
    standalone acceptance. Pass `--subject` only when you were told which Task,
    Topic, or Document owns the work. To publish a repair into that same history, add
    `--acceptance <acceptanceId>` using the ID printed by the first ingest. The
-   command uploads cases + evidence + report body and returns `acceptanceUrl`
-   for the stable acceptance page, which opens on the latest round. Copy
-   `acceptanceUrl` verbatim in the final reply; do not add the `roundUrl` the
-   command also returns.
+   command uploads cases + evidence + report body and returns `roundUrl` for
+   this round's view (`?r=<n>`, or `null` when no round index is available) and
+   `acceptanceUrl` for the stable "All rounds" acceptance page. In the final
+   chat reply, copy `roundUrl` verbatim as the single handoff link (falling back
+   to `acceptanceUrl` only when `roundUrl` is `null` or omitted); do not print
+   both URLs. Keep the roundless `acceptanceUrl` for whole-acceptance entry
+   points such as a PR body.
    Never reconstruct the host, path, or round query: the CLI resolves the
    configured server, including self-hosted installations. A render returns
    `reportUrl` instead, the page's `file://` link. See

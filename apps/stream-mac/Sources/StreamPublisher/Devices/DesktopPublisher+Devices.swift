@@ -21,6 +21,7 @@ extension DesktopPublisher {
                                              simulatorsUnavailableReason: reason)
         sources.windows = true
         sources.dragOut = true
+        if self.options.showDock != nil { sources.dock = true }
         if let android {
           sources.android = android.phones
           sources.androidUnavailableReason = android.reason
@@ -100,6 +101,35 @@ extension DesktopPublisher {
         self.activate(active)
       }
     }
+  }
+
+  /// Runs `then` once the person at this Mac allowed the viewer this Mac's Simulators, asked once per
+  /// session apart from the desktop; a viewer allowed the desktop sees them anyway. A newer selection
+  /// made meanwhile (`generation`) cancels it.
+  func withSimulatorConsent(generation current: Int, then: @escaping @Sendable () -> Void) {
+    guard let ask = options.requestSimulatorConsent, !desktopAllowed, !simulatorsAllowed else { return then() }
+    session.sendControl(.consent(.init(state: .pending)))
+    let viewerName = hello?.viewerName ?? ""
+    let showCode: @Sendable () -> Void = { [weak self] in
+      self?.queue.async {
+        guard let self, !self.closed else { return }
+        self.session.sendControl(.consent(.init(state: .confirmCode)))
+      }
+    }
+    consentAsks.append(Task {
+      let granted = await ask(viewerName, showCode)
+      self.queue.async {
+        guard !self.closed else { return }
+        self.session.sendControl(.consent(.init(state: granted ? .granted : .denied)))
+        self.simulatorsAllowed = granted
+        guard current == self.generation else { return }
+        if granted {
+          then()
+        } else {
+          self.sendError("consent_denied", "The person at the streamed Mac did not allow this.")
+        }
+      }
+    })
   }
 
   /// Boots it first when it is not running, telling the viewer; a newer selection made meanwhile wins.

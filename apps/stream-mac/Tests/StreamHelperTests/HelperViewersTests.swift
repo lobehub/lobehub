@@ -43,7 +43,7 @@ import Testing
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: true, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
@@ -94,7 +94,7 @@ import Testing
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, credential in
+  sessions.requestConsent = { _, _, credential, _, _ in
     seen.asked.append(credential)
     return ConsentResult(granted: true, credential: "new-credential")
   }
@@ -325,7 +325,7 @@ private func windowFrames(_ received: Received, _ windowId: UInt32) -> [ViewerLi
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: true, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
@@ -378,7 +378,7 @@ private func windowFrames(_ received: Received, _ windowId: UInt32) -> [ViewerLi
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: true, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
@@ -435,50 +435,74 @@ private final class PopOuts: @unchecked Sendable {
   var all: [HelperViewers.PopOut] { lock.withLock { items } }
 }
 
-@Test func theViewerHearsWhenSomeoneIsUsingTheStreamedMac() async throws {
+/// Someone touching the streamed Mac once kept the viewer's windows behind, which looked broken.
+@Test func theViewersWindowComesInFrontWhileSomeoneUsesTheStreamedMac() async throws {
+  let windows = try TestWindows(count: 1)
+  defer { windows.stop() }
+  let w1 = UInt32(try #require(windows.ids.first))
   let relay = FakeRelay()
   let viewers = HelperViewers(send: { relay.fromViewer($0) })
   viewers.bindAddress = "127.0.0.1"
-  let someoneHere = SomeoneHere()
+  let raised = Raised()
   let sessions = HelperSessions(send: { relay.fromPublisher($0) }, makeOptions: {
-    var options = DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
-    options.localActive = { someoneHere.value }
+    var options = DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in UnpostedInput() })
+    options.focusWindow = { raised.add($0) }
     return options
   })
   sessions.bindAddress = "127.0.0.1"
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: true, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
   let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
   let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
   defer { server.close() }
-  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "whole")))
+  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "proxy")))
   let received = Received()
   app.onFrame = { received.add($0) }
   app.start()
   defer { app.close() }
-  func activity() -> [Bool] {
-    received.messages.compactMap { message in
-      guard message.type == "control", let data = message.message?.data, case let .peerActivity(a)? = StreamProtocol.parseControl(data) else { return nil }
-      return a.active
-    }
+  func send(_ type: String, _ json: String) { app.send(ViewerLinkMessage(type: type, message: JSONObject(Data(json.utf8))).frame()) }
+  /// A pointer move of no distance: hardware input on this Mac that the publisher did not post.
+  func touchThisMac() {
+    let here = CGEvent(source: nil)?.location ?? .zero
+    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: here, mouseButton: .left)?.post(tap: .cghidEventTap)
   }
-  app.send(ViewerLinkMessage(type: "open", deviceId: "air").frame())
+
+  app.send(ViewerLinkMessage(type: "open", deviceId: "air", main: false).frame())
   try await eventually(15) { received.messages.contains { $0.type == "control-open" } }
-  app.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true}}"#.utf8))).frame())
-  someoneHere.value = true
-  try await eventually(5) { activity() == [true] }
-  someoneHere.value = false
-  try await eventually(5) { activity() == [true, false] }
+  send("control", #"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true},"windows":true}"#)
+  send("control", #"{"type":"open-window","windowId":\#(w1)}"#)
+  try await eventually(15) { windowFrames(received, w1).contains { $0.key } }
+
+  raised.clear()
+  touchThisMac()
+  send("control", #"{"type":"focus-window","windowId":\#(w1)}"#)
+  try await eventually(2) { raised.all == [w1] }
+
+  raised.clear()
+  touchThisMac()
+  send("input", #"{"t":"mouse","s":1,"button":"left","phase":"down","x":0.5,"y":0.5,"windowId":\#(w1)}"#)
+  try await eventually(2) { !raised.all.isEmpty }
+  #expect(Set(raised.all) == [w1])
 }
 
-private final class SomeoneHere: @unchecked Sendable {
+private final class Raised: @unchecked Sendable {
   private let lock = NSLock()
-  private var current = false
-  var value: Bool {
-    get { lock.withLock { current } }
-    set { lock.withLock { current = newValue } }
-  }
+  private var ids: [UInt32] = []
+  func add(_ id: UInt32) { lock.withLock { ids.append(id) } }
+  func clear() { lock.withLock { ids = [] } }
+  var all: [UInt32] { lock.withLock { ids } }
+}
+
+/// Takes the viewer's input without posting it to this Mac.
+private final class UnpostedInput: PointerKeyboard {
+  func move(x: Double, y: Double) {}
+  func button(_ button: InputMessage.Mouse.Button, down: Bool, x: Double, y: Double) {}
+  func wheel(dx: Double, dy: Double, x: Double, y: Double, phase: InputMessage.Wheel.Phase?, momentum: InputMessage.Wheel.Momentum?) {}
+  func gesture(_ gesture: InputMessage.Gesture, x: Double, y: Double) {}
+  func key(_ keyCode: UInt16, down: Bool) {}
+  func close() {}
 }
 
 @Test func newWindowsOfAStreamedAppAreAnnouncedAndItsPanelsBelongToTheirWindow() async throws {
@@ -492,7 +516,7 @@ private final class SomeoneHere: @unchecked Sendable {
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: true, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
@@ -591,7 +615,7 @@ private func withProxyPair(installed: Bool = false, _ body: (BundledTestWindows,
     DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
   })
   sessions.bindAddress = "127.0.0.1"
-  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  sessions.requestConsent = { _, _, _, _, _ in ConsentResult(granted: true, credential: nil) }
   relay.viewers = viewers
   relay.sessions = sessions
   defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }

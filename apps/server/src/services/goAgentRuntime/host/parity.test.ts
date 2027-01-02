@@ -26,6 +26,7 @@ import { childKey } from '../identity';
 import {
   call,
   clean,
+  cleanOnceBeforeCases,
   execute,
   executeResult,
   fullState,
@@ -53,6 +54,7 @@ let events: { event: any; type: string }[] = [];
 let contexts: ToolExecutionContext[] = [];
 let registered: unknown[] = [];
 
+cleanOnceBeforeCases(db);
 beforeEach(() => {
   vi.spyOn(executorHelpers, 'registerWorkFromIntent');
 });

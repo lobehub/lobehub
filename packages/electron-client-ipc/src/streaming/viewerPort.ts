@@ -36,6 +36,16 @@ export type FileTransferUpdate =
   | { id: number; message?: string; reason: FileTransferFailure; state: 'failed' }
   | { id: number; sent: number; size: number; state: 'sending' };
 
+/**
+ * What the main process found out about the publisher's device identity: `verified` (it signed
+ * with its pinned key, or the first key met), `unsigned` (an older LobeHub: attended only) or
+ * `changed` (trusting a changed key again). `pairingCode` is the six digits both screens show.
+ */
+export interface StreamPeerIdentity {
+  pairingCode?: string;
+  status: 'changed' | 'unsigned' | 'verified';
+}
+
 export type HostToViewerMessage =
   | {
       codec: 'h264' | 'h265';
@@ -96,12 +106,15 @@ export type HostToViewerMessage =
   | { reason: string; type: 'ended' }
   /** Still opening, waiting on the other end: `remote_control_asking` while a PC asks its user. */
   | { reason: string; type: 'waiting' }
+  | { identity: StreamPeerIdentity; type: 'identity' }
   | { message: string; type: 'error' };
 
 export type ViewerToHostMessage =
   /** What this window can decode, forwarded to the publisher once the connection is up. */
   | {
       decoders: { h264: boolean; hevc: boolean };
+      /** Only pairs with the publisher: nothing is streamed (the main process's pair sessions). */
+      purpose?: 'pair';
       type: 'hello';
       viewerName: string;
       /** This window's screen in pixels, the largest picture worth sending. */

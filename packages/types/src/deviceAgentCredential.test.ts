@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   HETERO_ANTIGRAVITY_LOCAL_PROXY_RUNTIME,
+  HETERO_BRAIN_EGRESS_PROXY_RUNTIME,
   HETERO_BRAIN_LOCAL_PROXY_RUNTIME,
   HETERO_CODEX_LOCAL_PROXY_RUNTIME,
 } from './agentRuntime';
@@ -9,6 +10,7 @@ import {
   type AgentRunCredential,
   isShellSafeRunCredential,
   localProxyRuntimeOf,
+  requiredLocalProxyRuntimesOf,
 } from './deviceAgentCredential';
 
 const expiresAt = '2027-01-01T00:00:00Z';
@@ -41,6 +43,50 @@ describe('localProxyRuntimeOf', () => {
         secret: { baseUrl: 'https://r', expiresAt, token: 't', type: 'openai-relay' },
       }),
     ).toBeUndefined();
+  });
+});
+
+describe('requiredLocalProxyRuntimesOf', () => {
+  const egressProxy = {
+    host: '203.0.113.10',
+    password: 'pw',
+    port: 1080,
+    protocol: 'socks5' as const,
+    username: 'user',
+  };
+
+  it('requires HETERO_BRAIN_EGRESS_PROXY_RUNTIME whenever egressProxy is set', () => {
+    expect(requiredLocalProxyRuntimesOf(claudeProxy)).toEqual([HETERO_BRAIN_LOCAL_PROXY_RUNTIME]);
+    expect(
+      requiredLocalProxyRuntimesOf({
+        provider: 'claude-code',
+        secret: { ...claudeProxy.secret, egressProxy } as any,
+      }),
+    ).toEqual([HETERO_BRAIN_LOCAL_PROXY_RUNTIME, HETERO_BRAIN_EGRESS_PROXY_RUNTIME]);
+    expect(
+      requiredLocalProxyRuntimesOf({
+        provider: 'codex',
+        secret: {
+          accountId: 'a',
+          egressProxy,
+          expiresAt,
+          token: 't',
+          type: 'codex-chatgpt-local-proxy',
+        },
+      }),
+    ).toEqual([HETERO_CODEX_LOCAL_PROXY_RUNTIME, HETERO_BRAIN_EGRESS_PROXY_RUNTIME]);
+    expect(
+      requiredLocalProxyRuntimesOf({
+        provider: 'antigravity',
+        secret: {
+          egressProxy,
+          expiresAt,
+          token: 't',
+          type: 'antigravity-oauth-local-proxy',
+        },
+      }),
+    ).toEqual([HETERO_ANTIGRAVITY_LOCAL_PROXY_RUNTIME, HETERO_BRAIN_EGRESS_PROXY_RUNTIME]);
+    expect(requiredLocalProxyRuntimesOf(undefined)).toEqual([]);
   });
 });
 

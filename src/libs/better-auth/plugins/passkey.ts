@@ -73,6 +73,9 @@ export const createPasskeyPlugin = ({ legacyRpID, origin, rpID, rpName }: Passke
       },
       origin,
       rpID: instanceRpID,
+      // Some security keys only derive secrets when they were asked to at registration. Advanced
+      // security recovers the master key with one. Where it is not supported, this does nothing.
+      registration: { extensions: { prf: {} } as AuthenticationExtensionsClientInputs },
       rpName,
     } satisfies PasskeyOptions);
 

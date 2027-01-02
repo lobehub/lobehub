@@ -1,4 +1,4 @@
-import { isWithholdableContextSource, memoryPersonaRevision } from '@lobechat/context-engine';
+import { isWithholdableContextSource } from '@lobechat/context-engine';
 import type { AgentShareVisitorContext, ContextReplaySnapshot } from '@lobechat/types';
 import {
   agentShareDocumentAccessScope,
@@ -48,6 +48,13 @@ const documentScopeOf = ({ shareVisitor, topicId }: ReplayAccessContext) =>
     ? agentShareDocumentAccessScope({ ...shareVisitor, topicId: topicId ?? '' })
     : ordinaryDocumentAccessScope;
 
+/**
+ * The id of a source as the database takes it. A model can write any text as the id of what it
+ * reads, also half of a character or a NUL. PostgreSQL has neither, and a query with one would
+ * fail for all the other sources too.
+ */
+const queryableId = (id: string) => id.toWellFormed().replaceAll('\0', '\uFFFD');
+
 /** Re-check old dependencies, not merely the resources selected for this turn. */
 export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds: string[]) => {
   const documentScope = documentScopeOf(ctx);
@@ -85,7 +92,7 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
   // Resolve every bound document in one query that returns only the ones that lost access.
   const documentRefs = uniqueSources
     .filter((source) => source.startsWith('document:'))
-    .map((source) => source.slice('document:'.length));
+    .map((source) => queryableId(source.slice('document:'.length)));
   // A soft-deleted binding is not a lost permission: it simply stops loading, and an
   // earlier read of it is withheld through its `document-read:` source. Treating it as
   // revoked reset the whole history, so an agent that removed its own BOOTSTRAP.md
@@ -100,7 +107,7 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
     async (source) => {
       const separator = source.indexOf(':');
       const kind = source.slice(0, separator);
-      const id = source.slice(separator + 1);
+      const id = queryableId(source.slice(separator + 1));
       try {
         switch (kind) {
           case 'document': {
@@ -158,27 +165,25 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
               identities: UserMemoryIdentityModel,
               preferences: UserMemoryPreferenceModel,
             };
-            const Model = models[type as keyof typeof models];
+            // An object also has `constructor`, which is no type of memory.
+            const Model = Object.hasOwn(models, type)
+              ? models[type as keyof typeof models]
+              : undefined;
             return (
               colon > 0 && !!Model && !!(await new Model(ctx.db, ctx.userId).findById(memoryId))
             );
           }
           case 'memory-persona': {
             if (ctx.shareVisitor && !ctx.shareVisitor.allowReadMemory) return false;
-            const persona = await new UserPersonaModel(
-              ctx.db,
-              ctx.userId,
-            ).getLatestPersonaDocument();
-            return (
-              !!persona &&
-              id ===
-                (await memoryPersonaRevision({
-                  narrative: persona.persona,
-                  tagline: persona.tagline,
-                }))
-            );
+            const personas = new UserPersonaModel(ctx.db, ctx.userId);
+            // TODO: remove once no snapshot or worker names a persona by the SHA-256 of its text.
+            if (/^[\da-f]{64}$/.test(id)) return !!(await personas.getLatestPersonaDocument());
+            return id.length > 0 && !!(await personas.findById(id));
           }
           // The engine checks these against this invocation's current eligible set.
+          case 'unverified-memory': {
+            return id.length > 0 && (!ctx.shareVisitor || !!ctx.shareVisitor.allowReadMemory);
+          }
           case 'skill':
           case 'tool': {
             return true;
@@ -216,7 +221,9 @@ export const deletedContextSources = async (
     ),
   ];
   if (libraryIds.length === 0) return [];
-  const existing = new Set(await KnowledgeBaseModel.findExistingIds(db, libraryIds));
+  const existing = new Set(
+    await KnowledgeBaseModel.findExistingIds(db, libraryIds.map(queryableId)),
+  );
   return libraryIds.filter((id) => !existing.has(id)).map((id) => `${LIBRARY_SOURCE}${id}`);
 };
 
@@ -231,7 +238,7 @@ export const heldAgentDocuments = async (
         ctx.userId,
         ctx.workspaceId,
         documentScopeOf(ctx),
-      ).findBindingIdsByRefs(ctx.agentId, ids)
+      ).findBindingIdsByRefs(ctx.agentId, ids.map(queryableId))
     : {};
 
 export const redactRevokedSnapshots = (

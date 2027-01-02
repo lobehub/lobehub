@@ -86,6 +86,7 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
     apiKey: DEFAULT_API_KEY,
     constructorOptions,
     chatCompletion,
+    cloneVoice: customCloneVoice,
     customClient,
     responses,
     promptCacheKeyModels,
@@ -107,6 +108,7 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
     private subscriptionChannelId?: Promise<string>;
 
     baseURL!: string;
+    cloneVoice?: LobeRuntimeAI['cloneVoice'];
     decide?: LobeRuntimeAI['decide'];
     protected _options: ConstructorOptions<T>;
 
@@ -152,6 +154,17 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
         );
       }
       this.logPrefix = `lobe-model-runtime:${this.id}`;
+
+      if (customCloneVoice) {
+        this.cloneVoice = (payload, cloneOptions) =>
+          customCloneVoice(payload, {
+            ...cloneOptions,
+            apiKey: this._options.apiKey!,
+            baseURL: this.baseURL,
+            modelIdMapping: this.modelIdMappingOptions.modelIdMapping,
+            provider: this.id,
+          });
+      }
 
       if (decideConfig) {
         this.decide = (payload, decideOptions) =>

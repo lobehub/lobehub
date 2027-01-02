@@ -1,7 +1,7 @@
 import AppKit
 import StreamLink
 
-/// A scrolling column the Apps and Recent tabs fill.
+/// A scrolling column the Library pages (Recent, All Apps) fill.
 class HomeScrollPage: NSView {
   let stack = NSStackView()
 
@@ -38,6 +38,13 @@ class HomeScrollPage: NSView {
 
   func clear() { stack.arrangedSubviews.forEach { $0.removeFromSuperview() } }
 
+  /// The page's large title ("Recent", "All Apps").
+  func title(_ text: String) {
+    let title = HomeStyle.label(text, size: 22, weight: .bold)
+    stack.addArrangedSubview(title)
+    stack.setCustomSpacing(14, after: title)
+  }
+
   func fullWidth(_ view: NSView) {
     stack.addArrangedSubview(view)
     view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -64).isActive = true
@@ -51,6 +58,7 @@ final class HomeAppsPage: HomeScrollPage {
 
   func show(_ computers: [HomeComputer]) {
     clear()
+    title(T("streaming.home.allApps"))
     if computers.allSatisfy({ $0.apps.isEmpty }) {
       stack.addArrangedSubview(HomeStyle.label(T("streaming.home.noAppsYet"), color: .secondaryLabelColor, lines: 2))
       return
@@ -90,6 +98,7 @@ final class DesktopTile: NSView {
     translatesAutoresizingMaskIntoConstraints = false
     let picture = PictureView(cornerRadius: 14)
     picture.image = HomeStyle.picture(computer.thumbnail, platform: computer.device.platform)
+    picture.placeholder(symbol: HomeStyle.symbol(platform: computer.device.platform, name: computer.device.name), pointSize: 24)
     let name = HomeStyle.label(T("streaming.home.desktop"), size: 11, color: .secondaryLabelColor)
     name.alignment = .center
     addSubview(picture)
@@ -122,10 +131,11 @@ final class DesktopTile: NSView {
 final class HomeRecentPage: HomeScrollPage {
   var onOpen: ((RecentEntry) -> Void)?
   /// The picture a row shows: a computer's last frame, an app's icon.
-  var picture: ((RecentEntry) -> NSImage)?
+  var picture: ((RecentEntry) -> NSImage?)?
 
   func show(_ sections: [RecentSection]) {
     clear()
+    title(T("streaming.home.recent"))
     if sections.isEmpty {
       stack.addArrangedSubview(HomeStyle.label(T("streaming.home.recentEmpty"), color: .secondaryLabelColor))
       return
@@ -161,7 +171,8 @@ final class RecentRowView: NSView {
     translatesAutoresizingMaskIntoConstraints = false
     let thumb = PictureView(cornerRadius: 8)
     thumb.image = picture
-    if entry.bundleId != nil { thumb.layer?.contentsGravity = .resizeAspect; thumb.layer?.backgroundColor = NSColor.clear.cgColor }
+    thumb.placeholder(symbol: "desktopcomputer", pointSize: 18)
+    if entry.bundleId != nil { thumb.layer?.contentsGravity = .resizeAspect; thumb.fill = false }
     let title = HomeStyle.label(entry.appName ?? T("streaming.home.recentDesktop", ["name": entry.name]), weight: .semibold)
     var parts = [entry.name, HomeStyle.relative(entry.at)]
     if entry.highPerformance { parts.append(T("streaming.home.highPerformance")) }

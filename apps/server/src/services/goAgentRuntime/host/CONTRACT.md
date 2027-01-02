@@ -29,7 +29,7 @@ latest (`terminationGracePeriodSeconds: 3600`).
 | `internal`                                                              | A question of the engine itself, see Internal calls. A call of the model never has it                            |
 | `continuation`, `answer_json`                                           | Returned from a `Deferred`. Empty on a first call                                                                |
 
-### runtime_json
+### `runtime_json`
 
 `run` is opaque: `materials_json.toolRun`, sent by `Start` and replaceable by
 `plan_update` / `materials_patch_json`. It is bound to the turn ID.
@@ -224,6 +224,39 @@ It answers `Unavailable` when it cannot tell. Then nothing may be sent to a
 model. The same holds for `find_held_documents`, which Go asks before it, for
 `{ids}` to include the documents whose text only a tool result has.
 
+Go can answer `check_context_sources`, `find_deleted_sources`,
+`find_held_documents` and `find_unused_document_sources` from the database
+itself. `TurnContext.source_check` says so for the whole turn, as
+`agentRuntimeSourceCheck` did when it was accepted:
+
+- Absent: this server answers, and nobody else looks. So it is for every turn
+  until somebody says otherwise.
+- `HOST_COMPARED`: this server answers. Go looks as well, without waiting for it,
+  and logs where the two differ. This server is asked about such a source once
+  more, except for `find_unused_document_sources`: its answer shortens the
+  snapshots it is about.
+- `ENGINE`: Go answers, and asks none of the four here. It repeats a question
+  that the database does not answer. When it stays without an answer, the turn
+  ends with an error and nothing is sent to the model.
+
+That includes the visitors of a shared agent, for whom `TurnScope.visitor` has
+`agent_id` and `allow_read_memory`, and conversations without an agent, whose
+`source_check.agent_id` is empty. An engine from before either of them asks here
+instead, and so does one that gets a visitor without `agent_id` from a host from
+before it. So these calls stay.
+
+The rules are in `revokedContextSources`, `deletedContextSources`,
+`heldAgentDocuments` and `narrowLegacyDocumentSources` of
+`services/contextReplay`, and in `go/internal/agentruntime/store/sources.go`,
+`sources_unused.go` and `go/pkg/contextengine/legacy_sources.go`. Change both
+together. The cases in `services/contextReplay/bothEngines` run against both.
+
+A kind of source without a rule counts as revoked on either side, and a request
+with a revoked source is not sent. During a deployment the worker and this
+server are not of the same version, in either order, and a snapshot outlives
+both. So a new kind takes two releases: one in which both sides have a rule for
+it, and then one that records it. Go logs a kind it has no rule for.
+
 `find_deleted_sources` is asked after it, only for a `knowledgeBase:` source.
 Nobody lost a right when a library was deleted, so the conversation stays, unless
 it can hold text of the library. A host that does not know the question answers
@@ -234,8 +267,8 @@ source the user may no longer read.
 agent was a source, without `injectedSourcesOnly`. Losing one of these documents
 costs the whole history. When this server builds the first request it shortens
 the lists of all snapshots it reads, and hands over those of Go it changed. With
-`TurnContext.fresh` it does not read the ones of Go, so Go asks, and only when one
-of them names more than 200 documents. A host that does not know the question
+`TurnContext.fresh` it does not read the ones of Go, so Go asks or finds out
+itself, and only when one of them names more than 200 documents. A host that does not know the question
 leaves them as they are.
 
 `refresh_materials` is for a batch in which more than one call gave a patch.

@@ -2,7 +2,7 @@
 name: acceptance
 license: Apache-2.0
 metadata:
-  version: "0.11.2"
+  version: "0.11.3"
 description: >
   Verify delivery outcomes on the real product, capture inspected evidence,
   and deliver an acceptance report with the lh CLI: published to LobeHub when
@@ -394,39 +394,51 @@ local evidence, disclose incomplete uploaded coverage, and give the returned
 scope-specific cleanup and upgrade options. Never delete user data or blindly
 retry the whole ingest.
 
-The final response for a completed handoff MUST include the published acceptance
+The final response for a completed handoff MUST include the published round
 URL — or, for a local round, the report link — together with the coverage result,
-never only a check-result id or a prose claim. Obtain the links from the path you
+never only a check-result id or a prose claim. Obtain the link from the path you
 actually executed:
 
-- **Authored round:** copy `acceptanceUrl` returned by
-  `lh acceptance run ingest --json` verbatim.
+- **Authored round:** copy `roundUrl` returned by
+  `lh acceptance run ingest --json` verbatim (fall back to `acceptanceUrl` only
+  when `roundUrl` is `null` or omitted by an older CLI).
 - **Local round:** copy `reportUrl` returned by `lh acceptance run render --json`
   (a `file://` link to `report.html`) verbatim, and tell the reader that
   **Save reviews** in the page is how their decisions reach you. It is the one
   local path the reply carries.
-- **Operation-plan round:** copy `acceptanceUrl` returned by
-  `lh acceptance run ingest --operation <id> --json`. When the plan needed no
-  ingest, or the CLI predates plan-round ingest, follow the read-only
+- **Operation-plan round:** copy `roundUrl` returned by
+  `lh acceptance run ingest --operation <id> --json` verbatim. If the CLI omits
+  `roundUrl` and returns `acceptanceUrl` with a positive safe integer
+  `roundIndex` in the same response, set `r=<roundIndex>` with `URL`
+  (`searchParams.set('r', String(roundIndex))` and `searchParams.delete('turn')`;
+  if `roundIndex` is `null`, absent, or invalid, fall back to `acceptanceUrl`,
+  never guessing a round index). When the plan needed no ingest, or the CLI
+  returns neither `roundUrl` nor `acceptanceUrl` (such as an older CLI returning
+  only an internal `url`), follow the read-only
   [plan handoff lookup](references/plan-format.md#resolve-the-plan-rounds-handoff-links)
-  instead. Do not ingest without `--operation`, create another acceptance, or
-  resubmit evidence merely to obtain a link.
+  and copy its `roundUrl`. Do not ingest without `--operation`, create another
+  acceptance, or resubmit evidence merely to obtain a link.
 
-Never guess a host, acceptance ID, or round index. The documented plan lookup is
-the only reconstruction needed for CLIs whose submission output contains only an
-internal run URL. If the run has no acceptance association or the lookup fails,
-report the handoff as blocked and preserve the submitted evidence; do not declare
-delivery complete or fabricate a link.
+Never guess a host, acceptance ID, or round index. Only set `r=<roundIndex>` via
+`URL` from the same CLI response's `roundIndex` when `roundUrl` is omitted, or
+use the documented plan lookup when a CLI returns neither `roundUrl` nor
+`acceptanceUrl`. If the run
+has no acceptance association or the lookup fails, report the handoff as blocked
+and preserve the submitted evidence; do not declare delivery complete or
+fabricate a link.
 Put no images, other local paths or file links, or internal run-page paths in
 the chat reply.
 
 Write the link as a plain-text line, never inside a fenced or inline code block — the
 chat client only linkifies plain text, and a code block makes it unclickable.
-Hand off only the acceptance URL: the acceptance page opens on its latest round,
-so a separate per-round link adds nothing for the reader. Replace the placeholder
-below with the URL from the selected path:
+Hand off this single round link (do not add a separate `Round:` line): opening
+the bare acceptance URL lands on the "All rounds" aggregate view, whereas
+`roundUrl` (`?r=<n>`) opens directly on this round — reviewers can still approve
+directly on the latest round, and earlier handoff messages stay pinned to their
+round snapshot. Replace the placeholder below with the URL from the selected
+path:
 
-Acceptance: <acceptanceUrl, verbatim>
+Acceptance: <roundUrl, verbatim>
 Coverage: 2/2 criteria, all required evidence uploaded
 
 For a local round, the first line is `Report: <reportUrl, verbatim>` and coverage

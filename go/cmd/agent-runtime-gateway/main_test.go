@@ -29,6 +29,7 @@ import (
 	"github.com/lobehub/lobehub/go/pkg/mtls"
 	"github.com/lobehub/lobehub/go/pkg/mtls/mtlstest"
 	"github.com/lobehub/lobehub/go/pkg/shutdown"
+	"github.com/lobehub/lobehub/go/pkg/shutdown/shutdowntest"
 )
 
 func secret() string { return rand.Text() + rand.Text() }
@@ -54,17 +55,6 @@ type running struct {
 
 func unheard(ports) {}
 
-// freeAddress is one that nothing listens on now.
-func freeAddress(t *testing.T) string {
-	t.Helper()
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer free.Close()
-	return free.Addr().String()
-}
-
 // client opens a connection for each request. One that keeps them can open a
 // connection it then does not need, and the gateway waits five seconds for the
 // first request on it before it stops.
@@ -77,7 +67,7 @@ func serve(t *testing.T, env map[string]string) running {
 		t.Setenv(name, "")
 	}
 	t.Setenv("AGENT_RUNTIME_GATEWAY_ADDR", "127.0.0.1:0")
-	probes := freeAddress(t)
+	probes := shutdowntest.Address(t)
 	t.Setenv(observe.Addr, probes)
 	t.Setenv("AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN", secret())
 	t.Setenv("AGENT_RUNTIME_GATEWAY_JWKS_URL", published(t))
@@ -374,7 +364,7 @@ func certificateOnly(t *testing.T, bridges bool) {
 	}
 	dir, _ := open("agent-runtime-gateway")
 	_, worker := open("agent-runtime")
-	_, port, _ := net.SplitHostPort(freeAddress(t))
+	_, port, _ := net.SplitHostPort(shutdowntest.Address(t))
 	env := map[string]string{
 		"AGENT_RUNTIME_GATEWAY_SERVICE_TOKEN": "", mtls.DirVariable: dir, mtls.PortVariable: port,
 		"AGENT_RUNTIME_GATEWAY_ALLOWED_ORIGINS": "https://app.lobehub.test",

@@ -410,6 +410,38 @@ describe('mapFeatureFlagsEnvToState', () => {
     ).toBe(false);
   });
 
+  it('should keep lobe_pet off by default and enable it per user, rollout or globally', () => {
+    expect(DEFAULT_FEATURE_FLAGS.lobe_pet).toBe(false);
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableLobePet).toBe(false);
+    expect(FeatureFlagsSchema.parse({ lobe_pet: ['user-123', 'rollout:10'] })).toEqual({
+      lobe_pet: ['user-123', 'rollout:10'],
+    });
+
+    expect(mapFeatureFlagsEnvToState({ lobe_pet: true }).enableLobePet).toBe(true);
+
+    const config = { lobe_pet: ['user-123'] };
+    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableLobePet).toBe(true);
+    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableLobePet).toBe(false);
+    expect(mapFeatureFlagsEnvToState(config).enableLobePet).toBe(false);
+
+    expect(mapFeatureFlagsEnvToState({ lobe_pet: ['rollout:100'] }, 'user-789').enableLobePet).toBe(
+      true,
+    );
+    expect(mapFeatureFlagsEnvToState({ lobe_pet: ['rollout:0'] }, 'user-789').enableLobePet).toBe(
+      false,
+    );
+  });
+
+  it('should keep advanced security off by default and enable it for listed users', () => {
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableAdvancedSecurity).toBe(
+      false,
+    );
+
+    const config = { advanced_security: ['user-123'] };
+    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableAdvancedSecurity).toBe(true);
+    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableAdvancedSecurity).toBe(false);
+  });
+
   it('should keep topic previews off by default and enable them for listed users', () => {
     expect(DEFAULT_FEATURE_FLAGS.topic_preview).toBe(false);
     expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableTopicPreview).toBe(
@@ -505,7 +537,6 @@ describe('mapFeatureFlagsEnvToState', () => {
       market: true,
       speech_to_text: true,
       changelog: false,
-      api_key_manage: false,
       cloud_promotion: true,
       commercial_hide_github: false,
       commercial_hide_docs: true,
@@ -518,7 +549,6 @@ describe('mapFeatureFlagsEnvToState', () => {
       showProvider: true,
       showOpenAIApiKey: true,
       showOpenAIProxyUrl: false,
-      showApiKeyManage: false,
       showAiImage: true,
       showChangelog: false,
       enableCheckUpdates: true,
@@ -630,5 +660,13 @@ describe('retired webhook flag', () => {
     const stale = FeatureFlagsSchema.parse({ webhook: ['u1'] });
     expect(stale).toEqual({});
     expect(mapFeatureFlagsEnvToState(stale, 'u2').enableWebhook).toBe(true);
+  });
+});
+
+describe('removed api_key_manage flag', () => {
+  it('strips stale api_key_manage values from published config', () => {
+    const stale = FeatureFlagsSchema.parse({ api_key_manage: false });
+    expect(stale).toEqual({});
+    expect(mapFeatureFlagsEnvToState(stale, 'u1')).not.toHaveProperty('showApiKeyManage');
   });
 });

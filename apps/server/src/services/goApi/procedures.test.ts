@@ -9,7 +9,8 @@ import { lambdaRouter } from '@/server/routers/lambda';
 describe('GO_API_METHODS', () => {
   const procedures = (lambdaRouter as any)._def.procedures as Record<string, any>;
 
-  it('has every method of the services in Go', () => {
+  // DeviceKeyService is not here: it has no procedure, and the choice in Labs is not about it.
+  it('has every method of the services that answer the same', () => {
     const methods = [StatsService].flatMap(({ methods, typeName }) =>
       methods.map(({ name }) => `${typeName}/${name}`),
     );

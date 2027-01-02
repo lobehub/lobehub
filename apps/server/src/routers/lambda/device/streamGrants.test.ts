@@ -20,8 +20,9 @@ import type { LobeChatDatabase } from '@/database/type';
 
 import { DEVICE_STREAM_GRANT_MAX_MS, streamGrantsRouter } from './streamGrants';
 
-const { authEnv, db, decided, requested, revokeStreamGrant } = vi.hoisted(() => ({
+const { authEnv, business, db, decided, requested, revokeStreamGrant } = vi.hoisted(() => ({
   authEnv: { JWKS_KEY: '' },
+  business: { enabled: true },
   db: { current: undefined as unknown },
   decided: vi.fn(async () => {}),
   requested: vi.fn(async () => {}),
@@ -29,6 +30,12 @@ const { authEnv, db, decided, requested, revokeStreamGrant } = vi.hoisted(() => 
 }));
 
 vi.mock('@/envs/auth', () => ({ authEnv }));
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  get ENABLE_BUSINESS_FEATURES() {
+    return business.enabled;
+  },
+}));
 vi.mock('@/business/server/deviceOperationAudit', () => ({ recordDeviceOperation: vi.fn() }));
 vi.mock('@/business/server/deviceStreamRequest', () => ({
   notifyDeviceStreamDecision: decided,
@@ -100,6 +107,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  business.enabled = true;
   revokeStreamGrant.mockResolvedValue(true);
   await serverDB.delete(agentOperations);
   await serverDB.delete(users);
@@ -124,6 +132,19 @@ beforeEach(async () => {
     status: 'running',
     userId: MIA,
     workspaceId: WS,
+  });
+});
+
+describe('on a self-hosted server', () => {
+  it('has no remote view: nothing can be asked for, given or minted', async () => {
+    business.enabled = false;
+    await expect(mia().requestDeviceStream({ deviceId: MAC })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(mia().getDeviceStreamAccess({ deviceId: MAC })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(mint()).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });
 

@@ -1,0 +1,20 @@
+export { executeOwnCredentialCommand, type ExecuteOwnCredentialCommandOptions } from './execute';
+export {
+  clearVaultFiles,
+  decodeVaultFileWireEntries,
+  DEFAULT_VAULT_FILE_LEASE_TTL_MS,
+  defaultVaultFilesRootDir,
+  deriveVaultFileEnvName,
+  isSafeVaultFileEnvName,
+  isVaultFileWireEntry,
+  MAX_VAULT_FILE_BYTES,
+  MAX_VAULT_FILES_PER_RUN,
+  type StagedVaultFile,
+  type StagedVaultFilesHandle,
+  stageVaultFiles,
+  type StageVaultFilesOptions,
+  sweepStaleVaultFiles,
+  type SweepVaultFilesOptions,
+  type VaultFileInput,
+  type VaultFileWireEntry,
+} from './store';
