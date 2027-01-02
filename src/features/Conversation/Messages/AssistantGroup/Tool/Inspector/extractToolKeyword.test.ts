@@ -47,6 +47,23 @@ describe('extractToolKeyword', () => {
     });
   });
 
+  describe('database args', () => {
+    it('names every table a call removes, or else the database', () => {
+      expect(
+        extractToolKeyword({ action: 'drop', databaseName: 'CRM', tables: ['leads', 'staging'] }),
+      ).toBe('leads, staging');
+      expect(extractToolKeyword({ fileId: 'file_1', table: 'leads' })).toBe('leads');
+      expect(extractToolKeyword({ databaseId: 'db_1', databaseName: 'CRM' })).toBe('CRM');
+      expect(extractToolKeyword({ databaseName: 'CRM', tables: [] })).toBe('CRM');
+    });
+
+    it('prefers what the call says it does', () => {
+      expect(extractToolKeyword({ description: 'Remove test rows', table: 'leads' })).toBe(
+        'Remove test rows',
+      );
+    });
+  });
+
   describe('query and pattern args', () => {
     it('prefers pattern over path for grep-style calls', () => {
       expect(extractToolKeyword({ path: '/repo/src', pattern: 'TodoListRender' })).toBe(

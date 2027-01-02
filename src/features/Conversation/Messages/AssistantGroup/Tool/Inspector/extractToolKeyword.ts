@@ -12,6 +12,8 @@ const QUERY_KEYS = ['query', 'q', 'pattern', 'keywords'];
 const PATH_KEYS = ['file_path', 'filePath', 'path', 'filename', 'file'];
 const URL_KEYS = ['url', 'urls'];
 const SUMMARY_KEYS = ['summary'];
+// Database tools: the table a call works on, or else the database.
+const DATABASE_KEYS = ['tables', 'table', 'databaseName'];
 
 const basename = (path: string): string => {
   const trimmed = path.replace(/[/\\]+$/, '');
@@ -72,6 +74,13 @@ export const extractToolKeyword = (args?: Record<string, unknown>): string | und
   // carry a path, query or command keep their sharper keyword.
   const summary = pickString(args, SUMMARY_KEYS);
   if (summary) return summary;
+
+  const target = pickString(args, DATABASE_KEYS);
+  if (target) {
+    // Every table counts when a call deletes several of them.
+    const { tables } = args;
+    return Array.isArray(tables) && tables[0] === target ? tables.join(', ') : target;
+  }
 
   return undefined;
 };
