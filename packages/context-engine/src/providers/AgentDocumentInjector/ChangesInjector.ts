@@ -2,6 +2,7 @@ import debug from 'debug';
 
 import { BaseEveryUserContentProvider } from '../../base/BaseEveryUserContentProvider';
 import type { Message, ProcessorOptions } from '../../types';
+import { isPromptUser } from '../../utils/recordedCacheWindow';
 import type { AgentDocumentChangesByMessage } from './indexSnapshot';
 import { formatAgentDocumentChanges } from './indexSnapshot';
 
@@ -23,6 +24,8 @@ export interface AgentDocumentChangesInjectorConfig {
  */
 export class AgentDocumentChangesInjector extends BaseEveryUserContentProvider {
   readonly name = 'AgentDocumentChangesInjector';
+
+  protected override acceptsMessage = isPromptUser;
 
   constructor(
     private config: AgentDocumentChangesInjectorConfig,

@@ -91,6 +91,7 @@ import {
 import { currentUserMessageOf } from '../../providers/AgentDocumentInjector/shared';
 import { SelectedToolInjector } from '../../providers/SelectedToolInjector';
 import type { ContextProcessor } from '../../types';
+import { promptCacheTurns } from '../../utils/recordedCacheWindow';
 import { parseReferDocumentTags } from '../documentReference';
 import { ToolNameResolver } from '../tools';
 import { generateToolsFromManifest } from '../tools/utils';
@@ -690,6 +691,11 @@ export class MessagesEngine {
       // ActivationResultTrimProcessor above. Cache economics (TTL, read/write
       // prices) follow the active provider.
       new StaleToolResultTrimProcessor({
+        cacheTurns: promptCacheTurns(
+          this.params.messages,
+          { model, provider },
+          this.params.promptCacheDuration,
+        ),
         economics: cacheEconomicsForProvider(provider),
         enabled: enableStaleToolResultTrim !== false,
       }),

@@ -4,6 +4,7 @@ import "github.com/lobehub/lobehub/go/pkg/js"
 
 // Output is what one model call produced.
 type Output struct {
+	PromptCacheEstimate                  string
 	Content, Thinking                    string
 	ContentParts, ReasoningParts         []any
 	HasContentImages, HasReasoningImages bool
@@ -50,6 +51,8 @@ func (o *Output) metadata(accounting *js.Object, final bool) *js.Object {
 	}
 	if o.PromptCache != nil {
 		metadata.Set("promptCache", o.PromptCache)
+	} else if o.PromptCacheEstimate != "" {
+		metadata.Set("promptCacheEstimate", o.PromptCacheEstimate)
 	}
 	if final && o.FinishReason != "" {
 		metadata.Set("finishType", o.FinishReason)

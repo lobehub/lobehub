@@ -83,9 +83,12 @@ const createAttempt = (
     agentShare?: { agentId: string; shareId: string; visitorUserId: string };
     billingAgentId?: string;
     clientIp?: string;
+    contextCachingTTL?: '5m' | '1h';
+    enabledContextCaching?: boolean;
     enforceInvocationDeadline?: boolean;
     executionModel?: string;
     model?: string;
+    provider?: string;
     userAgent?: string;
     watchResponse?: boolean;
   },
@@ -113,10 +116,13 @@ const createAttempt = (
   const handleChatStreamError = vi.fn();
   const events: AgentEvent[] = [];
   const onFirstChunk = vi.fn();
+  const { contextCachingTTL, enabledContextCaching, ...overrides } = attemptOverrides ?? {};
   const attempt = createServerCallLlmAttempt({
     attempt: 1,
     blobStore,
     chatPayload: {
+      contextCachingTTL,
+      enabledContextCaching,
       messages: [{ content: 'Question', role: 'user' }],
       model: 'test-model',
       stream: true,
@@ -138,7 +144,7 @@ const createAttempt = (
     resolved,
     topicId: 'topic-1',
     trigger: 'user',
-    ...attemptOverrides,
+    ...overrides,
   });
 
   return { attempt, chat, events, handleChatStreamError, onFirstChunk, publishStreamChunk };
@@ -236,6 +242,28 @@ describe('ServerCallLlmAttempt', () => {
     }
   });
 
+  it('keeps the requested one-hour write estimate separate from the wire lifetime', async () => {
+    const { attempt } = createAttempt(
+      async ({ callback }) => {
+        await callback?.onText?.('Answer');
+        await callback?.onCompletion?.({
+          pricingOptions: { lookupParams: { ttl: '5m' } },
+          text: '',
+          usage: { totalOutputTokens: 1 },
+        });
+      },
+      undefined,
+      { contextCachingTTL: '1h', provider: 'anthropic' },
+    );
+
+    await attempt.execute();
+    expect(attempt.snapshot().promptCacheEstimate).toBeUndefined();
+    expect(attempt.snapshot().promptCache).toMatchObject({
+      explicitOneHour: true,
+      ttlSeconds: 300,
+    });
+  });
+
   it('records no prompt-cache lifetime when the request did not ask for caching', async () => {
     const { attempt } = createAttempt(async ({ callback }) => {
       await callback?.onText?.('Answer');
@@ -245,6 +273,47 @@ describe('ServerCallLlmAttempt', () => {
     await attempt.execute();
 
     expect(attempt.snapshot().promptCache).toBeUndefined();
+  });
+
+  it.each([
+    ['anthropic', '1h', undefined, '1h'],
+    ['bedrock', '1h', true, '1h'],
+    ['anthropic', '5m', true, '5m'],
+    ['bedrock', undefined, undefined, '5m'],
+    ['anthropic', '1h', false, undefined],
+    ['openai', '1h', true, undefined],
+  ] as const)(
+    'keeps only a replay estimate on untimed %s replies (TTL %s, caching %s)',
+    async (provider, contextCachingTTL, enabledContextCaching, expected) => {
+      const { attempt } = createAttempt(
+        async ({ callback }) => {
+          await callback?.onText?.('Answer');
+          await callback?.onCompletion?.({ text: '', usage: { totalOutputTokens: 1 } });
+        },
+        undefined,
+        { contextCachingTTL, enabledContextCaching, provider },
+      );
+
+      await attempt.execute();
+
+      expect(attempt.snapshot().promptCacheEstimate).toBe(expected);
+      expect(attempt.snapshot().promptCache).toBeUndefined();
+    },
+  );
+
+  it('does not estimate a cache write on a stopped reply', async () => {
+    const { attempt } = createAttempt(
+      async ({ callback }) => {
+        await callback?.onText?.('Partial');
+        await callback?.onCompletion?.({ finishReason: 'abort', text: '' });
+      },
+      undefined,
+      { contextCachingTTL: '1h', provider: 'anthropic' },
+    );
+
+    await attempt.execute();
+
+    expect(attempt.snapshot().promptCacheEstimate).toBeUndefined();
   });
 
   it('records the implicit cache lifetime of a family whose reply read from cache', async () => {

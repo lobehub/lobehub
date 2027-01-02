@@ -44,6 +44,8 @@ export type MergeMaterials = (
 
 /** What the engine knows of the request it is about to make. */
 export interface ContextLook {
+  /** Remaining cache time at the previous activity, when the request was recorded. */
+  cacheTtlMs?: number;
   /** Documents the conversation has text of, and which agent read it. */
   documentReads?: { agentId?: string; documentId: string }[];
   /** Offered with the request. */

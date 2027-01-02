@@ -566,6 +566,22 @@ let listed = 0;
 const list = ({ payload, options = {}, route, assets = {}, env = MODULE_ENV, ...more }: Record<string, unknown>) =>
   process.stdout.write(JSON.stringify({ v: 1, name: `${api}-${listed}`, op: 'op_synthetic', seq: listed++, step: 0, call: 1, kind: 'turn', payload, options, route, assets, env, ...more }) + '\n');
 
+if (api === 'cache-duration') {
+  const messages = [{ content: 'Keep this prefix', role: 'user' }];
+  const tools = [{ function: { name: 'read', parameters: { properties: {}, type: 'object' } }, type: 'function' }];
+  for (const [apiType, model, options] of [
+    ['anthropic', 'claude-sonnet-4-6', { baseURL: 'https://api.anthropic.com' }],
+    ['anthropic', 'claude-sonnet-4-6', { baseURL: 'https://relay.test' }],
+    ['bedrock', 'us.anthropic.claude-sonnet-4-6', {}],
+    ['bedrock', 'anthropic.claude-3-haiku-20240307-v1:0', {}],
+  ] as const) {
+    for (const contextCachingTTL of ['1h', '5m', undefined])
+      for (const effort of ['max', 'high'])
+        list({ env: { ...MODULE_ENV, ANTHROPIC_BETA_HEADERS: null, ANTHROPIC_ENABLE_INLINE_TOOLS: null, ANTHROPIC_MAX_USES: null }, payload: { contextCachingTTL, effort, messages, model, tools }, route: { apiType, options, provider: apiType } });
+  }
+  process.exit(0);
+}
+
 /** What of its earlier reasoning a model gets back, by the user's choice. */
 if (api === 'thinking') {
   const turn = (message: Record<string, unknown>) => [{ content: 'Hi', role: 'user' }, { role: 'assistant', ...message }];

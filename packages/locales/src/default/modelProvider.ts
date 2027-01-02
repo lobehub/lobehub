@@ -258,6 +258,12 @@ export default {
   'providerModels.item.modelConfig.azureDeployName.placeholder':
     'Please enter the model deployment name in Azure',
   'providerModels.item.modelConfig.azureDeployName.title': 'Model deployment name',
+  'providerModels.item.modelConfig.contextCachingTTL.auto': 'Auto',
+  'providerModels.item.modelConfig.contextCachingTTL.extra':
+    'When prompt caching is on, Auto usually uses 5 minutes and may choose 1 hour for long tasks with tools. One-hour cache writes cost more. If the actual model or route does not support 1 hour, this setting will not extend the cache.',
+  'providerModels.item.modelConfig.contextCachingTTL.fiveMinutes': '5 minutes',
+  'providerModels.item.modelConfig.contextCachingTTL.oneHour': '1 hour',
+  'providerModels.item.modelConfig.contextCachingTTL.title': 'Prompt cache duration',
   'providerModels.item.modelConfig.deployName.extra':
     'This field will be used as the model ID when sending requests',
   'providerModels.item.modelConfig.deployName.placeholder':

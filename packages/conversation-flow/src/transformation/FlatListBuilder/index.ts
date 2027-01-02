@@ -11,13 +11,8 @@ import { sortChronologically } from '../sortChronologically';
 import { withdrawIfRunEnded } from '../withdrawIfRunEnded';
 import { resolveBlockMetadata, toAssistantContentBlock } from './contentBlock';
 
-/**
- * Metadata that describes one step rather than the whole group: a finish
- * reason belongs to its own response block, and a wake-up's signal names the
- * task that woke that step. Hoisting either to the first block would show a
- * terminal notice or a task-completion notice beside the wrong step.
- */
-const PER_BLOCK_METADATA_KEYS = new Set(['finishType', 'signal']);
+// Keep per-response cache details, finish reason and wake-up signal on their own blocks.
+const BLOCK_METADATA_KEYS = new Set(['finishType', 'promptCache', 'promptCacheEstimate', 'signal']);
 
 /**
  * Whether a message was authored by the group's supervisor agent.
@@ -1228,7 +1223,7 @@ export class FlatListBuilder {
     children.forEach((child) => {
       if ((child as any).metadata) {
         Object.entries((child as any).metadata).forEach(([key, value]) => {
-          if (!PER_BLOCK_METADATA_KEYS.has(key)) groupMetadata[key] = value;
+          if (!BLOCK_METADATA_KEYS.has(key)) groupMetadata[key] = value;
         });
       }
     });
@@ -1245,7 +1240,7 @@ export class FlatListBuilder {
       for (let i = 1; i < children.length; i++) {
         const ownMetadata = Object.fromEntries(
           Object.entries((children[i] as any).metadata ?? {}).filter(
-            ([key, value]) => PER_BLOCK_METADATA_KEYS.has(key) && value !== undefined,
+            ([key, value]) => BLOCK_METADATA_KEYS.has(key) && value !== undefined,
           ),
         );
         if (Object.keys(ownMetadata).length === 0) delete (children[i] as any).metadata;
@@ -1286,10 +1281,10 @@ export class FlatListBuilder {
     if (aggregated.performance) result.performance = aggregated.performance;
     if (aggregated.usage) result.usage = aggregated.usage;
 
-    // Add group-level metadata if it exists
-    if (Object.keys(groupMetadata).length > 0) {
-      result.metadata = groupMetadata;
-    }
+    // Compression reads the last recorded cache from the group as a whole.
+    const cached = assistantChain.findLast((step) => step.metadata?.promptCache);
+    if (cached) groupMetadata.promptCache = cached.metadata?.promptCache;
+    if (Object.keys(groupMetadata).length > 0) result.metadata = groupMetadata;
 
     // Preserve supervisor identity in metadata for supervisor messages so the
     // virtual message keeps driving supervisor-flavored rendering downstream.

@@ -221,12 +221,13 @@ type userContent struct {
 // everyUser is BaseEveryUserContentProvider: each user message can get its own
 // context block and a prefix.
 func everyUser(name string, build func(message object) *userContent) stage {
+	changes := name == "AgentDocumentChangesInjector" || name == "SkillChangesInjector" || name == "SandboxChangesInjector"
 	return plain(name, func(s *state) *state {
 		s = s.clone()
 		count := 0
 		for i, item := range s.messages {
 			message := obj(item)
-			if role(message) != "user" {
+			if role(message) != "user" && !(changes && PromptRole(message) == "user") {
 				continue
 			}
 			result := build(message)

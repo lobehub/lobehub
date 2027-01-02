@@ -769,6 +769,32 @@ describe('resolveServerCallLlmContextHints - frozen operation facts', () => {
     );
   });
 
+  it('keeps the model cache lifetime on retries and picks up edits on a new run', async () => {
+    const ctx = createCtx();
+    const identity = { model: 'global.anthropic.claude-opus-4-6-v1', provider: 'bedrock' };
+    findByIdAndProviderMock.mockResolvedValue({ settings: { contextCachingTTL: '1h' } });
+    const modelFacts = await readFrozenModelFacts(
+      { ...identity, agent: {} },
+      createServerModelParamsProviders({
+        builtinModels: [],
+        serverDB: ctx.serverDB,
+        userId: ctx.userId,
+      }),
+    );
+
+    findByIdAndProviderMock.mockResolvedValue({ settings: { contextCachingTTL: '5m' } });
+    const frozen = await resolveServerCallLlmContextHints({
+      ...identity,
+      ctx: { ...ctx, modelRuntimeConfig: { ...identity, modelFacts } },
+      llmPayload,
+    });
+    expect(frozen.resolvedExtendParams).toEqual({ contextCachingTTL: '1h' });
+    expect(findByIdAndProviderMock).toHaveBeenCalledTimes(1);
+
+    const live = await resolveServerCallLlmContextHints({ ...identity, ctx, llmPayload });
+    expect(live.resolvedExtendParams).toEqual({ contextCachingTTL: '5m' });
+  });
+
   it('freezes the user-configured deployment alias over the bundled card', async () => {
     // Codex P1 (4256356269): the settings flow persists a user alias in
     // ai_models.config.deploymentName; the server sourcing path must carry it

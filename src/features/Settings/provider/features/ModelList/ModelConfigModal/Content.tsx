@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 
 import ModelConfigForm from '../CreateNewModelModal/Form';
+import { getModelConfigInitialValues } from './utils';
 
 interface ModelConfigContentProps {
   id: string;
@@ -23,7 +24,7 @@ const ModelConfigContent = memo<ModelConfigContentProps>(
     return (
       <ModelConfigForm
         idEditable={false}
-        initialValues={model}
+        initialValues={getModelConfigInitialValues(model)}
         preferencesOnly={preferencesOnly}
         provider={provider}
         showDeployName={showDeployName}

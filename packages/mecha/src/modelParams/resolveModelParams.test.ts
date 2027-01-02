@@ -245,6 +245,75 @@ describe('resolveModelParams', () => {
     });
   });
 
+  describe('prompt cache lifetime', () => {
+    const model = 'claude-opus-4-6';
+
+    it('applies a model preference without agent settings or reasoning lookups', async () => {
+      const getModelReasoningConfig = vi.fn();
+      const result = await resolveModelParams(
+        request({ agent: {}, model, provider: 'anthropic' }),
+        providers({
+          getModelReasoningConfig,
+          getUserModelRow: async () => ({ contextCachingTTL: '5m' }),
+        }),
+      );
+
+      expect(result.resolvedExtendParams).toEqual({ contextCachingTTL: '5m' });
+      expect(getModelReasoningConfig).not.toHaveBeenCalled();
+    });
+
+    it('keeps the provider setting alongside a topic reasoning pin and search', async () => {
+      const identity = { model, provider: 'anthropic' };
+      const result = await resolveModelParams(
+        request({ ...identity, searchDecision: { enabledSearch: true, useModelSearch: true } }),
+        providers({
+          findTopicReasoningPin: async () => ({
+            ...identity,
+            reasoningConfig: { reasoningEffort: 'low' },
+          }),
+          getUserModelRow: async () => ({ contextCachingTTL: '1h', reasoningEffort: GPT_EFFORT }),
+        }),
+      );
+
+      expect(result.resolvedExtendParams).toEqual({
+        contextCachingTTL: '1h',
+        enabledSearch: true,
+        reasoning_effort: 'low',
+      });
+    });
+
+    it('omits the preference when caching is disabled', async () => {
+      const result = await resolveModelParams(
+        request({
+          agent: { chatConfig: { disableContextCaching: true } },
+          model,
+          provider: 'anthropic',
+        }),
+        providers({
+          getUserModelRow: async () => ({
+            contextCachingTTL: '1h',
+            extendParams: ['disableContextCaching'],
+          }),
+        }),
+      );
+
+      expect(result.resolvedExtendParams).toStrictEqual({ enabledContextCaching: false });
+    });
+
+    it.each([
+      ['openrouter', '1h'],
+      ['anthropic', '2h'],
+      ['bedrock', undefined],
+    ])('omits unsupported or unset values for %s (%s)', async (provider, ttl) => {
+      const result = await resolveModelParams(
+        request({ model, provider }),
+        providers({ getUserModelRow: async () => ({ contextCachingTTL: ttl as never }) }),
+      );
+
+      expect(result.resolvedExtendParams).toStrictEqual({});
+    });
+  });
+
   describe('reasoning config precedence', () => {
     it('lets the topic pin win over the model-instance config', async () => {
       const facts = await resolveModelParams(

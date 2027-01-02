@@ -486,7 +486,7 @@ func splitMetadata(metadata *js.Object) (usage, performance, other any) {
 }
 
 // ownMetadata stays with the step it belongs to.
-var ownMetadata = map[string]bool{"finishType": true, "signal": true}
+var ownMetadata = map[string]bool{"finishType": true, "promptCache": true, "promptCacheEstimate": true, "signal": true}
 
 func group(first *js.Object, children []any) *js.Object {
 	children = slices.Clone(children)
@@ -540,6 +540,12 @@ func group(first *js.Object, children []any) *js.Object {
 	}
 	if usage != nil {
 		out.Set("usage", usage)
+	}
+	for _, child := range slices.Backward(children) {
+		if cache := obj(obj(child).Get("metadata")).Get("promptCache"); js.Truthy(cache) {
+			shared.Set("promptCache", cache)
+			break
+		}
 	}
 	if shared.Len() > 0 {
 		out.Set("metadata", shared)

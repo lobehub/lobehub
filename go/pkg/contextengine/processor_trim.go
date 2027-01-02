@@ -1,6 +1,7 @@
 package contextengine
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"regexp"
@@ -264,10 +265,12 @@ func (e *engine) trimStaleResults(s *state) *state {
 		return s
 	}
 	r := &trimReplay{messages: s.messages, lastWrite: map[string]int{}, reads: map[string][]readWindow{}, untrimmedReads: map[string][]readWindow{}, rawChars: []int{0}}
+	turns := e.params.cacheTurns()
 	var triggers []int
 	for i, item := range s.messages {
 		message := obj(item)
-		if role(message) == "user" && obj(message.Get("meta")).Get("virtualLastUser") != true && obj(message.Get("metadata")).Get("steer") != true {
+		_, marked := turns[js.AsString(message.Get("id"))]
+		if role(message) == "user" && obj(message.Get("meta")).Get("virtualLastUser") != true && (marked || obj(message.Get("metadata")).Get("steer") != true) {
 			triggers = append(triggers, i)
 		}
 		r.rawChars = append(r.rawChars, r.rawChars[i]+charsOf(message.Get("content"))+argumentChars(message)+imageCount(message)*imageCharEquivalent)
@@ -275,13 +278,16 @@ func (e *engine) trimStaleResults(s *state) *state {
 	if triggers == nil {
 		triggers = []int{-1}
 	}
-	prices := economicsOf(e.params.provider)
 	trimmed := map[int]*trimCandidate{}
 	carried := 0
 	var current turnPlan
 	for _, trigger := range triggers {
 		carried = len(trimmed)
-		current = r.planTurn(trigger, prices)
+		var cache cacheTurn
+		if trigger >= 0 {
+			cache = turns[js.AsString(obj(s.messages[trigger]).Get("id"))]
+		}
+		current = r.planTurn(trigger, e.params.provider, cache)
 		current.accepted = r.budgetWeb(trigger, current.accepted)
 		var touched []string
 		for _, candidate := range current.accepted {
@@ -363,7 +369,11 @@ type turnPlan struct {
 	skipped  object
 }
 
-func (r *trimReplay) planTurn(trigger int, prices cacheEconomics) turnPlan {
+func (r *trimReplay) planTurn(trigger int, provider string, cache cacheTurn) turnPlan {
+	prices := economicsOf(cmp.Or(cache.provider, provider))
+	if cache.hour {
+		prices.writePrice = 2
+	}
 	boundary := max(0, len(r.messages)-keepRecentMessages)
 	if trigger >= 0 {
 		boundary = max(0, trigger+1-keepRecentMessages)
@@ -443,6 +453,9 @@ func (r *trimReplay) planTurn(trigger int, prices cacheEconomics) turnPlan {
 		}
 	}
 	plan.warm = plan.hasGap && plan.gap <= prices.ttlMillis
+	if cache.warm != nil {
+		plan.warm = *cache.warm
+	}
 	if !plan.warm {
 		return plan
 	}

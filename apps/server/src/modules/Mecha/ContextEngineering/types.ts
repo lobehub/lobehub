@@ -13,6 +13,7 @@ import type {
   GroupAgentBuilderContext,
   KnowledgeBaseInfo,
   LobeToolManifest,
+  MessagesEngineParams,
   PlanTodoConfig,
   ProjectInstructionFile,
   RevokedDocumentReads,
@@ -183,6 +184,7 @@ export interface ServerMessagesEngineParams {
 
   /** Plan document TODO state used when conversation messages contain no TODO state */
   planTodo?: PlanTodoConfig;
+  promptCacheDuration?: MessagesEngineParams['promptCacheDuration'];
 
   /** Provider ID */
   provider: string;

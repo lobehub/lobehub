@@ -10,6 +10,7 @@ tsx() { ../node_modules/.bin/tsx --tsconfig ../tsconfig.json "$@"; }
 # In a file of its own first: a failure must not leave an empty one.
 save() { "$@" > "$out.tmp"; mv "$out.tmp" "$out"; }
 out=pkg/modelbank/catalog.json save tsx scripts/export-model-catalog.mts
+out=pkg/modelruntime/bedrock_hour.txt save tsx scripts/export-bedrock-hour.mts
 out=pkg/modelruntime/error_patterns.json save tsx scripts/export-error-patterns.mts
 out=pkg/contextengine/texts.json save tsx scripts/export-context-texts.mts
 tsx scripts/rules/export.cts pkg/agentruntime

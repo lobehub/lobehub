@@ -234,6 +234,8 @@ export interface MessagesEngineParams {
   modelDisplayName?: string;
   /** Model knowledge cutoff date, e.g. `2024-06`. Omit when unknown. */
   modelKnowledgeCutoff?: string;
+  /** Current request's prompt cache lifetime. False disables caching and omission selects automatic. */
+  promptCacheDuration?: '5m' | '1h' | false;
   /** Provider ID */
   provider: string;
 

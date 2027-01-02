@@ -50,6 +50,7 @@ interface UserModelRow {
  */
 export const toUserModelRowFacts = (row: UserModelRow): UserModelRowFacts => ({
   abilities: row.abilities ?? undefined,
+  contextCachingTTL: row.settings?.contextCachingTTL,
   contextWindowTokens: row.contextWindowTokens,
   // Deployment-catalog providers resolve the request model by this alias
   // (merged over the bundled card when the facts freeze); without it the

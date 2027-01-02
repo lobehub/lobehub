@@ -12,6 +12,7 @@ import type {
   GroupAgentBuilderContext,
   KnowledgeConfig,
   LobeToolManifest,
+  MessagesEngineParams,
   ModelCapabilityChecker,
   PlanTodoConfig,
   ProjectInstructionFile,
@@ -72,6 +73,7 @@ export interface ContextModelSnapshot {
   displayName?: string;
   knowledgeCutoff?: string;
   model: string;
+  promptCacheDuration?: MessagesEngineParams['promptCacheDuration'];
   provider: string;
 }
 

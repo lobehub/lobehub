@@ -2,6 +2,7 @@ import debug from 'debug';
 
 import { BaseEveryUserContentProvider } from '../base/BaseEveryUserContentProvider';
 import type { Message, ProcessorOptions } from '../types';
+import { isPromptUser } from '../utils/recordedCacheWindow';
 
 const log = debug('context-engine:provider:SandboxChangesInjector');
 
@@ -23,6 +24,8 @@ export interface SandboxChangesInjectorConfig {
  */
 export class SandboxChangesInjector extends BaseEveryUserContentProvider {
   readonly name = 'SandboxChangesInjector';
+
+  protected override acceptsMessage = isPromptUser;
 
   constructor(
     private config: SandboxChangesInjectorConfig,

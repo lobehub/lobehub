@@ -629,7 +629,7 @@ describe('buildServerCallLlmContext - cloud-sandbox prompt blocks stay on the sn
       tooling: sandboxTooling,
     });
   const engineInput = () => serverMessagesEngineMock.mock.calls.at(-1)![0];
-  const withMessages = (messages: unknown[]) =>
+  const withMessages = (messages: unknown[], enabledContextCaching?: boolean) =>
     resolveServerCallLlmContextHintsMock.mockResolvedValue({
       capabilities: {
         isCanUseAudio: () => false,
@@ -638,6 +638,7 @@ describe('buildServerCallLlmContext - cloud-sandbox prompt blocks stay on the sn
         isCanUseVision: () => false,
       },
       messagesForContext: messages,
+      resolvedExtendParams: { enabledContextCaching },
       shouldReplayAssistantReasoning: false,
     });
 
@@ -682,6 +683,122 @@ describe('buildServerCallLlmContext - cloud-sandbox prompt blocks stay on the sn
     expect(engineInput().sandboxChanges.u2).toContain('Files created here are temporary');
     expect(engineInput().additionalContexts).toBeUndefined();
   });
+
+  it.each([
+    [true, false, 16, true],
+    [false, false, 16, false],
+    [true, true, 16, true],
+    [true, true, 20, false],
+  ] as const)(
+    'uses the last request (caching %s, late 5m step %s, user at %im)',
+    async (enabled, late, minute, warm) => {
+      const model = 'claude-sonnet-5-5';
+      const provider = 'anthropic';
+      sandboxContextGetMock.mockResolvedValue({
+        placement: { notes: [], value: drive },
+        takenAt: at(0),
+      });
+      resolveSandboxSessionConfigMock.mockResolvedValue({ claim: null, mode: 'ephemeral' });
+      withMessages(
+        [
+          { createdAt: at(0), id: 'u1', role: 'user' },
+          {
+            children: [
+              {
+                id: 'step',
+                metadata: {
+                  promptCache: { requestStartedAt: Date.parse(at(1)), ttlSeconds: 3600 },
+                },
+                model,
+                provider,
+              },
+              ...(late
+                ? [
+                    {
+                      content: '',
+                      id: 'empty',
+                      metadata: {
+                        promptCache: { requestStartedAt: Date.parse(at(14)), ttlSeconds: 300 },
+                      },
+                      model,
+                      provider,
+                    },
+                  ]
+                : []),
+              { council: [{ id: 'a' }, { id: 'b' }], id: 'display-only' },
+            ],
+            createdAt: at(1),
+            id: 'a1',
+            model: 'claude-haiku-5-5',
+            provider,
+            role: 'supervisor',
+          },
+          { createdAt: at(minute), id: 'u2', role: 'user' },
+        ],
+        enabled,
+      );
+
+      await buildServerCallLlmContext({
+        ctx: createCtx(),
+        llmPayload,
+        model,
+        provider,
+        state: createState({ origin: { agentId: 'agent-1', topicId: 'topic-1' } } as never),
+        tooling: sandboxTooling,
+      });
+
+      if (warm) {
+        expect(engineInput().additionalVariables.sandbox_workspace).toContain('projects/site');
+        expect(Object.keys(engineInput().sandboxChanges)).toEqual(['u2']);
+      } else {
+        expect(engineInput().additionalVariables.sandbox_workspace).toBeUndefined();
+        if (!enabled) expect(engineInput().promptCacheDuration).toBe(false);
+      }
+    },
+  );
+
+  it.each([
+    ['taskCallback', 300, false],
+    ['taskCallback', 3600, true],
+    ['verify', 3600, true],
+  ] as const)(
+    'anchors the snapshot to a %s following a %is request',
+    async (role, seconds, warm) => {
+      const model = 'claude-sonnet-5-5';
+      const provider = 'anthropic';
+      const reply = (time: number, ttlSeconds: number) => ({
+        createdAt: at(time),
+        id: `a${time}`,
+        metadata: { promptCache: { requestStartedAt: Date.parse(at(time)), ttlSeconds } },
+        model,
+        provider,
+        role: 'assistant',
+      });
+      sandboxContextGetMock.mockResolvedValue({
+        placement: { notes: [], value: drive },
+        takenAt: at(0),
+      });
+      resolveSandboxSessionConfigMock.mockResolvedValue({ claim: null, mode: 'ephemeral' });
+      withMessages([
+        reply(0, 3600),
+        { createdAt: at(15), id: 'user', role: 'user' },
+        reply(16, seconds),
+        { content: 'Result', createdAt: at(31), id: 'card', role },
+      ]);
+
+      await buildServerCallLlmContext({
+        ctx: createCtx(),
+        llmPayload,
+        model,
+        provider,
+        state: createState({ origin: { agentId: 'agent-1', topicId: 'topic-1' } } as never),
+        tooling: sandboxTooling,
+      });
+
+      expect(Object.keys(engineInput().sandboxChanges ?? {})).toEqual(warm ? ['card'] : []);
+      expect(!!engineInput().additionalVariables.sandbox_workspace).toBe(warm);
+    },
+  );
 
   it('adds no note while the live placement matches the snapshot', async () => {
     resolveSandboxSessionConfigMock.mockResolvedValue({ claim: {}, ...drive });

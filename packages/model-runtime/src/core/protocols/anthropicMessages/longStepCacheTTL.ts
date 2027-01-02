@@ -1,5 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 
+import type { ChatStreamPayload } from '../../../types';
+
 /** What the Anthropic API and Bedrock request bodies share; only the fields read here. */
 interface LongStepBody {
   messages: Anthropic.MessageParam[];
@@ -19,8 +21,7 @@ const LONG_STEP_EFFORTS = new Set<string | null | undefined>(['xhigh', 'max']);
  * whole context again. Steps get that long when the user raised effort above every model's default
  * (`xhigh` / `max`); without client tools there is no next step to read the cache.
  *
- * Both inputs stay the same for a whole run on purpose. Deciding per step would switch the TTL
- * mid-run, and a 1h breakpoint cannot build on a 5m entry: the switch rewrites the prefix.
+ * Use inputs that stay stable throughout a run to avoid switching TTLs between steps.
  */
 export const expectsLongSteps = ({ output_config, thinking, tools }: LongStepBody): boolean =>
   LONG_STEP_EFFORTS.has(output_config?.effort) &&
@@ -35,7 +36,7 @@ const withOneHourTTL = <T extends object>(block: T): T => {
 };
 
 /**
- * Moves the cache breakpoints of a request with long steps to the 1-hour TTL.
+ * An explicit lifetime overrides long-step detection. The 5-minute default needs no wire field.
  *
  * A 1h write costs 2x the input price instead of 1.25x, a miss costs 1.25x of the whole context
  * instead of a 0.025-0.1x read. One avoided miss therefore pays for the run once the context at
@@ -46,8 +47,12 @@ const withOneHourTTL = <T extends object>(block: T): T => {
  * upstreams known to accept `ttl`.
  * @see https://platform.claude.com/docs/en/build-with-claude/prompt-caching#1-hour-cache-duration
  */
-export const withLongStepCacheTTL = <T extends LongStepBody>(body: T): T => {
-  if (!expectsLongSteps(body)) return body;
+export const withLongStepCacheTTL = <T extends LongStepBody>(
+  body: T,
+  ttl?: ChatStreamPayload['contextCachingTTL'],
+): T => {
+  const useOneHour = ttl === undefined ? expectsLongSteps(body) : ttl === '1h';
+  if (!useOneHour) return body;
 
   return {
     ...body,

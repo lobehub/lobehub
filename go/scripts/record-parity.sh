@@ -45,7 +45,7 @@ record() {
 }
 # Four at a time.
 running=0
-for api in ${PARITY_APIS:-efforts thinking binding strict resends pages anchoring anthropic bedrock cloudflare azure openai openai-flex azureopenai deepseek moonshot minimax zhipu qwen xai meta volcengine xiaomimimo google vertexai vendors gateways subscriptions opencode others}; do
+for api in ${PARITY_APIS:-cache-duration efforts thinking binding strict resends pages anchoring anthropic bedrock cloudflare azure openai openai-flex azureopenai deepseek moonshot minimax zhipu qwen xai meta volcengine xiaomimimo google vertexai vendors gateways subscriptions opencode others}; do
   record "$api" &
   running=$((running + 1))
   if [ "$running" -eq 4 ]; then wait; running=0; fi

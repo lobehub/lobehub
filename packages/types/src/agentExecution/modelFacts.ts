@@ -1,4 +1,9 @@
-import type { AiModelChatConfig, AiModelReasoningEffortSettings, ModelAbilities } from 'model-bank';
+import type {
+  AiModelChatConfig,
+  AiModelReasoningEffortSettings,
+  AiModelSettings,
+  ModelAbilities,
+} from 'model-bank';
 
 /** The subset of a model card the model-parameter rules read (bundled bank or user-enabled list). */
 export interface ModelCardFacts {
@@ -24,6 +29,8 @@ export interface ModelCardFacts {
 export interface UserModelRowFacts {
   /** Stored as untyped JSON; a non-empty object replaces the card's abilities. */
   abilities?: unknown;
+  /** Provider-specific prompt cache lifetime. An absent value keeps automatic selection. */
+  contextCachingTTL?: AiModelSettings['contextCachingTTL'];
   /** The window the user set on the model; it wins over the card's when compression picks its threshold. */
   contextWindowTokens?: number | null;
   /**

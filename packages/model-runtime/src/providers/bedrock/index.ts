@@ -5,6 +5,7 @@ import {
   InvokeModelWithResponseStreamCommand,
 } from '@aws-sdk/client-bedrock-runtime';
 import { ModelProvider } from 'model-bank';
+import { supportsBedrockOneHourCache } from 'model-bank/aiModel';
 
 import type { LobeRuntimeAI } from '../../core/BaseAI';
 import { resolveModelSamplingParameters } from '../../core/parameterResolver';
@@ -397,10 +398,15 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       };
     }
 
-    // Every Claude version that takes effort `xhigh` / `max` is on Bedrock's 1h TTL list:
-    // https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
-    if (parseClaudeModelId(this.resolveModelId(model))) {
-      anthropicPayload = withLongStepCacheTTL(anthropicPayload);
+    // Keep automatic long-step detection. Explicit requests can also target older Claude
+    // versions, so check Bedrock's support for the model ID actually sent.
+    const modelId = this.resolveModelId(model);
+    const allowOneHour =
+      payload.contextCachingTTL === undefined
+        ? !!parseClaudeModelId(modelId)
+        : supportsBedrockOneHourCache(modelId);
+    if (allowOneHour) {
+      anthropicPayload = withLongStepCacheTTL(anthropicPayload, payload.contextCachingTTL);
     }
 
     // Bedrock takes betas in the body, not as a header.
@@ -419,7 +425,7 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       accept: 'application/json',
       body: JSON.stringify(requestBody),
       contentType: 'application/json',
-      modelId: this.resolveModelId(model),
+      modelId,
     });
     const providerResponseDiagnostics = initializeProviderDiagnostics({
       apiMode: 'bedrock_claude_messages',

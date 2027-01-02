@@ -11,7 +11,8 @@ import (
 
 // modelReply is what a model answered, with what the prompt says about it.
 type modelReply struct {
-	Completion *savedCompletion `json:"completion"`
+	CacheDuration string           `json:"cacheDuration,omitempty"`
+	Completion    *savedCompletion `json:"completion"`
 	// Calls are the calls of the reply under the names people know.
 	Calls js.Array `json:"calls,omitempty"`
 	// Offered are the tools the model could call.
@@ -71,7 +72,8 @@ func partsOf(value any) (out []modelruntime.Part) {
 // replyOf is a completion with what the next worker could not find out again.
 func (t *turn) replyOf(p *prompt, c *modelruntime.Completion, stopped bool) *modelReply {
 	return &modelReply{
-		Completion: (*savedCompletion)(c), Calls: js.Array(named(t.Names, c.ToolCalls, p, obj(t.plan.tools.Get("executorMap")))),
+		CacheDuration: c.CacheWriteDuration(t.model().Provider, p.payload, stopped),
+		Completion:    (*savedCompletion)(c), Calls: js.Array(named(t.Names, c.ToolCalls, p, obj(t.plan.tools.Get("executorMap")))),
 		Offered: p.offer.Names(), Accounting: p.accounting, Replays: p.replays, Stopped: stopped,
 	}
 }

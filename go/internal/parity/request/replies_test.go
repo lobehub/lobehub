@@ -138,7 +138,7 @@ func hasImage(list []modelruntime.Part) bool {
 }
 
 // kept is the attempt's snapshot.
-func kept(c *modelruntime.Completion) *js.Object {
+func kept(c *modelruntime.Completion, provider string, payload *js.Object) *js.Object {
 	calls := []any{}
 	for _, call := range c.ToolCalls {
 		calls = append(calls, call)
@@ -158,6 +158,8 @@ func kept(c *modelruntime.Completion) *js.Object {
 	}
 	if c.CacheSeconds != 0 {
 		out.Set("ttlSeconds", c.CacheSeconds)
+	} else if estimate := c.CacheWriteDuration(provider, payload, false); estimate != "" {
+		out.Set("promptCacheEstimate", estimate)
 	}
 	return out
 }
@@ -274,7 +276,7 @@ func readReply(t *testing.T, line, wantLine string) string {
 		}
 	}
 	if snapshot := want.Get("kept"); !js.IsUndefined(snapshot) {
-		return differ("kept", kept(completion), snapshot)
+		return differ("kept", kept(completion, in.Request.Route.Provider, in.Request.Payload), snapshot)
 	}
 	return ""
 }

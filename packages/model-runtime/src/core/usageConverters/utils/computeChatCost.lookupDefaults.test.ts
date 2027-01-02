@@ -1,6 +1,7 @@
 import type { ModelTokensUsage } from '@lobechat/types';
 import type { Pricing } from 'model-bank';
 import anthropicChatModels from 'model-bank/anthropic';
+import bedrockChatModels from 'model-bank/bedrock';
 import { describe, expect, it } from 'vitest';
 
 import { computeChatCost } from './computeChatCost';
@@ -79,5 +80,43 @@ describe('computeChatCost lookup defaults', () => {
     });
 
     expect(cacheWriteOf(result)).toMatchObject({ credits: 6_500_000, quantity: 1_000_000 });
+  });
+});
+
+describe.each([
+  ['global.anthropic.claude-opus-4-5-20251101-v1:0', 0.5, 6.25, 10],
+  ['global.anthropic.claude-sonnet-4-5-20250929-v1:0', 0.3, 3.75, 6],
+  ['global.anthropic.claude-haiku-4-5-20251001-v1:0', 0.1, 1.25, 2],
+] as const)('Bedrock prompt caching for %s', (id, read, fiveMinutes, oneHour) => {
+  const pricing = bedrockChatModels.find((model) => model.id === id)?.pricing;
+
+  it.each([
+    ['5m', fiveMinutes],
+    ['1h', oneHour],
+  ] as const)('charges the %s write rate when no split is reported', (ttl, rate) => {
+    const result = computeChatCost(
+      pricing,
+      { inputWriteCacheTokens: 10_000 },
+      { lookupParams: { ttl } },
+    );
+
+    expect(cacheWriteOf(result)).toMatchObject({ credits: 10_000 * rate, lookupKey: ttl });
+  });
+
+  it('charges reads and both reported write durations independently', () => {
+    const result = computeChatCost(
+      pricing,
+      { inputCachedTokens: 10_000, inputWriteCacheTokens: 20_000, inputWriteCacheTokens1h: 5_000 },
+      { lookupParams: { ttl: '1h' } },
+    );
+
+    expect(result?.issues).toEqual([]);
+    expect(
+      result?.breakdown.map(({ credits, lookupKey, unit }) => [unit.name, lookupKey, credits]),
+    ).toEqual([
+      ['textInput_cacheRead', undefined, 10_000 * read],
+      ['textInput_cacheWrite', '5m', 15_000 * fiveMinutes],
+      ['textInput_cacheWrite', '1h', 5_000 * oneHour],
+    ]);
   });
 });

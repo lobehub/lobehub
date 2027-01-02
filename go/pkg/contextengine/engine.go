@@ -81,6 +81,7 @@ type engine struct {
 
 // params is the input after the rules of buildMessagesEngineParams.
 type params struct {
+	cacheDuration   any
 	messages        []any
 	model, provider string
 	capabilities    object
@@ -170,7 +171,8 @@ func (e *engine) read(input Input) error {
 	tools, capabilities := obj(get("toolsConfig")), obj(get("capabilities"))
 	world := obj(get("evalContext"))
 	*p = params{
-		messages: list(get("messages")), model: js.AsString(get("model")), provider: js.AsString(get("provider")),
+		cacheDuration: get("promptCacheDuration"),
+		messages:      list(get("messages")), model: js.AsString(get("model")), provider: js.AsString(get("provider")),
 		capabilities: capabilities, canUseFC: capabilities.Get("isCanUseFC") != false, runtimePrompt: get("runtimePrompt") != "none",
 		systemRole: get("systemRole"), connectorNote: get("connectorOwnershipNote"), inputTemplate: get("inputTemplate"),
 		modelDisplayName: get("modelDisplayName"), modelKnowledgeCutoff: get("modelKnowledgeCutoff"),

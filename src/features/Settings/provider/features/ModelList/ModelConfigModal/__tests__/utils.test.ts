@@ -1,7 +1,11 @@
-import { UpdateAiModelSchema } from 'model-bank';
+import { migrateModelSettings, UpdateAiModelSchema } from 'model-bank';
 import { describe, expect, it } from 'vitest';
 
-import { pickModelConfigFormValues, pickThinkingHistoryChanges } from '../utils';
+import {
+  pickModelConfigChanges,
+  pickModelConfigFormValues,
+  pickThinkingHistoryChanges,
+} from '../utils';
 
 // Shape of a merged model list item used as the form's initial values: a custom model row
 // whose `config` column is NULL, plus builtin-only settings.
@@ -60,6 +64,23 @@ describe('pickModelConfigFormValues', () => {
 
     expect(UpdateAiModelSchema.safeParse(payload).success).toBe(true);
   });
+
+  it.each(['5m', '1h'])(
+    'serializes a %s prompt cache duration with a custom model',
+    (contextCachingTTL) => {
+      const settings = { ...formValues.settings, contextCachingTTL };
+      const values = { ...formValues, id: 'claude-opus-4-6', settings };
+      const payload = pickModelConfigFormValues(values);
+
+      expect(UpdateAiModelSchema.parse(payload).settings).toEqual({
+        contextCachingTTL,
+        extendParams: ['enableReasoning'],
+      });
+      expect(
+        pickModelConfigFormValues({ ...values, type: 'tts' }).settings?.contextCachingTTL,
+      ).toBeUndefined();
+    },
+  );
 
   it('submits the TTS default voice and drops an empty one', () => {
     const ttsValues = {
@@ -129,6 +150,63 @@ describe('pickModelConfigFormValues', () => {
       expect(
         pickModelConfigFormValues(values, { cardReasoningEffort: spec }).settings?.reasoningEffort,
       ).toEqual(changed);
+    });
+  });
+});
+
+describe('pickModelConfigChanges', () => {
+  it('combines a duration with another edited field without copying the rest of the card', () => {
+    const previous = pickModelConfigFormValues(formValues);
+    const next = pickModelConfigFormValues({
+      ...formValues,
+      displayName: 'Renamed',
+      settings: {
+        ...formValues.settings,
+        contextCachingTTL: '1h',
+        reasoningEffort: { levels: ['high'] },
+      },
+    });
+    expect(pickModelConfigChanges(previous, next)).toStrictEqual({
+      displayName: 'Renamed',
+      editedSettings: ['contextCachingTTL', 'extendParams', 'reasoningEffort'],
+      settings: {
+        contextCachingTTL: '1h',
+        extendParams: ['enableReasoning'],
+        reasoningEffort: { levels: ['high'] },
+        ttsVoice: undefined,
+      },
+      type: 'chat',
+    });
+  });
+
+  it('writes both halves of a migrated effort when adding an extension or clearing the effort', () => {
+    const settings = migrateModelSettings(
+      { extendParams: ['gpt5ReasoningEffort'], searchImpl: 'tool' },
+      { cardDeclaresEffort: false },
+    );
+    const pick = (edits: object) =>
+      pickModelConfigFormValues({ ...formValues, settings: { ...settings, ...edits } });
+    const previous = pick({});
+    const added = pickModelConfigChanges(previous, pick({ extendParams: ['urlContext'] }));
+    const cleared = pickModelConfigChanges(previous, pick({ reasoningEffort: undefined }));
+
+    expect(added?.editedSettings).toEqual(['extendParams', 'reasoningEffort']);
+    expect(added?.settings).toEqual({
+      extendParams: ['urlContext'],
+      reasoningEffort: { levels: ['minimal', 'low', 'medium', 'high'] },
+    });
+    expect(cleared?.editedSettings).toEqual(['extendParams', 'reasoningEffort']);
+    expect(JSON.stringify(cleared?.settings)).toBe('{}');
+  });
+
+  it('preserves the model type on a first voice edit and skips an unchanged form', () => {
+    const before = pickModelConfigFormValues({ ...formValues, type: 'tts' });
+    expect(pickModelConfigChanges(before, before)).toBeUndefined();
+    const after = { ...before, settings: { ...before.settings, ttsVoice: 'Kore' } };
+    expect(pickModelConfigChanges(before, after)).toStrictEqual({
+      editedSettings: ['ttsVoice'],
+      settings: { ...before.settings, ttsVoice: 'Kore' },
+      type: 'tts',
     });
   });
 });

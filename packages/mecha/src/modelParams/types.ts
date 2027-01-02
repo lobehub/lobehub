@@ -104,7 +104,10 @@ export interface ResolvedModelParams extends ResolvedModelExtendParamList {
   modelDisplayName?: string;
   modelKnowledgeCutoff?: string;
   preserveThinkingForPayload?: boolean;
-  resolvedExtendParams?: ModelExtendParams & { enabledSearch?: boolean };
+  resolvedExtendParams?: ModelExtendParams & {
+    contextCachingTTL?: UserModelRowFacts['contextCachingTTL'];
+    enabledSearch?: boolean;
+  };
   shouldReplayAssistantReasoning: boolean;
   /** Whether the LLM call streams, from the agent's chat config. */
   stream: boolean;

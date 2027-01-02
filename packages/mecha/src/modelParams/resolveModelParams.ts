@@ -410,10 +410,20 @@ export const resolveModelParams = async (
   const { searchDecision } = request;
   const enabledSearch =
     searchDecision?.enabledSearch && searchDecision.useModelSearch ? true : undefined;
+  // The lifetime belongs to this provider's model row, never a topic pin or a
+  // same-id card on another provider. Older rows can contain unvalidated JSON.
+  const ttl = userModelRow?.contextCachingTTL;
+  const contextCachingTTL =
+    (provider === ModelProvider.Anthropic || provider === ModelProvider.Bedrock) &&
+    resolvedModelExtendParams?.enabledContextCaching !== false &&
+    (ttl === '5m' || ttl === '1h')
+      ? ttl
+      : undefined;
   const resolvedExtendParams =
-    resolvedModelExtendParams || enabledSearch || dropMismatchedThinking
+    resolvedModelExtendParams || enabledSearch || contextCachingTTL || dropMismatchedThinking
       ? {
           ...resolvedModelExtendParams,
+          ...(contextCachingTTL && { contextCachingTTL }),
           ...(dropMismatchedThinking && { dropMismatchedThinking }),
           ...(enabledSearch && { enabledSearch }),
         }

@@ -371,6 +371,8 @@ export const contextEngineeringDetailed = async ({
       displayName: getRuntimeModelDisplayName(model, provider),
       knowledgeCutoff: getRuntimeModelKnowledgeCutoff(model, provider),
       model,
+      // Client completions persist no promptCache stamp. Use the same trim estimate on replay.
+      promptCacheDuration: false,
       provider,
     },
     run: {

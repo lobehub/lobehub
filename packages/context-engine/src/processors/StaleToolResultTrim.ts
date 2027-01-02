@@ -3,6 +3,7 @@ import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
 import type { Message, PipelineContext, ProcessorOptions } from '../types';
+import type { CacheTurn } from '../utils/recordedCacheWindow';
 import { toEpochMs } from '../utils/toEpochMs';
 import { trimStaleScreenCapture } from './staleScreenCapture';
 import { webResultExcerpt } from './webResultExcerpt';
@@ -35,19 +36,20 @@ const log = debug('context-engine:processor:StaleToolResultTrimProcessor');
 export interface StaleToolResultTrimConfig {
   /**
    * Cache read price relative to the plain input price.
-   * Defaults to the active provider's policy from `economics`.
+   * Uses the recorded provider when available, otherwise `economics`.
    */
   cacheReadPrice?: number;
   /**
    * Provider prompt-cache TTL in ms. A turn whose trigger follows the
    * previous turn's last activity within this window has a warm cache, so
    * trimming is a paid rewrite and goes through the warm break-even check.
-   * Defaults to the active provider's policy from `economics`.
+   * Uses the recorded provider when available, otherwise `economics`.
    */
   cacheTtlMs?: number;
+  cacheTurns?: ReadonlyMap<string, CacheTurn>;
   /**
    * Cache write price relative to the plain input price.
-   * Defaults to the active provider's policy from `economics`.
+   * Uses the recorded provider when available, otherwise `economics`.
    */
   cacheWritePrice?: number;
   /**
@@ -67,10 +69,6 @@ export interface StaleToolResultTrimConfig {
    * @default ANTHROPIC_CACHE_ECONOMICS
    */
   economics?: CacheEconomics;
-  /**
-   * Master switch.
-   * @default true
-   */
   enabled?: boolean;
   /**
    * Chars an image attached to a tool result (`pluginState.images`) counts as in the size gate
@@ -260,6 +258,8 @@ const parseToolCallName = (name: unknown): { apiName?: string; identifier?: stri
 const BROWSER = 'lobe-browser';
 const WEB_BROWSING = 'lobe-web-browsing';
 const MESSAGE = 'lobe-message';
+
+type CacheOptions = 'cacheReadPrice' | 'cacheTtlMs' | 'cacheTurns' | 'cacheWritePrice';
 
 export interface CacheEconomics {
   /** Cached-read price relative to the plain input price. */
@@ -452,24 +452,22 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
   readonly name = 'StaleToolResultTrimProcessor';
 
   private config: Required<
-    Omit<StaleToolResultTrimConfig, 'economics' | 'enabled' | 'protectedToolIdentifiers'>
-  > & {
-    economics: CacheEconomics;
-    enabled: boolean;
-  };
+    Omit<StaleToolResultTrimConfig, CacheOptions | 'protectedToolIdentifiers'>
+  > &
+    Pick<StaleToolResultTrimConfig, CacheOptions>;
 
   private protectedTools: Set<string>;
 
   constructor(config: StaleToolResultTrimConfig = {}, options: ProcessorOptions = {}) {
     super(options);
-    const economics = config.economics ?? ANTHROPIC_CACHE_ECONOMICS;
     this.config = {
-      cacheReadPrice: config.cacheReadPrice ?? economics.readPrice,
-      cacheTtlMs: config.cacheTtlMs ?? economics.ttlMs,
-      cacheWritePrice: config.cacheWritePrice ?? economics.writePrice,
+      cacheReadPrice: config.cacheReadPrice,
+      cacheTurns: config.cacheTtlMs === undefined ? config.cacheTurns : undefined,
+      cacheTtlMs: config.cacheTtlMs,
+      cacheWritePrice: config.cacheWritePrice,
       commandKeepChars: config.commandKeepChars ?? 500,
       crawlKeepChars: config.crawlKeepChars ?? 1000,
-      economics,
+      economics: config.economics ?? ANTHROPIC_CACHE_ECONOMICS,
       enabled: config.enabled ?? true,
       imageCharEquivalent: config.imageCharEquivalent ?? 5000,
       keepRecentMessages: config.keepRecentMessages ?? 20,
@@ -505,15 +503,13 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     // they are not turn triggers: counting one would move the boundary on every
     // step of a running operation.
     //
-    // Steers (`metadata.steer`) are not turn triggers either: the user sent them
-    // into the running operation, which continues the same turn on a cache every
-    // earlier step kept warm. Counting one closed the in-flight history
-    // mid-operation and priced the warmth from the previous row's `createdAt` —
-    // for a flattened assistant-group row that is the group's start, so any
-    // steer more than a TTL into a long operation read as cold and trimmed
-    // results the previous step had just sent.
+    // A steer joined to a running operation keeps the in-flight prefix frozen.
+    // Only count a steered send as a new turn when it has its own cache decision.
+    // A null operation id alone can also mean the steer joined a browser run.
     const userIndexes = messages.flatMap((m, i) =>
-      m.role === 'user' && m.meta?.virtualLastUser !== true && m.metadata?.steer !== true
+      m.role === 'user' &&
+      m.meta?.virtualLastUser !== true &&
+      (m.metadata?.steer !== true || this.config.cacheTurns?.has(m.id))
         ? [i]
         : [],
     );
@@ -913,7 +909,12 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       triggeredAt !== undefined && prevActivityAt !== undefined
         ? triggeredAt - prevActivityAt
         : undefined;
-    const cacheWarm = gapMs !== undefined && gapMs <= this.config.cacheTtlMs;
+    const turn = this.config.cacheTurns?.get(messages[lastUserIndex]?.id);
+    const economics = turn?.recordedProvider
+      ? cacheEconomicsForProvider(turn.recordedProvider)
+      : this.config.economics;
+    const ttlMs = this.config.cacheTtlMs ?? economics.ttlMs;
+    const cacheWarm = turn?.warm ?? (gapMs !== undefined && gapMs <= ttlMs);
 
     if (cacheWarm) {
       // Q only covers persisted history strictly between the first candidate
@@ -935,16 +936,16 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
         replay.rawCharsPrefix[lastUserIndex] -
         replay.rawCharsPrefix[firstCandidate] -
         trimmedInSpan;
-      const gainEstimate =
-        this.config.warmRemainingStepsEstimate * potentialSavedChars * this.config.cacheReadPrice;
+      const readPrice = this.config.cacheReadPrice ?? economics.readPrice;
+      const gainEstimate = this.config.warmRemainingStepsEstimate * potentialSavedChars * readPrice;
+      const writePrice =
+        this.config.cacheWritePrice ?? (turn?.writeOneHour ? 2 : economics.writePrice);
       const rewriteCostEstimate =
-        (totalChars - potentialSavedChars) * this.config.cacheWritePrice -
-        totalChars * this.config.cacheReadPrice;
+        (totalChars - potentialSavedChars) * writePrice - totalChars * readPrice;
       const worthwhile = gainEstimate > rewriteCostEstimate * this.config.warmSafetyMargin;
       if (!worthwhile) {
         log(
-          'Skipping new trims: cache warm (gap <= %dms), gain %d <= cost %d × %d',
-          this.config.cacheTtlMs,
+          'Skipping new trims: cache warm, gain %d <= cost %d × %d',
           gainEstimate,
           rewriteCostEstimate,
           this.config.warmSafetyMargin,

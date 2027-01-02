@@ -10,6 +10,8 @@ import {
   cacheEconomicsForProvider,
   contextReplayMessageIds,
   getSlicedMessages,
+  promptCacheRole,
+  recordedCacheWindow,
   skillChangesByMessage,
   skillsFromSnapshot,
   withContextReplays,
@@ -193,9 +195,29 @@ export const buildServerCallLlmContext = async ({
   const agentId = state.origin?.agentId;
   const isolatedVisitorUserId = state.principal?.actor?.isolatedVisitorUserId;
   const replayContext = isolatedVisitorUserId ? undefined : contextReplay;
+  const promptCacheDuration =
+    resolvedExtendParams?.enabledContextCaching === false
+      ? (false as const)
+      : resolvedExtendParams?.contextCachingTTL;
+  // The three index snapshots must anchor changes to the same turn the model sees.
+  const indexMessages =
+    promptCacheDuration !== false && (provider === 'anthropic' || provider === 'bedrock')
+      ? messagesForContext.flatMap((message) => {
+          const role = promptCacheRole(message);
+          if (!role) return [];
+          return role === message.role ? [message] : [{ ...message, role: 'user' as const }];
+        })
+      : messagesForContext;
   const indexTurn = {
-    cacheTtlMs: cacheEconomicsForProvider(provider).ttlMs,
-    messages: messagesForContext,
+    cacheTtlMs:
+      (promptCacheDuration === false
+        ? undefined
+        : recordedCacheWindow(
+            indexMessages,
+            indexMessages.findLastIndex((m) => m.role === 'user'),
+            { model, provider },
+          )) ?? cacheEconomicsForProvider(provider).ttlMs,
+    messages: indexMessages,
     // The engine drops older messages when history is limited; a change note
     // on a dropped message no longer reaches the model.
     visibleMessages: getSlicedMessages(messagesForContext, {
@@ -435,6 +457,7 @@ export const buildServerCallLlmContext = async ({
     model,
     modelDisplayName,
     modelKnowledgeCutoff,
+    promptCacheDuration,
     provider,
     ...(facts.step.planTodo && {
       planTodo: {

@@ -23,7 +23,9 @@ const buildAnthropicPayload = async (
   });
 
   // A custom endpoint may reject `ttl` or ignore it, so only Anthropic's own API gets it.
-  return options?.baseURL === DEFAULT_ANTHROPIC_BASE_URL ? withLongStepCacheTTL(body) : body;
+  return options?.baseURL === DEFAULT_ANTHROPIC_BASE_URL
+    ? withLongStepCacheTTL(body, payload.contextCachingTTL)
+    : body;
 };
 
 export const params = createAnthropicCompatibleParams({

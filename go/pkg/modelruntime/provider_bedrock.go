@@ -3,6 +3,7 @@ package modelruntime
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"errors"
 	"net/url"
@@ -15,6 +16,16 @@ import (
 )
 
 // Port of the request side of providers/bedrock.
+
+//go:embed bedrock_hour.txt
+var bedrockHourIDs string
+
+var bedrockHourModels = strings.Fields(bedrockHourIDs)
+var bedrockRegion = regexp.MustCompile(`^(?:global|us|eu|apac|au|jp|ca|in)\.`)
+
+func supportsBedrockHour(id string) bool {
+	return slices.Contains(bedrockHourModels, bedrockRegion.ReplaceAllString(id, ""))
+}
 
 // Bedrock takes a 20 MB body and 3.75 MB per image.
 var bedrockImageBudget = imageBudget{lowWatermark: 0.6, maxImage: MaxImageBase64, total: 12 * megabyte}
@@ -48,8 +59,9 @@ func (c *conversion) bedrock(payload *js.Object) (*Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	if parseClaudeModel(c.mappedModel(model)) != nil {
-		body = withLongStepCache(body)
+	ttl, target := payload.Get("contextCachingTTL"), c.mappedModel(model)
+	if js.IsUndefined(ttl) && parseClaudeModel(target) != nil || ttl == "1h" && supportsBedrockHour(target) {
+		body = withLongStepCache(body, ttl)
 	}
 	if js.Truthy(payload.Get("dropMismatchedThinking")) && takesBinding(body.Get("thinking")) {
 		// Bedrock takes betas in the body, not as a header.

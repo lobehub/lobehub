@@ -75,7 +75,11 @@ func (c *conversion) anthropicMessages(runtime messagesRuntime, payload, plan *j
 
 	// Another address may refuse a cache lifetime or ignore it.
 	if runtime.anthropicCache && base == runtime.baseURL {
-		canonical = withLongStepCache(canonical)
+		ttl := payload.Get("contextCachingTTL")
+		if ttl == "1h" && !supportsClaudeCache(c.mappedModel(model)) {
+			ttl = "5m"
+		}
+		canonical = withLongStepCache(canonical, ttl)
 	}
 
 	var headers headerSet
@@ -154,11 +158,12 @@ func (c *conversion) anthropicMessages(runtime messagesRuntime, payload, plan *j
 
 // withLongStepCache is withLongStepCacheTTL: a step at the highest efforts can
 // outlast the usual 5 minutes, and the next one would write the cache again.
-func withLongStepCache(body *js.Object) *js.Object {
+func withLongStepCache(body *js.Object, ttl any) *js.Object {
 	effort := js.AsObject(body.Get("output_config")).Get("effort")
 	tools, _ := js.AsArray(body.Get("tools"))
-	if effort != "xhigh" && effort != "max" || js.AsObject(body.Get("thinking")).Get("type") == "disabled" ||
-		!slices.ContainsFunc(tools, func(tool any) bool { return js.AsObject(tool).Has("input_schema") }) {
+	auto := (effort == "xhigh" || effort == "max") && js.AsObject(body.Get("thinking")).Get("type") != "disabled" &&
+		slices.ContainsFunc(tools, func(tool any) bool { return js.AsObject(tool).Has("input_schema") })
+	if ttl != "1h" && (!js.IsUndefined(ttl) || !auto) {
 		return body
 	}
 	hour := func(item any) any {

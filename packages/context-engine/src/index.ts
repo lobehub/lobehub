@@ -89,4 +89,5 @@ export {
 } from './utils/contextReplayMessages';
 export { lostOnlyDeletedLibraries, mayHoldLibraryText } from './utils/deletedLibraries';
 export { matchDocumentIds } from './utils/namedDocumentIds';
+export { promptCacheRole, recordedCacheWindow } from './utils/recordedCacheWindow';
 export { replayToolActivationContext } from './utils/replayToolActivationContext';

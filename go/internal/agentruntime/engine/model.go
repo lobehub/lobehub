@@ -156,6 +156,12 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 		"toolsConfig", js.Obj("manifests", values(offer.Prompt), "tools", append([]any{}, offer.Enabled...)),
 		"toolDiscoveryConfig", js.Undefined,
 	)
+	extended := obj(params.Get("resolvedExtendParams"))
+	if extended.Get("enabledContextCaching") == false {
+		input.Set("promptCacheDuration", false)
+	} else if ttl := extended.Get("contextCachingTTL"); !js.IsUndefined(ttl) {
+		input.Set("promptCacheDuration", ttl)
+	}
 	if selected := plan.selected(); selected != nil {
 		input.Set("modelDisplayName", selected.Get("modelDisplayName")).Set("modelKnowledgeCutoff", selected.Get("modelKnowledgeCutoff"))
 	}
@@ -589,6 +595,11 @@ func (t *turn) output(r *modelReply) *agentruntime.Output {
 	out.ToolCalls = boxed(c.ToolCalls)
 	if c.CacheSeconds > 0 {
 		out.PromptCache = js.Obj("requestStartedAt", float64(t.Call.Started), "ttlSeconds", c.CacheSeconds)
+		if r.CacheDuration == "1h" {
+			out.PromptCache.Set("explicitOneHour", true)
+		}
+	} else {
+		out.PromptCacheEstimate = r.CacheDuration
 	}
 	out.Calls = r.Calls
 	return out

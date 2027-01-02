@@ -7,6 +7,7 @@ import type {
   AiProviderModelListItem,
   EnabledAiModel,
   ToggleAiModelEnableParams,
+  UpdateAiModelParams,
 } from 'model-bank';
 import {
   AiModelSourceEnum,
@@ -172,6 +173,7 @@ export class AiModelModel {
         displayName: aiModels.displayName,
         enabled: aiModels.enabled,
         id: aiModels.id,
+        ...(this.workspaceId && { isOwn: eq(aiModels.userId, this.userId) }),
         parameters: aiModels.parameters,
         pricing: aiModels.pricing,
         releasedAt: aiModels.releasedAt,
@@ -190,7 +192,7 @@ export class AiModelModel {
 
     return result.map((row) =>
       withCurrentEffortSettings(providerId, row),
-    ) as AiProviderModelListItem[];
+    ) as (AiProviderModelListItem & { isOwn?: boolean })[];
   };
 
   getAllModels = async () => {
@@ -231,16 +233,78 @@ export class AiModelModel {
     return row && withCurrentEffortSettings(providerId, row);
   };
 
-  update = async (id: string, providerId: string, value: Partial<AiModelSelectItem>) => {
+  update = async (
+    id: string,
+    providerId: string,
+    {
+      cacheDurationOnly,
+      editedSettings,
+      ...value
+    }: Partial<AiModelSelectItem> &
+      Pick<UpdateAiModelParams, 'cacheDurationOnly' | 'editedSettings'>,
+  ) => {
     const normalizedValue = this.normalizeAiModelValues(value);
 
-    const set: Record<string, unknown> = { ...normalizedValue };
+    let set: Record<string, unknown> = { ...normalizedValue };
+    // The editor sees a merged card. Apply just its edits to the caller's row, including
+    // resets, without writing card defaults or replacing unrendered settings.
+    if (editedSettings) {
+      const settings: AiModelSettings = normalizedValue.settings ?? {};
+      normalizedValue.settings = Object.fromEntries(
+        editedSettings.map((key) => [key, settings[key]]),
+      );
+      set.settings = sql`(COALESCE(ai_models.settings, '{}'::jsonb) - ARRAY[${sql.join(
+        editedSettings.map((key) => sql`${key}`),
+        sql`, `,
+      )}]::text[]) || excluded.settings`;
+    } else if (
+      (providerId === 'anthropic' || providerId === 'bedrock') &&
+      normalizedValue.settings &&
+      normalizedValue.settings.contextCachingTTL === undefined
+    ) {
+      // Older clients replace settings without knowing this preference. Keep only the caller's TTL.
+      set.settings = sql`CASE WHEN ai_models.settings->>'contextCachingTTL' IN ('5m', '1h')
+        THEN jsonb_set(excluded.settings, '{contextCachingTTL}', ai_models.settings->'contextCachingTTL')
+        ELSE excluded.settings END`;
+    }
+
     // Shallow-merge `config` instead of replacing the column: callers send partial
     // config (the model-config modal only knows `deploymentName`), and a full
     // replace would silently wipe sibling keys such as the user's `chatConfig`
     // model-instance reasoning defaults.
     if (normalizedValue.config !== undefined && normalizedValue.config !== null) {
       set.config = sql`COALESCE(ai_models.config, '{}'::jsonb) || excluded.config`;
+    }
+
+    if (
+      cacheDurationOnly &&
+      this.workspaceId &&
+      (providerId === 'anthropic' || providerId === 'bedrock') &&
+      editedSettings?.includes('contextCachingTTL')
+    ) {
+      // Another tab can define the model after the editor opens. Decide on the conflict row.
+      const defined = sql`ai_models.source IN ('custom', 'remote') OR ai_models.type <> 'chat'
+        OR ai_models.display_name IS NOT NULL OR ai_models.context_window_tokens IS NOT NULL
+        OR ai_models.abilities <> '{}'::jsonb OR ai_models.config <> '{}'::jsonb
+        OR ai_models.settings <> '{}'::jsonb`;
+      set = {
+        settings: sql`CASE WHEN ${defined} THEN jsonb_set_lax(
+          COALESCE(ai_models.settings, '{}'::jsonb), '{contextCachingTTL}',
+          excluded.settings->'contextCachingTTL', true, 'delete_key'
+        ) ELSE ${set.settings} END`,
+      };
+      for (const key of [
+        'abilities',
+        'config',
+        'contextWindowTokens',
+        'displayName',
+        'type',
+      ] as const) {
+        if (normalizedValue[key] === undefined) continue;
+        const column = aiModels[key];
+        set[key] =
+          sql`CASE WHEN ${defined} THEN ${column} ELSE excluded.${sql.identifier(column.name)} END`;
+      }
     }
 
     return this.db

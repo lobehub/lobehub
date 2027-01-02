@@ -165,12 +165,7 @@ export const resolveDefaultAnthropicPricingOptions = (
   requestPayload: ChatStreamPayload,
   anthropicPayload: Anthropic.MessageCreateParams,
 ): ComputeChatCostOptions | undefined =>
-  toPricingOptions(
-    resolveCacheTTL(requestPayload, {
-      messages: anthropicPayload.messages,
-      system: anthropicPayload.system,
-    }),
-  );
+  toPricingOptions(resolveCacheTTL(requestPayload, anthropicPayload));
 
 /**
  * Pricing options for Anthropic's own cache, where a `cache_control` block without a TTL lives
@@ -180,10 +175,4 @@ export const resolveAnthropicPricingOptions = (
   requestPayload: ChatStreamPayload,
   anthropicPayload: Anthropic.MessageCreateParams,
 ): ComputeChatCostOptions | undefined =>
-  toPricingOptions(
-    resolveCacheTTL(
-      requestPayload,
-      { messages: anthropicPayload.messages, system: anthropicPayload.system },
-      { anthropicCache: true },
-    ),
-  );
+  toPricingOptions(resolveCacheTTL(requestPayload, anthropicPayload, { anthropicCache: true }));

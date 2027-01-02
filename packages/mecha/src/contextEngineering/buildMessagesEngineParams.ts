@@ -112,6 +112,7 @@ export const buildMessagesEngineParams = (snapshot: ContextSnapshot): MessagesEn
     model: model.model,
     modelDisplayName: model.displayName,
     modelKnowledgeCutoff: model.knowledgeCutoff,
+    promptCacheDuration: model.promptCacheDuration,
     provider: model.provider,
 
     // --- tools + skills ---

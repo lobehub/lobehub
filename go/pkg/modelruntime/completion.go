@@ -11,6 +11,18 @@ import (
 // Port of createStreamCallbackDispatcher, parseToolCalls and the parts of
 // ServerCallLlmAttempt that decide what a response amounts to.
 
+// CacheWriteDuration reports the configured write cost for a finished attempt.
+// Without observed cache timing it is an estimate, never proof of a warm prefix.
+func (c *Completion) CacheWriteDuration(provider string, payload *js.Object, stopped bool) string {
+	if stopped || c.FinishReason == "abort" || payload.Get("enabledContextCaching") == false || (provider != "anthropic" && provider != "bedrock") {
+		return ""
+	}
+	if payload.Get("contextCachingTTL") == "1h" {
+		return "1h"
+	}
+	return "5m"
+}
+
 // Part is a piece of a multimodal answer: text, or an image as a data URI.
 type Part struct{ Text, Image string }
 

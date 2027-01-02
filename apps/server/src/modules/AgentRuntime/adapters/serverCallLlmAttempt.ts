@@ -156,6 +156,7 @@ export class ServerCallLlmAttempt {
   private readonly operationLogId: string;
   private readonly provider: string;
   private promptCache?: MessagePromptCache;
+  private promptCacheEstimate?: LLMAttemptOutput['promptCacheEstimate'];
   private reasoning?: ModelReasoning;
   private readonly reasoningPartEvents: ContentPartData[] = [];
   private readonly resolved: ServerCallLlmTooling['resolved'];
@@ -270,6 +271,18 @@ export class ServerCallLlmAttempt {
       : undefined;
     try {
       await this.executeModelCall();
+
+      // A fallback route can finish without cache timing. Preserve this request's
+      // write estimate for replay without claiming a cache entry exists.
+      if (
+        !this.promptCache &&
+        this.finishReason !== 'abort' &&
+        !this.ctx.abortSignal?.aborted &&
+        this.chatPayload.enabledContextCaching !== false &&
+        (this.provider === 'anthropic' || this.provider === 'bedrock')
+      ) {
+        this.promptCacheEstimate = this.chatPayload.contextCachingTTL === '1h' ? '1h' : '5m';
+      }
     } catch (error) {
       await this.wait?.close();
       const timeout = this.watch?.error;
@@ -343,7 +356,13 @@ export class ServerCallLlmAttempt {
             (data.usage?.inputCachedTokens
               ? resolveImplicitCacheTTLSeconds(this.executionModel ?? this.model)
               : undefined);
-          this.promptCache = ttlSeconds ? { requestStartedAt, ttlSeconds } : undefined;
+          this.promptCache = ttlSeconds
+            ? {
+                ...(this.chatPayload.contextCachingTTL === '1h' && { explicitOneHour: true }),
+                requestStartedAt,
+                ttlSeconds,
+              }
+            : undefined;
           if (data.speed) this.speed = data.speed;
           if (data.finishReason) this.finishReason = data.finishReason;
           if (data.reasoning) this.reasoning = data.reasoning;
@@ -511,6 +530,7 @@ export class ServerCallLlmAttempt {
       hasReasoningImages: this.streamSink.hasReasoningImages,
       imageList: [...this.imageList],
       promptCache: this.promptCache,
+      ...(this.promptCacheEstimate && { promptCacheEstimate: this.promptCacheEstimate }),
       reasoning: this.reasoning,
       reasoningParts: [...this.streamSink.reasoningParts],
       speed: this.speed,

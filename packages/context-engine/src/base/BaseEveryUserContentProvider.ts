@@ -16,6 +16,8 @@ import { CONTEXT_INSTRUCTION, SYSTEM_CONTEXT_END, SYSTEM_CONTEXT_START } from '.
  *   can reuse the SYSTEM CONTEXT wrapper created here
  */
 export abstract class BaseEveryUserContentProvider extends BaseProcessor {
+  protected acceptsMessage = (message: Message) => message.role === 'user';
+
   constructor(options: ProcessorOptions = {}) {
     super(options);
   }
@@ -182,8 +184,7 @@ ${content}
     for (let i = 0; i < clonedContext.messages.length; i++) {
       const message = clonedContext.messages[i];
 
-      // Only process user messages
-      if (message.role !== 'user') continue;
+      if (!this.acceptsMessage(message)) continue;
 
       const isLastUser = i === lastUserIndex;
       const result = this.buildContentForMessage(message, i, isLastUser);

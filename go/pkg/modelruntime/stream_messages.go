@@ -313,6 +313,8 @@ func requestedCacheTTL(payload, body *js.Object, byDefault bool) string {
 		content, _ := js.AsArray(js.AsObject(message).Get("content"))
 		blocks = append(blocks, content...)
 	}
+	tools, _ := js.AsArray(body.Get("tools"))
+	blocks = append(blocks, tools...)
 	for _, block := range blocks {
 		control := js.AsObject(js.AsObject(block).Get("cache_control"))
 		if control == nil {
@@ -323,7 +325,7 @@ func requestedCacheTTL(payload, body *js.Object, byDefault bool) string {
 			return js.ToString(ttl)
 		}
 	}
-	if byDefault && cached || js.Truthy(payload.Get("enabledContextCaching")) {
+	if byDefault && cached || !byDefault && js.Truthy(payload.Get("enabledContextCaching")) {
 		return defaultCacheTTL
 	}
 	return ""

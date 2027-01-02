@@ -249,6 +249,10 @@ const persistFinalMessage = async ({
       imageList: output.imageList.length > 0 ? output.imageList : undefined,
       metadata: {
         ...metadata,
+        ...(output.executionSite !== 'client' &&
+          output.promptCacheEstimate && {
+            promptCacheEstimate: output.promptCacheEstimate,
+          }),
         ...(workAnchor && { work: workAnchor }),
         // A row stopped earlier and now written to completion is no longer stopped;
         // the model merges metadata, so the stale marker is cleared explicitly.

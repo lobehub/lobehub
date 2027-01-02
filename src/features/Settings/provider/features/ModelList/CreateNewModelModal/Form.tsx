@@ -9,7 +9,7 @@ import { memo, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import MaxTokenSlider from '@/components/MaxTokenSlider';
-import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
+import { aiModelSelectors, aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { type ChatModelCard } from '@/types/llm';
 
 import DropMismatchedThinkingField from './DropMismatchedThinkingField';
@@ -17,7 +17,7 @@ import ExtendParamsSelect from './ExtendParamsSelect';
 import PreserveThinkingField from './PreserveThinkingField';
 import ReasoningEffortSettingsField from './ReasoningEffortSettingsField';
 import TTSVoiceSelect from './TTSVoiceSelect';
-import { CUSTOM_MODEL_TYPES, hasDuplicateModelId } from './utils';
+import { canConfigureContextCachingTTL, CUSTOM_MODEL_TYPES, hasDuplicateModelId } from './utils';
 
 interface ModelConfigFormProps {
   disabled?: boolean;
@@ -47,6 +47,9 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
   }) => {
     const { t } = useTranslation('modelProvider');
 
+    const baseURL = useAiInfraStore(
+      (s) => aiProviderSelectors.activeProviderConfig(s)?.keyVaults?.baseURL,
+    );
     const formInstance = useForm<FormValues>({ initialValues });
     // Follow the type picked in the form, so choosing `tts` while creating or editing a
     // model shows the voice field right away.
@@ -199,6 +202,32 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
           >
             <ExtendParamsSelect model={currentModelId} />
           </Form.Field>
+          {canConfigureContextCachingTTL(provider, currentModelId, currentType, baseURL) && (
+            <Form.Field
+              emptyValue={'auto'}
+              extra={t('providerModels.item.modelConfig.contextCachingTTL.extra')}
+              label={t('providerModels.item.modelConfig.contextCachingTTL.title')}
+              name={'settings.contextCachingTTL'}
+            >
+              <Select
+                disabled={disabled}
+                options={[
+                  {
+                    label: t('providerModels.item.modelConfig.contextCachingTTL.auto'),
+                    value: 'auto',
+                  },
+                  {
+                    label: t('providerModels.item.modelConfig.contextCachingTTL.fiveMinutes'),
+                    value: '5m',
+                  },
+                  {
+                    label: t('providerModels.item.modelConfig.contextCachingTTL.oneHour'),
+                    value: '1h',
+                  },
+                ]}
+              />
+            </Form.Field>
+          )}
           <Form.Field bare name={'settings.reasoningEffort'}>
             <ReasoningEffortSettingsField disabled={disabled} />
           </Form.Field>

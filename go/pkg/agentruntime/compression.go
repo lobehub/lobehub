@@ -181,6 +181,17 @@ func PromptCache(messages []any, model Model, pendingID string, now float64) Cac
 	ttl := cacheTTL(model.Provider)
 	last := lastReply(messages, pendingID)
 	started, known := millis(get(last, "createdAt"))
+	if get(last, "role") != "assistant" {
+		for _, step := range slices.Backward(array(get(last, "children"))) {
+			if js.Truthy(get(step, "metadata", "promptCache")) {
+				last = js.AsObject(step).With(
+					"model", js.Coalesce(get(step, "model"), get(last, "model")),
+					"provider", js.Coalesce(get(step, "provider"), get(last, "provider")),
+				)
+				break
+			}
+		}
+	}
 	if recorded, ok := get(last, "metadata", "promptCache", "requestStartedAt").(float64); ok {
 		started, known, ttl = recorded, true, math.NaN()
 		if seconds, ok := get(last, "metadata", "promptCache", "ttlSeconds").(float64); ok {

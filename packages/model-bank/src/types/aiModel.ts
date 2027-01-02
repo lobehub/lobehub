@@ -21,6 +21,7 @@ import {
 } from './reasoningEffort';
 
 export * from './chatImageResolution';
+export * from './contextCaching';
 export * from './legacyReasoningEffort';
 export * from './reasoningEffort';
 
@@ -496,6 +497,8 @@ export type ExtendParamsType =
 export type DisabledParamType = 'temperature' | 'top_p' | 'frequency_penalty' | 'presence_penalty';
 
 export interface AiModelSettings {
+  /** Prompt cache lifetime for this model. Omit to use the runtime default. */
+  contextCachingTTL?: '5m' | '1h';
   /**
    * Chat params that should be hidden from the agent config UI and stripped from
    * outbound requests. Use this for models whose API rejects specific sampling
@@ -549,6 +552,7 @@ export const DisabledParamTypeSchema = z.enum([
 ]);
 
 export const AiModelSettingsSchema = z.object({
+  contextCachingTTL: z.enum(['5m', '1h']).optional(),
   disabledParams: z.array(DisabledParamTypeSchema).optional(),
   extendParams: z.array(ExtendParamsTypeSchema).optional(),
   reasoningEffort: AiModelReasoningEffortSettingsSchema.optional(),
@@ -756,11 +760,31 @@ export interface AiProviderModelListItem {
   visible?: boolean;
   /** Voice catalog of a built-in `tts` model, carried over from its card. */
   voices?: TTSVoice[];
+  /** Capabilities saved on the workspace row before catalog defaults were merged. */
+  workspaceAbilities?: ModelAbilities;
+  /** The editor saves the caller's row, which can differ from the displayed definition. */
+  workspaceCache?: {
+    contextCachingTTL?: AiModelSettings['contextCachingTTL'];
+    hasDefinition: boolean;
+  };
+  /** Multiple workspace rows may have different overrides for the same catalog model. */
+  workspaceHasMultipleRows?: boolean;
+  /** Editable fields the workspace definition cannot inherit from its catalog card. */
+  workspaceOverrides?: (keyof UpdateAiModelParams | (typeof EDITABLE_MODEL_SETTINGS)[number])[];
 }
 
 // Update
+export const EDITABLE_MODEL_SETTINGS = [
+  'contextCachingTTL',
+  'extendParams',
+  'reasoningEffort',
+  'ttsVoice',
+] as const satisfies readonly (keyof AiModelSettings)[];
+
 export const UpdateAiModelSchema = z.object({
   abilities: AiModelAbilitiesSchema.optional(),
+  /** Other submitted fields only seed a missing workspace definition. */
+  cacheDurationOnly: z.boolean().optional(),
   // NOTE: `chatConfig` is deliberately NOT accepted here — model-instance reasoning
   // defaults go through the dedicated updateAiModelReasoningConfig procedure so the
   // generic update path can never carry (and thus never stomp) that namespace.
@@ -771,6 +795,12 @@ export const UpdateAiModelSchema = z.object({
     .optional(),
   contextWindowTokens: z.number().nullish(),
   displayName: z.string().nullish(),
+  /** The form edits only these keys, clearing listed keys omitted from settings. */
+  editedSettings: z
+    .array(z.enum(EDITABLE_MODEL_SETTINGS))
+    .min(1)
+    .max(EDITABLE_MODEL_SETTINGS.length)
+    .optional(),
   settings: AiModelSettingsSchema.optional(),
   type: AiModelTypeSchema.optional(),
 });

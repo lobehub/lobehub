@@ -512,6 +512,7 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
   contextAccounting: MessageContextAccountingSchema.optional(),
   // Server-written prompt-cache lifetime of the request behind an assistant message.
   promptCache: MessagePromptCacheSchema.optional(),
+  promptCacheEstimate: z.enum(['5m', '1h']).optional(),
   contextSelections: z.array(ContextSelectionSchema).optional(),
   // Hetero-agent (Claude Code) per-message provenance. Listed here so zod does
   // NOT strip them from writes going through UpdateMessageParamsSchema /
@@ -587,41 +588,53 @@ const markClientSteer = <T extends { steer?: unknown }>(
  * model a message was sent at another time.
  * `steerOperationId` puts a message into the requests of a running operation; only
  * the server adds messages to one, so what a client marks as `steer` names none.
+ * Cache rewrite estimates come from the server request. Clients can still send
+ * the original cache timing fields.
  */
 export const ClientMessageMetadataSchema = MessageMetadataSchema.omit({
   agentSender: true,
   conversationMode: true,
   contextReplay: true,
+  promptCacheEstimate: true,
   sentAt: true,
   sourceDevice: true,
   steerOperationId: true,
-}).transform(markClientSteer);
+})
+  .extend({ promptCache: MessagePromptCacheSchema.omit({ explicitOneHour: true }).optional() })
+  .transform(markClientSteer);
 
 /** Drops server-owned blocks from metadata a client sent untyped (passthrough / record inputs). */
 export const omitServerOwnedMessageMetadata = <T>(metadata: T): T => {
-  if (
-    !metadata ||
-    typeof metadata !== 'object' ||
-    !(
-      'agentSender' in metadata ||
-      'conversationMode' in metadata ||
-      'contextReplay' in metadata ||
-      'sentAt' in metadata ||
-      'sourceDevice' in metadata ||
-      'steer' in metadata ||
-      'steerOperationId' in metadata
-    )
-  )
+  if (!metadata || typeof metadata !== 'object') return metadata;
+  const cache = 'promptCache' in metadata ? metadata.promptCache : undefined;
+  const hasEstimate = typeof cache === 'object' && cache !== null && 'explicitOneHour' in cache;
+  if (!(
+    hasEstimate ||
+    'agentSender' in metadata ||
+    'conversationMode' in metadata ||
+    'contextReplay' in metadata ||
+    'promptCacheEstimate' in metadata ||
+    'sentAt' in metadata ||
+    'sourceDevice' in metadata ||
+    'steer' in metadata ||
+    'steerOperationId' in metadata
+  ))
     return metadata;
   const {
     agentSender: _agentSender,
     conversationMode: _conversationMode,
     contextReplay: _contextReplay,
+    promptCacheEstimate: _promptCacheEstimate,
     sentAt: _sentAt,
     sourceDevice: _sourceDevice,
     steerOperationId: _steerOperationId,
     ...rest
   } = metadata as Record<string, unknown>;
+  if (hasEstimate) {
+    const { explicitOneHour: _explicitOneHour, ...timing } = cache;
+    if (Object.keys(timing).length) rest.promptCache = timing;
+    else delete rest.promptCache;
+  }
   return markClientSteer(rest) as T;
 };
 
@@ -871,6 +884,8 @@ export interface MessageMetadata {
    * see {@link MessagePromptCache}.
    */
   promptCache?: MessagePromptCache;
+  /** Replay write estimate for an untimed reply. Does not establish cache warmth. */
+  promptCacheEstimate?: '5m' | '1h';
   /**
    * Emoji reactions on this message
    */

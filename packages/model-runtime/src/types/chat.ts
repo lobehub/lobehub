@@ -106,6 +106,8 @@ export type ChatToolChoice =
 
 export interface ChatStreamPayload {
   apiMode?: 'chatCompletion' | 'responses';
+  /** Override automatic prompt-cache lifetime selection on supported Claude routes. */
+  contextCachingTTL?: '5m' | '1h';
   /**
    * @title Provider deployment name
    */

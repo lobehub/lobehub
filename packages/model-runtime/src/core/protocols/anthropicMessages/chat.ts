@@ -3,7 +3,10 @@ import type { Stream } from '@anthropic-ai/sdk/streaming';
 import debug from 'debug';
 
 import { stripUnsupportedClaudeAssistantPrefill } from '../../../providers/anthropic/claudePrefill';
-import { isAlwaysThinkingClaudeModel } from '../../../providers/anthropic/modelId';
+import {
+  isAlwaysThinkingClaudeModel,
+  isContextCachingModel,
+} from '../../../providers/anthropic/modelId';
 import type { ChatMethodOptions, ChatStreamPayload } from '../../../types';
 import { respondJsonAfterStream } from '../../../utils/consumeStream';
 import { debugPayload, debugStream } from '../../../utils/debugStream';
@@ -62,10 +65,15 @@ export const chatViaMessages = async (
     { model: payload.model },
     payload.model,
   );
+  // Pin unsupported mappings to 5m so long-step detection cannot promote them again.
+  const useDefaultTTL =
+    anchored.contextCachingTTL === '1h' &&
+    (!requestModel.startsWith('claude-') || !isContextCachingModel(requestModel));
   const { body: postPayload, headers: toolChangeHeaders } = await prepareAnthropicToolChanges(
     runtime,
     {
       ...anchored,
+      ...(useDefaultTTL && { contextCachingTTL: '5m' as const }),
       messages: withAcceptedToolUseIds(anchored.messages, payload.model, requestModel),
     },
     options,
@@ -153,7 +161,11 @@ export const chatViaMessages = async (
   );
 
   const pricing = await getModelPricing(payload.model, runtime.id, options?.pricingContext);
-  const pricingOptions = await factory.chatCompletion?.getPricingOptions?.(payload, postPayload);
+  // Keep the logical model for pricing, but inspect the breakpoints left after prefill removal.
+  const pricingOptions = await factory.chatCompletion?.getPricingOptions?.(payload, {
+    ...postPayload,
+    messages: requestPayload.messages,
+  });
   const streamOptions = {
     callbacks: options?.callback,
     payload: {

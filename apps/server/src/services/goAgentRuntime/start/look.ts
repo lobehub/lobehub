@@ -58,7 +58,7 @@ const lookUp =
       skillIndex: outdated,
     };
     const indexTurn = {
-      cacheTtlMs: cacheEconomicsForProvider(step.provider).ttlMs,
+      cacheTtlMs: look.cacheTtlMs ?? cacheEconomicsForProvider(step.provider).ttlMs,
       messages,
       visibleMessages: visibleMessageIds.map((id) => ({ id, role: 'user' })),
     };

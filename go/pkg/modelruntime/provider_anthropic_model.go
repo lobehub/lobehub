@@ -76,8 +76,17 @@ func IsPrefixCheckedClaude(model string) bool {
 
 func (m *claudeModel) in(families ...string) bool { return slices.Contains(families, m.family) }
 
+func supportsClaudeCache(id string) bool {
+	m := parseClaudeModel(id)
+	return strings.HasPrefix(id, "claude-") && m != nil &&
+		(m.is37OrLater() || m.major == 3 && m.minor == 5 && m.in("haiku", "sonnet"))
+}
+
 func isThinkingWithToolClaude(model string) bool {
-	m := parseClaudeModel(model)
+	return parseClaudeModel(model).is37OrLater()
+}
+
+func (m *claudeModel) is37OrLater() bool {
 	switch {
 	case m == nil:
 		return false

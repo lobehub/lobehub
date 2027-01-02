@@ -107,6 +107,10 @@ func ModelParams(request, facts *js.Object) *js.Object {
 	if effective != nil {
 		extended = extendParams(model, effective, supported, list(resolutions), keep, effort)
 	}
+	if ttl := row.Get("contextCachingTTL"); (vendor == "anthropic" || vendor == "bedrock") &&
+		(ttl == "1h" || ttl == "5m") && obj(extended).Get("enabledContextCaching") != false {
+		extended = js.Obj().Assign(obj(extended)).Set("contextCachingTTL", ttl)
+	}
 	if drops {
 		next := obj(extended)
 		if next == nil {

@@ -1,8 +1,9 @@
 import { MessagesEngine } from '@lobechat/context-engine';
+import { buildMessagesEngineParams } from '@lobechat/mecha';
 import { type UIChatMessage } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
-import { serverMessagesEngine } from '../index';
+import { serverMessagesEngine, toContextSnapshot } from '../index';
 
 describe('serverMessagesEngine', () => {
   const createBasicMessages = (): UIChatMessage[] => [
@@ -787,6 +788,20 @@ describe('serverMessagesEngine', () => {
       expect(formatHistorySummary).toHaveBeenCalledWith(historySummary);
     });
   });
+
+  it.each(['5m', '1h', false, undefined] as const)(
+    'keeps the current prompt cache duration (%s) when building engine parameters',
+    (promptCacheDuration) => {
+      const snapshot = toContextSnapshot({
+        messages: createBasicMessages(),
+        model: 'claude-opus-4-6',
+        promptCacheDuration,
+        provider: 'anthropic',
+      });
+
+      expect(buildMessagesEngineParams(snapshot).promptCacheDuration).toBe(promptCacheDuration);
+    },
+  );
 
   describe('userTimezone parameter', () => {
     it('should pass userTimezone as timezone to MessagesEngine', async () => {

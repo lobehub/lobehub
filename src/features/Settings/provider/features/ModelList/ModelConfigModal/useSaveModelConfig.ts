@@ -1,10 +1,16 @@
 import { type FormValues } from '@lobehub/ui/form';
-import isEqual from 'fast-deep-equal';
-import { useCallback } from 'react';
+import { ModelProvider } from 'model-bank/modelProvider';
+import { useCallback, useState } from 'react';
 
-import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
+import { aiModelSelectors, aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 
-import { pickModelConfigFormValues, pickThinkingHistoryChanges } from './utils';
+import { canConfigureContextCachingTTL } from '../CreateNewModelModal/utils';
+import {
+  getModelConfigInitialValues,
+  pickModelConfigChanges,
+  pickModelConfigFormValues,
+  pickThinkingHistoryChanges,
+} from './utils';
 
 interface SaveModelConfigOptions {
   /** Save only the user's own settings, for a model whose definition they cannot edit. */
@@ -17,18 +23,21 @@ export const useSaveModelConfig = (
   id: string,
   { preferencesOnly, showDeployName }: SaveModelConfigOptions = {},
 ) => {
-  const [provider, updateAiModelsConfig, updateModelReasoningConfig] = useAiInfraStore((s) => [
-    s.activeAiProvider,
-    s.updateAiModelsConfig,
-    s.updateModelReasoningConfig,
-  ]);
+  // useForm keeps its opening values across list refreshes. Comparing against a
+  // newer row would mistake untouched fields for edits.
+  const [{ model, provider }] = useState(() => {
+    const state = useAiInfraStore.getState();
+    return { model: aiModelSelectors.getAiModelById(id)(state), provider: state.activeAiProvider };
+  });
 
   return useCallback(
     async (values: FormValues) => {
+      const state = useAiInfraStore.getState();
       if (!provider) return;
+      if (provider !== state.activeAiProvider)
+        throw new Error('The active provider changed. Reopen model settings to try again.');
 
       if (!preferencesOnly) {
-        const state = useAiInfraStore.getState();
         const builtinCard = state.builtinAiModelList.find(
           (item) => item.id === id && item.providerId === provider,
         );
@@ -37,25 +46,28 @@ export const useSaveModelConfig = (
             cardReasoningEffort: builtinCard?.settings?.reasoningEffort,
             showDeployName,
           });
-        const data = pick(values);
-        // Saving an untouched definition would pin the model to today's card, and in
-        // a workspace rewrite the shared row over a personal setting.
-        if (!isEqual(data, pick({ ...aiModelSelectors.getAiModelById(id)(state) })))
-          await updateAiModelsConfig(id, provider, data);
+        const previous = pick({ ...getModelConfigInitialValues(model) });
+        const next = pick(values);
+        const baseURL = aiProviderSelectors.activeProviderConfig(state)?.keyVaults?.baseURL;
+        const editable = canConfigureContextCachingTTL(provider, id, next.type, baseURL);
+        // A hidden field can still be present in the form after an endpoint change.
+        // Leave the caller's stored duration alone on a full definition save.
+        if (
+          !editable &&
+          (provider === ModelProvider.Anthropic || provider === ModelProvider.Bedrock)
+        ) {
+          delete previous.settings?.contextCachingTTL;
+          delete next.settings?.contextCachingTTL;
+        }
+        const data = pickModelConfigChanges(previous, next, model, editable);
+        if (data) await state.updateAiModelsConfig(id, provider, data);
       }
 
       const thinkingHistory = pickThinkingHistoryChanges(values, { model: id, provider });
       // The modal shows the failure itself, so the store must not toast it as well.
       if (thinkingHistory)
-        await updateModelReasoningConfig(id, provider, thinkingHistory, { silent: true });
+        await state.updateModelReasoningConfig(id, provider, thinkingHistory, { silent: true });
     },
-    [
-      id,
-      preferencesOnly,
-      provider,
-      showDeployName,
-      updateAiModelsConfig,
-      updateModelReasoningConfig,
-    ],
+    [id, model, preferencesOnly, provider, showDeployName],
   );
 };

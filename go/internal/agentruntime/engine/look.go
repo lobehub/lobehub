@@ -141,16 +141,26 @@ func (t *turn) look(ctx context.Context, messages []any, summary bool, offer *ag
 		return false, nil
 	}
 	group, before, user := object(nil), object(nil), object(nil)
+	model := t.model()
+	cacheAware := (model.Provider == "anthropic" || model.Provider == "bedrock") && obj(params.Get("resolvedExtendParams")).Get("enabledContextCaching") != false
+	var previous object
+	lastUser := -1
 	for i, item := range messages {
-		switch obj(item).Get("role") {
-		case "compressedGroup":
-			group = obj(item)
-		case "user":
-			before, user = nil, obj(item)
-			if i > 0 {
-				before = obj(messages[i-1])
+		m := obj(item)
+		if cacheAware {
+			if r := contextengine.PromptRole(m); r == "" {
+				continue
+			} else if r != m.Get("role") {
+				m = m.With("role", r)
 			}
 		}
+		switch m.Get("role") {
+		case "compressedGroup":
+			group = m
+		case "user":
+			before, user, lastUser = previous, m, i
+		}
+		previous = m
 	}
 	relist := str(last.Get("compressionId")) != str(group.Get("id"))
 	arguments := js.Obj("enabledToolIds", append([]any{}, offer.Enabled...))
@@ -177,6 +187,11 @@ func (t *turn) look(ctx context.Context, messages []any, summary bool, offer *ag
 	for _, message := range shown {
 		if id := obj(message).Get("id"); obj(message).Get("role") == "user" && js.Truthy(id) {
 			visible = append(visible, id)
+		}
+	}
+	if cacheAware && lastUser > 0 {
+		if window, _ := contextengine.CacheWindow(messages[:lastUser], user, model.ID, model.Provider); window != nil {
+			arguments.Set("cacheTtlMs", *window)
 		}
 	}
 	arguments.Set("messages", near).Set("visibleMessageIds", visible)

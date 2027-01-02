@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { and, eq, isNull } from 'drizzle-orm';
-import type { AiProviderModelListItem } from 'model-bank';
+import type { AiModelSettings, AiProviderModelListItem } from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -239,6 +239,65 @@ describe('AiModelModel', () => {
         userId,
       });
     });
+
+    it('sets and clears cache duration without replacing other saved settings', async () => {
+      const id = 'claude-sonnet-4-6';
+      const providerId = 'anthropic';
+      const settings: AiModelSettings = {
+        disabledParams: ['temperature'],
+        extendParams: ['disableContextCaching'],
+        reasoningEffort: { levels: ['low', 'high'] },
+        searchImpl: 'tool',
+        searchProvider: 'brave',
+      };
+      const another = new AiModelModel(serverDB, 'user2');
+      await another.create({ id, providerId, settings: { contextCachingTTL: '5m' } });
+      const read = () => aiProviderModel.findByIdAndProvider(id, providerId);
+      await aiProviderModel.create({ contextWindowTokens: 200_000, id, providerId });
+      await aiProviderModel.update(id, providerId, { settings });
+      expect((await read())?.settings).toStrictEqual(settings);
+      await aiProviderModel.update(id, providerId, {
+        editedSettings: ['contextCachingTTL'],
+        settings: { contextCachingTTL: '1h', searchProvider: 'other' },
+      });
+      expect((await read())?.settings).toStrictEqual({ ...settings, contextCachingTTL: '1h' });
+      await aiProviderModel.update(id, providerId, {
+        editedSettings: ['contextCachingTTL'],
+        settings: {},
+      });
+      const reset = await read();
+      expect(reset?.settings).toStrictEqual(settings);
+      expect(reset?.contextWindowTokens).toBe(200_000);
+      const other = await another.findByIdAndProvider(id, providerId);
+      expect(other?.settings).toStrictEqual({ contextCachingTTL: '5m' });
+    });
+
+    it.each(['anthropic', 'bedrock', 'openai'])(
+      'keeps only Claude cache preferences on legacy %s writes',
+      async (providerId) => {
+        const id = 'claude-sonnet-4-6';
+        const read = () => aiProviderModel.findByIdAndProvider(id, providerId);
+        const update = (value: Parameters<AiModelModel['update']>[2]) =>
+          aiProviderModel.update(id, providerId, value);
+        const settings: AiModelSettings = { contextCachingTTL: '1h', disabledParams: ['top_p'] };
+        await update({ editedSettings: ['contextCachingTTL'], settings, type: 'chat' });
+        const row = await read();
+        expect(row).toMatchObject({ enabled: null, source: null, type: 'chat', userId });
+        expect(row?.settings).toStrictEqual({ contextCachingTTL: '1h' });
+
+        await update({ settings: { contextCachingTTL: '5m', searchProvider: 'brave' } });
+        await update({ displayName: 'Renamed', settings: { searchImpl: 'tool' } });
+        const renamed = await read();
+        expect(renamed?.displayName).toBe('Renamed');
+        const kept = providerId === 'openai' ? {} : { contextCachingTTL: '5m' };
+        expect(renamed?.settings).toStrictEqual({ ...kept, searchImpl: 'tool' });
+
+        await update({ displayName: 'Team Claude', editedSettings: ['contextCachingTTL'] });
+        const reset = await read();
+        expect(reset?.displayName).toBe('Team Claude');
+        expect(reset?.settings).toStrictEqual({ searchImpl: 'tool' });
+      },
+    );
 
     it('should merge config instead of replacing it, preserving chatConfig', async () => {
       const { id } = await aiProviderModel.create({ id: 'gpt-5.6-sol', providerId: 'azure' });
