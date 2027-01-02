@@ -63,7 +63,7 @@
     "get-windows": "^9.3.0",
     "node-datachannel": "^0.33.7",
     "node-screenshots": "^0.2.8",
-    "sharp": "^0.34.5"
+    "sharp": "^0.35.5"
   },
   "devDependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.78",
