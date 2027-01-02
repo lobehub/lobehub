@@ -13,8 +13,6 @@ interface QueuedAfterTask {
 interface RequestScope {
   afterTasks: QueuedAfterTask[];
   flushed: boolean;
-  /** See {@link expectLongRequest}. */
-  long?: boolean;
   /** Runs something in the async context the request came in. */
   outside: <T>(fn: () => T) => T;
   request: Request;
@@ -119,17 +117,6 @@ export const afterResponse = (
 
   void runAfterTask(task, origin);
 };
-
-/**
- * Says that the current request goes on for long after what it starts, such as one that works
- * through a list. Only matters to work that asks for it, see `afterUnscoped`.
- */
-export const expectLongRequest = (): void => {
-  const scope = storage.getStore();
-  if (scope) scope.long = true;
-};
-
-export const isLongRequest = (): boolean => !!storage.getStore()?.long;
 
 /**
  * Starts a task now, next to the request, and waits for it at shutdown like for any other. It runs

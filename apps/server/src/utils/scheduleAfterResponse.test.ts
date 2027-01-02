@@ -7,6 +7,7 @@ import {
   afterUnscoped,
   flushScheduledWork,
   holdUntilSettled,
+  runAsLongWork,
   runWithScheduledWorkScope,
 } from './scheduleAfterResponse';
 
@@ -201,25 +202,27 @@ describe('scheduled work scope', () => {
   });
 });
 
-describe('work that a scope does not hold back', () => {
+describe('runAsLongWork', () => {
   const endless = <T>(work: () => T) => runWithRequestScope(new Request('http://127.0.0.1/'), work);
 
-  it('starts at once inside a scope, although the request goes on', async () => {
+  it('starts at once what asks for it, although the request goes on', async () => {
     const done = Promise.withResolvers<void>();
     const nested = vi.fn(() => done.promise);
     const { running } = afterTaskStats();
 
     await endless(() =>
-      runWithScheduledWorkScope(async () => {
-        afterUnscoped(() => after(nested), { startEarly: true });
-        await sleep(5);
+      runAsLongWork(() =>
+        runWithScheduledWorkScope(async () => {
+          afterUnscoped(() => after(nested), { startEarly: true });
+          await sleep(5);
 
-        // What it defers itself belongs to no step and to no request either.
-        expect(nested).toHaveBeenCalledOnce();
-        await expect(flushScheduledWork({ timeoutMs: 10 })).resolves.toBe(true);
-        // The process waits for it before it ends.
-        expect(afterTaskStats().running).toBe(running + 1);
-      }),
+          // What it defers itself belongs to no step and to no request either.
+          expect(nested).toHaveBeenCalledOnce();
+          await expect(flushScheduledWork({ timeoutMs: 10 })).resolves.toBe(true);
+          // The process waits for it before it ends.
+          expect(afterTaskStats().running).toBe(running + 1);
+        }),
+      ),
     );
     done.resolve();
   });
@@ -228,7 +231,10 @@ describe('work that a scope does not hold back', () => {
     const work = vi.fn();
 
     await endless(async () => {
+      await runAsLongWork(async () => afterUnscoped(work));
+      // The same request, after the long work and in a scope of something else.
       afterUnscoped(work, { startEarly: true });
+      await runWithScheduledWorkScope(async () => afterUnscoped(work, { startEarly: true }));
       await sleep(5);
     });
 

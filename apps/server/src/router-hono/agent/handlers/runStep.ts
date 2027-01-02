@@ -28,6 +28,7 @@ import { runWithInvocationDeadline } from '@/server/utils/invocationDeadline';
 import {
   flushScheduledWork,
   holdUntilSettled,
+  runAsLongWork,
   runWithScheduledWorkScope,
 } from '@/server/utils/scheduleAfterResponse';
 
@@ -71,6 +72,10 @@ const INLINE_STEP_START_DEADLINE_MS = Number(process.env.AGENT_INLINE_STEP_DEADL
  * anything still running keeps going.
  */
 const STEP_BOUNDARY_FLUSH_TIMEOUT_MS = 10_000;
+
+/** One invocation spans many steps, so what a step starts does not wait for its response. */
+const runStepLoop = <T>(loop: () => Promise<T>) =>
+  runAsLongWork(() => runWithScheduledWorkScope(loop));
 
 const toIsoString = (value: Date | string | null | undefined): null | string => {
   if (!value) return null;
@@ -381,7 +386,7 @@ async function executeRunStep(c: Context): Promise<Response> {
       // Long waits inside a step (a relayed LLM attempt) size themselves to
       // what is left of this invocation.
       await runWithInvocationDeadline(startTime + STEP_INVOCATION_MAX_DURATION_MS, () =>
-        runWithScheduledWorkScope(async () => {
+        runStepLoop(async () => {
           // The first iteration carries this delivery's one-shot payload (human
           // input, approvals, resume flags). Later iterations are plain steps, so
           // they must not replay any of it, and neither must a resumed run — it

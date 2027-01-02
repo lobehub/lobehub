@@ -22,6 +22,7 @@ import {
 } from '@/server/utils/requestScope';
 import {
   flushScheduledWork,
+  runAsLongWork,
   runWithScheduledWorkScope,
 } from '@/server/utils/scheduleAfterResponse';
 
@@ -66,7 +67,9 @@ const prompt = 'Hello';
 
 /** One step of the previous engine, in a request that goes on for as long as the test. */
 const insideStep = <T>(work: () => Promise<T>) =>
-  runWithRequestScope(new Request('http://127.0.0.1/'), () => runWithScheduledWorkScope(work));
+  runWithRequestScope(new Request('http://127.0.0.1/'), () =>
+    runAsLongWork(() => runWithScheduledWorkScope(work)),
+  );
 
 const runTask = async () => {
   const task = await new TaskModel(db, userId).create({
@@ -172,12 +175,15 @@ describe('a turn that an advance of a goal starts', () => {
       return done;
     });
     const advanced = runWithRequestScope(new Request('http://127.0.0.1/'), () =>
-      advanceGoal({ goalId: 'goal', userId }),
+      advanceGoal({ goalId: 'goal', userId }).then(message),
     );
     await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce(), { timeout: 3000 });
     expect(tick).toHaveBeenCalledTimes(2);
     thinking.resolve();
-    await advanced;
+    // What the same request starts once the goal has advanced waits for the response again.
+    expect(await advanced).toMatchObject({ success: true });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(launch).toHaveBeenCalledOnce();
   });
 });
 

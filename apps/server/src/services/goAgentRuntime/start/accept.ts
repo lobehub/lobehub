@@ -470,8 +470,8 @@ async function accept(
     });
     throw error;
   }
-  // All rows are committed. A step of the previous engine or an advance of a goal can start a turn
-  // long before its request ends, and the turn does not wait for that.
+  // All rows are committed. The steps of the previous engine or an advance of a goal can start a
+  // turn long before their request ends, and the turn does not wait for that.
   const startEarly = { startEarly: true };
   for (const work of afterCommit) afterUnscoped(work, startEarly);
   afterUnscoped(async () => {

@@ -6,7 +6,6 @@ import {
   afterResponse,
   besideResponse,
   captureAfterTaskOrigin,
-  isLongRequest,
   reportAfterTaskFailure,
 } from './requestScope';
 
@@ -56,6 +55,15 @@ interface ScheduledWorkScope {
 }
 
 const scopeStorage = new AsyncLocalStorage<ScheduledWorkScope>();
+const longWork = new AsyncLocalStorage<true>();
+
+/**
+ * Says that `fn` goes on for long after what it starts, as the step loop of the
+ * previous engine and an advance of a goal do. Only matters to work that asks
+ * for it, see {@link afterUnscoped}. What the request does besides `fn`, before
+ * or after it, is not concerned.
+ */
+export const runAsLongWork = <T>(fn: () => T): T => longWork.run(true, fn);
 
 const drain = async (scope: ScheduledWorkScope) => {
   // Loop, because finished work may have scheduled more.
@@ -76,10 +84,10 @@ const drain = async (scope: ScheduledWorkScope) => {
  * runs after the response, just not on the step's clock.
  *
  * That response can be minutes away: the step loop answers once for many steps.
- * With `startEarly`, work that somebody waits for does not wait for it inside a
- * step, nor in a request that said it goes on (`expectLongRequest`). It starts
- * at once, no step boundary waits for it, and the host still does at shutdown.
- * In every other request it runs after the response all the same.
+ * With `startEarly`, work that somebody waits for does not wait for it inside
+ * {@link runAsLongWork}. It starts at once, no step boundary waits for it, and
+ * the host still does at shutdown. Everywhere else it runs after the response
+ * all the same.
  */
 export const afterUnscoped = (
   work: ScheduleAfterResponseWork,
@@ -88,8 +96,8 @@ export const afterUnscoped = (
   const origin = captureAfterTaskOrigin(afterUnscoped);
   const run = () => runWork(work, origin);
 
-  if (startEarly && (scopeStorage.getStore() || isLongRequest()))
-    scopeStorage.exit(() => besideResponse(run, origin));
+  if (startEarly && longWork.getStore())
+    longWork.exit(() => scopeStorage.exit(() => besideResponse(run, origin)));
   else scheduleOnHost(run, origin);
 };
 

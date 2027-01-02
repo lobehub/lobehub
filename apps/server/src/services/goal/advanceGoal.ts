@@ -4,7 +4,7 @@ import debug from 'debug';
 
 import { GoalModel } from '@/database/models/goal';
 import { getServerDB } from '@/database/server';
-import { expectLongRequest } from '@/server/utils/requestScope';
+import { runAsLongWork } from '@/server/utils/scheduleAfterResponse';
 
 import { GoalAdvanceRecorder, TERMINAL_GOAL_STATUSES } from './goalTraceRecorder';
 import { GoalService } from './index';
@@ -57,15 +57,19 @@ export interface AdvanceGoalOutcome {
  * This is the server-side driver: a goal moves because something happened to
  * it, not because a client is holding a loop open. Runs as the goal's own
  * owner, so it sees exactly what that user's coordinator would see.
+ *
+ * The ticks after one that started a run can take long, and that run does not
+ * wait for them.
  */
-export const advanceGoal = async ({
+export const advanceGoal = (params: AdvanceGoalParams): Promise<AdvanceGoalOutcome> =>
+  runAsLongWork(() => advance(params));
+
+const advance = async ({
   goalId,
   trigger = 'unknown',
   userId,
   workspaceId,
 }: AdvanceGoalParams): Promise<AdvanceGoalOutcome> => {
-  // The ticks after one that started a run can take long, and that run should not wait for them.
-  expectLongRequest();
   const db = await getServerDB();
   const service = new GoalService(db, userId, workspaceId);
   const recorder = new GoalAdvanceRecorder(db, goalId, trigger);
