@@ -9,6 +9,7 @@ import { appEnv } from '@/envs/app';
 import { wakeQueuedRunTopic } from '@/server/services/agentRuntime/runSlotWake';
 import { QueueService } from '@/server/services/queue';
 import { LocalQueueServiceImpl } from '@/server/services/queue/impls';
+import { startEarlyAfter } from '@/server/utils/scheduleAfterResponse';
 
 import { dispatchWorktreeTurn } from './dispatchWorktreeTurn';
 import { dispatchWaitingRunSlot } from './runSlotQueue';
@@ -107,39 +108,42 @@ export async function dispatchDueScheduledTopics({
 
     const workspaceId = topic.workspaceId ?? undefined;
     try {
-      if (run.kind === 'worktree_start') {
-        const result = await dispatchWorktreeTurn({ ...run, claim }, { db, topic, workspaceId });
-        await TopicModel.finishWorktreeStart(db, topic.id, claim.id, result);
-        if (result.success) dispatched += 1;
-        if (result.retryAt) await wakeWorktreeTurn(topic.id, result.retryAt);
-        continue;
-      }
-      if (run.kind === 'waiting_run_slot') {
-        const result = await dispatchWaitingRunSlot(run, { db, topic, workspaceId });
-        await TopicModel.finishWaitingRunSlot(db, topic.id, claim.id, result);
-        if (result.success) dispatched += 1;
-        if (result.retryAt) await wakeQueuedRunTopic(topic.id, result.retryAt);
-        continue;
-      }
-      const result = await dispatchScheduledRun(run, {
-        claimId: claim.id,
-        db,
-        topic,
-        workspaceId,
-      });
-      if (!result.success) {
-        throw new Error(result.error || result.message || 'Scheduled run dispatch failed');
-      }
+      // The run begins once its topic is no longer scheduled: it may end as soon as it began.
+      await startEarlyAfter(async () => {
+        if (run.kind === 'worktree_start') {
+          const result = await dispatchWorktreeTurn({ ...run, claim }, { db, topic, workspaceId });
+          await TopicModel.finishWorktreeStart(db, topic.id, claim.id, result);
+          if (result.success) dispatched += 1;
+          if (result.retryAt) await wakeWorktreeTurn(topic.id, result.retryAt);
+          return;
+        }
+        if (run.kind === 'waiting_run_slot') {
+          const result = await dispatchWaitingRunSlot(run, { db, topic, workspaceId });
+          await TopicModel.finishWaitingRunSlot(db, topic.id, claim.id, result);
+          if (result.success) dispatched += 1;
+          if (result.retryAt) await wakeQueuedRunTopic(topic.id, result.retryAt);
+          return;
+        }
+        const result = await dispatchScheduledRun(run, {
+          claimId: claim.id,
+          db,
+          topic,
+          workspaceId,
+        });
+        if (!result.success) {
+          throw new Error(result.error || result.message || 'Scheduled run dispatch failed');
+        }
 
-      // Success — execAgent now owns the run; clear the scheduled state.
-      await TopicModel.clearScheduledRun(db, topic.id, 'running', claim.id);
-      dispatched += 1;
-      log(
-        'dispatched topic=%s kind=%s device=%s',
-        topic.id,
-        run.kind,
-        topic.metadata?.boundDeviceId,
-      );
+        // Success — execAgent now owns the run; clear the scheduled state.
+        await TopicModel.clearScheduledRun(db, topic.id, 'running', claim.id);
+        dispatched += 1;
+        log(
+          'dispatched topic=%s kind=%s device=%s',
+          topic.id,
+          run.kind,
+          topic.metadata?.boundDeviceId,
+        );
+      });
     } catch (err) {
       // Leave the topic `scheduled` (e.g. device offline). The claim lease
       // expires and the next tick retries — scheduled state is never lost.

@@ -1,11 +1,13 @@
 // @vitest-environment node
+import { Code, ConnectError } from '@connectrpc/connect';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { TaskModel } from '@/database/models/task';
-import { agentOperations, agents, messages, topics, users } from '@/database/schemas';
+import { TaskTopicModel } from '@/database/models/taskTopic';
+import { agentOperations, agents, messages, taskTopics, topics, users } from '@/database/schemas';
 import { deployGo } from '@/server/modules/GoAgentRuntime/deployment.testHelper';
 import { AiAgentService } from '@/server/services/aiAgent';
 import * as goals from '@/server/services/goal';
@@ -51,7 +53,7 @@ vi.mock('@/server/services/agentSpace', () => ({ scheduleAgentSpaceMigration: vi
 vi.mock('@/server/services/file', () => ({ FileService: vi.fn(function () {}) }));
 vi.mock('@/server/services/taskResultBridge/redisStore', () => ({
   TaskResultCallbackRedisStore: class {
-    attachCreatorOperation = vi.fn();
+    attachCreatorOperation = attachCreatorOperation;
     claimPending = async () => [{ id: 'receipt' }];
     release = vi.fn();
     settle = vi.fn();
@@ -59,11 +61,24 @@ vi.mock('@/server/services/taskResultBridge/redisStore', () => ({
 }));
 vi.mock('./launch', async (original) => ({ ...(await original<object>()), launch: vi.fn() }));
 
+vi.mock('../turn/client', async (original) => ({
+  ...(await original<object>()),
+  turnClient: () => ({ signal }),
+}));
+
+const { attachCreatorOperation, signal } = vi.hoisted(() => ({
+  attachCreatorOperation: vi.fn(),
+  signal: vi.fn(),
+}));
 const db = await getTestDB();
 const userId = 'user_inside_step';
 const agentId = 'agt_inside_step';
 const topicId = 'tpc_inside_step';
 const prompt = 'Hello';
+/** Counted here, because a failed check of the mock prints the whole database. */
+const launches = () => vi.mocked(launch).mock.calls.length;
+/** Long enough for a start that does not wait to come first. */
+const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 /** One step of the previous engine, in a request that goes on for as long as the test. */
 const insideStep = <T>(work: () => Promise<T>) =>
@@ -71,13 +86,18 @@ const insideStep = <T>(work: () => Promise<T>) =>
     runAsLongWork(() => runWithScheduledWorkScope(work)),
   );
 
-const runTask = async () => {
+const runTask = async (cancel = false) => {
   const task = await new TaskModel(db, userId).create({
     assigneeAgentId: agentId,
     instruction: 'Build it',
     name: 'Build',
   } as never);
-  await new TaskRunnerService(db, userId).runTask({ taskId: task.id });
+  await new TaskRunnerService(db, userId).runTask({
+    onOperationCreated: async () => {
+      if (cancel) await new TaskModel(db, userId).updateStatus(task.id, 'canceled');
+    },
+    taskId: task.id,
+  });
 };
 const message = () => new AiAgentService(db, userId).execAgent({ agentId, prompt });
 /** What a run of the previous engine that is over leaves to check. */
@@ -106,7 +126,7 @@ const starts: Record<string, () => Promise<unknown>> = {
     });
   },
   'a message to another agent': message,
-  'a task': runTask,
+  'a task': () => runTask(),
   'the result of a task': () => new TaskResultBridgeService(db, userId).drain(agentId, topicId),
 };
 
@@ -128,19 +148,67 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   vi.mocked(launch).mockReset();
+  attachCreatorOperation.mockReset();
   await db.delete(agentOperations).where(eq(agentOperations.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
 
 describe('a turn that a step of the previous engine starts', () => {
-  it.each(Object.entries(starts))('begins while the request goes on: %s', async (_, start) => {
-    const seen: string[] = [];
+  /** `launch` reads this again before it sends anything, and sends nothing for a turn that ended. */
+  const statusAtLaunch = () => {
+    const statuses: string[] = [];
     vi.mocked(launch).mockImplementation(async (_db, _deployment, { id }) => {
       const [row] = await db.select().from(agentOperations).where(eq(agentOperations.id, id));
-      seen.push(row.status!);
+      statuses.push(row.status!);
     });
+    return statuses;
+  };
+
+  it.each(Object.entries(starts))('begins while the request goes on: %s', async (_, start) => {
+    const seen = statusAtLaunch();
     await insideStep(start);
     await vi.waitFor(() => expect(seen).toEqual(['running']), { timeout: 3000 });
+  });
+
+  it('begins once the task has the run on record', async () => {
+    // The last write of the task, outside of the transaction that would hold up a start here.
+    const { updateHeartbeat } = TaskModel.prototype;
+    vi.spyOn(TaskModel.prototype, 'updateHeartbeat').mockImplementation(async function (
+      this: TaskModel,
+      ...args
+    ) {
+      await pause();
+      expect(launches()).toBe(0);
+      return updateHeartbeat.apply(this, args);
+    });
+    await insideStep(() => runTask());
+    await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce(), { timeout: 3000 });
+    const [run] = await db.select().from(taskTopics).where(eq(taskTopics.userId, userId));
+    expect(run.operationId).toBe(vi.mocked(launch).mock.calls[0][2].id);
+  });
+
+  it('is stopped before it could begin when its task was canceled meanwhile', async () => {
+    const statuses = statusAtLaunch();
+    signal.mockRejectedValue(new ConnectError('No such turn', Code.NotFound));
+    await expect(insideStep(() => runTask(true))).rejects.toThrow('was canceled');
+    await vi.waitFor(() => expect(statuses).toEqual(['interrupted']), { timeout: 3000 });
+  });
+
+  it('begins also when the task could not write it down', async () => {
+    const statuses = statusAtLaunch();
+    vi.spyOn(TaskTopicModel.prototype, 'add').mockRejectedValue(new Error('no database'));
+    await expect(insideStep(() => runTask())).rejects.toThrow('no database');
+    await vi.waitFor(() => expect(statuses).toEqual(['running']), { timeout: 3000 });
+  });
+
+  it('begins once the results it reads are marked as its own', async () => {
+    attachCreatorOperation.mockImplementationOnce(async () => {
+      await pause();
+      expect(launches()).toBe(0);
+    });
+    await insideStep(starts['the result of a task']);
+    await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce(), { timeout: 3000 });
+    expect(attachCreatorOperation).toHaveBeenCalledOnce();
   });
 
   it('holds up no step, and the process waits for it when it ends', async () => {
@@ -167,6 +235,9 @@ describe('a turn that an advance of a goal starts', () => {
     });
     tick.mockImplementationOnce(async (_, options) => {
       await runTask();
+      await pause();
+      // The goal has not written yet what it started.
+      expect(launches()).toBe(0);
       options!.onDecision!({ effects: [{ type: 'started_run' }] } as never);
       return done;
     });
@@ -182,7 +253,7 @@ describe('a turn that an advance of a goal starts', () => {
     thinking.resolve();
     // What the same request starts once the goal has advanced waits for the response again.
     expect(await advanced).toMatchObject({ success: true });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await pause();
     expect(launch).toHaveBeenCalledOnce();
   });
 });
@@ -191,13 +262,13 @@ describe('a turn that any other request starts', () => {
   it('begins after the response', async () => {
     const app = new Hono().use('*', requestScope()).get('/', async (c) => {
       await message();
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(launch).not.toHaveBeenCalled();
+      await pause();
+      expect(launches()).toBe(0);
       return c.text('ok');
     });
     const response = await app.request('/');
     expect(response.status).toBe(200);
-    expect(launch).not.toHaveBeenCalled();
+    expect(launches()).toBe(0);
     await response.text();
     await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce(), { timeout: 3000 });
   });

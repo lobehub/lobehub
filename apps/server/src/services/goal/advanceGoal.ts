@@ -4,7 +4,7 @@ import debug from 'debug';
 
 import { GoalModel } from '@/database/models/goal';
 import { getServerDB } from '@/database/server';
-import { runAsLongWork } from '@/server/utils/scheduleAfterResponse';
+import { runAsLongWork, startEarlyAfter } from '@/server/utils/scheduleAfterResponse';
 
 import { GoalAdvanceRecorder, TERMINAL_GOAL_STATUSES } from './goalTraceRecorder';
 import { GoalService } from './index';
@@ -104,7 +104,7 @@ const advance = async ({
     for (let ticks = 1; ticks <= MAX_TICKS_PER_ADVANCE; ticks++) {
       startedRun = false;
       ticksRun = ticks;
-      result = await service.tick(goalId, { onDecision });
+      result = await startEarlyAfter(() => service.tick(goalId, { onDecision }));
       log('goal %s tick %d → %s (%s)', goalId, ticks, result.outcome, result.message);
       if (startedRun && result.outcome === 'waiting_external') {
         lastStart = result;

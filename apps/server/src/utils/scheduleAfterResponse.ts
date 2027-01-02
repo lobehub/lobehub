@@ -65,6 +65,23 @@ const longWork = new AsyncLocalStorage<true>();
  */
 export const runAsLongWork = <T>(fn: () => T): T => longWork.run(true, fn);
 
+const heldStarts = new AsyncLocalStorage<(() => void)[]>();
+
+/**
+ * Keeps what starts early within `fn` until `fn` is over. For a piece of long
+ * work that starts something and then writes down what it started: that must be
+ * there before what it started can end.
+ */
+export const startEarlyAfter = async <T>(fn: () => Promise<T>): Promise<T> => {
+  if (heldStarts.getStore()) return fn();
+  const held: (() => void)[] = [];
+  try {
+    return await heldStarts.run(held, fn);
+  } finally {
+    for (const start of held) start();
+  }
+};
+
 const drain = async (scope: ScheduledWorkScope) => {
   // Loop, because finished work may have scheduled more.
   while (scope.pending.size > 0) {
@@ -85,8 +102,9 @@ const drain = async (scope: ScheduledWorkScope) => {
  *
  * That response can be minutes away: the step loop answers once for many steps.
  * With `startEarly`, work that somebody waits for does not wait for it inside
- * {@link runAsLongWork}. It starts at once, no step boundary waits for it, and
- * the host still does at shutdown. Everywhere else it runs after the response
+ * {@link runAsLongWork}. It starts at once, or at the end of
+ * {@link startEarlyAfter}. No step boundary waits for it, and the host still
+ * does at shutdown. Everywhere else it runs after the response
  * all the same.
  */
 export const afterUnscoped = (
@@ -96,9 +114,14 @@ export const afterUnscoped = (
   const origin = captureAfterTaskOrigin(afterUnscoped);
   const run = () => runWork(work, origin);
 
-  if (startEarly && longWork.getStore())
-    longWork.exit(() => scopeStorage.exit(() => besideResponse(run, origin)));
-  else scheduleOnHost(run, origin);
+  if (!startEarly || !longWork.getStore()) return scheduleOnHost(run, origin);
+  const start = () =>
+    heldStarts.exit(() =>
+      longWork.exit(() => scopeStorage.exit(() => besideResponse(run, origin))),
+    );
+  const held = heldStarts.getStore();
+  if (held) held.push(start);
+  else start();
 };
 
 export const after = (work: ScheduleAfterResponseWork): void => {

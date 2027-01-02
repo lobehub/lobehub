@@ -9,6 +9,7 @@ import {
   holdUntilSettled,
   runAsLongWork,
   runWithScheduledWorkScope,
+  startEarlyAfter,
 } from './scheduleAfterResponse';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -227,6 +228,32 @@ describe('runAsLongWork', () => {
     done.resolve();
   });
 
+  it('waits for what startEarlyAfter does first, also when that fails', async () => {
+    const seen: string[] = [];
+    const start = (name: string) => afterUnscoped(() => seen.push(name), { startEarly: true });
+
+    await endless(() =>
+      runAsLongWork(async () => {
+        await startEarlyAfter(async () => {
+          await startEarlyAfter(async () => start('first'));
+          start('second');
+          await sleep(5);
+          seen.push('recorded');
+        });
+        await sleep(5);
+        expect(seen).toEqual(['recorded', 'first', 'second']);
+
+        const failed = startEarlyAfter(async () => {
+          start('third');
+          throw new Error('not recorded');
+        });
+        await expect(failed).rejects.toThrow('not recorded');
+        await sleep(5);
+        expect(seen.at(-1)).toBe('third');
+      }),
+    );
+  });
+
   it('waits for the response everywhere else', async () => {
     const work = vi.fn();
 
@@ -235,6 +262,7 @@ describe('runAsLongWork', () => {
       // The same request, after the long work and in a scope of something else.
       afterUnscoped(work, { startEarly: true });
       await runWithScheduledWorkScope(async () => afterUnscoped(work, { startEarly: true }));
+      await startEarlyAfter(async () => afterUnscoped(work, { startEarly: true }));
       await sleep(5);
     });
 
