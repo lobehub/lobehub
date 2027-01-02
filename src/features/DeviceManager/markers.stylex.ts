@@ -1,5 +1,8 @@
 import * as stylex from '@stylexjs/stylex';
 
+/** `DeviceList` rows: a row after another row draws the divider. */
+export const deviceListRowMarker = stylex.defineMarker();
+
 /** `DeviceOverview` info rows: a row after another row draws the divider. */
 export const overviewRowMarker = stylex.defineMarker();
 

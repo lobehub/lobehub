@@ -10,6 +10,7 @@ import {
   Flexbox,
   Icon,
   SearchBar,
+  Segmented,
   Tabs,
   Text,
   Tooltip,
@@ -23,6 +24,8 @@ import {
   FolderCogIcon,
   GaugeIcon,
   LaptopIcon,
+  LayoutGridIcon,
+  ListIcon,
   type LucideIcon,
   MonitorDownIcon,
   MonitorUpIcon,
@@ -55,8 +58,11 @@ import { densityTokens } from '@/styles/density.stylex';
 
 import DeviceCard from './DeviceCard';
 import DeviceGrid from './DeviceGrid';
+import DeviceList from './DeviceList';
 import { getDeviceListBoundary } from './deviceListBoundary';
-import { DeviceGridSkeleton } from './Skeleton';
+import DeviceListRow from './DeviceListRow';
+import { type DeviceViewMode, useDeviceViewMode } from './deviceViewMode';
+import { DeviceGridSkeleton, DeviceListSkeleton } from './Skeleton';
 import {
   type DeviceTab,
   resolveDeviceTabs,
@@ -509,6 +515,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   // (public, quota-counted) vs Personal (private, unlimited) once any
   // self-hosted device exists.
   const [pickedTab, setTab] = useState<DeviceTab>();
+  const [viewMode, setViewMode] = useDeviceViewMode();
   const [usageRefreshKey, setUsageRefreshKey] = useState(0);
   const handleRefresh = () => {
     void mutate();
@@ -553,6 +560,8 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const showConnectAction =
     !hasTabs || activeTab === 'own' || activeTab === 'private' || (!hasOwnTab && !isUsageTab);
 
+  const showViewToggle = !isUsageTab && devices.length > 0;
+
   // Workspace machines are headless, so that pool enrolls through the CLI
   // only; the personal wizard also offers the desktop app.
   const renderActions = (size?: 'small') => (
@@ -592,6 +601,32 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
             {t('devices.connectWizard.button')}
           </Button>
         ))}
+      {showViewToggle && (
+        <Segmented
+          size={size}
+          value={viewMode}
+          options={[
+            { icon: LayoutGridIcon, title: t('devices.view.card'), value: 'card' },
+            { icon: ListIcon, title: t('devices.view.list'), value: 'list' },
+          ].map(({ icon: ViewIcon, title, value }) => ({
+            label: (
+              <Tooltip title={title}>
+                <Flexbox
+                  align={'center'}
+                  aria-label={title}
+                  height={'100%'}
+                  justify={'center'}
+                  style={{ paddingInline: 2 }}
+                >
+                  <ViewIcon size={ICON_SIZE.md} />
+                </Flexbox>
+              </Tooltip>
+            ),
+            value,
+          }))}
+          onChange={(value) => setViewMode(value as DeviceViewMode)}
+        />
+      )}
       {/* Last, as on the subscription accounts page: refreshing is secondary to
           adding a device. */}
       <ActionIcon
@@ -796,7 +831,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     <SettingsPageActions fallback={toolbar}>{tabs ? toolbar : renderActions()}</SettingsPageActions>
   );
 
-  const renderDevice = (device: DeviceListItem) => {
+  const renderDeviceCard = (device: DeviceListItem) => {
     const adminGovernance = adminCloudDevices.governanceByDeviceId.get(device.deviceId);
     return (
       <DeviceCard
@@ -809,6 +844,20 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       />
     );
   };
+  const renderDeviceRow = (device: DeviceListItem) => {
+    const adminGovernance = adminCloudDevices.governanceByDeviceId.get(device.deviceId);
+    return (
+      <DeviceListRow
+        adminGovernance={adminGovernance}
+        device={device}
+        idFragment={idFragments.get(device.deviceId)}
+        isCurrent={isCurrent(device.deviceId)}
+        key={device.deviceId}
+        showEnroller={isWorkspace}
+        onOpen={adminGovernance?.governanceOnly ? undefined : () => onOpenDevice(device.deviceId)}
+      />
+    );
+  };
   const companionCard = isManagedFeatured && !isSearching && (
     <ManagedDeviceCreateEntry
       key={managedCount}
@@ -817,6 +866,27 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       visibility={createVisibility}
     />
   );
+  const companionBanner = isManagedFeatured && !isSearching && (
+    <ManagedDeviceCreateEntry
+      key={managedCount}
+      placement={'banner'}
+      scope={scope}
+      visibility={createVisibility}
+    />
+  );
+
+  const renderDeviceCollection = (items: DeviceListItem[], includeCompanion = false) =>
+    viewMode === 'list' ? (
+      <Flexbox gap={12}>
+        <DeviceList showEnroller={isWorkspace}>{items.map(renderDeviceRow)}</DeviceList>
+        {includeCompanion && companionBanner}
+      </Flexbox>
+    ) : (
+      <DeviceGrid>
+        {items.map(renderDeviceCard)}
+        {includeCompanion && companionCard}
+      </DeviceGrid>
+    );
 
   const usagePanel = (
     <Flexbox data-testid={'device-usage-tab-panel'} gap={16}>
@@ -835,7 +905,13 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       errorVariant={'block'}
       isEmpty={devices.length === 0}
       isLoading={boundary.isLoading}
-      loading={<DeviceGridSkeleton />}
+      loading={
+        viewMode === 'list' ? (
+          <DeviceListSkeleton showEnroller={isWorkspace} />
+        ) : (
+          <DeviceGridSkeleton />
+        )
+      }
       onRetry={() => mutate()}
     >
       {showCloud || showCodingPlan || showOwn || showPrivate ? (
@@ -859,10 +935,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
                   )}
                 </Flexbox>
               )}
-              <DeviceGrid>
-                {managedDevices.map(renderDevice)}
-                {companionCard}
-              </DeviceGrid>
+              {renderDeviceCollection(managedDevices, true)}
             </Flexbox>
           )}
 
@@ -873,23 +946,13 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
                   {t('devices.sections.codingPlanHint')}
                 </Text>
               )}
-              <DeviceGrid>{codingPlanDevices.map(renderDevice)}</DeviceGrid>
+              {renderDeviceCollection(codingPlanDevices)}
             </Flexbox>
           )}
 
-          {showOwn && (
-            <DeviceGrid>
-              {ownDevices.map(renderDevice)}
-              {managedCount === 0 && companionCard}
-            </DeviceGrid>
-          )}
+          {showOwn && renderDeviceCollection(ownDevices, managedCount === 0)}
 
-          {showPrivate && (
-            <DeviceGrid>
-              {privateDevices.map(renderDevice)}
-              {managedCount === 0 && companionCard}
-            </DeviceGrid>
-          )}
+          {showPrivate && renderDeviceCollection(privateDevices, managedCount === 0)}
         </Flexbox>
       ) : isSearching ? (
         // A search miss offers the way back, not the onboarding "no devices".
