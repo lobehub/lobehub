@@ -61,6 +61,7 @@
     "./modelscope": "./src/aiModels/modelscope.ts",
     "./moonshot": "./src/aiModels/moonshot.ts",
     "./nebius": "./src/aiModels/nebius.ts",
+    "./neurorouters": "./src/aiModels/neurorouters.ts",
     "./newapi": "./src/aiModels/newapi.ts",
     "./novita": "./src/aiModels/novita.ts",
     "./nvidia": "./src/aiModels/nvidia.ts",

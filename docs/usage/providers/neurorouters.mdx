@@ -1,0 +1,45 @@
+---
+title: Using NeuroRouters in LobeHub
+description: >-
+  Configure NeuroRouters in LobeHub to access models from OpenAI, Anthropic, Google, DeepSeek,
+  Qwen, Muken, and more through one OpenAI-compatible API.
+tags:
+  - LobeHub
+  - NeuroRouters
+  - Provider Configuration
+  - Setup Guide
+---
+
+# Using NeuroRouters in LobeHub
+
+[NeuroRouters](https://neurorouters.com) is an LLM router that provides unified access to models from OpenAI, Anthropic, Google, DeepSeek, Qwen, Muken, and other providers through an OpenAI-compatible API (`https://neurorouters.com/api/v1`) with transparent per-token pricing. Browse the live catalog and rates at [NeuroRouters Models](https://neurorouters.com/models).
+
+<Steps>
+  ### Step 1: Create a NeuroRouters API key
+
+  - Sign in at [neurorouters.com](https://neurorouters.com) and add credits to your account.
+  - Open [Billing, API Keys](https://neurorouters.com/billing?activeTab=api_keys) and create an API key (prefixed with `nr_`).
+
+  ### Step 2: Configure NeuroRouters in LobeHub
+
+  - Open **Settings → AI Provider** and select **NeuroRouters**.
+  - Enable the provider and paste your API key.
+  - Leave **API Proxy URL** empty to use the default endpoint `https://neurorouters.com/api/v1`.
+  - Click **Check** to verify the connection using `google/gemini-2.5-flash-lite`.
+
+  ### Step 3: Choose or fetch models
+
+  - Featured chat models are bundled by default. Click **Fetch models** to sync the full catalog from `GET /api/v1/models`.
+  - Select a NeuroRouters model in the chat model picker to start chatting.
+</Steps>
+
+## Request routing and server configuration
+
+- Requests are routed through the LobeHub server (`disableBrowserRequest: true`), keeping API keys off browser-direct calls.
+- Self-hosted deployments can configure a shared key via `NEUROROUTERS_API_KEY`, override the endpoint with `NEUROROUTERS_PROXY_URL`, or customize visible models with `NEUROROUTERS_MODEL_LIST`. See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#neurorouters).
+
+## Troubleshooting
+
+- **401 Unauthorized**: verify that the API key created in [Billing, API Keys](https://neurorouters.com/billing?activeTab=api_keys) is active and entered without extra spaces.
+- **402 Payment Required**: top up your credit balance in NeuroRouters Billing.
+- **Model not found**: click **Fetch models** in provider settings or check the live catalog at [neurorouters.com/models](https://neurorouters.com/models).

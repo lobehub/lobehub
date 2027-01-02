@@ -247,6 +247,10 @@ export const getLLMConfig = () => {
       NEWAPI_API_KEY: z.string().optional(),
       NEWAPI_PROXY_URL: z.string().optional(),
 
+      ENABLED_NEUROROUTERS: z.boolean(),
+      NEUROROUTERS_API_KEY: z.string().optional(),
+      NEUROROUTERS_PROXY_URL: z.string().optional(),
+
       ENABLED_CEREBRAS: z.boolean(),
       CEREBRAS_API_KEY: z.string().optional(),
 
@@ -524,6 +528,10 @@ export const getLLMConfig = () => {
       ENABLED_NEWAPI: !!process.env.NEWAPI_API_KEY,
       NEWAPI_API_KEY: process.env.NEWAPI_API_KEY,
       NEWAPI_PROXY_URL: process.env.NEWAPI_PROXY_URL,
+
+      ENABLED_NEUROROUTERS: !!process.env.NEUROROUTERS_API_KEY,
+      NEUROROUTERS_API_KEY: process.env.NEUROROUTERS_API_KEY,
+      NEUROROUTERS_PROXY_URL: process.env.NEUROROUTERS_PROXY_URL,
 
       ENABLED_NEBIUS: !!process.env.NEBIUS_API_KEY,
       NEBIUS_API_KEY: process.env.NEBIUS_API_KEY,

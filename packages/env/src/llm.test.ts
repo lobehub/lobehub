@@ -44,3 +44,19 @@ describe('LobeBase enablement', () => {
     expect(getLLMConfig().ENABLED_LOBEBASE).toBe(false);
   });
 });
+
+describe('NeuroRouters deployment credentials', () => {
+  it('exposes the configured key and proxy URL to model runtime and enables the provider', () => {
+    vi.stubEnv('NEUROROUTERS_API_KEY', 'nr_test_key');
+    vi.stubEnv('NEUROROUTERS_PROXY_URL', 'https://neurorouters.com/api/v1');
+    const config = getLLMConfig();
+    expect(config.ENABLED_NEUROROUTERS).toBe(true);
+    expect(config.NEUROROUTERS_API_KEY).toBe('nr_test_key');
+    expect(config.NEUROROUTERS_PROXY_URL).toBe('https://neurorouters.com/api/v1');
+  });
+
+  it.each([undefined, ''])('keeps NeuroRouters disabled without a key (%s)', (key) => {
+    vi.stubEnv('NEUROROUTERS_API_KEY', key);
+    expect(getLLMConfig().ENABLED_NEUROROUTERS).toBe(false);
+  });
+});
