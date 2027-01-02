@@ -73,7 +73,7 @@ struct SlowNetwork {
 
 /// One window's watch: the helper's stats as they come (one with each pong, about a second apart),
 /// read once a second, and the hints already given.
-struct NetworkWatch {
+struct HintWatch {
   private var slow = SlowNetwork()
   private var fresh: SlowNetwork.Reading?
   private var lastStats: TimeInterval?

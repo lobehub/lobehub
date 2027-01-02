@@ -15,6 +15,14 @@ import { DocumentHistoryService } from '../history';
 import { DocumentService } from '../index';
 import { PARSED_FILE_CONTENT_MAX_CHARS } from '../parsedFileCap';
 
+const listFileKeysMock = vi.hoisted(() => vi.fn(async (_prefix: string): Promise<string[]> => []));
+
+vi.mock('@/server/modules/S3', () => ({
+  FileS3: class {
+    deleteFiles = vi.fn();
+    listFileKeys = listFileKeysMock;
+  },
+}));
 vi.mock('@/server/modules/AgentRuntime/redis', () => ({ getAgentRuntimeRedisClient: () => null }));
 vi.mock('@/database/models/document');
 vi.mock('@/database/models/file');
@@ -115,6 +123,10 @@ describe('DocumentService', () => {
           findMany: vi.fn().mockResolvedValue([]),
         },
       },
+      // The body sweeper reads which of the deleted document ids still have a row.
+      select: vi.fn(() => ({
+        from: () => ({ where: () => Promise.resolve([]) }),
+      })),
       transaction: vi.fn(async (callback: (tx: LobeChatDatabase) => Promise<unknown>) =>
         callback(mockDb),
       ),
@@ -676,6 +688,37 @@ describe('DocumentService', () => {
 
       expect(mockDocumentModel.delete).not.toHaveBeenCalled();
       expect(mockFileModel.delete).not.toHaveBeenCalled();
+    });
+
+    it('should keep the stored bodies when the scoped delete removed no row', async () => {
+      // The document was moved to another workspace after the read above: the
+      // scoped delete matches no row and the document still needs its body.
+      mockDocumentModel.findById.mockResolvedValue({
+        id: 'doc-1',
+        fileType: 'custom/document',
+        fileId: null,
+      });
+      mockDocumentModel.delete.mockResolvedValue(undefined);
+      (mockDb as any).select = vi.fn(() => ({
+        from: () => ({ where: () => Promise.resolve([{ id: 'doc-1' }]) }),
+      }));
+
+      await service.deleteDocument('doc-1');
+
+      expect(listFileKeysMock).not.toHaveBeenCalled();
+    });
+
+    it('should remove the stored bodies once the row is really gone', async () => {
+      mockDocumentModel.findById.mockResolvedValue({
+        id: 'doc-1',
+        fileType: 'custom/document',
+        fileId: null,
+      });
+      mockDocumentModel.delete.mockResolvedValue(undefined);
+
+      await service.deleteDocument('doc-1');
+
+      expect(listFileKeysMock).toHaveBeenCalledWith('documents/doc-1/');
     });
 
     it('should delete a simple document without fileId', async () => {
