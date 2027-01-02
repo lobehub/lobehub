@@ -256,6 +256,9 @@ export const getLLMConfig = () => {
       ENABLED_STRAICO: z.boolean(),
       STRAICO_API_KEY: z.string().optional(),
 
+      ENABLED_VORA: z.boolean(),
+      VORA_API_KEY: z.string().optional(),
+
       ENABLED_LOBEBASE: z.boolean(),
       LOBEBASE_API_KEY: z.string().optional(),
       LOBEBASE_PROXY_URL: z.string().optional(),
@@ -536,6 +539,9 @@ export const getLLMConfig = () => {
 
       ENABLED_STRAICO: !!process.env.STRAICO_API_KEY,
       STRAICO_API_KEY: process.env.STRAICO_API_KEY,
+
+      ENABLED_VORA: !!process.env.VORA_API_KEY,
+      VORA_API_KEY: process.env.VORA_API_KEY,
 
       // On by default: LobeBase leads the provider list, and users add their own key in Settings.
       ENABLED_LOBEBASE: process.env.ENABLED_LOBEBASE !== '0',
