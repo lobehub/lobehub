@@ -5,6 +5,7 @@ import { MessageSquarePlusIcon, SearchIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import GenerationHeaderEntry from '@/business/client/features/GenerationHeaderEntry';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SideBarHeaderLayout from '@/features/NavPanel/SideBarHeaderLayout';
 import { useGlobalStore } from '@/store/global';
@@ -34,6 +35,7 @@ const Header = memo<GenerationLayoutCommonProps>((props) => {
           title={t('tab.search')}
           onClick={() => toggleCommandMenu(true)}
         />
+        <GenerationHeaderEntry type={props.namespace} />
       </Flexbox>
     </>
   );
