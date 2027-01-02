@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lobehub/lobehub/go/internal/agentruntime/store/db"
 )
@@ -182,6 +183,33 @@ func TestAKindOfSourceThatCannotBeReadIsLeftToLobeHub(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Every attempt without the right is an error in the log of the database.
+func TestAMissingRightIsNotTriedForEveryRequest(t *testing.T) {
+	s := open(t)
+	by, tasks := Reader{UserID: "me", AgentID: "agt"}, []string{"task:a", "skill:b"}
+	known := func() bool { return !s.JudgeSources(t.Context(), by, tasks).Failed }
+	rights := readRights(t, s, "tasks")
+	for _, right := range rights {
+		s.exec(t, fmt.Sprintf(`REVOKE %s ON tasks FROM lobehub_agent_runtime`, right))
+	}
+	if known() {
+		t.Fatal("tasks are judged without the right")
+	}
+	for _, right := range rights {
+		s.exec(t, fmt.Sprintf(`GRANT %s ON tasks TO lobehub_agent_runtime`, right))
+	}
+	if known() {
+		t.Error("the database was asked again at once")
+	}
+	if got := s.JudgeSources(t.Context(), by, []string{"project:a"}); got.Failed || len(got.Lost) != 1 {
+		t.Errorf("another kind is judged as %+v", got)
+	}
+	s.lacks.sources.Store("task", time.Now().Add(-lackTime))
+	if !known() {
+		t.Error("a right that is there now is not used")
 	}
 }
 

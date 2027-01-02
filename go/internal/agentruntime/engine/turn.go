@@ -71,6 +71,9 @@ type turn struct {
 	clock  *clock
 	// replies are the requests of the current step that ended, for its log line.
 	replies []replyLine
+	// checks are the questions about sources of the current step, for its log
+	// line.
+	checks checksLine
 	// trial is set when the request is only measured.
 	trial *trial
 	// incomplete is set when some of the state is gone or out of reach. The turn is

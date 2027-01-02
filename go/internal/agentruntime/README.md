@@ -372,14 +372,15 @@ All three write JSON lines to the standard error output, with the levels of pino
 `release` and `version`. A line about a run has its ID as `operationId`, which
 is the `operationId` in LobeHub Server's log and the ID in `lh trace op`:
 
-| Message                                                         | From    | Says                                                                                                |
-| --------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------- |
-| `a turn was taken in`, `a turn was not taken in`                | Worker  | Whether a run that LobeHub Server sent was accepted                                                 |
-| `agent.step`                                                    | Worker  | One step: what it did and how long. Subject to `AGENT_RUNTIME_LOG_SAMPLE_RATE`                      |
-| `agent.run`                                                     | Worker  | The run ended or waits: status, reason, whose fault, steps, tokens, cost. Subject to the same share |
-| `a worker publishes a run`, `a worker stopped publishing a run` | Gateway | From when to when clients could see it live, how many events, and in how many `calls` to the edge   |
-| `the gateway has the end of a turn`                             | Worker  | How long the end was on its way (`ms`), and how many events waited before it (`behind`)             |
-| `a device was called`                                           | Gateway | A call that was sent to a device, and what became of it                                             |
+| Message                                                         | From    | Says                                                                                                                                                                                                               |
+| --------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `a turn was taken in`, `a turn was not taken in`                | Worker  | Whether a run that LobeHub Server sent was accepted                                                                                                                                                                |
+| `agent.step`                                                    | Worker  | One step: what it did and how long. Subject to `AGENT_RUNTIME_LOG_SAMPLE_RATE`. `sourceChecks` has how often it asked what it may still read, how long that took (`ms`), and the part of LobeHub Server (`hostMs`) |
+| `the host and the engine judge a source differently`            | Worker  | Both were asked twice, and differ about one source. Only when they are compared, see [Who judges the sources](#who-judges-the-sources)                                                                             |
+| `agent.run`                                                     | Worker  | The run ended or waits: status, reason, whose fault, steps, tokens, cost. Subject to the same share                                                                                                                |
+| `a worker publishes a run`, `a worker stopped publishing a run` | Gateway | From when to when clients could see it live, how many events, and in how many `calls` to the edge                                                                                                                  |
+| `the gateway has the end of a turn`                             | Worker  | How long the end was on its way (`ms`), and how many events waited before it (`behind`)                                                                                                                            |
+| `a device was called`                                           | Gateway | A call that was sent to a device, and what became of it                                                                                                                                                            |
 
 `agent.run` also says why this engine has the run, in the fields LobeHub Server
 uses in its own `agent.run` line for a run of the previous engine:
@@ -398,6 +399,25 @@ the rollout makes anything worse, compare `draw_hit` with `draw_miss` of the sam
 hours, share and percentage: only chance tells these rounds apart. Later rounds
 have no such counterpart, so `rollout` only shows how they do by themselves. A
 run without `engineBy` had nothing to do with the rollout.
+
+## Who judges the sources
+
+Before each request a turn asks which sources of its context were closed or
+deleted since. `TurnContext.source_check` says who answers, for the whole turn:
+
+| `by`               | Who answers                                                                                                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| absent, or unknown | LobeHub Server                                                                                                                                                                                                                      |
+| `BY_HOST_COMPARED` | LobeHub Server. The worker judges them too, from the database and without holding up the turn. What both see differently twice is logged and counted in `agent_runtime_worker_source_comparisons_total`                             |
+| `BY_ENGINE`        | The worker. It leaves to LobeHub Server what it cannot tell: kinds of sources it does not know, as memories, and kinds whose tables did not answer. Nothing of that counts as readable or as lost before LobeHub Server has said so |
+
+LobeHub Server always answers for the visitors of a shared agent. The worker
+needs the rights on `documents`, `agent_documents`, `knowledge_bases`,
+`projects`, `goals` and `tasks` in [`store/grants.sql`](store/grants.sql), no
+column with a title or a text among them. Without them it says so in its log,
+and asks LobeHub Server about these kinds.
+`agent_runtime_worker_source_check_seconds` has how long a turn waited, by who
+answered.
 
 Neither has the text of a conversation, arguments or results of tools, or
 credentials. The query of an address is removed.

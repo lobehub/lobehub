@@ -23,7 +23,13 @@ const (
 	// sourceQueries is how many statements run at once for one request. The
 	// turns of a worker share its connections.
 	sourceQueries = 2
+	// lackTime is how long a right that is missing is not tried again. Every
+	// attempt would be an error in the log of the database.
+	lackTime = 5 * time.Minute
 )
+
+// errLacks is the answer without a question to the database.
+var errLacks = errors.New("this account may not read what decides")
 
 // Reader is who a conversation reads its sources as.
 type Reader struct {
@@ -131,8 +137,8 @@ func (j *judge) judge(ctx context.Context) {
 	var work []func()
 	read := func(kind string, run func() error) {
 		work = append(work, func() {
-			if err := run(); err != nil {
-				j.gaveUp(ctx, kind, err)
+			if err := j.readSources(ctx, kind, run); err != nil {
+				j.gaveUp()
 			}
 		})
 	}
@@ -320,23 +326,30 @@ func (j *judge) say(kind, id string, verdict answer) {
 	j.answers[kind][id] = verdict
 }
 
-// gaveUp leaves a kind of source to LobeHub Server.
-func (j *judge) gaveUp(ctx context.Context, kind string, err error) {
+// gaveUp leaves sources to LobeHub Server.
+func (j *judge) gaveUp() {
 	j.mu.Lock()
+	defer j.mu.Unlock()
 	j.failed = true
-	j.mu.Unlock()
-	j.sourcesUnread(ctx, kind, err)
 }
 
-func (s *Store) sourcesUnread(ctx context.Context, kind string, err error) {
+// readSources reads what decides about a kind of source, unless the right to do
+// so was missing just now.
+func (s *Store) readSources(ctx context.Context, kind string, run func() error) error {
+	if at, lacks := s.lacks.sources.Load(kind); lacks && time.Since(at.(time.Time)) < lackTime {
+		return errLacks
+	}
+	err := run()
 	switch {
+	case err == nil:
 	case missesRight(err):
-		if _, told := s.lacks.sources.LoadOrStore(kind, true); !told {
+		if at, lacks := s.lacks.sources.Swap(kind, time.Now()); !lacks || time.Since(at.(time.Time)) >= lackTime {
 			slog.Warn("LobeHub Server is asked about sources of a kind: this account may not read what decides, see grants.sql", "kind", kind)
 		}
 	case !errors.Is(ctx.Err(), context.Canceled):
 		slog.Warn("LobeHub Server is asked about sources of a kind: the database did not tell", "kind", kind, "error", Loggable(err))
 	}
+	return err
 }
 
 // HeldDocuments returns which ids are documents of the agent, with the ids of
@@ -360,9 +373,12 @@ func (s *Store) HeldDocuments(ctx context.Context, by Reader, ids []string) (map
 	}
 	within, cancel := context.WithTimeout(ctx, sourceTime)
 	defer cancel()
-	rows, err := db.New(s.pool).ReadHeldDocuments(within, ask)
+	var rows []db.ReadHeldDocumentsRow
+	err := s.readSources(within, "held documents", func() (err error) {
+		rows, err = db.New(s.pool).ReadHeldDocuments(within, ask)
+		return err
+	})
 	if err != nil {
-		s.sourcesUnread(within, "held documents", err)
 		return nil, err
 	}
 	for _, row := range rows {
@@ -387,9 +403,12 @@ func (s *Store) DeletedSources(ctx context.Context, sources []string) ([]string,
 	}
 	within, cancel := context.WithTimeout(ctx, sourceTime)
 	defer cancel()
-	rows, err := db.New(s.pool).ReadExistingLibraries(within, ids)
+	var rows []string
+	err := s.readSources(within, "deleted libraries", func() (err error) {
+		rows, err = db.New(s.pool).ReadExistingLibraries(within, ids)
+		return err
+	})
 	if err != nil {
-		s.sourcesUnread(within, "deleted libraries", err)
 		return nil, err
 	}
 	existing := setOf(rows)
