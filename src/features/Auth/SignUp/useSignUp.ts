@@ -37,6 +37,7 @@ export const useSignUp = () => {
       }),
   });
   const [loading, setLoading] = useState(false);
+  const appOrigin = useAuthServerConfigStore((s) => s.serverConfig.appOrigin);
   const { getCaptchaTokenOnError, getFetchOptions, preSocialSignupCheck, businessElement } =
     useBusinessSignup(form);
   const enableEmailVerification = useAuthServerConfigStore(
@@ -60,7 +61,7 @@ export const useSignUp = () => {
       const callbackUrl = searchParams.get('callbackUrl') || '/';
       // New users always go through onboarding first; the original target is
       // threaded via the `callbackUrl` query param and restored on finish.
-      const redirectUrl = buildOnboardingRedirectUrl(callbackUrl);
+      const redirectUrl = buildOnboardingRedirectUrl(callbackUrl, appOrigin);
       const username = values.email.split('@')[0];
       const fetchOptions = await getFetchOptions();
 

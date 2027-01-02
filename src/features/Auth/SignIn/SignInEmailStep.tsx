@@ -226,6 +226,7 @@ export const SignInEmailStep = ({
             }}
           >
             <Input
+              aria-label={t('betterAuth.signin.emailPlaceholder')}
               autoComplete="username"
               inputMode="email"
               placeholder={t('betterAuth.signin.emailPlaceholder')}

@@ -74,6 +74,14 @@ const BetterAuthSignUpForm = ({
     }
   }, [searchParams, form]);
 
+  // The address typed here goes along, so it is not asked for twice.
+  const getSignInUrl = () => {
+    const params = new URLSearchParams(searchParams);
+    const email = form.getValue('email');
+    if (email) params.set('email', email);
+    return `/signin?${params.toString()}`;
+  };
+
   const footer = (
     <Text align={'center'} fontSize={13} type={'secondary'}>
       {hasAccountText ?? t('betterAuth.signup.hasAccount')}{' '}
@@ -83,7 +91,7 @@ const BetterAuthSignUpForm = ({
         onClick={(event) => {
           event.preventDefault();
           void trackLoginOrSignupClicked({ spm: 'signup.go_to_signin.click' }).finally(() => {
-            navigate(`/signin?${searchParams.toString()}`);
+            navigate(getSignInUrl());
           });
         }}
       >
@@ -109,6 +117,7 @@ const BetterAuthSignUpForm = ({
           }}
         >
           <Input
+            aria-label={t('betterAuth.signup.emailLabel')}
             autoComplete="email"
             inputMode="email"
             placeholder={t('betterAuth.signup.emailPlaceholder')}
@@ -128,6 +137,7 @@ const BetterAuthSignUpForm = ({
         <Form.Field
           name="password"
           style={FIELD_STYLE}
+          validateOn="blur"
           validate={(value: string) => {
             if (!value) return t('betterAuth.errors.passwordRequired');
             if (value.length < 8) return t('betterAuth.errors.passwordMinLength');
@@ -137,6 +147,7 @@ const BetterAuthSignUpForm = ({
           }}
         >
           <InputPassword
+            aria-label={t('betterAuth.signup.passwordLabel')}
             autoComplete="new-password"
             placeholder={t('betterAuth.signup.passwordPlaceholder')}
             ref={passwordInputRef}
@@ -161,6 +172,7 @@ const BetterAuthSignUpForm = ({
           }}
         >
           <InputPassword
+            aria-label={t('betterAuth.signup.confirmPasswordLabel')}
             autoComplete="new-password"
             placeholder={t('betterAuth.signup.confirmPasswordPlaceholder')}
             size="large"

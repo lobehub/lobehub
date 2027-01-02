@@ -7,7 +7,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { useAuthAgreement } from '@/features/AuthShell/AuthAgreement';
 import { useAuthServerConfigStore } from '@/features/AuthShell/AuthServerConfigProvider';
 import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked';
-import { requestPasswordReset, signIn } from '@/libs/better-auth/auth-client';
+import { getSession, requestPasswordReset, signIn } from '@/libs/better-auth/auth-client';
 import type { CheckUserResponseData } from '@/server/routeHandlers/api/auth/check-user/route';
 import type { ResolveUsernameResponseData } from '@/server/routeHandlers/api/auth/resolve-username/route';
 import { buildOnboardingRedirectUrl, toAbsoluteAuthCallbackUrl } from '@/utils/onboardingRedirect';
@@ -55,6 +55,7 @@ export const useSignIn = () => {
   const disableEmailPassword = useAuthServerConfigStore(
     (s) => s.serverConfig.disableEmailPassword || false,
   );
+  const appOrigin = useAuthServerConfigStore((s) => s.serverConfig.appOrigin);
   const { agreementChecked, continueWithAgreement, setAgreementChecked } = useAuthAgreement();
   const form = useForm<SignInFormValues>({
     initialValues: { email: '', password: '' },
@@ -104,6 +105,26 @@ export const useSignIn = () => {
     if (emailParam) form.setValue('email', emailParam);
   }, [searchParams, form]);
 
+  // A plain visit to the sign-in page (a bookmark, an installed app, a redirect from another host)
+  // says nothing about the session, so a signed-in visitor goes on to the app. A visit that carries
+  // `callbackUrl` or `reason` was sent here by a page that found no session: following it back on
+  // the word of this check could bounce between the two forever.
+  const isPlainVisit = !searchParams.get('callbackUrl') && !searchParams.get('reason');
+  useEffect(() => {
+    if (!isPlainVisit) return;
+    let cancelled = false;
+    void getSession()
+      .then(({ data }) => {
+        // the app lives outside this auth SPA: full page load required
+        if (!cancelled && data?.user) window.location.replace('/');
+      })
+      // The form is already on screen and stays usable without the answer.
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isPlainVisit]);
+
   // On the email step the failure belongs to the email field; on the "check your inbox"
   // screen it belongs to the Resend button.
   const reportSendError = (message: string) => {
@@ -130,7 +151,7 @@ export const useSignIn = () => {
         email: emailValue,
         // First-time magic-link users are signups — land them on onboarding first
         newUserCallbackURL: toAbsoluteAuthCallbackUrl(
-          buildOnboardingRedirectUrl(callbackUrl),
+          buildOnboardingRedirectUrl(callbackUrl, appOrigin),
           authOrigin,
         ),
       });

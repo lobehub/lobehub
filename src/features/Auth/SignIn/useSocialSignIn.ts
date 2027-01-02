@@ -37,6 +37,8 @@ export const useSocialSignIn = ({ spm = 'signin.social.click' }: { spm?: string 
     }
   }, []);
 
+  const appOrigin = useAuthServerConfigStore((s) => s.serverConfig.appOrigin);
+
   const rememberAuthProvider = (provider: string) => {
     try {
       localStorage.setItem(LAST_AUTH_PROVIDER_KEY, provider);
@@ -67,7 +69,7 @@ export const useSocialSignIn = ({ spm = 'signin.social.click' }: { spm?: string 
       const authOrigin = window.location.origin;
       const callbackURL = toAbsoluteAuthCallbackUrl(callbackUrl, authOrigin);
       const newUserCallbackURL = toAbsoluteAuthCallbackUrl(
-        buildOnboardingRedirectUrl(callbackUrl),
+        buildOnboardingRedirectUrl(callbackUrl, appOrigin),
         authOrigin,
       );
       const additionalData = await getAdditionalData();

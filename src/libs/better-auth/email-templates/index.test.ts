@@ -130,4 +130,19 @@ describe('verification email for an app with its own sign-in', () => {
     expect(html).toContain('Thanks for creating an account with Example App.');
     expect(html).not.toContain('🤯');
   });
+
+  it('shows the sign-up code next to the link only when there is one', () => {
+    const params = { expiresInSeconds: 3600, url: 'https://example.com/verify-email' };
+    const withCode = getVerificationEmailTemplate({
+      ...params,
+      code: '482913',
+      codeExpiresInSeconds: 600,
+    });
+
+    for (const content of [withCode.html, withCode.text]) {
+      expect(content).toContain('482913');
+      expect(content).toContain('10 minutes');
+    }
+    expect(getVerificationEmailTemplate(params).html).not.toContain('enter this code');
+  });
 });

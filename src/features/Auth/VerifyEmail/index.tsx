@@ -1,6 +1,6 @@
 'use client';
 
-import { Button } from '@lobehub/ui';
+import { Button, Flexbox } from '@lobehub/ui';
 import { ChevronLeftIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -14,16 +14,25 @@ const VerifyEmailPage = () => {
   const [searchParams] = useSearchParams();
   const email = searchParams.get('email');
   const callbackUrl = searchParams.get('callbackUrl') || '/';
+  const signInQuery = new URLSearchParams({ ...(email && { email }), callbackUrl });
+  const signUpQuery = new URLSearchParams({ callbackUrl });
 
   return (
     <AuthCard
       title={t('betterAuth.verifyEmail.title')}
       footer={
-        <Link to={'/signin'}>
-          <Button block icon={ChevronLeftIcon} size={'large'}>
-            {t('betterAuth.verifyEmail.backToSignIn')}
-          </Button>
-        </Link>
+        <Flexbox gap={8}>
+          <Link to={`/signup?${signUpQuery.toString()}`}>
+            <Button block size={'large'} variant={'text'}>
+              {t('betterAuth.verifyEmail.changeEmail')}
+            </Button>
+          </Link>
+          <Link to={`/signin?${signInQuery.toString()}`}>
+            <Button block icon={ChevronLeftIcon} size={'large'}>
+              {t('betterAuth.verifyEmail.backToSignIn')}
+            </Button>
+          </Link>
+        </Flexbox>
       }
       subtitle={
         // Sign-in by username lands here with the username, not the account's email

@@ -63,7 +63,9 @@ export class Manifest {
       screenshots: screenshots.map((item) => this._getScreenshot(item)),
       short_name: name,
       splash_pages: null,
-      start_url: '/',
+      // A gateway that serves a marketing page to signed-out visitors at `/` tells an app launch
+      // by this query and opens the sign-in page instead.
+      start_url: '/?source=pwa',
       tab_strip: {
         new_tab_button: {
           url: '/',

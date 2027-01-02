@@ -116,8 +116,9 @@ const resolveCookieDomain = (cookieDomain?: string): string | undefined => {
 };
 
 const MAGIC_LINK_EXPIRES_IN = 900;
-// OTP expiration time (in seconds) - 5 minutes for mobile OTP verification
-const OTP_EXPIRES_IN = 300;
+// Expiration time (in seconds) of the codes sent by email. The sign-up email carries one next to its
+// link, and that email can take a few minutes to arrive.
+const OTP_EXPIRES_IN = 600;
 /**
  * `AUTH_DISABLE_EMAIL_PASSWORD` makes SSO the only way in. Email OTP and magic link each
  * sign in, and create, an account from nothing more than a code or link sent to an inbox, so
@@ -181,6 +182,22 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
   const passkeyRelyingParty = getPasskeyRelyingParty();
 
   const secondaryStorage = createSecondaryStorage();
+
+  /** Set once the instance exists: the options below cannot refer to it while it is being built. */
+  let createVerificationCode: ((email: string) => Promise<string>) | undefined;
+
+  /**
+   * The link in the sign-up email opens in the default browser and signs in there. A code lets the
+   * window that is waiting (an installed app, another browser) finish the sign-up itself. The link
+   * works on its own, so a failure here only leaves the code out of the email.
+   */
+  const getVerificationCode = async (email: string) => {
+    try {
+      return await createVerificationCode?.(email);
+    } catch (error) {
+      console.error('[Better Auth] Failed to create the email verification code:', error);
+    }
+  };
 
   const options = {
     account: {
@@ -260,6 +277,8 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
             })
           : getVerificationEmailTemplate({
               app: app?.logoUrl ? { logoUrl: app.logoUrl, name: app.appName } : undefined,
+              code: await getVerificationCode(user.email),
+              codeExpiresInSeconds: OTP_EXPIRES_IN,
               expiresInSeconds: VERIFICATION_LINK_EXPIRES_IN,
               url,
               userName: user.name,
@@ -420,6 +439,10 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
   } satisfies BetterAuthOptions;
 
   const instance = betterAuth(options);
+  if (enableEmailSignIn)
+    createVerificationCode = (email) =>
+      instance.api.createVerificationOTP({ body: { email, type: 'email-verification' } });
+
   if (!cookieDomain) return instance;
 
   const handleRequest = instance.handler;

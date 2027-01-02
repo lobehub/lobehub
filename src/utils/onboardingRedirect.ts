@@ -25,11 +25,14 @@ export const toAbsoluteAuthCallbackUrl = (callbackUrl: string, origin: string): 
  * protected-route proxy builds `APP_URL + pathname + search`) — normalize
  * them to relative paths instead of dropping them as unsafe.
  */
-const toRelativePath = (url: string): string => {
+const toRelativePath = (url: string, appOrigin?: string): string => {
   if (!/^https?:\/\//.test(url)) return url;
   try {
     const parsed = new URL(url);
-    if (typeof window !== 'undefined' && parsed.origin === window.location.origin)
+    if (
+      (typeof window !== 'undefined' && parsed.origin === window.location.origin) ||
+      (appOrigin && parsed.origin === appOrigin)
+    )
       return parsed.pathname + parsed.search + parsed.hash;
   } catch {
     // fall through — non-parsable URLs are rejected by isSafeRedirectPath
@@ -66,9 +69,15 @@ export const resolveSignInRedirect = (callbackUrl: string | null, appOrigin?: st
  * `callbackUrl` query param and restored when onboarding finishes. Sign-ups
  * coming from an app with its own sign-in pages skip onboarding and continue
  * the authorization: such an app has its own first-run flow.
+ *
+ * `appOrigin`, as told by the server, is the app's own origin when the sign-in pages are served on
+ * another one. That origin serves onboarding and every app path too, so the target keeps its path.
  */
-export const buildOnboardingRedirectUrl = (callbackUrl?: string | null): string => {
-  const target = callbackUrl && toRelativePath(callbackUrl);
+export const buildOnboardingRedirectUrl = (
+  callbackUrl?: string | null,
+  appOrigin?: string,
+): string => {
+  const target = callbackUrl && toRelativePath(callbackUrl, appOrigin);
   if (!target || target === '/' || !isSafeRedirectPath(target)) return ONBOARDING_PATH;
   if (findAppSignInForAuthorization(target)) return target;
   if (target.startsWith(ONBOARDING_PATH)) return target;

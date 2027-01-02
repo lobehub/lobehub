@@ -11,6 +11,7 @@ const mockSignInSocial = vi.hoisted(() => vi.fn());
 const mockSignInEmail = vi.hoisted(() => vi.fn());
 const mockSignInMagicLink = vi.hoisted(() => vi.fn());
 const mockRequestPasswordReset = vi.hoisted(() => vi.fn());
+const mockGetSession = vi.hoisted(() => vi.fn());
 const mockBusinessSignin = vi.hoisted(() => ({
   getAdditionalData: vi.fn(async () => ({})),
   preSocialSigninCheck: vi.fn(async () => true),
@@ -57,6 +58,7 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
 }));
 
 vi.mock('@/libs/better-auth/auth-client', () => ({
+  getSession: mockGetSession,
   requestPasswordReset: mockRequestPasswordReset,
   signIn: {
     email: mockSignInEmail,
@@ -125,6 +127,7 @@ describe('useSignIn', () => {
     vi.clearAllMocks();
     mockLocalStorage.clear();
     mockSearchParamsGet.mockReturnValue(null);
+    mockGetSession.mockResolvedValue({ data: null });
     mockEnableBusinessFeatures = false;
     mockEnableMagicLink = false;
     mockBusinessSignin.ssoProviders = [];
@@ -969,6 +972,50 @@ describe('useSignIn', () => {
       const { result } = renderHook(() => useSignIn());
 
       expect(result.current.oAuthSSOProviders).toEqual(['saml']);
+    });
+  });
+
+  describe('a visitor who is already signed in', () => {
+    const replace = vi.fn();
+    beforeEach(() => {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: { ...originalLocation, origin: originalLocation.origin, replace },
+        writable: true,
+      });
+      mockGetSession.mockResolvedValue({ data: { user: { id: 'u' } } });
+    });
+
+    it('goes on to the app from a plain visit to the sign-in page', async () => {
+      await act(async () => {
+        renderHook(() => useSignIn());
+      });
+
+      expect(replace).toHaveBeenCalledWith('/');
+    });
+
+    it.each(['callbackUrl', 'reason'])(
+      'stays when a page that found no session sent them here with `%s`',
+      async (param) => {
+        mockSearchParamsGet.mockImplementation((key: string) => (key === param ? '/x' : null));
+
+        await act(async () => {
+          renderHook(() => useSignIn());
+        });
+
+        expect(mockGetSession).not.toHaveBeenCalled();
+        expect(replace).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keeps the form when the session cannot be checked', async () => {
+      mockGetSession.mockRejectedValue(new Error('offline'));
+
+      await act(async () => {
+        renderHook(() => useSignIn());
+      });
+
+      expect(replace).not.toHaveBeenCalled();
     });
   });
 });
