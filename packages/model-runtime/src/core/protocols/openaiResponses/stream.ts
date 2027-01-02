@@ -32,7 +32,90 @@ const toResponsesError = (error: { code?: string | null; message?: string | null
 
 type ResponsesStreamContext = StreamContext & {
   emittedRefusalParts?: Set<string>;
+  emittedTextParts?: Set<string>;
+  hasUnkeyedText?: boolean;
+  nextContentIndex?: number;
+  nextOutputIndex?: number;
+  pendingText?: { chunk: StreamProtocolChunk; contentIndex: number; outputIndex: number }[];
   responseTools?: Map<number, { id: string; index: number; name: string; namespace?: string }>;
+};
+
+// Compatible providers may omit the item ID on a delta or done event.
+// Track both identifiers so a later snapshot can still match the same part.
+const markTextPart = (
+  context: ResponsesStreamContext,
+  itemId: string,
+  outputIndex: number,
+  contentIndex = 0,
+) => {
+  if (context.hasUnkeyedText) return false;
+
+  const keys: string[] = [];
+  if (itemId) keys.push(`id:${itemId}:${contentIndex}`);
+  if (outputIndex !== undefined) keys.push(`index:${outputIndex}:${contentIndex}`);
+
+  // Non-streaming responses synthesize anonymous deltas before replaying output.
+  if (!keys.length) context.hasUnkeyedText = true;
+  const seen = (context.emittedTextParts ??= new Set());
+  const fresh = !keys.some((key) => seen.has(key));
+  for (const key of keys) seen.add(key);
+  return fresh;
+};
+
+// Text callbacks and SSE are append-only. Stream the contiguous prefix immediately,
+// but keep a sparse suffix until a snapshot establishes its order.
+const orderedText = (
+  context: ResponsesStreamContext,
+  id: string,
+  text: string,
+  outputIndex = 0,
+  contentIndex = 0,
+): StreamProtocolChunk[] => {
+  const chunk: StreamProtocolChunk = { data: text, id, type: 'text' };
+  if (!text) return [chunk];
+  const nextContent = context.nextContentIndex ?? 0;
+  if (
+    outputIndex > (context.nextOutputIndex ?? 0) ||
+    contentIndex > nextContent ||
+    context.pendingText?.length
+  ) {
+    context.pendingText ??= [];
+    context.pendingText.push({ chunk, contentIndex, outputIndex });
+    return [];
+  }
+
+  if (contentIndex === nextContent) context.nextContentIndex = nextContent + 1;
+  return [chunk];
+};
+
+const flushText = (context: ResponsesStreamContext): StreamProtocolChunk[] => {
+  const pending = context.pendingText;
+  if (!pending?.length) return [];
+
+  context.pendingText = undefined;
+  return pending
+    .sort((a, b) => a.outputIndex - b.outputIndex || a.contentIndex - b.contentIndex)
+    .map((part) => part.chunk);
+};
+
+// Some compatible providers send text only in final events. Each snapshot repeats
+// the whole part, so never append it to text already streamed for that part.
+const collectFinalText = (
+  context: ResponsesStreamContext,
+  item: OpenAI.Responses.ResponseOutputItem,
+  outputIndex: number,
+): StreamProtocolChunk[] => {
+  if (item.type !== 'message' || item.role !== 'assistant') return [];
+
+  const chunks: StreamProtocolChunk[] = [];
+  item.content?.forEach((part, index) => {
+    if (part.type !== 'output_text' || !part.text) return;
+
+    if (!markTextPart(context, item.id, outputIndex, index)) return;
+
+    chunks.push(...orderedText(context, item.id, part.text, outputIndex, index));
+  });
+  return chunks;
 };
 
 const transformOpenAIStream = (
@@ -151,7 +234,31 @@ const transformOpenAIStream = (
         } satisfies StreamProtocolToolCallChunk;
       }
       case 'response.output_text.delta': {
-        return { data: chunk.delta, id: chunk.item_id, type: 'text' };
+        if (chunk.delta)
+          markTextPart(streamContext, chunk.item_id, chunk.output_index, chunk.content_index);
+        return orderedText(
+          streamContext,
+          chunk.item_id,
+          chunk.delta,
+          chunk.output_index,
+          chunk.content_index,
+        );
+      }
+
+      case 'response.output_text.done': {
+        if (
+          !chunk.text ||
+          !markTextPart(streamContext, chunk.item_id, chunk.output_index, chunk.content_index)
+        )
+          return { data: chunk, id: streamContext.id, type: 'data' };
+
+        return orderedText(
+          streamContext,
+          chunk.item_id,
+          chunk.text,
+          chunk.output_index,
+          chunk.content_index,
+        );
       }
 
       case 'response.refusal.delta':
@@ -198,6 +305,13 @@ const transformOpenAIStream = (
       }
 
       case 'response.output_item.done': {
+        const chunks = collectFinalText(streamContext, chunk.item, chunk.output_index);
+        // An empty message may still gain text in response.completed.
+        const emptyMessage = chunk.item.type === 'message' && !chunk.item.content?.length;
+        if (!emptyMessage && chunk.output_index === (streamContext.nextOutputIndex ?? 0)) {
+          streamContext.nextOutputIndex = chunk.output_index + 1;
+          streamContext.nextContentIndex = 0;
+        }
         if (chunk.item.type === 'reasoning') {
           const scopedEncryptedContent = chunk.item.encrypted_content
             ? serializeScopedSignature(
@@ -240,24 +354,30 @@ const transformOpenAIStream = (
         }
 
         if (streamContext.returnedCitationArray?.length) {
-          return {
+          chunks.push({
             data: { citations: streamContext.returnedCitationArray },
             id: chunk.item.id,
             type: 'grounding',
-          };
+          });
         }
 
-        return { data: null, id: chunk.item.id, type: 'text' };
+        return chunks.length ? chunks : { data: null, id: chunk.item.id, type: 'text' };
       }
 
       case 'response.completed': {
+        const chunks =
+          chunk.response.output?.flatMap((item, index) =>
+            collectFinalText(streamContext, item, index),
+          ) ?? [];
+        for (const part of flushText(streamContext)) chunks.push(part);
         if (chunk.response.usage) {
           delete streamContext.usageMissingDiagnostics;
-          return {
+          chunks.push({
             data: convertOpenAIResponseUsage(chunk.response.usage, payload),
             id: chunk.response.id,
             type: 'usage',
-          };
+          });
+          return chunks;
         }
 
         streamContext.usageMissingDiagnostics = {
@@ -272,7 +392,8 @@ const transformOpenAIStream = (
           terminalStatus: chunk.response.status,
         };
 
-        return { data: chunk, id: streamContext.id, type: 'data' };
+        chunks.push({ data: chunk, id: streamContext.id, type: 'data' });
+        return chunks;
       }
 
       /**
@@ -361,7 +482,7 @@ export const OpenAIResponsesStream = (
     payload,
   }: OpenAIStreamOptions = {},
 ) => {
-  const streamStack: StreamContext = { id: '' };
+  const streamStack: ResponsesStreamContext = { id: '' };
 
   const readableStream =
     stream instanceof ReadableStream
@@ -387,6 +508,18 @@ export const OpenAIResponsesStream = (
             inputStartAt,
             streamStack,
           }),
+          // Abort, provider errors and bare EOF can all bypass response.completed.
+          {
+            flush(output) {
+              for (const part of flushText(streamStack)) output.enqueue(part);
+            },
+            transform(chunk: StreamProtocolChunk, output) {
+              if (chunk.type === 'stop' || chunk.type === 'error' || chunk.type === 'usage') {
+                for (const part of flushText(streamStack)) output.enqueue(part);
+              }
+              output.enqueue(chunk);
+            },
+          },
           modelEventStage((c) => c, streamStack),
           eventCallbacksStage(callbacks, { streamStack }),
           sseEncoderStage(),

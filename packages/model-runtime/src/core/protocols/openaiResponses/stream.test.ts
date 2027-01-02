@@ -352,6 +352,61 @@ describe('OpenAIResponsesStream', () => {
     expect(chunks.some((c) => c.includes('world!'))).toBe(true);
   });
 
+  it('recovers assistant text after reasoning when only the completed response has content', async () => {
+    const onFinal = vi.fn();
+    const output = [
+      { id: 'rs_1', summary: [{ text: 'Thinking', type: 'summary_text' }], type: 'reasoning' },
+      {
+        content: [{ text: 'Answer', type: 'output_text' }],
+        id: 'msg_1',
+        role: 'assistant',
+        type: 'message',
+      },
+    ];
+    const stream = createReadableStream([
+      createdResponse('resp_1'),
+      { response: { id: 'resp_1', output, status: 'completed' }, type: 'response.completed' },
+    ]);
+
+    await readStreamChunk(OpenAIResponsesStream(stream, { callbacks: { onFinal } }));
+
+    expect(onFinal).toHaveBeenCalledWith(expect.objectContaining({ text: 'Answer' }));
+  });
+
+  it('uses output_text.done even without a later message snapshot', async () => {
+    const onText = vi.fn();
+    const part = { content_index: 0, item_id: 'msg_1', output_index: 0 };
+    const done = { ...part, text: 'Answer', type: 'response.output_text.done' };
+    const stream = createReadableStream([createdResponse('resp_1'), done, done]);
+
+    await readStreamChunk(OpenAIResponsesStream(stream, { callbacks: { onText } }));
+    expect(onText.mock.calls).toEqual([['Answer']]);
+  });
+
+  it('fills missing text parts once across deltas, done events and the completed response', async () => {
+    const onText = vi.fn();
+    const part = { content_index: 0, item_id: 'msg_1', output_index: 0 };
+    const item = {
+      content: ['First', ' second', ' third'].map((text) => ({ text, type: 'output_text' })),
+      id: part.item_id,
+      role: 'assistant',
+      type: 'message',
+    };
+    const stream = createReadableStream([
+      createdResponse('resp_1'),
+      { ...part, delta: 'Fir', type: 'response.output_text.delta' },
+      { ...part, delta: 'st', type: 'response.output_text.delta' },
+      { ...part, text: 'First', type: 'response.output_text.done' },
+      { content_index: 1, output_index: 0, text: ' second', type: 'response.output_text.done' },
+      { item, output_index: 0, type: 'response.output_item.done' },
+      { response: { id: 'resp_1', output: [item] }, type: 'response.completed' },
+    ]);
+
+    await readStreamChunk(OpenAIResponsesStream(stream, { callbacks: { onText } }));
+
+    expect(onText.mock.calls).toEqual([['Fir'], ['st'], [' second'], [' third']]);
+  });
+
   it('streams refusal deltas without repeating the final refusal', async () => {
     const onFinal = vi.fn();
     const onText = vi.fn();
