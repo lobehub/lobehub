@@ -139,7 +139,8 @@ export const narrowLegacyDocumentSources = async (
       ctx.workspaceId,
     ).listPossiblyInjectedBindingIds([...unseen], {
       agentIds: [...new Set([...(ctx.agentId ? [ctx.agentId] : []), ...conversation.agentIds])],
-      listedDocumentIds: [...shown].filter((id) => !isUuid(id)),
+      // An old document can have an id like that of a binding.
+      listedDocumentIds: [...shown],
       unchangedSince: conversation.startedAt,
     }),
   );

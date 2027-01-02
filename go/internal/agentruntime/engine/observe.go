@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"errors"
 	"math"
 	"time"
@@ -59,7 +60,7 @@ func (t *turn) stopped(status, reason string, at int64) {
 	if t.End != nil && t.End.Error != nil {
 		// Its message can quote what somebody wrote.
 		kind, _ := t.End.Error.Get("type").(string)
-		line = append(line, "errorType", kind, "attribution", stop.Attribution)
+		line = append(line, "errorType", cmp.Or(kind, t.End.Kind), "attribution", stop.Attribution)
 	}
 	t.log.Info("agent.run", append(line, observe.Rate()...)...)
 }

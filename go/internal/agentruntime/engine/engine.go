@@ -105,6 +105,9 @@ type Sources interface {
 	HeldDocuments(ctx context.Context, by store.Reader, ids []string) (map[string][]string, error)
 	// DeletedSources returns which of the sources nobody can read any more.
 	DeletedSources(ctx context.Context, sources []string) ([]string, error)
+	// UnusedDocuments returns which bindings no request can have shown, and whether
+	// that can be told.
+	UnusedDocuments(ctx context.Context, by store.Reader, in store.Snapshots) (unused []string, known bool, err error)
 }
 
 // Snapshots keeps what context each request added, by user and answer.
