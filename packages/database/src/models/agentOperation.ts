@@ -6,7 +6,7 @@ import {
   type ServerDefaultHeterogeneousRelayInvocation,
   type VerifyRunStatus,
 } from '@lobechat/types';
-import { and, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 
 import { today } from '@/utils/time';
 
@@ -938,6 +938,35 @@ export class AgentOperationModel {
       .where(and(eq(agentOperations.topicId, topicId), this.ownership(), readableOperationSource()))
       .orderBy(sql`${agentOperations.createdAt} desc`)
       .limit(limit);
+  }
+
+  /**
+   * Cost and tokens of every run in a conversation that was started by a source
+   * message with this id prefix. Summed in the database: a list capped at the
+   * newest runs would forget what the earlier ones spent, and a budget read from
+   * it would never be reached.
+   */
+  async sumUsageByTopicSource(
+    topicId: string,
+    sourceMessagePrefix: string,
+    options: { excludeId?: string } = {},
+  ): Promise<{ totalCost: number; totalTokens: number }> {
+    const [row] = await this.db
+      .select({
+        totalCost: sql<string | null>`sum(${agentOperations.totalCost})`,
+        totalTokens: sql<string | null>`sum(${agentOperations.totalTokens})`,
+      })
+      .from(agentOperations)
+      .where(
+        and(
+          eq(agentOperations.topicId, topicId),
+          this.ownership(),
+          readableOperationSource(),
+          sql`starts_with(${agentOperations.appContext}->>'sourceMessageId', ${sourceMessagePrefix})`,
+          options.excludeId ? ne(agentOperations.id, options.excludeId) : undefined,
+        ),
+      );
+    return { totalCost: Number(row?.totalCost) || 0, totalTokens: Number(row?.totalTokens) || 0 };
   }
 
   /**

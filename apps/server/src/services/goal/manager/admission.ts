@@ -40,6 +40,12 @@ export const PLAN_REJECTION = {
     trpc: 'CONFLICT',
   },
   budget_exhausted: { message: 'Goal budget exhausted', trpc: 'CONFLICT' },
+  ask_expired: { message: 'ask.expiresAt must be in the future', trpc: 'BAD_REQUEST' },
+  ask_expiry_takeover: {
+    message:
+      'A takeover question holds a blocked Task and has to be answered; leave out ask.expiresAt',
+    trpc: 'BAD_REQUEST',
+  },
   consumed: { message: 'Stale planning input; no plan applied', trpc: 'CONFLICT' },
   existing_work: {
     message: 'Existing work must be delivered before planning or verification',
@@ -236,6 +242,10 @@ export const evaluateAdmission = async (
   if (plan?.action === 'wait' && unfinished.length) return rejectPlan('wait_unsettled', op?.status);
   if (plan?.action === 'wait' && Date.parse(plan.until) <= Date.now())
     return rejectPlan('wait_until_past', op?.status);
+  if (plan?.action === 'escalate' && plan.ask?.expiresAt) {
+    if (state.problem) return rejectPlan('ask_expiry_takeover', op?.status);
+    if (Date.parse(plan.ask.expiresAt) <= Date.now()) return rejectPlan('ask_expired', op?.status);
+  }
   return { agentId, code: 'ok', graph, ok: true, opStatus: op?.status, unfinished };
 };
 

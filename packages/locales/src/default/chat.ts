@@ -3633,6 +3633,7 @@ export default {
   'goalProcess.lifecycle.action.created.finding': 'drew a finding',
   'goalProcess.lifecycle.action.created.problem': 'raised a question',
   'goalProcess.lifecycle.action.linked': 'linked',
+  'goalProcess.lifecycle.action.noted': 'left a note for the main agent',
   'goalProcess.lifecycle.action.paused': 'paused the goal',
   'goalProcess.lifecycle.action.rejected': 'rejected {{kind}}',
   'goalProcess.lifecycle.action.resolved': 'completed {{kind}}',

@@ -71,6 +71,13 @@ export class GoalModel {
     SELECT 1 FROM ${goalNodes} WHERE ${goalNodes.goalId} = ${goals.id}
   )`;
 
+  /** Waiting on its main Agent's own question, whose expiry has passed. */
+  private static expiredQuestionSql = sql`(
+    ${goals.status} = 'review'
+    AND ${goals.archivedAt} IS NULL
+    AND (${goals.config} #>> '{managerState,question,expiresAt}')::timestamptz <= NOW()
+  )`;
+
   private ownership = () =>
     buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, goals);
 
@@ -680,7 +687,12 @@ export class GoalModel {
       .from(goals)
       .where(
         and(
-          inArray(goals.status, ['planning', 'running', 'verifying']),
+          // `review` waits on a person, except for a question past its expiry,
+          // which the next tick withdraws.
+          or(
+            inArray(goals.status, ['planning', 'running', 'verifying']),
+            GoalModel.expiredQuestionSql,
+          ),
           // A graph-less legacy goal has no frontier, so every sweep would
           // tick it only to report `no_progress`. Leave it alone.
           GoalModel.hasGraphSql,
@@ -700,12 +712,15 @@ export class GoalModel {
               AND ${goalNodes.status} = 'active'
               AND ${goalNodes.updatedAt} > ${staleBefore}
           )`,
-          sql`NOT EXISTS (
+          or(
+            GoalModel.expiredQuestionSql,
+            sql`NOT EXISTS (
             SELECT 1 FROM ${goalNodeDecisions}
             JOIN ${goalNodes} AS gate ON gate.id = ${goalNodeDecisions.nodeId}
             WHERE gate.goal_id = ${goals.id}
               AND ${goalNodeDecisions.status} = 'pending'
           )`,
+          ),
         ),
       )
       .orderBy(desc(goals.updatedAt))

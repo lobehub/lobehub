@@ -1,4 +1,9 @@
-import type { GoalGraphSnapshot, GoalManagerState, GoalTickResult } from '@lobechat/types';
+import type {
+  GoalGraphSnapshot,
+  GoalItem,
+  GoalManagerState,
+  GoalTickResult,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -172,6 +177,23 @@ export class GoalWaitService {
       return armed.delay;
     });
     if (delay) await this.schedule(goalId, delay);
+  };
+
+  /**
+   * End the current wait because its owner changed something. The caller holds
+   * the Goal row lock. A wake that is already recorded starts the same turn.
+   */
+  wakeForOwner = async (db: LobeChatDatabase, goal: GoalItem, summary: string) => {
+    const state = goal.config?.managerState;
+    if (!state?.wait || !['planning', 'running'].includes(goal.status)) return false;
+    if (state.wait.wake) return true;
+    const graph = await new GoalGraphModel(db, this.userId, this.workspaceId).getGraph(goal.id);
+    if (graph?.decisions.some((decision) => decision.status === 'pending')) return false;
+    await this.save(db, goal.id, {
+      ...state,
+      wait: { ...state.wait, wake: { at: new Date().toISOString(), cause: 'owner', summary } },
+    });
+    return true;
   };
 
   /** First matching delivery wins; old turn tokens cannot wake subsequent waits. */

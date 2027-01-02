@@ -197,7 +197,10 @@ no concurrent resume or new claim occurred before removing the Goal. This is not
 persistent device process journal. A committed plan survives an errored ending,
 but coordinator dispatch still waits for that terminal operation.
 
-Manager turns are capped separately (default 50, maximum 100); recorded manager
+Manager turns are capped separately (default 50, maximum 100). A cap the owner set
+is a total. The default one stops a planner that loops, so it starts over once a
+day for a Goal that waits and is woken (`managerTurnWindow`), which lets a Goal
+watch something for months. Recorded manager
 cost/tokens are included in detailed Goal spend. A turn's source message carries
 the Goal it was dispatched for, so its cost stays with that Goal after a handoff
 and a conversation shared with another Goal cannot charge its turns here. External subscription execution
@@ -252,6 +255,20 @@ this event. Unmet measured acceptance on managed Goals returns the same contract
 to another bounded planning turn, including when exploration normally leads.
 Unmanaged Goals retain their measured-pause behavior. Goal budgets and manager
 turn limits still apply; waiting does not itself spend another model turn.
+
+An `ask` on an ordinary turn may carry `expiresAt`. While a question is open the
+Goal stands still: observations are remembered but start no turn. Past the expiry
+the next tick (queued for that time, with the sweep as its fallback) cancels the
+decision and its inbox brief and starts a turn that plans from current evidence.
+A takeover question cannot expire, because a blocked Task waits on its answer.
+
+`lh goal note <id> "<text>"` (`goal.note`, `ownerInput.ts`) writes to the main Agent
+of a Goal that runs or waits. The note is an append-only `note` event, read as
+feedback without a Task. It ends a wait, and it withdraws the main Agent's own
+open question, because a person who writes something else has answered it. A
+coordinator gate stays open. A turn already planning is refused
+(`review_changed`), so its plan cannot miss the note; while a Task runs, the note
+waits for the next planning turn. Editing the requirement ends a wait the same way.
 
 Deploy wait-capable coordinators before enabling wait-producing prompts. Old
 coordinators do not understand the new receipt; pause active waiting Goals before

@@ -267,7 +267,8 @@ export interface GoalManagerWait {
   until: string;
   wake?: {
     at: string;
-    cause: 'event' | 'timer';
+    /** `owner`: the person wrote to the Goal or edited its requirement while it waited. */
+    cause: 'event' | 'owner' | 'timer';
     eventId?: string;
     reference?: string;
     summary?: string;
@@ -276,6 +277,12 @@ export interface GoalManagerWait {
 
 /** A question the main Agent escalates to the owner, with the answers it proposes. */
 export interface GoalManagerAsk {
+  /**
+   * When an unanswered question stops being worth answering (a quoted price, a
+   * limited slot). Past it the question is withdrawn and the main Agent plans
+   * again from current evidence. Without it the question waits for its answer.
+   */
+  expiresAt?: string;
   options: GoalDecisionOption[];
   question: string;
   recommendedOptionId?: string;
@@ -358,6 +365,11 @@ export interface GoalManagerState {
   /** The blocked task that problem belongs to, so accepting a plan that replaces
    *  it can retire exactly that node without parsing the key. */
   problemTaskId?: string;
+  /**
+   * The main Agent's own open question (not a coordinator gate), so it can be
+   * withdrawn when it expires or the owner writes something else instead.
+   */
+  question?: { decisionId: string; expiresAt?: string };
   readyForAcceptance?: boolean;
   replanReason?: string;
   /**
@@ -390,6 +402,12 @@ export interface GoalManagerState {
   token: string;
   topicId: string;
   turns: number;
+  /**
+   * Where counting toward the default turn limit last restarted: `turns` is the
+   * total by then. A Goal that keeps waiting for evidence restarts it daily, so
+   * months of watching are not stopped by a limit meant for a runaway loop.
+   */
+  turnWindow?: { from: string; turns: number };
   wait?: GoalManagerWait;
 }
 
@@ -718,7 +736,8 @@ export interface GoalDecisionOption {
 
 export type GoalEventActorType = 'agent' | 'user' | 'system';
 
-export type GoalEventEntityType = 'goal' | 'node' | 'edge' | 'decision' | 'task';
+/** `note` is a message the owner left for the main Agent; its text is the event's `reason`. */
+export type GoalEventEntityType = 'goal' | 'node' | 'edge' | 'decision' | 'task' | 'note';
 
 /**
  * Who a Goal Graph mutation is recorded as. Defaults to the acting user; the

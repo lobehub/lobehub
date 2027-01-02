@@ -4,6 +4,7 @@ import type { GoalGraphSnapshot, GoalManagerState } from '@lobechat/types';
 import pMap from 'p-map';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
+import { GoalNoteModel } from '@/database/models/goalNote';
 import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { VerifyRunModel } from '@/database/models/verifyRun';
@@ -31,40 +32,37 @@ export const managerUsage = async (
   const goalTokenPrefix = `${MANAGER_SOURCE_MESSAGE_PREFIX}${goalId}_`;
   // One read per conversation the Goal planned in. The list grows with every
   // handoff, so the fan-out is capped rather than left to the history length.
-  const reads = await pMap(
+  const usages = await pMap(
     [state.topicId, ...(state.previousTopicIds ?? [])],
-    async (topicId, index) => ({
-      current: index === 0,
-      operations: await model.listByTopic(topicId, 100),
-    }),
+    (topicId, index) =>
+      model.sumUsageByTopicSource(
+        topicId,
+        // The Goal's own conversation keeps the historical prefix match: a turn
+        // dispatched before the token carried the Goal id has no marker to match.
+        // A conversation the Goal moved out of is matched on the Goal's own
+        // marker only. It can be shared with another Goal created in the same
+        // conversation, whose turns are not this Goal's spend.
+        index === 0 ? MANAGER_SOURCE_MESSAGE_PREFIX : goalTokenPrefix,
+        { excludeId: adoptedId },
+      ),
     { concurrency: 5 },
   );
-  const operations = reads.flatMap(({ current, operations: topicOperations }) =>
-    topicOperations.filter((op) => {
-      if (op.id === adoptedId) return true;
-      const source = op.appContext?.sourceMessageId;
-      // The Goal's own conversation keeps the historical prefix match: a turn
-      // dispatched before the token carried the Goal id has no marker to match.
-      if (current) return source?.startsWith(MANAGER_SOURCE_MESSAGE_PREFIX);
-      // A conversation the Goal moved out of is matched on the Goal's own
-      // marker only. It can be shared with another Goal created in the same
-      // conversation, whose turns are not this Goal's spend.
-      return source?.startsWith(goalTokenPrefix);
-    }),
-  );
-  // The adopted run lives on the conversation that created the Goal; keep it
-  // counted even when it is not among the topics read above.
-  if (adoptedId && !operations.some((op) => op.id === adoptedId)) {
-    const adoptedRun = await model.findById(adoptedId);
-    if (adoptedRun) operations.push(adoptedRun);
-  }
+  // The adopted run lives on the conversation that created the Goal and has no
+  // manager source message, so it is counted by its id.
+  const adopted = adoptedId ? await model.findById(adoptedId) : undefined;
   return {
-    totalCost: operations.reduce((sum, op) => sum + (Number(op.totalCost) || 0), 0),
-    totalTokens: operations.reduce((sum, op) => sum + (op.totalTokens ?? 0), 0),
+    totalCost: usages.reduce(
+      (sum, usage) => sum + usage.totalCost,
+      Number(adopted?.totalCost) || 0,
+    ),
+    totalTokens: usages.reduce((sum, usage) => sum + usage.totalTokens, adopted?.totalTokens ?? 0),
   };
 };
 
-/** Task review comments a planning turn reads, and the hash that fences its plan against newer ones. */
+/**
+ * What people wrote that a planning turn reads — comments on its Tasks and notes
+ * to the Goal itself — and the hash that fences its plan against newer ones.
+ */
 export const reviewFeedback = async (
   ctx: ManagerContext,
   graph: GoalGraphSnapshot,
@@ -93,15 +91,29 @@ export const reviewFeedback = async (
   )
     .flat()
     .sort((a, b) => a.id.localeCompare(b.id));
+  const notes = (await new GoalNoteModel(db, ctx.userId, ctx.workspaceId).list(graph.goal.id)).map(
+    (note) => ({
+      taskId: undefined,
+      id: note.id,
+      content: note.content,
+      authorUserId: note.authorUserId,
+      authorAgentId: null,
+      updatedAt: note.createdAt,
+    }),
+  );
   return {
-    hash: createHash('sha256').update(JSON.stringify(comments)).digest('hex'),
-    notes: [...comments]
+    // Without notes this is the hash of the comments alone, so a turn that was
+    // running before notes existed keeps its snapshot.
+    hash: createHash('sha256')
+      .update(JSON.stringify([...comments, ...notes]))
+      .digest('hex'),
+    notes: [...comments, ...notes]
       .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime())
       .map((c) => ({
         author: c.authorAgentId ? `agent ${c.authorAgentId}` : 'user',
         content: c.content,
         taskId: c.taskId,
-        taskTitle: titles.get(c.taskId) ?? undefined,
+        taskTitle: c.taskId ? titles.get(c.taskId) : undefined,
         updatedAt: c.updatedAt,
       })),
   };

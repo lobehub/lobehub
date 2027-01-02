@@ -921,7 +921,7 @@ export function registerGoalCommand(program: Command) {
     .description("List this Goal's audit trail, newest first")
     .option('-L, --limit <n>', 'Events to fetch', '50')
     .option('--cursor <token>', 'Continue from the previous page (the token it printed)')
-    .option('--entity <type>', 'Filter by entity: goal | node | edge | decision | task')
+    .option('--entity <type>', 'Filter by entity: goal | node | edge | decision | task | note')
     .option(
       '--type <type>',
       'Filter by event: created | updated | activated | resolved | rejected | retired | linked | unlinked',

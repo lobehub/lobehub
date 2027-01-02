@@ -1145,4 +1145,44 @@ describe('AgentOperationModel', () => {
       expect((await model.listByTopic('tpc-a', 2)).map((row) => row.id)).toEqual(['op-4', 'op-3']);
     });
   });
+
+  describe('sumUsageByTopicSource', () => {
+    it('sums every matching run, past any list limit, and nothing else', async () => {
+      const model = new AgentOperationModel(serverDB, userId);
+      await serverDB.insert(topics).values([
+        { id: 'tpc-a', userId },
+        { id: 'tpc-b', userId },
+      ]);
+      const run = (id: string, sourceMessageId: string, extra = {}) => ({
+        appContext: { sourceMessageId },
+        id,
+        status: 'done' as const,
+        topicId: 'tpc-a',
+        totalCost: 0.01,
+        totalTokens: 10,
+        userId,
+        ...extra,
+      });
+      await serverDB
+        .insert(agentOperations)
+        .values([
+          ...Array.from({ length: 130 }, (_, i) => run(`op-turn-${i}`, `msg_goal_manager_g1_${i}`)),
+          run('op-chat', 'msg_hello'),
+          run('op-similar', 'msgXgoalXmanagerXg1'),
+          run('op-adopted', 'msg_goal_manager_g1_adopted'),
+          run('op-topic-b', 'msg_goal_manager_g1_b', { topicId: 'tpc-b' }),
+          run('op-foreign-turn', 'msg_goal_manager_g1_f', { userId: otherUserId }),
+        ]);
+
+      const usage = await model.sumUsageByTopicSource('tpc-a', 'msg_goal_manager_', {
+        excludeId: 'op-adopted',
+      });
+      expect(usage.totalCost).toBeCloseTo(1.3);
+      expect(usage.totalTokens).toBe(1300);
+      expect(await model.sumUsageByTopicSource('tpc-none', 'msg_')).toEqual({
+        totalCost: 0,
+        totalTokens: 0,
+      });
+    });
+  });
 });

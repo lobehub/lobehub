@@ -12,7 +12,7 @@ import { GoalRepository } from '@/database/repositories/goal';
 import { goals } from '@/database/schemas/goal';
 
 import { TERMINAL_GOAL_STATUSES as finishedGoalStatuses } from '../goalTraceRecorder';
-import { DEFAULT_MANAGER_MAX_TURNS } from '../recoveryPolicy';
+import { managerTurnsSpent, managerTurnWindow } from '../recoveryPolicy';
 import { budgetBlocked, reviewFeedback } from './planningInputs';
 import {
   activeStatuses,
@@ -218,11 +218,10 @@ export const bindTopic = async (
           ...(state?.topicId && state.topicId !== run.topicId ? [state.topicId] : []),
         ]),
       ];
-      const maxTurns = graph.goal.config?.manager?.maxTurns ?? DEFAULT_MANAGER_MAX_TURNS;
       const quiet =
         activeStatuses.has(goal.status) &&
         !state?.readyForAcceptance &&
-        (state?.turns ?? 0) < maxTurns &&
+        !managerTurnsSpent(graph.goal.config) &&
         !graph.decisions.some((d) => d.status === 'pending') &&
         !graph.nodes.some((n) => n.kind === 'task' && !terminalNodes.has(n.status)) &&
         !(await budgetBlocked(ctx, graph, db));
@@ -240,6 +239,7 @@ export const bindTopic = async (
           token: randomUUID(),
           topicId: run.topicId,
           turns: (state?.turns ?? 0) + 1,
+          turnWindow: managerTurnWindow(graph.goal.config),
         };
         turnToken = next.token;
       } else {

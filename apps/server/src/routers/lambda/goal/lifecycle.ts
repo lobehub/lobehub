@@ -7,9 +7,10 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { advanceGoal } from '@/server/services/goal/advanceGoal';
 import { GoalManagerService } from '@/server/services/goal/manager';
 import {
-  DEFAULT_MANAGER_MAX_TURNS,
-  managerTurnsSpent,
-} from '@/server/services/goal/recoveryPolicy';
+  type GoalOwnerInputDelivery,
+  GoalOwnerInputService,
+} from '@/server/services/goal/ownerInput';
+import { managerTurnLimit, managerTurnsSpent } from '@/server/services/goal/recoveryPolicy';
 import { scheduleGoalAdvance } from '@/server/services/goal/scheduler';
 import { GoalStartService } from '@/server/services/goal/start';
 import { GoalWaitService, goalWakeEventSchema } from '@/server/services/goal/wait';
@@ -41,6 +42,12 @@ const startRolloutInput = z
   })
   .strict();
 
+const NOTE_DELIVERED: Record<GoalOwnerInputDelivery, string> = {
+  queued: 'Note saved; the main Agent reads it on its next planning turn',
+  stopped: 'Note saved; the goal is paused and reads it once resumed',
+  woken: 'Note saved; the main Agent is planning again with it now',
+};
+
 const startInput = idInput.extend({ rollout: startRolloutInput.optional() });
 
 export const lifecycleRouter = router({
@@ -57,6 +64,27 @@ export const lifecycleRouter = router({
         ctx.workspaceId ?? undefined,
       ).deliver(id, event);
       return { data, success: true };
+    }),
+  /**
+   * Write to a goal's main Agent while it runs or waits. A waiting goal plans
+   * again at once; otherwise its next planning turn reads the note.
+   */
+  note: goalWriteProcedure
+    .input(idInput.extend({ content: z.string().trim().min(1).max(8000) }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        const goal = await ctx.goalModel.findById(input.id);
+        if (!goal) throw new TRPCError({ code: 'NOT_FOUND', message: 'Goal not found' });
+        assertWorkspaceRowManageable(ctx, goal.userId, 'goal');
+        const delivery = await new GoalOwnerInputService(
+          ctx.serverDB,
+          ctx.userId,
+          ctx.workspaceId ?? undefined,
+        ).note(input.id, input.content);
+        return { data: { delivery }, message: NOTE_DELIVERED[delivery], success: true };
+      } catch (error) {
+        mapGoalError(error, 'note');
+      }
     }),
   /** Launch a draft goal; until now the coordinator has left its graph alone. */
   start: goalWriteProcedure.input(startInput).mutation(async ({ ctx, input }) => {
@@ -237,7 +265,7 @@ export const lifecycleRouter = router({
         // for running out would stop again on the next tick. Say how to continue
         // it instead of leaving the caller to replace it with a new goal.
         const message = managerTurnsSpent(data.config)
-          ? `Goal resumed, but its main Agent has used all ${data.config?.manager?.maxTurns ?? DEFAULT_MANAGER_MAX_TURNS} turns and it will pause again. Raise the cap with: lh goal set-budget ${input.id} --max-manager-turns <n>`
+          ? `Goal resumed, but its main Agent has used all ${managerTurnLimit(data.config)} turns and it will pause again. Raise the cap with: lh goal set-budget ${input.id} --max-manager-turns <n>`
           : 'Goal resumed';
         return { data, message, success: true };
       } catch (error) {

@@ -527,6 +527,113 @@ describe('durable Widget to Goal subscriptions', () => {
     expect(stored.config?.managerState?.wait?.wake).toEqual(wake);
   });
 
+  describe('when collection keeps failing', () => {
+    const watching = async () => {
+      const f = await fixture();
+      const wait = { until: new Date(Date.now() + 86400_000).toISOString() };
+      const write = (next: object) =>
+        db
+          .update(goals)
+          .set({
+            config: {
+              ...f.goal.config,
+              manager: {},
+              managerState: {
+                consumed: true,
+                snapshot: 'test',
+                startedAt: new Date().toISOString(),
+                token: 'watch',
+                topicId: 'tpc_test',
+                turns: 1,
+                wait: next as typeof wait,
+              },
+            },
+          })
+          .where(eq(goals.id, f.goal.id));
+      await write(wait);
+      await service.update({
+        ...policy,
+        bindingRevision: f.sub.bindingRevision,
+        enabled: true,
+        id: f.sub.id,
+        // Never met below, so only a failure can wake this Goal.
+        wakeCondition: { op: 'lte', target: 1, type: 'threshold' },
+      });
+      return {
+        ...f,
+        collect: async (status: 'failed' | 'succeeded' | 'timeout', value?: number) => {
+          await finish(f, await reserve(f), status, value);
+          await service.consume(f.sub.id);
+        },
+        wait: () => write(wait),
+        wake: async () => {
+          const [goal] = await db.select().from(goals).where(eq(goals.id, f.goal.id));
+          return goal.config?.managerState?.wait?.wake;
+        },
+      };
+    };
+
+    it('wakes the wait once per outage, and again only after it recovered', async () => {
+      const f = await watching();
+      await f.collect('failed');
+      await f.collect('timeout');
+      expect(await f.wake()).toBeUndefined();
+      await f.collect('failed');
+      expect((await f.wake())?.summary).toContain('Collection failed 3 times in a row');
+
+      await f.wait();
+      await f.collect('failed');
+      await f.collect('failed');
+      expect(await f.wake()).toBeUndefined();
+
+      await f.collect('succeeded', 9);
+      for (let i = 0; i < 3; i++) await f.collect('failed');
+      expect((await f.wake())?.summary).toContain('Collection failed 3 times in a row');
+    });
+
+    it('tells the woken main Agent the value, not only that there is one', async () => {
+      const f = await watching();
+      await f.collect('succeeded', 9);
+      expect(await f.wake()).toBeUndefined();
+      await f.collect('succeeded', 1);
+      await db
+        .update(goalSubscriptions)
+        .set({
+          cursor: {
+            ...(await service.list(f.goal.id))[0].subscription.cursor,
+            lastWakeAt: new Date(Date.now() - 61_000).toISOString(),
+          },
+        })
+        .where(eq(goalSubscriptions.id, f.sub.id));
+      await service.consume(f.sub.id);
+      expect((await f.wake())?.summary).toMatch(
+        /^"Authoritative collection" collected 1, observed at \d{4}-/,
+      );
+    });
+
+    it('does not count isolated failures between usable values', async () => {
+      const f = await watching();
+      for (let i = 0; i < 4; i++) {
+        await f.collect('failed');
+        await f.collect('succeeded', 9);
+      }
+      expect(await f.wake()).toBeUndefined();
+    });
+
+    it('treats a run that succeeds without a value as a failure', async () => {
+      const f = await watching();
+      for (let i = 0; i < 3; i++) {
+        const run = await reserve(f);
+        await WidgetModel.finishRun(db, run.id, {
+          output: { markdown: 'No price on the page', type: 'markdown' } as any,
+          status: 'succeeded',
+        });
+        await service.consume(f.sub.id);
+      }
+      expect((await f.wake())?.summary).toContain('The run returned no value');
+    });
+  });
+
   it('creates an observation-window fallback wake without new samples', async () => {
     const f = await fixture();
     const row = await service.update({

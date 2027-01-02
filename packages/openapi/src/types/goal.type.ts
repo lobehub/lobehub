@@ -228,6 +228,7 @@ const GoalEventEntityTypeSchema = unionEnum<GoalEventEntityType>()([
   'edge',
   'decision',
   'task',
+  'note',
 ]);
 const GoalEventActorTypeSchema = unionEnum<GoalEventActorType>()(['agent', 'user', 'system']);
 const GoalNodeWorkVersionRelationSchema = unionEnum<GoalNodeWorkVersionRelation>()([

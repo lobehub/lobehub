@@ -28,6 +28,25 @@ import {
   subscriptionWakes,
 } from './subscriptionPolicy';
 
+/** Collections in a row without a usable value before the main Agent is told the source is broken. */
+export const COLLECTION_FAILURE_WAKE_COUNT = 3;
+
+/**
+ * What a woken main Agent is told. It carries the value: a binding that is not an
+ * acceptance clause shows nowhere else, and "something was collected" gives the
+ * Agent nothing to decide on.
+ */
+const wakeSummary = (
+  title: string,
+  observedAt: string | undefined,
+  value: number | undefined,
+  before: number | undefined,
+) => {
+  if (value === undefined || !observedAt) return 'Widget observation boundary reached';
+  const previous = before === undefined || before === value ? '' : ` (it was ${before})`;
+  return `"${title.slice(0, 200)}" collected ${value}${previous}, observed at ${new Date(observedAt).toISOString()}`;
+};
+
 /** How many bindings one list read resolves at a time. */
 const SUBSCRIPTION_READ_CONCURRENCY = 4;
 
@@ -441,6 +460,15 @@ export class GoalSubscriptionService {
     return point?.metric_points;
   }
 
+  private async recordedPoint(db: LobeChatDatabase, metricId: string, runId: string) {
+    const [point] = await db
+      .select({ id: metricPoints.id })
+      .from(metricPoints)
+      .where(and(eq(metricPoints.metricId, metricId), eq(metricPoints.actorId, runId)))
+      .limit(1);
+    return !!point;
+  }
+
   /** Numeric acceptance reads only the committed, still fresh authoritative point. */
   criterion = async (goalId: string, key: string) =>
     this.db.transaction(async (tx) => {
@@ -605,7 +633,8 @@ export class GoalSubscriptionService {
       const source = await this.source(db, sub, goal.userId);
       const cursor = { ...sub.cursor };
       const now = Date.now();
-      let previousValue = (await this.acceptedPoint(db, sub))?.value;
+      const valueBefore = (await this.acceptedPoint(db, sub))?.value;
+      let previousValue = valueBefore;
       let shouldWake =
         cursor.pendingWake === true ||
         (sub.wakeCondition.type === 'observation_window' &&
@@ -655,6 +684,9 @@ export class GoalSubscriptionService {
           continue;
         }
         let valid = false;
+        // A run that delivered a value the Goal cannot use (too old, already
+        // read) says nothing about the source, so it neither counts nor resets.
+        let failed = run.status !== 'succeeded' || run.output?.meta?.complete === false;
         let value: number | undefined;
         if (
           run.userId === source.widget.userId &&
@@ -693,8 +725,17 @@ export class GoalSubscriptionService {
               value = point.value;
               valid = true;
             }
+            // A script that ran but found no value is as blind as one that crashed.
+            if (!points.length) failed = !(await this.recordedPoint(db, sub.metricId, run.id));
           }
         }
+        if (valid) cursor.failures = undefined;
+        else if (failed && run.versionId === sub.confirmedVersionId)
+          cursor.failures = {
+            ...cursor.failures,
+            count: (cursor.failures?.count ?? 0) + 1,
+            error: (run.error?.message ?? 'The run returned no value').slice(0, 500),
+          };
         if (
           valid &&
           subscriptionWakes(sub.wakeCondition, value, previousValue, cursor.lastWakeAt, now)
@@ -704,6 +745,13 @@ export class GoalSubscriptionService {
         cursor.run = { createdAt: position, runId: run.id };
       }
       cursor.pendingWake = shouldWake;
+      // Silence reads as "nothing changed". One outage wakes the main Agent once,
+      // so it can replace the source or tell the owner it is no longer watching.
+      const collectionFailed =
+        !!goal.config?.manager &&
+        !cursor.failures?.notified &&
+        (cursor.failures?.count ?? 0) >= COLLECTION_FAILURE_WAKE_COUNT;
+      if (collectionFailed) shouldWake = true;
       const state = goal.config?.managerState;
       const graph = shouldWake
         ? await new GoalGraphModel(db, goal.userId, this.workspaceId).getGraph(goal.id)
@@ -711,7 +759,7 @@ export class GoalSubscriptionService {
       const readyAt =
         Date.parse(cursor.lastWakeAt ?? new Date(now).toISOString()) +
         planningInterval(sub.wakeCondition);
-      const ready = now >= readyAt;
+      const ready = collectionFailed || now >= readyAt;
       if (
         shouldWake &&
         ready &&
@@ -722,6 +770,7 @@ export class GoalSubscriptionService {
       ) {
         cursor.lastWakeAt = new Date(now).toISOString();
         cursor.pendingWake = false;
+        if (collectionFailed) cursor.failures = { ...cursor.failures!, notified: true };
         const next = {
           ...state,
           wait: {
@@ -731,7 +780,14 @@ export class GoalSubscriptionService {
               cause: 'event' as const,
               eventId: `widget:${sub.id}:${sub.bindingRevision}:${cursor.run?.runId ?? 'window'}`,
               reference: sub.widgetId,
-              summary: 'Widget observation boundary reached',
+              summary: collectionFailed
+                ? `Collection failed ${cursor.failures!.count} times in a row, so there is no current value: ${cursor.failures!.error}`
+                : wakeSummary(
+                    source.widget.title,
+                    cursor.observation?.observedAt,
+                    previousValue,
+                    valueBefore,
+                  ),
             },
           },
         };

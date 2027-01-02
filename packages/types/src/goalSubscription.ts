@@ -32,6 +32,11 @@ export interface GoalSubscriptionSemanticBinding {
 
 /** Durable position, not another observation store. All instants are UTC ISO strings. */
 export interface GoalSubscriptionCursor {
+  /**
+   * Runs since the last usable observation that failed or returned no value.
+   * `notified` keeps one outage to one planning request.
+   */
+  failures?: { count: number; error?: string; notified?: boolean };
   /** Last durable planning request; used to enforce planning cadence across restarts. */
   lastWakeAt?: string;
   /** Last accepted observation in (observed_at, UUID) order for this binding. */

@@ -36,7 +36,7 @@ const decodeEventCursor = (raw: string) => {
  */
 const eventsInput = idInput.extend({
   cursor: z.string().min(1).optional(),
-  entityType: z.enum(['goal', 'node', 'edge', 'decision', 'task']).optional(),
+  entityType: z.enum(['goal', 'node', 'edge', 'decision', 'task', 'note']).optional(),
   eventType: z
     .enum([
       'created',

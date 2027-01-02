@@ -279,7 +279,35 @@ export const classifyRunFailure = (error: unknown, text = ''): RunFailure => {
   return { kind: 'unknown' };
 };
 
+/** How often a waiting Goal's default turn limit starts over. */
+export const MANAGER_TURN_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export const managerTurnLimit = (config: GoalItem['config']): number =>
+  config?.manager?.maxTurns ?? DEFAULT_MANAGER_MAX_TURNS;
+
+/**
+ * Where the turn limit counts from for the next turn.
+ *
+ * The default limit stops a main Agent that keeps planning without getting
+ * anywhere. A Goal that waits for evidence and is woken by it is not doing that,
+ * however many months it runs, so its count starts over once a day. A limit the
+ * owner set is a total and never starts over.
+ */
+export const managerTurnWindow = (
+  config: GoalItem['config'],
+  now = Date.now(),
+): { from: string; turns: number } => {
+  const state = config?.managerState;
+  if (!state) return { from: new Date(now).toISOString(), turns: 0 };
+  const current = state.turnWindow ?? { from: state.startedAt, turns: 0 };
+  const restarts =
+    typeof config?.manager?.maxTurns !== 'number' &&
+    !!state.wait?.wake &&
+    now - Date.parse(current.from) >= MANAGER_TURN_WINDOW_MS;
+  return restarts ? { from: new Date(now).toISOString(), turns: state.turns } : current;
+};
+
 /** Whether a goal's main Agent has used every turn its policy allows. */
 export const managerTurnsSpent = (config: GoalItem['config']): boolean =>
   !!config?.manager &&
-  (config.managerState?.turns ?? 0) >= (config.manager.maxTurns ?? DEFAULT_MANAGER_MAX_TURNS);
+  (config.managerState?.turns ?? 0) - managerTurnWindow(config).turns >= managerTurnLimit(config);

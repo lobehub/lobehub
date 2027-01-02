@@ -1,10 +1,12 @@
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { log } from '../../utils/logger';
 import { registerGoalConfigurationCommands } from './configuration';
 
 const mocks = vi.hoisted(() => ({
   getTrpcClient: vi.fn(),
+  note: vi.fn(),
   setBudget: vi.fn(),
   updateRequirement: vi.fn(),
 }));
@@ -33,6 +35,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.getTrpcClient.mockResolvedValue({
     goal: {
+      note: { mutate: mocks.note },
       setBudget: { mutate: mocks.setBudget },
       updateRequirement: { mutate: mocks.updateRequirement },
     },
@@ -112,5 +115,25 @@ describe('goal set-requirement command', () => {
     ).rejects.toThrow('not both');
 
     expect(mocks.updateRequirement).not.toHaveBeenCalled();
+  });
+});
+
+describe('goal note command', () => {
+  it('sends what the owner wrote and says when the main Agent reads it', async () => {
+    mocks.note.mockResolvedValue({
+      data: { delivery: 'woken' },
+      message: 'Note saved; the main Agent is planning again with it now',
+    });
+    await run('note', 'goal-1', '  My budget is 800 now ');
+
+    expect(mocks.note).toHaveBeenCalledWith({ content: 'My budget is 800 now', id: 'goal-1' });
+    expect(log.info).toHaveBeenCalledWith(
+      'Note saved; the main Agent is planning again with it now',
+    );
+  });
+
+  it('refuses an empty note', async () => {
+    await expect(run('note', 'goal-1', ' ')).rejects.toThrow('Provide the text');
+    expect(mocks.note).not.toHaveBeenCalled();
   });
 });

@@ -17,6 +17,7 @@ import {
   NO_FRONTIER_PAUSE_REASON,
   TERMINAL_NODE_STATUSES,
 } from '../decideNextMove';
+import { GoalOwnerInputService } from '../ownerInput';
 import { managerTurnsSpent } from '../recoveryPolicy';
 import { isGoalReportNode } from '../report';
 import {
@@ -60,15 +61,20 @@ export const addEdge = async (
 /**
  * Edit the goal's standing acceptance requirement in place. The next
  * coordinator move and every later dispatched Task read the updated text;
- * an already-running Task keeps the contract it was dispatched with.
+ * an already-running Task keeps the contract it was dispatched with. A Goal that
+ * is waiting plans again right away.
  */
 export const updateRequirement = async (
   ctx: GoalServiceContext,
   goalId: string,
   requirement: string,
 ) => {
+  const before = await ctx.goalModel.findById(goalId);
   const goal = await ctx.goalModel.update(goalId, { requirement });
   if (!goal) throw new TRPCError({ code: 'NOT_FOUND', message: 'Goal not found' });
+  // Nothing else would tell a Goal that waits on a timer or on an open question.
+  if (before?.requirement !== requirement)
+    await new GoalOwnerInputService(ctx.db, ctx.userId, ctx.workspaceId).requirementChanged(goalId);
   return goal;
 };
 

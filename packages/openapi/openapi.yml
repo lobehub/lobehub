@@ -4440,6 +4440,7 @@ components:
             - edge
             - decision
             - task
+            - note
         eventType:
           type: string
           enum:
