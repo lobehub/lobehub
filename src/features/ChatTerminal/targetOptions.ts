@@ -77,7 +77,9 @@ export const resolveTerminalDevice = ({
   // fallback and leave it there once the topic's device turns up.
   if (topicDeviceId && !listSettled) return { ready: false };
   if (localAvailable) return { ready: true };
-  const fallback = targets[0]?.deviceId;
+  // Prefer an already-online machine for an unbound fallback so opening the
+  // terminal does not wake a sleeping cloud host unnecessarily.
+  const fallback = (targets.find((device) => device.online) ?? targets[0])?.deviceId;
   return { deviceId: fallback, ready: !!fallback };
 };
 

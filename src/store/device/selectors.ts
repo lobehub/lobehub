@@ -4,6 +4,7 @@ import {
   type DeviceListItem,
   type DeviceMetricSeries,
   isManagedCloudDevice,
+  isWakeableManagedDevice,
 } from '@lobechat/types';
 
 import { getChannelKind } from '@/features/DeviceManager/channelKind';
@@ -76,6 +77,14 @@ export const canHostTerminal = (device: DeviceListItem): boolean => {
 };
 
 /**
+ * Whether a device can be picked as a chat terminal target: either ready to
+ * host a shell right now, or a sleeping managed cloud device that the panel
+ * can wake on demand.
+ */
+export const canSelectTerminalTarget = (device: DeviceListItem): boolean =>
+  canHostTerminal(device) || isWakeableManagedDevice(device);
+
+/**
  * Whether another desktop of this account can stream the device's screen now: a personal
  * device (streaming never crosses accounts or workspaces) that is online through a desktop that
  * reported it publishes streams. Whether the viewer is a desktop, and not that very device, is the
@@ -88,13 +97,13 @@ export const canHostStream = (device: DeviceListItem): boolean =>
   (device.channels ?? []).some((channel) => getChannelKind(channel.channel) === 'desktop');
 
 /**
- * Whether any device can host a terminal.
+ * Whether any device can host or wake to host a terminal.
  *
  * A boolean, not the filtered list: zustand compares selector results with
  * `Object.is`, and a fresh array on every call would re-render the panel on
  * every unrelated store write.
  */
-const hasTerminalTarget = (s: DeviceState): boolean => deviceList(s).some(canHostTerminal);
+const hasTerminalTarget = (s: DeviceState): boolean => deviceList(s).some(canSelectTerminalTarget);
 
 const getDeviceById =
   (deviceId: string | undefined) =>
