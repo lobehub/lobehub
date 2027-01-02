@@ -57,6 +57,7 @@ var compatible = map[string]openAIRuntime{
 	"straico":              {baseURL: "https://api.straico.com/v0", payload: straicoPayload},
 	"streamlake":           {baseURL: "https://wanqing.streamlakeapi.com/api/gateway/v1/endpoints", payload: streamLakePayload},
 	"supergrok":            xai,
+	"supertoken":           {baseURL: "https://api.supertoken.id/v1"},
 	"taichu":               {baseURL: "https://cloud.zidongtaichu.com/maas/v1", payload: taichuPayload},
 	"tencentcloud":         {baseURL: "https://api.lkeap.cloud.tencent.com/v1"},
 	"togetherai":           {baseURL: "https://api.together.xyz/v1", headers: togetherHeaders},

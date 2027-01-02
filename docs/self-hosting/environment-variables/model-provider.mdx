@@ -645,6 +645,22 @@ They apply to the providers that users configure, in agent runs on the server.
 - Default: -
 - Example：`xxxxxx...xxxxxx`
 
+## SuperToken
+
+### `SUPERTOKEN_API_KEY`
+
+- Type: Required
+- Description: This is the API key you created in the SuperToken dashboard (prefix `st_`)
+- Default: -
+- Example: `st_xxxxxx`
+
+### `SUPERTOKEN_MODEL_LIST`
+
+- Type: Optional
+- Description: Used to control the model list, use `+` to add a model, use `-` to hide a model, use `model_name=display_name` to customize the display name of a model, separated by commas. Definition syntax rules see [model-list][model-list]
+- Default: `-`
+- Example: `+supertoken/deepseek-v4.1-flash-1214,-supertoken/solar-mini-4-5`
+
 ## Siliconflow
 
 ### `SILICONCLOUD_API_KEY`

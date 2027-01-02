@@ -73,6 +73,7 @@ import { default as stepfun } from './stepfun';
 import { default as straico } from './straico';
 import { default as streamlake } from './streamlake';
 import { default as supergrok } from './superGrok';
+import { default as supertoken } from './supertoken';
 import { default as taichu } from './taichu';
 import { default as tencentcloud } from './tencentcloud';
 import { default as togetherai } from './togetherai';
@@ -191,6 +192,7 @@ const staticModelMap: ModelsMap = {
   straico,
   streamlake,
   supergrok,
+  supertoken,
   taichu,
   tencentcloud,
   togetherai,
@@ -335,6 +337,7 @@ export { default as stepfun } from './stepfun';
 export { default as straico } from './straico';
 export { default as streamlake } from './streamlake';
 export { default as supergrok } from './superGrok';
+export { default as supertoken } from './supertoken';
 export { default as taichu } from './taichu';
 export { default as tencentcloud } from './tencentcloud';
 export { default as togetherai } from './togetherai';
