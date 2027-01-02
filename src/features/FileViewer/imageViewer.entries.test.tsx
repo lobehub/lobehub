@@ -104,9 +104,31 @@ describe('FileViewer image entry', () => {
   });
 });
 
-const { useChunkHighlights } = vi.hoisted(() => ({ useChunkHighlights: vi.fn(() => []) }));
+const { useChunkHighlights } = vi.hoisted(() => ({
+  useChunkHighlights: vi.fn(() => [
+    {
+      id: 'chunk-1',
+      metadata: {
+        coordinates: {
+          layout_height: 800,
+          layout_width: 600,
+          points: [
+            [10, 20],
+            [100, 20],
+            [100, 50],
+            [10, 50],
+          ],
+        },
+      },
+      pageNumber: 1,
+    },
+  ]),
+}));
 vi.mock('./Renderer/PDF/useChunkHighlights', () => ({ useChunkHighlights }));
-vi.mock('./Renderer/PDF/HighlightLayer', () => ({ default: () => null }));
+vi.mock('@/store/file', () => ({
+  useFileStore: (selector: (state: { highlightChunkIds: string[] }) => unknown) =>
+    selector({ highlightChunkIds: ['chunk-1'] }),
+}));
 vi.mock('@/libs/pdfjs', () => ({
   Document: ({
     children,
@@ -120,7 +142,9 @@ vi.mock('@/libs/pdfjs', () => ({
     }, [onLoadSuccess]);
     return <div>{children}</div>;
   },
-  Page: ({ pageNumber }: { pageNumber: number }) => <div data-page-number={pageNumber} />,
+  Page: ({ children, pageNumber }: { children: ReactNode; pageNumber: number }) => (
+    <div data-page-number={pageNumber}>{children}</div>
+  ),
   pdfjs: { version: 'test' },
 }));
 
@@ -161,8 +185,14 @@ describe('FileViewer PDF entry', () => {
       await waitFor(() => expect(container.querySelector('[data-page-number="1"]')).toBeTruthy());
       expect(container.querySelectorAll('[data-page-number]').length).toBeLessThan(6);
       // Even a disabled query hook requires a tRPC provider, which a share does not mount.
-      if (showChunkHighlights === false) expect(useChunkHighlights).not.toHaveBeenCalled();
-      else expect(useChunkHighlights).toHaveBeenCalled();
+      const highlight = container.querySelector<SVGRectElement>('[data-page-number="1"] svg rect');
+      if (showChunkHighlights === false) {
+        expect(useChunkHighlights).not.toHaveBeenCalled();
+        expect(highlight).toBeNull();
+      } else {
+        expect(highlight).toBeInTheDocument();
+        expect(highlight?.ownerSVGElement).toHaveStyle({ pointerEvents: 'none' });
+      }
     } finally {
       vi.unstubAllGlobals();
     }
