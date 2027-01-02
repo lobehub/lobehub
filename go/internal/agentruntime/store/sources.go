@@ -223,7 +223,7 @@ func (j *judge) judge(ctx context.Context) {
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
-			who = newMember(row, err == nil)
+			who = newMember(row)
 			return nil
 		})
 	}
@@ -409,13 +409,10 @@ type member struct {
 	can, curates map[string]bool
 }
 
-// newMember follows `WORKSPACE_ROLE_PERMISSIONS`. Who is no member may do
-// nothing, whatever the deployment granted.
-func newMember(row db.ReadMemberRow, belongs bool) *member {
+// newMember follows `WORKSPACE_ROLE_PERMISSIONS`. There is no row for who is no
+// member, and nothing such a person may do, whatever the deployment granted.
+func newMember(row db.ReadMemberRow) *member {
 	m := &member{can: map[string]bool{}, curates: map[string]bool{}}
-	if !belongs {
-		return m
-	}
 	may := func(codes ...string) bool {
 		return slices.ContainsFunc(codes, func(code string) bool { return slices.Contains(row.Codes, code) })
 	}

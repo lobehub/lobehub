@@ -21,6 +21,8 @@ const MEMBERS: Record<string, string> = {
   curator: 'member',
   guest: 'guest',
   invoker: 'viewer',
+  launcher: 'viewer',
+  looker: 'guest',
   me: 'member',
   owner: 'owner',
   peer: 'member',
@@ -46,6 +48,8 @@ const ROLES: Record<string, { codes: string[]; holders: string[] }> = {
     holders: ['curator', 'operator'],
   },
   invokes: { codes: ['ai_model:invoke:owner'], holders: ['invoker'] },
+  launches: { codes: ['ai_model:invoke:all'], holders: ['launcher'] },
+  looks: { codes: ['agent:read:all'], holders: ['looker'] },
   reads: { codes: ['agent:read:owner', 'document:read:all'], holders: ['reader'] },
 };
 
@@ -176,8 +180,19 @@ export function buildSources() {
     const lowered = next('view-granted-use');
     permit(type, lowered, 'view');
     permit(type, lowered, 'use', { user_id: 'me' });
+    const another = type === 'agent' ? 'document' : 'agent';
     permit(type, next('of-another-workspace'), 'unheard', { workspace_id: 'other' });
-    permit(type === 'agent' ? 'document' : 'agent', next('of-another-type'), 'unheard');
+    permit(another, next('of-another-type'), 'unheard');
+    // A grant only adds, and only for this resource in this workspace.
+    const raised = next('edit-granted-unheard');
+    permit(type, raised, 'unheard', { user_id: 'me' });
+    permit(type, raised, 'edit');
+    const foreign = next('unheard-granted-in-another-workspace');
+    permit(type, foreign, 'unheard');
+    permit(type, foreign, 'edit', { user_id: 'me', workspace_id: 'other' });
+    const mistaken = next('unheard-granted-for-another-type');
+    permit(type, mistaken, 'unheard');
+    permit(another, mistaken, 'edit', { user_id: 'me' });
     permit(type, next('own', mine), 'unheard');
     permit(type, next('closed', closed), 'edit');
     return names;
@@ -206,6 +221,9 @@ export function buildSources() {
       team: mine,
     }))
       file(`file_share-${name}-${scope}`, row, metadata);
+
+  // A file with the id of a document is not one.
+  file('docs_of-a-file', mine);
 
   const project = (id: string, row: Row) => {
     add('projects', { ...row, id, name: id });
@@ -389,7 +407,10 @@ export function buildSources() {
     'in-library-by-file': { file_id: 'file_peer-team-public' },
     'share-empty': { metadata: {} },
     'share-null': { metadata: { agentShare: null } },
-    'share-visitor': { metadata: { agentShare: { shareId: 's' } } },
+    'share-visitor': {
+      file_id: 'file_me-team-private',
+      metadata: { agentShare: { shareId: 's' } },
+    },
   };
   add('knowledge_base_files', {
     file_id: 'file_peer-team-public',
@@ -406,7 +427,7 @@ export function buildSources() {
     document(`docs_${name}-paused`, mine, more);
     bind(`docs_${name}-paused`, mine, { access_self: 0 });
   }
-  document('docs_of-another-agent', mine);
+  document('docs_of-another-agent', mine, { file_id: 'file_me-team-private' });
   bind('docs_of-another-agent', mine, { agent_id: 'agt_another' });
   // Two people bound the same document to one agent: the later one decides.
   const later = { updated_at: '2026-02-01T00:00:00Z' };

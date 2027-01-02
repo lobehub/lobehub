@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lobehub/lobehub/go/internal/agentruntime/store/db"
 )
 
 // sourceCases are what LobeHub Server answered for many people about everything that can decide.
@@ -233,5 +235,27 @@ func TestSourcesOnlyLobeHubKnows(t *testing.T) {
 	}
 	if _, err := s.DeletedSources(t.Context(), []string{"knowledgeBase:k"}); err == nil {
 		t.Error("without a database: deleted libraries are known")
+	}
+}
+
+// Each permission of the deployment counts by itself. The shared cases have one of them turned off.
+func TestWhatADeploymentGrantsAMember(t *testing.T) {
+	for code, want := range map[string]string{
+		"document:read:all": "read document", "document:read:owner": "read document", "agent:read:all": "read agent", "agent:read:owner": "read agent",
+		"ai_model:invoke:all": "invoke", "ai_model:invoke:owner": "invoke",
+		"document:update:all": "document", "agent:update:all": "agent", "knowledge_base:update:all": "knowledgeBase",
+	} {
+		m := newMember(db.ReadMemberRow{Role: "guest", Codes: []string{code}})
+		var may []string
+		for _, rights := range []map[string]bool{m.can, m.curates} {
+			for name, yes := range rights {
+				if yes {
+					may = append(may, name)
+				}
+			}
+		}
+		if !slices.Equal(may, []string{want}) {
+			t.Errorf("%s gives %v", code, may)
+		}
 	}
 }
