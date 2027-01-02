@@ -33,11 +33,15 @@ public final class SystemInput: PointerKeyboard, @unchecked Sendable {
     input.wheel(dx: dx, dy: dy, x: x, y: y, phase: Self.phase(phase), momentum: Self.momentum(momentum))
   }
   public func gesture(_ gesture: InputMessage.Gesture, x: Double, y: Double) {
-    let kind: LHGestureKind = switch gesture.kind {
-    case .magnify: .magnify
-    case .rotate: .rotate
-    case .smartMagnify: .smartMagnify
-    case .swipe: .swipe
+    let kind: LHGestureKind
+    switch gesture.kind {
+    case .magnify: kind = .magnify
+    case .rotate: kind = .rotate
+    case .smartMagnify: kind = .smartMagnify
+    case .swipe: kind = .swipe
+    case .spaceSwipe, .spaceLeft, .spaceRight, .missionControl, .appExpose:
+      DockActions.perform(gesture)
+      return
     }
     let phase: LHInputPhase = switch gesture.phase {
     case .began: .began
@@ -100,6 +104,12 @@ enum InputBridge {
       }
     case .button: break
     }
+  }
+
+  /// The watcher's last frame may predate a resize or a move onto the virtual display.
+  static func windowPoint(id: UInt32, _ x: Double, _ y: Double) -> (x: Double, y: Double)? {
+    var frame = CGRect.zero
+    return LHWindows.frameOfWindow(id, frame: &frame, title: nil) ? windowPoint(frame, x, y) : nil
   }
 
   /// host/windowInput.ts: 0..1 of a window's picture onto the global point where the window is now;

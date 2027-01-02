@@ -142,7 +142,6 @@ export const scheduleConnectorRefresh = (
       if (!context) continue;
       scheduleStaleConnectorToolsRefresh(group, lastSyncedAt, {
         ...context,
-        // Lists under this user's mcp_apps flag, so view-only tools are found too
         userId: deps.userId,
       });
     }

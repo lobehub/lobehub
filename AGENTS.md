@@ -47,6 +47,15 @@ A server-side agent run is carried out by the engine in TypeScript or by the one
 - CI does not run both engines. After changing how a request is built, how an answer is read or how a run goes on, compare them locally, and fix the engine that is wrong instead of the recording.
 - Before changing either engine, read the `go-agent-engine` skill: where Go does the same thing, what to watch for when porting JavaScript, and which comparison covers a change.
 
+## APIs in Go
+
+Some tRPC procedures are answered by the API service in Go too (`go/pkg/api`, ConnectRPC below `/rpc`; listed in `packages/trpc/src/goApi/methods.ts`). Users choose between them in Labs and must see the same, so **change both in the same pull request**, whichever side you start from.
+
+- The `Go Follows TypeScript` check fails when one side changes alone. When the other needs no change, say why on a line of the pull request description: `- Go API: <reason>`.
+- Both are tested with the same cases, in folders named `bothLanguages`. Add a case there before changing an answer.
+- Go takes the credentials that tRPC takes: the cookie of a session and the access token of a login. It checks them by itself with the OIDC service and the database, and never asks the main server. A change to when a session, a token, an account or a workspace membership counts is a change to both.
+- Before changing either side, or adding a method, read the `go-api` skill.
+
 ## Development
 
 ### Starting the Dev Environment

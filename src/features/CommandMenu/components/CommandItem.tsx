@@ -1,4 +1,4 @@
-import { cx } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { Command } from 'cmdk';
 import { type ComponentProps, type ReactNode } from 'react';
 import { cloneElement, isValidElement, memo } from 'react';
@@ -57,26 +57,26 @@ const CommandItem = memo<CommandItemProps>((props) => {
     } = props;
     return (
       <Command.Item {...itemProps}>
-        <div className={cx(styles.itemContent, multilineDescription && styles.itemContentTop)}>
+        <div {...stylex.props(styles.itemContent, multilineDescription && styles.itemContentTop)}>
           {icon && (
-            <div className={cx(styles.itemIcon, multilineDescription && styles.itemIconTop)}>
+            <div {...stylex.props(styles.itemIcon, multilineDescription && styles.itemIconTop)}>
               {icon}
             </div>
           )}
-          <div className={styles.itemDetails}>
-            <div className={styles.itemTitle}>{title}</div>
+          <div {...stylex.props(styles.itemDetails)}>
+            <div {...stylex.props(styles.itemTitle)}>{title}</div>
             {description && (
               <div
-                className={
-                  multilineDescription ? styles.itemDescriptionMultiline : styles.itemDescription
-                }
+                {...stylex.props(
+                  multilineDescription ? styles.itemDescriptionMultiline : styles.itemDescription,
+                )}
               >
                 {description}
               </div>
             )}
           </div>
           {trailingLabel && (
-            <div className={cx(styles.itemType, multilineDescription && styles.itemTypeTop)}>
+            <div {...stylex.props(styles.itemType, multilineDescription && styles.itemTypeTop)}>
               {trailingLabel}
             </div>
           )}
@@ -92,14 +92,14 @@ const CommandItem = memo<CommandItemProps>((props) => {
   // Clone the icon element and add the icon className if it's a valid React element
   const iconWithClass =
     isValidElement(icon) && typeof icon.type !== 'string'
-      ? cloneElement(icon, { className: styles.icon } as never)
+      ? cloneElement(icon, { className: stylex.props(styles.icon).className } as never)
       : icon;
 
   return (
     <Command.Item {...itemProps}>
       {iconWithClass}
-      <div className={styles.itemContent}>
-        <div className={styles.itemLabel}>{children}</div>
+      <div {...stylex.props(styles.itemContent)}>
+        <div {...stylex.props(styles.itemLabel)}>{children}</div>
       </div>
     </Command.Item>
   );

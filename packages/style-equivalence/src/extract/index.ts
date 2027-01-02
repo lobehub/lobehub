@@ -296,6 +296,18 @@ export const extractFile = (
             else if (markers.has(name)) top.require(name);
             else if (!top.styleSymbols.has(name) && !top.require(name)) names.add(name);
           }
+        // JSX inside a binding is emitted verbatim, so the names only it reads need a
+        // declaration too; they stay out of `names` because they never decide a style.
+        const opaque = new Set<string>();
+        for (const expression of expressions)
+          for (const node of valueIdentifierNodes(expression)) {
+            const name = node.text;
+            if (names.has(name) || used.has(name) || GLOBALS.has(name)) continue;
+            if (aliasOf(node, top.styleSymbols)) continue;
+            if (declaredLocally(node)) opaque.add(name);
+            else if (markers.has(name)) top.require(name);
+            else if (!top.styleSymbols.has(name) && !top.require(name)) opaque.add(name);
+          }
         const kinds = new Map<string, VariableKind[]>();
         for (const expression of expressions)
           for (const [name, list] of usageKinds(expression, names))
@@ -368,6 +380,9 @@ export const extractFile = (
             : {}),
           ...(lastForeign > lastStyle && lastStyle >= 0 ? { spreadAfterStyle: true } : {}),
           ...(used.size ? { aliases: Object.fromEntries([...used].sort()) } : {}),
+          ...([...opaque].some((name) => !names.has(name))
+            ? { opaque: [...opaque].filter((name) => !names.has(name)).sort() }
+            : {}),
           tag,
           variables: [...names].sort().map((name) => ({
             kind: mergeKinds(kinds.get(name) ?? ['unknown']),

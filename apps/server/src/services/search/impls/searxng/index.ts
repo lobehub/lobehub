@@ -11,6 +11,16 @@ import { type SearchServiceImpl } from '../type';
  * SearXNG implementation of the search service
  */
 export class SearXNGImpl implements SearchServiceImpl {
+  /**
+   * Whether this provider has the instance it needs. The service asks every
+   * provider before it blames a failed search on the providers themselves: a
+   * deployment with no SearXNG configured has to hear that, not "every
+   * provider returned an error".
+   */
+  isConfigured(): boolean {
+    return !!toolsEnv.SEARXNG_URL;
+  }
+
   async query(
     query: string,
     params?: {

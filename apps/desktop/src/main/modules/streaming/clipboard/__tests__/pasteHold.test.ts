@@ -33,6 +33,28 @@ describe('PasteHold', () => {
     expect(sent).toEqual(input);
   });
 
+  it('holds a PC paste, which ⌘V reaches as Ctrl+V, and leaves Ctrl alone towards a Mac', async () => {
+    const toPc = [
+      key('ControlRight', 'down'),
+      key('KeyV', 'down'),
+      key('KeyV', 'up'),
+      key('ControlRight', 'up'),
+    ];
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const pc = setup(promise);
+    pc.hold.setRemotePlatform('win32');
+    for (const item of toPc) pc.hold.push(item);
+    expect(pc.sent).toEqual([key('ControlRight', 'down')]);
+    resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pc.sent).toEqual(toPc);
+
+    const mac = setup(new Promise(() => {}));
+    mac.hold.setRemotePlatform(undefined);
+    for (const item of toPc) mac.hold.push(item);
+    expect(mac.sent).toEqual(toPc);
+  });
+
   it('cancels the paste after three seconds instead of pasting the old clipboard', async () => {
     const { hold, sent } = setup(new Promise(() => {}));
     for (const item of PASTE) hold.push(item);

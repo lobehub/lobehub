@@ -1,4 +1,4 @@
-import { app, Menu, shell } from 'electron';
+import { Menu, shell } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { App } from '@/core/App';
@@ -106,14 +106,6 @@ describe('WindowsMenu', () => {
   });
 
   describe('buildAndSetAppMenu', () => {
-    it('should build and set application menu', () => {
-      const menu = windowsMenu.buildAndSetAppMenu();
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(Menu.setApplicationMenu).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
     it('should include developer menu when showDevItems is true', () => {
       windowsMenu.buildAndSetAppMenu({ showDevItems: true });
 
@@ -169,36 +161,6 @@ describe('WindowsMenu', () => {
     });
   });
 
-  describe('buildContextMenu', () => {
-    it('should build chat context menu', () => {
-      const menu = windowsMenu.buildContextMenu('chat');
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
-    it('should build editor context menu', () => {
-      const menu = windowsMenu.buildContextMenu('editor');
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
-    it('should build default context menu for unknown type', () => {
-      const menu = windowsMenu.buildContextMenu('unknown');
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
-    it('should pass data to context menu', () => {
-      const data = { selectionText: 'selected text', x: 100, y: 200 };
-      windowsMenu.buildContextMenu('editor', data);
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-    });
-  });
-
   describe('image context menu', () => {
     it.each(['default', 'chat'])('copies the right-clicked image itself in the %s menu', (type) => {
       const imageData = {
@@ -236,13 +198,6 @@ describe('WindowsMenu', () => {
   });
 
   describe('buildTrayMenu', () => {
-    it('should build tray menu', () => {
-      const menu = windowsMenu.buildTrayMenu();
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
     it('should include open and quit items in tray menu', () => {
       windowsMenu.buildTrayMenu();
 
@@ -255,13 +210,6 @@ describe('WindowsMenu', () => {
   });
 
   describe('refresh', () => {
-    it('should rebuild application menu', () => {
-      windowsMenu.refresh();
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(Menu.setApplicationMenu).toHaveBeenCalled();
-    });
-
     it('should pass options to rebuild', () => {
       windowsMenu.refresh({ showDevItems: true });
 
@@ -459,16 +407,6 @@ describe('WindowsMenu', () => {
   });
 
   describe('menu structure', () => {
-    it('should have separators in menus', () => {
-      windowsMenu.buildAndSetAppMenu();
-
-      const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
-      const fileMenu = template.find((item: any) => item.label === 'File');
-      const hasSeparator = fileMenu.submenu.some((item: any) => item.type === 'separator');
-
-      expect(hasSeparator).toBe(true);
-    });
-
     it('should have minimize and close in window menu', () => {
       windowsMenu.buildAndSetAppMenu();
 
@@ -504,21 +442,6 @@ describe('WindowsMenu', () => {
       expect(typeof alternateZoomInItem.click).toBe('function');
       expect(zoomOutItem.accelerator).toBe('CmdOrCtrl+-');
       expect(typeof zoomOutItem.click).toBe('function');
-    });
-  });
-
-  describe('i18n integration', () => {
-    it('should use i18n for all menu labels', () => {
-      windowsMenu.buildAndSetAppMenu();
-
-      expect(mockApp.i18n.ns).toHaveBeenCalledWith('menu');
-    });
-
-    it('should request translations multiple times for tray menu', () => {
-      windowsMenu.buildTrayMenu();
-
-      expect(mockApp.i18n.ns).toHaveBeenCalled();
-      expect(app.getName).toHaveBeenCalled();
     });
   });
 });

@@ -206,7 +206,7 @@ export interface TurnSetupInput {
    * the sender's timezone is read while the topic is set up.
    */
   sentAt?: Promise<SentAtMetadata>;
-  /** Shared-agent visitor gate — set only by the shareChat router. */
+  /** Shared-agent visitor gate — set only on the server, after the share access check. */
   shareGate?: AgentShareGate;
   /**
    * When true, persist only the topic and user message and omit the assistant
@@ -559,7 +559,7 @@ export const resolveTurnTarget = async (
         // (`deps.userId`), but stamping the visitor's id here is what
         // `TopicModel`'s creator-facing reads (`query`, `count`, `queryTopics`,
         // `queryRecent`, `rank`) filter out via `notShareVisitorTopic()`, and
-        // what lets shareChat scope reads per visitor (`queryBySender` /
+        // what lets share reads be scoped per visitor (`queryBySender` /
         // `countMessagesBySender`).
         senderId: shareGate?.visitorUserId,
         title:
@@ -660,10 +660,9 @@ export const resolveTurnTarget = async (
       // directly with a leaked/guessed visitor topicId) load a visitor
       // conversation as if it were their own. A share visitor's own run is
       // authorized separately via `shareGate` — already re-validated upstream by
-      // `findVisitorTopicOrThrow` in `shareChat.ts` — and must keep working.
-      // A server entry point that opted its models in to visitor topics (a
-      // Channel run of a connected personal Agent) is authorized the same way:
-      // the tRPC `execAgent` route never opts in.
+      // the caller — and must keep working. A server entry point that opted its
+      // models in to visitor topics (a Channel run of a connected personal Agent)
+      // is authorized the same way: the tRPC `execAgent` route never opts in.
       if (!shareGate && !deps.topicModel.includesShareVisitors && existingTopic?.senderId) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Topic not found' });
       }

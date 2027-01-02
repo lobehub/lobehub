@@ -6,126 +6,117 @@ import type {
   ExecutionTargetSelectionPolicy,
 } from '@lobechat/types';
 import { isManagedCloudDevice, isWakeableManagedDevice } from '@lobechat/types';
-import { createStaticStyles, cssVar, Flexbox, Icon } from '@lobehub/ui';
+import {
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the Select value's label span is lobe-ui's, no slot reaches it
+  createStaticStyles,
+  Flexbox,
+  Icon,
+} from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { BoxIcon, CloudIcon, LaptopIcon, MonitorOffIcon, RouteIcon } from 'lucide-react';
 import { memo } from 'react';
 
 import { ICON_SIZE } from '@/const/iconSize';
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-const styles = createStaticStyles(({ css }) => ({
-  dotOffline: css`
-    flex: none;
+const styles = stylex.create({
+  dot: {
+    borderRadius: '50%',
+    flex: 'none',
+    height: 6,
+    width: 6,
+  },
+  dotOffline: {
+    backgroundColor: cssVar.colorTextQuaternary,
+  },
+  dotOnline: {
+    backgroundColor: cssVar.colorSuccess,
+    boxShadow: `0 0 0 2px ${cssVar.colorSuccessBg}`,
+  },
+  dotSleeping: {
+    backgroundColor: cssVar.colorInfo,
+    boxShadow: `0 0 0 2px ${cssVar.colorInfoBg}`,
+  },
+  status: {
+    alignItems: 'center',
+    display: 'inline-flex',
+    gap: 6,
+  },
+  option: {
+    alignItems: 'center',
+    display: 'flex',
+    flex: '1',
+    gap: 8,
+    minWidth: 0,
+  },
+  optionDescription: {
+    color: cssVar.colorTextDescription,
+    fontSize: 12,
+    lineHeight: '16px',
+  },
+  optionIcon: {
+    alignItems: 'center',
+    backgroundColor: cssVar.colorBgElevated,
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: densityTokens['--lobe-density-radius'],
+    borderStyle: 'solid',
+    borderWidth: 1,
+    color: cssVar.colorText,
+    display: 'flex',
+    flex: 'none',
+    height: densityTokens['--lobe-density-icon-box'],
+    justifyContent: 'center',
+    width: densityTokens['--lobe-density-icon-box'],
+  },
+  optionName: {
+    color: cssVar.colorText,
+    fontSize: densityTokens['--lobe-density-font-size'],
+    fontWeight: 500,
+    lineHeight: '20px',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  selectItem: {
+    minHeight: densityTokens['--lobe-density-list-row-height'],
+  },
+  selectPopup: {
+    maxWidth: 'calc(100vw - 24px)',
+  },
+  triggerIcon: {
+    alignItems: 'center',
+    color: cssVar.colorTextSecondary,
+    display: 'flex',
+    flex: 'none',
+    height: 20,
+    justifyContent: 'center',
+    width: 20,
+  },
+  triggerLabel: {
+    alignItems: 'center',
+    display: 'flex',
+    flex: '1',
+    gap: 8,
+    minWidth: 0,
+  },
+  triggerName: {
+    flex: '1',
+    overflow: 'hidden',
+    textAlign: 'start',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
 
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-
-    background: ${cssVar.colorTextQuaternary};
-  `,
-  dotOnline: css`
-    flex: none;
-
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-
-    background: ${cssVar.colorSuccess};
-    box-shadow: 0 0 0 2px ${cssVar.colorSuccessBg};
-  `,
-  dotSleeping: css`
-    flex: none;
-
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-
-    background: ${cssVar.colorInfo};
-    box-shadow: 0 0 0 2px ${cssVar.colorInfoBg};
-  `,
-  status: css`
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-  `,
-  option: css`
-    display: flex;
-    flex: 1;
-    gap: 8px;
-    align-items: center;
-
-    min-width: 0;
-  `,
-  optionDescription: css`
-    font-size: 12px;
-    line-height: 16px;
-    color: ${cssVar.colorTextDescription};
-  `,
-  optionIcon: css`
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-
-    width: ${densityVars.iconBox};
-    height: ${densityVars.iconBox};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${densityVars.radius};
-
-    color: ${cssVar.colorText};
-
-    background: ${cssVar.colorBgElevated};
-  `,
-  optionName: css`
-    overflow: hidden;
-
-    font-size: ${densityVars.fontSize};
-    font-weight: 500;
-    line-height: 20px;
-    color: ${cssVar.colorText};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  selectItem: css`
-    min-height: ${densityVars.listRowHeight};
-  `,
-  selectPopup: css`
-    max-width: calc(100vw - 24px);
-  `,
+const fallback = createStaticStyles(({ css }) => ({
   selectValue: css`
     > span {
       display: flex;
       flex: 1;
       min-width: 0;
     }
-  `,
-  triggerIcon: css`
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-
-    width: 20px;
-    height: 20px;
-
-    color: ${cssVar.colorTextSecondary};
-  `,
-  triggerLabel: css`
-    display: flex;
-    flex: 1;
-    gap: 8px;
-    align-items: center;
-
-    min-width: 0;
-  `,
-  triggerName: css`
-    overflow: hidden;
-    flex: 1;
-
-    text-align: start;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   `,
 }));
 
@@ -332,21 +323,21 @@ interface ExecutionTargetDeviceStatusProps {
   unknownLabel: string;
 }
 
+const dotStyle = ({
+  online,
+  sleeping,
+  unknown,
+}: Pick<ExecutionTargetDeviceStatusProps, 'online' | 'sleeping' | 'unknown'>) => {
+  if (unknown) return styles.dotOffline;
+  if (online) return styles.dotOnline;
+  if (sleeping) return styles.dotSleeping;
+  return styles.dotOffline;
+};
+
 export const ExecutionTargetDeviceStatus = memo<ExecutionTargetDeviceStatusProps>(
   ({ offlineLabel, online, onlineLabel, sleeping, sleepingLabel, unknown, unknownLabel }) => (
-    <span className={styles.status}>
-      <span
-        aria-hidden
-        className={
-          unknown
-            ? styles.dotOffline
-            : online
-              ? styles.dotOnline
-              : sleeping
-                ? styles.dotSleeping
-                : styles.dotOffline
-        }
-      />
+    <span {...stylex.props(styles.status)}>
+      <span aria-hidden {...stylex.props(styles.dot, dotStyle({ online, sleeping, unknown }))} />
       <span>
         {unknown
           ? unknownLabel
@@ -364,9 +355,9 @@ ExecutionTargetDeviceStatus.displayName = 'ExecutionTargetPicker.ExecutionTarget
 
 /** Select slots for execution-environment pickers that render {@link ExecutionTargetLabel}. */
 export const executionTargetSelectClassNames = {
-  item: styles.selectItem,
-  popup: styles.selectPopup,
-  value: styles.selectValue,
+  item: stylex.props(styles.selectItem).className,
+  popup: stylex.props(styles.selectPopup).className,
+  value: fallback.selectValue,
 };
 
 interface ExecutionTargetLabelProps {
@@ -417,24 +408,24 @@ export const ExecutionTargetLabel = memo<ExecutionTargetLabelProps>(
 
     if (compact) {
       return (
-        <span className={styles.triggerLabel}>
-          <span aria-hidden className={styles.triggerIcon}>
+        <span {...stylex.props(styles.triggerLabel)}>
+          <span aria-hidden {...stylex.props(styles.triggerIcon)}>
             {icon}
           </span>
-          <span className={styles.triggerName}>{label}</span>
-          {device ? <span className={styles.optionDescription}>{secondary}</span> : null}
+          <span {...stylex.props(styles.triggerName)}>{label}</span>
+          {device ? <span {...stylex.props(styles.optionDescription)}>{secondary}</span> : null}
         </span>
       );
     }
 
     return (
-      <span className={styles.option}>
-        <span aria-hidden className={styles.optionIcon}>
+      <span {...stylex.props(styles.option)}>
+        <span aria-hidden {...stylex.props(styles.optionIcon)}>
           {icon}
         </span>
         <Flexbox flex={1} style={{ minWidth: 0 }}>
-          <span className={styles.optionName}>{label}</span>
-          <span className={styles.optionDescription}>{secondary}</span>
+          <span {...stylex.props(styles.optionName)}>{label}</span>
+          <span {...stylex.props(styles.optionDescription)}>{secondary}</span>
         </Flexbox>
       </span>
     );

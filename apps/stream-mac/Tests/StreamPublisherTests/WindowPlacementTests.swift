@@ -122,3 +122,27 @@ private let display = CGRect(x: 3000, y: 0, width: 2560, height: 1600)
     taken.append(spot)
   }
 }
+
+@Test func aNewWindowDoesNotCoverAnOlderWindowThatGrew() throws {
+  let desk = Desk([1: CGRect(x: 40, y: 80, width: 500, height: 400),
+                   2: CGRect(x: 50, y: 90, width: 700, height: 400)])
+  let placement = WindowPlacement(mover: desk.mover, makeDisplay: { display }, closeDisplay: {})
+  let first = try #require(placement.adopt(1))
+  let enlarged = CGRect(origin: first.origin, size: CGSize(width: 1200, height: 600))
+  desk.frames[1] = enlarged
+  let second = try #require(placement.adopt(2))
+  #expect(!second.intersects(enlarged))
+}
+
+@Test func popupOverAnotherWindowKeepsItsOwnParentsOffset() throws {
+  let first = CGRect(x: 50, y: 120, width: 700, height: 500)
+  let desk = Desk([1: first, 2: CGRect(x: 160, y: 40, width: 700, height: 500)])
+  let placement = WindowPlacement(mover: desk.mover, makeDisplay: { display }, closeDisplay: {})
+  let host = try #require(placement.adopt(1))
+  let neighbour = try #require(placement.adopt(2))
+  let menu = CGRect(x: neighbour.minX, y: neighbour.minY, width: 180, height: 170)
+  desk.frames[3] = menu
+  _ = placement.adopt(3, parent: 1)
+  #expect(desk.frames[3] == menu)
+  #expect(placement.reported(3, menu) == menu.offsetBy(dx: first.minX - host.minX, dy: first.minY - host.minY))
+}

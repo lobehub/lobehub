@@ -179,17 +179,24 @@ export const createTopicRunRecovery = ({
     const fresh = pendingTopicStatusWrites.apply(fetched, 'server');
     if (fresh.status !== fetched.status) return false;
 
-    // A first send can wait for its device before it starts creating the checkout.
+    // A first send can wait for its device before it starts creating the checkout,
+    // and a queued run-slot turn transitions through claim/runningOperation before
+    // `finishWaitingRunSlot` clears `scheduledRun`. Fold those metadata updates in
+    // immediately so the UI drops stale Cancel affordances and reconnects promptly.
     const stillScheduled = fresh.status === 'scheduled' && !!fresh.metadata?.scheduledRun;
     if (stillScheduled) {
       const pending = fresh.metadata?.scheduledRun;
       const previous = stored.metadata?.scheduledRun;
-      if (
-        pending?.kind !== 'worktree_start' ||
-        previous?.kind !== 'worktree_start' ||
-        !!pending.waitingForDevice === !!previous.waitingForDevice
-      )
-        return false;
+      const worktreeDeviceChanged =
+        pending?.kind === 'worktree_start' &&
+        previous?.kind === 'worktree_start' &&
+        !!pending.waitingForDevice !== !!previous.waitingForDevice;
+      const waitingSlotChanged =
+        pending?.kind === 'waiting_run_slot' &&
+        (!!pending.claim !== !!(previous?.kind === 'waiting_run_slot' && previous.claim) ||
+          fresh.metadata?.runningOperation?.operationId !==
+            stored.metadata?.runningOperation?.operationId);
+      if (!worktreeDeviceChanged && !waitingSlotChanged) return false;
     }
 
     // Re-check after the await: a topic/agent switch mid-flight means the

@@ -1,6 +1,7 @@
 'use client';
 
-import { ActionIcon, ContextMenuTrigger, cx, type DropdownItem, Tooltip } from '@lobehub/ui';
+import { ActionIcon, ContextMenuTrigger, type DropdownItem, Tooltip } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { X } from 'lucide-react';
 import { type MotionValue, useMotionValue, useSpring, useTransform } from 'motion/react';
 import * as m from 'motion/react-m';
@@ -8,13 +9,15 @@ import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { electronStylish } from '@/styles/electron';
+import { sx } from '@/styles/sx';
 
 import { type ResolvedTab } from './hooks/useResolvedTabs';
 import { useTabPreview } from './hooks/useTabPreview';
 import { useTabRunning } from './hooks/useTabRunning';
 import { useTabUnread } from './hooks/useTabUnread';
+import { tabMarker } from './markers.stylex';
 import { TAB_SPRING } from './motion';
-import { useStyles } from './styles';
+import { styles } from './styles';
 import { isTabClosable } from './tabClose';
 import { buildTabContextMenuItems } from './tabContextMenu';
 import { rubberBand } from './tabDrag';
@@ -100,7 +103,6 @@ const TabItem = memo<TabItemProps>(
     onReopenClosed,
     onTogglePin,
   }) => {
-    const styles = useStyles;
     const { t } = useTranslation('electron');
     const id = item.tab.id;
     const { meta, tab } = item;
@@ -282,10 +284,10 @@ const TabItem = memo<TabItemProps>(
     const preview = useTabPreview(id, hovered);
 
     const indicator = (
-      <span className={styles.avatarWrapper}>
-        <TabMetaIcon iconClassName={styles.tabIcon} meta={meta} />
-        {isRunning && <span aria-label={t('tab.running')} className={styles.runningDot} />}
-        {showUnreadDot && <span aria-label={t('tab.unread')} className={styles.unreadDot} />}
+      <span {...stylex.props(styles.avatarWrapper)}>
+        <TabMetaIcon iconClassName={stylex.props(styles.tabIcon).className} meta={meta} />
+        {isRunning && <span aria-label={t('tab.running')} {...stylex.props(styles.runningDot)} />}
+        {showUnreadDot && <span aria-label={t('tab.unread')} {...stylex.props(styles.unreadDot)} />}
       </span>
     );
 
@@ -296,14 +298,19 @@ const TabItem = memo<TabItemProps>(
         data-tier={tier}
         role="button"
         tabIndex={0}
-        className={cx(
-          electronStylish.nodrag,
-          styles.tab,
-          pinned && styles.tabPinned,
-          isSplitVisible && !isActive && styles.tabSplitVisible,
-          isActive && styles.tabActive,
-          isDragging && styles.tabDragging,
-        )}
+        className={
+          sx(
+            electronStylish.nodrag,
+            tabMarker,
+            styles.tab,
+            pinned && styles.tabPinned,
+            isSplitVisible && !isActive && styles.tabSplitVisible,
+            isActive && styles.tabActive,
+            isDragging && styles.tabDragging,
+            isDragging && pinned && styles.tabDraggingPinned,
+            isDragging && isActive && styles.tabDraggingActive,
+          ).className
+        }
         style={{
           paddingInlineStart: inset,
           width: springWidth,
@@ -317,16 +324,28 @@ const TabItem = memo<TabItemProps>(
         onPointerLeave={() => setHovered(false)}
       >
         {indicator}
-        <span data-tab-title className={styles.tabTitle}>
+        <span
+          data-tab-title
+          {...stylex.props(
+            styles.tabTitle,
+            tier === 'icon' && styles.tabTitleHidden,
+            closable && (tier === 'full' || tier === 'compact') && styles.tabTitleReserved,
+          )}
+        >
           {meta.title}
         </span>
         <ActionIcon
           data-tab-close
-          className={styles.closeIcon}
           icon={X}
           inert={closeInert}
           size="small"
           style={CLOSE_BUTTON_STYLE}
+          className={
+            stylex.props(
+              styles.closeIcon,
+              closable && (tier === 'full' || tier === 'compact') && styles.closeIconRevealed,
+            ).className
+          }
           onClick={handleClose}
         />
       </m.div>
@@ -344,9 +363,9 @@ const TabItem = memo<TabItemProps>(
           disabled={isDragging || (tier === 'full' && !preview)}
           title={
             preview ? (
-              <span className={styles.previewCard}>
-                <img alt={meta.title} className={styles.previewImage} src={preview} />
-                <span className={styles.previewTitle}>{meta.title}</span>
+              <span {...stylex.props(styles.previewCard)}>
+                <img alt={meta.title} src={preview} {...stylex.props(styles.previewImage)} />
+                <span {...stylex.props(styles.previewTitle)}>{meta.title}</span>
               </span>
             ) : (
               meta.title

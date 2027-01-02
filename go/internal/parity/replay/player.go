@@ -58,6 +58,9 @@ type player struct {
 	// something depends on them.
 	unmatched []string
 
+	// early is set when the engine looked again before it asked anything.
+	early bool
+
 	missing, problems, warnings []string
 	unsupported                 string
 	end                         *End
@@ -405,6 +408,16 @@ func (p *player) withoutResult(r *result, row string) {
 	}
 }
 
+// asks notes when everything was just collected for the request the engine is
+// about to make, and it looked again all the same. It has to before a summary,
+// also when the recording has none, and in a later step, which follows one that
+// it gave up.
+func (p *player) asks(kind string, step int) {
+	if p.early && len(p.requests) == 0 && kind == turnKind && step == 0 && p.in.opens() {
+		p.problem("the engine looks again before the first request, for which everything was just collected")
+	}
+}
+
 // Call answers a model request.
 func (p *player) Call(ctx context.Context, request *engine.Request, _ func(modelruntime.Event) error) (*modelruntime.Completion, error) {
 	p.mu.Lock()
@@ -438,7 +451,11 @@ func (p *player) Call(ctx context.Context, request *engine.Request, _ func(model
 		session = now.calls[now.used].session
 	}
 	step := request.Step - 1
+	p.asks(kind, step)
 	p.request(kind, step, route, session, request.Payload, request.Activations)
+	if len(p.problems) > 0 {
+		return nil, context.Canceled
+	}
 	if p.in.first != nil && len(p.requests) == 1 && request.Step == 1 && kind == turnKind {
 		messages, _ := js.AsArray(request.Payload.Get("messages"))
 		if js.StableDigest(messages) != js.StableDigest(p.in.first) {
@@ -567,6 +584,11 @@ func (p *player) internal(request *agentruntimev1.ExecuteToolRequest) (object, e
 		// A trace does not say it, so what was lost counts as closed to the user.
 		return js.Obj("deleted", []any{}), nil
 	case "check_context_sources", "find_held_documents":
+	case "look_again", "find_unused_document_sources":
+		if p.in.fresh {
+			break
+		}
+		fallthrough
 	default:
 		p.unsupported = "the engine asks the host for " + request.GetApiName()
 		p.stop()
@@ -574,6 +596,16 @@ func (p *player) internal(request *agentruntimev1.ExecuteToolRequest) (object, e
 	}
 	arguments, _ := js.Parse(request.GetArgumentsJson())
 	ids, _ := js.AsArray(obj(arguments).Get("ids"))
+	switch request.GetApiName() {
+	case "look_again":
+		p.early = p.early || len(p.requests) == 0
+		// What did change is in the changes of the results.
+		return js.Obj(), nil
+	case "find_unused_document_sources":
+		unused := p.unused(ids)
+		p.warn(fmt.Sprintf("long snapshots: %d documents are no source any more", len(unused)))
+		return js.Obj("unused", unused), nil
+	}
 	if request.GetApiName() == "find_held_documents" {
 		// A trace does not say what was found. This finds a binding that the list of
 		// documents has, and leaves out no result for want of its document.
@@ -590,6 +622,30 @@ func (p *player) internal(request *agentruntimev1.ExecuteToolRequest) (object, e
 		}
 	}
 	return js.Obj("revoked", revoked), nil
+}
+
+// unused are the documents that these snapshots name and that the turn could
+// read all the time. Only the database of that time knows which of them no
+// request had shown. To drop one that could be read must not change a request,
+// whether it was shown or not, so this tests what the engine does with the
+// answer, and not the answer.
+func (p *player) unused(ids []any) []any {
+	skip, out := map[string]bool{}, []any{}
+	for _, one := range p.in.iterations {
+		for source := range one.revoked {
+			skip[source] = true
+		}
+	}
+	for _, id := range ids {
+		sources, _ := js.AsArray(p.in.snapshots[js.AsString(id)].Get("sourceIds"))
+		for _, source := range sources {
+			if name := js.AsString(source); strings.HasPrefix(name, "document:") && !skip[name] {
+				skip[name] = true
+				out = append(out, name)
+			}
+		}
+	}
+	return out
 }
 
 // merged is what the changes of the last calls came to.

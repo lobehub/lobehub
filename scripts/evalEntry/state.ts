@@ -4,6 +4,8 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 export interface EvalState {
   apiKey: string;
   operationId?: string;
+  /** Tables the run was given, which `result` returns. */
+  tables?: string[];
   topicId?: string;
   url: string;
 }

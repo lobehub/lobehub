@@ -41,10 +41,16 @@ export const resolvePostBindAgentUrl = (
 
 /**
  * Workspace pool visibility for a managed cloud device created from an agent
- * surface: workspace cloud devices are always shared (`public`).
+ * surface: a manager configuring a published workspace agent writes the shared
+ * default (`agents.agencyConfig`), which uses a `public` workspace device;
+ * private agents, member-only personal overrides, and a manager's own (`self`)
+ * pick use `private`.
  */
 export const resolveAgentManagedDeviceVisibility = ({
+  agentVisibility,
+  canManageAgent,
   isWorkspaceAgent,
+  scope,
 }: {
   agentVisibility?: 'private' | 'public' | null;
   canManageAgent: boolean;
@@ -52,5 +58,6 @@ export const resolveAgentManagedDeviceVisibility = ({
   scope?: ExecutionScope;
 }): DeviceVisibility | undefined => {
   if (!isWorkspaceAgent) return undefined;
-  return 'public';
+  if (scope === 'self') return 'private';
+  return canManageAgent && agentVisibility !== 'private' ? 'public' : 'private';
 };

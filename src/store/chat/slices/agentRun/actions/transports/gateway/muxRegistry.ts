@@ -3,15 +3,8 @@ import type { AgentHarness } from '@lobechat/types';
 
 import { issueGatewayUserToken } from '@/services/gatewayToken';
 import { getLlmRelayClientId } from '@/services/llmRelay/clientId';
-import { shareChatService } from '@/services/shareChat';
 
 export interface GatewayMuxIdentity {
-  /**
-   * Present on the agent-share visitor surface. The visitor's socket is
-   * authenticated with a share-scoped user token, so it must not be shared
-   * with the owner-scoped socket of the same page.
-   */
-  agentShareId?: string;
   /** Isolate credentials even when a reverse proxy fronts both engines. */
   engine?: AgentHarness;
   /** Gateway URL base (e.g. https://agent-gateway.lobehub.com). */
@@ -34,42 +27,26 @@ const registry = new Map<string, GatewayMuxClient>();
 const unavailableIdentities = new Set<string>();
 
 const identityKey = ({
-  agentShareId,
   engine = 'legacy',
   gatewayUrl,
   observedOperationId,
   workspaceId,
 }: GatewayMuxIdentity): string =>
-  JSON.stringify([engine, gatewayUrl, agentShareId, observedOperationId, workspaceId]);
+  JSON.stringify([engine, gatewayUrl, observedOperationId, workspaceId]);
 
 /**
  * `getToken` is invoked before EVERY dial (initial connect, backoff retry,
  * 4401 refresh), so the mux never needs the v1 `auth_expired` → `updateToken`
- * round trip. Owners mint a user-level token; share visitors mint one scoped
- * to the share.
+ * round trip.
  */
 const buildGetToken =
   ({
-    agentShareId,
     engine,
     observedOperationId,
     workspaceId,
     gatewayUrl,
   }: GatewayMuxIdentity): (() => Promise<string>) =>
   async () => {
-    if (agentShareId) {
-      if (engine === 'go-v1') {
-        if (!observedOperationId) throw new Error('Missing visitor operation');
-        const ticket = await shareChatService.issueGatewayUserToken(
-          agentShareId,
-          observedOperationId,
-        );
-        if (!ticket.gatewayUrl || ticket.gatewayUrl !== gatewayUrl)
-          throw new Error('Visitor gateway changed');
-        return ticket.token;
-      }
-      return (await shareChatService.issueGatewayUserToken(agentShareId)).token;
-    }
     if (engine !== 'go-v1') return (await issueGatewayUserToken()).token;
     const ticket = await issueGatewayUserToken(engine, observedOperationId, workspaceId);
     // A rolled-back host may ignore the engine selector and mint a legacy user JWT.
@@ -93,7 +70,7 @@ export const getGatewayMux = (identity: GatewayMuxIdentity): GatewayMuxClient =>
     mux = new GatewayMuxClient({
       // The owner socket uses the id this tab declares as its LLM executor,
       // so the hub can hand `llm_execute` to the tab that started the run.
-      ...(!identity.agentShareId && { clientId: getLlmRelayClientId() }),
+      clientId: getLlmRelayClientId(),
       // The first clients on Go ignored `llm_execute`, so the hub hands it only to one that says so.
       ...(identity.engine === 'go-v1' &&
         !identity.observedOperationId && { capabilities: [GO_LLM_RELAY_CAPABILITY] }),

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -435,6 +436,93 @@ func TestSnapshots(t *testing.T) {
 	w.equal(len(all), 1)
 	if ttl := w.db.TTL(t.Context(), s.Snapshots.key("u", "m1")).Val(); ttl < 59*time.Minute || ttl > time.Hour {
 		t.Fatal(ttl)
+	}
+}
+
+// trips counts how often Redis is waited for to read snapshots, and how much the
+// largest answer had.
+type trips struct{ n, most atomic.Int64 }
+
+func (*trips) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (c *trips) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		err := next(ctx, cmd)
+		c.count(cmd)
+		return err
+	}
+}
+
+func (c *trips) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []redis.Cmder) error {
+		err := next(ctx, cmds)
+		c.count(cmds...)
+		return err
+	}
+}
+
+func (c *trips) count(cmds ...redis.Cmder) {
+	size, reads := 0, false
+	for _, cmd := range cmds {
+		if !strings.Contains(fmt.Sprint(cmd.Args()...), "GETEX") && cmd.Name() != "getex" {
+			continue
+		}
+		reads = true
+		switch cmd := cmd.(type) {
+		case *redis.StringCmd:
+			size += len(cmd.Val())
+		case *redis.Cmd:
+			text, _ := cmd.Val().(string)
+			size += len(text)
+		}
+	}
+	if reads {
+		c.n.Add(1)
+		c.most.Store(max(c.most.Load(), int64(size)))
+	}
+}
+
+// Most answers of a long topic have no snapshot, and each still has to be
+// looked for.
+func TestSnapshotsAreReadTogether(t *testing.T) {
+	w := newWorld(t)
+	s := w.side("a")
+	ids := make([]string, mostSnapshots)
+	for i := range ids {
+		ids[i] = fmt.Sprint("m", i)
+	}
+	_, err := s.Snapshots.Commit(t.Context(), "u", "m40", js.Obj("n", 1.0))
+	w.ok(err)
+	waited := &trips{}
+	w.db.AddHook(waited)
+	found, looked, err := s.Snapshots.Read(t.Context(), "u", ids, snapshotBytes)
+	w.ok(err)
+	w.equal(looked, len(ids))
+	w.equal(len(found), 1)
+	w.equal(found["m40"], `{"n":1}`)
+	w.equal(waited.n.Load(), int64(mostSnapshots/snapshotBatch))
+}
+
+// A batch has a limit even when every snapshot in it is large.
+func TestLargeSnapshotsAreReadAlone(t *testing.T) {
+	w := newWorld(t)
+	s := w.side("a")
+	ids := []string{}
+	for i := range 6 {
+		ids = append(ids, fmt.Sprint("m", i))
+		_, err := s.Snapshots.Commit(t.Context(), "u", ids[i], js.Obj("text", strings.Repeat("x", 3<<20)))
+		w.ok(err)
+	}
+	waited := &trips{}
+	w.db.AddHook(waited)
+	found, looked, err := s.Snapshots.Read(t.Context(), "u", ids, snapshotBytes)
+	w.ok(err)
+	w.equal(looked, 3)
+	w.equal(len(found), 3)
+	w.equal(len(found["m2"]) > 3<<20, true)
+	w.equal(waited.n.Load(), int64(4))
+	if most := waited.most.Load(); most > 4<<20 {
+		t.Fatal(most)
 	}
 }
 

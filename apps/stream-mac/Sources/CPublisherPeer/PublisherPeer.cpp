@@ -1,10 +1,12 @@
 #include "PublisherPeer.h"
+#include "RdpUdpRtp.h"
 
 #include <rtc/rtc.hpp>
 
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -39,10 +41,14 @@ struct ChannelSpec {
 };
 // A late pointer move is worthless; an "up" that never arrives strands a finger, so only moves
 // ride the lossy pointer channel. Stats are fire-and-forget too.
-constexpr ChannelSpec kChannels[LSP_CHANNEL_COUNT] = {
+constexpr ChannelSpec kChannels[] = {
     {"clipboard", false}, {"control", false}, {"files", false},
     {"input", false},     {"pointer", true},  {"stats", true},
 };
+// Opened later with lsp_open_channel, by index from std::size(kChannels): an older viewer that never
+// asked for them sees an offer it knows.
+constexpr ChannelSpec kOptionalChannels[] = {{"rdp-v1", false}};
+static_assert(std::size(kChannels) + std::size(kOptionalChannels) == LSP_CHANNEL_COUNT);
 
 thread_local std::string lastError;
 
@@ -234,6 +240,11 @@ struct lsp_publisher {
   std::map<uint32_t, std::shared_ptr<rtc::RtpPacketizationConfig>> appAudioConfigs;
   std::set<uint32_t> appAudio;
   std::shared_ptr<rtc::DataChannel> channels[LSP_CHANNEL_COUNT];
+  // Guards the slots of channels opened after lsp_create, which senders on other threads read. Never
+  // held while libdatachannel waits for a callback: a callback may send.
+  std::mutex channelMutex;
+  // One lsp_open_channel at a time, so a channel is never created twice.
+  std::mutex openMutex;
   // One chain per codec of the main stream, kept for the session: a fresh config would restart its
   // SSRC's sequence numbers, which the viewer's SRTP replay check takes for old packets and drops.
   std::shared_ptr<StreamRouter> router = std::make_shared<StreamRouter>();
@@ -244,7 +255,13 @@ struct lsp_publisher {
   std::map<uint32_t, std::shared_ptr<rtc::RtpPacketizationConfig>> windowConfigs;
   // Spreads a large IDR over a few milliseconds instead of one burst a congested hop would drop.
   double pacingBitsPerSecond = 60'000'000;
+  // The pacer last replaced, kept until the next change so the packets it still holds go out.
+  std::shared_ptr<rtc::MediaHandler> retiredPacer;
   std::mutex mutex;
+  /** The rdp-udp track once lsp_add_rdp_udp added it, and the next sequence number on it. */
+  std::shared_ptr<rtc::Track> rdpUdp;
+  uint16_t rdpUdpSequence = 0;
+  std::mutex rdpUdpMutex;
   /** Cleared by lsp_close: callbacks check it, so none reaches a "user" being torn down. */
   std::atomic<bool> live{true};
 
@@ -256,6 +273,29 @@ struct lsp_publisher {
     }
     router->setNext(std::make_shared<rtc::PacingHandler>(pacingBitsPerSecond, kPacingInterval));
     video->setMediaHandler(router);
+  }
+
+  std::shared_ptr<rtc::DataChannel> channel(int index) {
+    std::lock_guard lock(channelMutex);
+    return channels[index];
+  }
+
+  /** Reports the channel's open, messages and close as `name`. */
+  void watch(const std::shared_ptr<rtc::DataChannel> &channel, lsp_channel name) {
+    channel->onOpen([this, name] {
+      if (live && callbacks.on_channel_open) callbacks.on_channel_open(callbacks.user, name);
+    });
+    channel->onClosed([this, name] {
+      if (live && callbacks.on_channel_close) callbacks.on_channel_close(callbacks.user, name);
+    });
+    channel->onMessage([this, name](rtc::message_variant message) {
+      if (!live || !callbacks.on_channel_message) return;
+      if (auto *text = std::get_if<std::string>(&message)) {
+        callbacks.on_channel_message(callbacks.user, name, reinterpret_cast<const uint8_t *>(text->data()), text->size(), false);
+      } else if (auto *bytes = std::get_if<rtc::binary>(&message)) {
+        callbacks.on_channel_message(callbacks.user, name, reinterpret_cast<const uint8_t *>(bytes->data()), bytes->size(), true);
+      }
+    });
   }
 
   /** Hands one access unit to the chain of `ssrc`; the caller holds `mutex`. */
@@ -348,30 +388,14 @@ lsp_publisher *lsp_create(const lsp_ice_server *servers, int count, const char *
     publisher->audioRouter->set(kAudioSsrc, makeAudioChain(publisher->audioConfig));
     publisher->audio->setMediaHandler(publisher->audioRouter);
 
-    for (int index = 0; index < LSP_CHANNEL_COUNT; index++) {
+    for (int index = 0; index < int(std::size(kChannels)); index++) {
       rtc::DataChannelInit init;
       if (kChannels[index].lossy) {
         init.reliability.unordered = true;
         init.reliability.maxRetransmits = 0u;
       }
       auto channel = pc->createDataChannel(kChannels[index].label, init);
-      auto name = lsp_channel(index);
-      channel->onOpen([publisher, name] {
-        if (publisher->live && publisher->callbacks.on_channel_open)
-          publisher->callbacks.on_channel_open(publisher->callbacks.user, name);
-      });
-      channel->onMessage([publisher, name](rtc::message_variant message) {
-        if (!publisher->live || !publisher->callbacks.on_channel_message) return;
-        if (auto *text = std::get_if<std::string>(&message)) {
-          publisher->callbacks.on_channel_message(publisher->callbacks.user, name,
-                                                  reinterpret_cast<const uint8_t *>(text->data()),
-                                                  text->size(), false);
-        } else if (auto *bytes = std::get_if<rtc::binary>(&message)) {
-          publisher->callbacks.on_channel_message(publisher->callbacks.user, name,
-                                                  reinterpret_cast<const uint8_t *>(bytes->data()),
-                                                  bytes->size(), true);
-        }
-      });
+      publisher->watch(channel, lsp_channel(index));
       publisher->channels[index] = channel;
     }
   });
@@ -403,7 +427,10 @@ void lsp_set_pacing(lsp_publisher *publisher, double bitsPerSecond) {
   std::lock_guard lock(publisher->mutex);
   if (bitsPerSecond == publisher->pacingBitsPerSecond) return;
   publisher->pacingBitsPerSecond = bitsPerSecond;
-  guarded([&] { publisher->router->setNext(std::make_shared<rtc::PacingHandler>(bitsPerSecond, kPacingInterval)); });
+  guarded([&] {
+    publisher->retiredPacer = publisher->router->next();
+    publisher->router->setNext(std::make_shared<rtc::PacingHandler>(bitsPerSecond, kPacingInterval));
+  });
 }
 
 bool lsp_send_video(lsp_publisher *publisher, lsp_codec codec, const uint8_t *data, size_t size, int64_t captureUs) {
@@ -480,7 +507,7 @@ bool lsp_send_audio(lsp_publisher *publisher, const uint8_t *data, size_t size, 
 
 bool lsp_send(lsp_publisher *publisher, lsp_channel channel, const uint8_t *data, size_t size, bool binary) {
   if (channel < 0 || channel >= LSP_CHANNEL_COUNT) return false;
-  auto &dc = publisher->channels[channel];
+  auto dc = publisher->channel(channel);
   if (!publisher->live || !dc || !dc->isOpen()) return false;
   return guarded([&] {
            if (binary) dc->send(reinterpret_cast<const std::byte *>(data), size);
@@ -490,8 +517,89 @@ bool lsp_send(lsp_publisher *publisher, lsp_channel channel, const uint8_t *data
 
 bool lsp_channel_open(lsp_publisher *publisher, lsp_channel channel) {
   if (channel < 0 || channel >= LSP_CHANNEL_COUNT) return false;
-  auto &dc = publisher->channels[channel];
+  auto dc = publisher->channel(channel);
   return dc && dc->isOpen();
+}
+
+int lsp_open_channel(lsp_publisher *publisher, lsp_channel channel) {
+  int optional = int(channel) - int(std::size(kChannels));
+  if (optional < 0 || optional >= int(std::size(kOptionalChannels))) {
+    lastError = "not an optional channel";
+    return -1;
+  }
+  std::lock_guard opening(publisher->openMutex);
+  if (!publisher->live) {
+    lastError = "closed";
+    return -1;
+  }
+  if (publisher->channel(channel)) return 0;
+  return guarded([&] {
+    // With SCTP up, libdatachannel opens it in band (DCEP): the session's SDP already has its
+    // application section, so no renegotiation, which auto-negotiation being off would not send.
+    rtc::DataChannelInit init;
+    auto dc = publisher->pc->createDataChannel(kOptionalChannels[optional].label, init);
+    publisher->watch(dc, channel);
+    std::lock_guard slot(publisher->channelMutex);
+    publisher->channels[channel] = dc;
+  });
+}
+
+int lsp_add_rdp_udp(lsp_publisher *publisher) {
+  std::lock_guard opening(publisher->openMutex);
+  if (!publisher->live) {
+    lastError = "closed";
+    return -1;
+  }
+  {
+    std::lock_guard lock(publisher->rdpUdpMutex);
+    if (publisher->rdpUdp) return 0;
+  }
+  return guarded([&] {
+    rtc::Description::Video media(lobe_rdp_udp::kMid, rtc::Description::Direction::SendRecv);
+    media.addVideoCodec(lobe_rdp_udp::kPayloadType, lobe_rdp_udp::kCodec);
+    // Both directions' SSRCs: libdatachannel routes an incoming packet only by an SSRC listed in a
+    // description, and the viewer answers with none of its own.
+    media.addSSRC(lobe_rdp_udp::kPublisherSsrc, kCname);
+    media.addSSRC(lobe_rdp_udp::kViewerSsrc, kCname);
+    auto track = publisher->pc->addTrack(media);
+    track->onMessage(
+        [publisher](rtc::binary packet) {
+          const uint8_t *payload = nullptr;
+          size_t length = 0;
+          if (!publisher->live || !publisher->callbacks.on_rdp_udp) return;
+          if (lobe_rdp_udp::Unwrap(packet.data(), packet.size(), &payload, &length))
+            publisher->callbacks.on_rdp_udp(publisher->callbacks.user, payload, length);
+        },
+        nullptr);
+    {
+      std::lock_guard lock(publisher->rdpUdpMutex);
+      publisher->rdpUdp = track;
+    }
+    // Auto-negotiation is off: the new section goes out in an offer of our own. Not stored as added
+    // when that fails, so a later call tries again rather than taking it as done.
+    try {
+      publisher->pc->setLocalDescription();
+    } catch (...) {
+      std::lock_guard lock(publisher->rdpUdpMutex);
+      publisher->rdpUdp.reset();
+      throw;
+    }
+  });
+}
+
+bool lsp_send_rdp_udp(lsp_publisher *publisher, const uint8_t *data, size_t size) {
+  if (!publisher->live || size == 0 || size > lobe_rdp_udp::kMaxDatagram) return false;
+  std::lock_guard lock(publisher->rdpUdpMutex);
+  if (!publisher->rdpUdp || !publisher->rdpUdp->isOpen()) return false;
+  auto packet = lobe_rdp_udp::Wrap(lobe_rdp_udp::kPublisherSsrc, publisher->rdpUdpSequence++, data, size);
+  bool sent = false;
+  guarded([&] { sent = publisher->rdpUdp->send(packet.data(), packet.size()); });
+  return sent;
+}
+
+bool lsp_rdp_udp_open(lsp_publisher *publisher) {
+  std::lock_guard lock(publisher->rdpUdpMutex);
+  return publisher->rdpUdp && publisher->rdpUdp->isOpen();
 }
 
 bool lsp_video_open(lsp_publisher *publisher) { return publisher->video && publisher->video->isOpen(); }
@@ -522,14 +630,27 @@ void lsp_close(lsp_publisher *publisher) {
 void lsp_destroy(lsp_publisher *publisher) {
   lsp_close(publisher);
   // resetCallbacks waits for a callback in flight, so none reaches "user" after this returns.
+  std::vector<std::shared_ptr<rtc::DataChannel>> channels;
+  for (int index = 0; index < LSP_CHANNEL_COUNT; index++) channels.push_back(publisher->channel(index));
+  std::shared_ptr<rtc::Track> rdpUdp;
+  {
+    std::lock_guard lock(publisher->rdpUdpMutex);
+    rdpUdp = std::move(publisher->rdpUdp);
+  }
   guarded([&] {
-    for (auto &channel : publisher->channels)
+    if (rdpUdp) rdpUdp->resetCallbacks();
+    for (auto &channel : channels)
       if (channel) channel->resetCallbacks();
     if (publisher->video) publisher->video->resetCallbacks();
     if (publisher->audio) publisher->audio->resetCallbacks();
     publisher->pc->resetCallbacks();
   });
-  for (auto &channel : publisher->channels) channel.reset();
+  channels.clear();
+  rdpUdp.reset();
+  {
+    std::lock_guard slot(publisher->channelMutex);
+    for (auto &channel : publisher->channels) channel.reset();
+  }
   publisher->video.reset();
   publisher->audio.reset();
   publisher->pc.reset();

@@ -13,6 +13,7 @@ import type { ChatTopic, ChatTopicBotContext } from '../topic';
 export * from './credentialFacts';
 export * from './initRequest';
 export * from './modelFacts';
+export * from './modelWait';
 export * from './turn';
 export * from './turnBrowserTiming';
 export * from './turnOperationTiming';
@@ -552,6 +553,13 @@ export interface ExecAgentResult {
    */
   heteroType?: string | null;
   historyRev?: number;
+  /**
+   * Whether this dispatched run accepts follow-up messages mid-run, when known
+   * at dispatch time (for example Codex `--codex-app-server` vs `codex exec`,
+   * or any harness with static steer capability). Omitted when determined only
+   * once the runtime starts streaming.
+   */
+  liveSteer?: boolean;
   /**
    * With `groupMemberContinuation`: the member's continuation operation. The
    * client-facing `operationId` then names the supervisor's run, so a client

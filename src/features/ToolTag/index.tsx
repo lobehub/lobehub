@@ -2,13 +2,14 @@
 
 import { type ComposioAppType } from '@lobechat/const';
 import { COMPOSIO_APP_TYPES } from '@lobechat/const';
-import { Avatar, createStaticStyles, cssVar, Icon, Tag } from '@lobehub/ui';
+import { Avatar, cssVar, Icon, Tag } from '@lobehub/ui';
+import { cssVar as sxVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { memo, useMemo } from 'react';
 
 import PluginAvatar from '@/components/Plugins/PluginAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
-import { useIsDark } from '@/hooks/useIsDark';
 import { useDiscoverStore } from '@/store/discover';
 import { pluginSelectors as discoverPluginSelectors } from '@/store/discover/selectors';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
@@ -30,18 +31,24 @@ const ComposioIcon = memo<Pick<ComposioAppType, 'icon' | 'label'>>(({ icon, labe
   return <Icon fill={cssVar.colorText} icon={icon} size={ICON_SIZE.md} />;
 });
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  compact: css`
-    height: auto !important;
-    padding: 0 !important;
-    border: none !important;
-    background: transparent !important;
-  `,
-  tag: css`
-    height: 24px !important;
-    border-radius: ${cssVar.borderRadiusSM} !important;
-  `,
-}));
+const styles = stylex.create({
+  compact: {
+    height: 'auto !important',
+    // The autofix splits `'0 !important'` into broken longhands, and valid-styles rejects
+    // `!important` on borderStyle. Neither needs it: Tag sets no inline padding or border style,
+    // and its own rules sit in @layer lobe-ui, below these.
+    padding: 0,
+    borderWidth: 'medium !important',
+    borderStyle: 'none',
+    borderColor: 'currentcolor !important',
+    backgroundColor: 'transparent !important',
+    backgroundImage: 'none !important',
+  },
+  tag: {
+    height: '24px !important',
+    borderRadius: `${sxVar.borderRadiusSM} !important`,
+  },
+});
 
 export interface ToolTagProps {
   /**
@@ -62,7 +69,6 @@ export interface ToolTagProps {
  * Unlike PluginTag, this component is not closable and is designed for display-only purposes.
  */
 const ToolTag = memo<ToolTagProps>(({ identifier, variant = 'default' }) => {
-  const isDarkMode = useIsDark();
   const isCompact = variant === 'compact';
 
   // Get local plugin lists
@@ -157,7 +163,7 @@ const ToolTag = memo<ToolTagProps>(({ identifier, variant = 'default' }) => {
 
   return (
     <Tag
-      className={isCompact ? styles.compact : styles.tag}
+      className={stylex.props(isCompact ? styles.compact : styles.tag).className}
       icon={renderIcon()}
       variant={isCompact ? 'borderless' : 'filled'}
     >

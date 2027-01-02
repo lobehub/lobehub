@@ -31,7 +31,10 @@ export interface ChannelUserApi {
   >;
   list: Query<void, { data: ChannelListItem[] }>;
   postAsAgent: Mutation<
-    Omit<ChannelCliPostParams, 'progress'> & { agentId: string; requestKey: string },
+    Omit<ChannelCliPostParams, 'includeCards' | 'progress' | 'surfaceIds'> & {
+      agentId: string;
+      requestKey: string;
+    },
     ChannelCliPosted
   >;
   renameThread: Mutation<

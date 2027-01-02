@@ -1,10 +1,16 @@
-import type { ChatToolPayload } from '@lobechat/types';
+import type { ChatToolPayload, ToolRepeatSignal } from '@lobechat/types';
 import type { Mock, vi } from 'vitest';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { AgentRuntimeHost, LLMAttemptOutput } from '../transport';
 import type { AgentState } from '../types';
-import { TOOL_ERROR_FEEDBACK_LIMIT, TOOL_ERROR_STOP_LIMIT } from '../utils/toolErrorStreak';
+import {
+  TOOL_ERROR_FEEDBACK_LIMIT,
+  TOOL_ERROR_STOP_LIMIT,
+  TOOL_NOOP_FEEDBACK_LIMIT,
+  TOOL_NOOP_STOP_LIMIT,
+  TOOL_VARYING_ERROR_FEEDBACK_LIMIT,
+} from '../utils/toolErrorStreak';
 import { finalizeCallLlmTurn } from './callLlmFinalizer';
 import { callTool, callToolsBatch } from './tool';
 import { createState, createToolExecutorFixture } from './tool.testUtils';
@@ -231,5 +237,122 @@ describe('repeated tool errors', () => {
 
     expect((await ask(state, [call('fill'), call('click')])).stopped).toBe(false);
     expect((await ask(state, [call('fill')])).stopped).toBe(true);
+  });
+
+  it('adds feedback at 5 varying errors and stops at 20 uninterrupted varying errors', async () => {
+    let state = createState();
+    let turns = 0;
+    let answer: unknown;
+    for (; turns < 30; turns++) {
+      const tool = call('fill', { turn: turns });
+      const asked = await ask(state, [tool]);
+      state = asked.state;
+      answer = asked.answer;
+      if (asked.stopped) break;
+      state = await run(
+        state,
+        tool,
+        `distinct failure reason ${String.fromCharCode(65 + (turns % 26))} ${turns}`,
+      );
+    }
+
+    const contents = savedContents();
+    expect(contents[TOOL_VARYING_ERROR_FEEDBACK_LIMIT - 2]).not.toContain('[Repeated failure]');
+    expect(contents[TOOL_VARYING_ERROR_FEEDBACK_LIMIT - 1]).toContain(
+      `[Repeated failure] fill has now failed ${TOOL_VARYING_ERROR_FEEDBACK_LIMIT} times in a row across different errors.`,
+    );
+    expect(turns).toBe(TOOL_ERROR_STOP_LIMIT);
+    expect(answer).toBe(`Stopped after fill failed ${TOOL_ERROR_STOP_LIMIT} times in a row.`);
+  });
+
+  it('notes repeated noop signals at 3, persists on resultPersisted rows, and stops at 6', async () => {
+    const noopSignal: ToolRepeatSignal = {
+      effect: 'noop',
+      hint: 'Board already matches target state.',
+    };
+    let state = createState();
+    let turns = 0;
+    let answer: unknown;
+
+    for (; turns < 10; turns++) {
+      const tool = call('updateBoard', { revision: turns + 1 });
+      const asked = await ask(state, [tool]);
+      state = asked.state;
+      answer = asked.answer;
+      if (asked.stopped) break;
+
+      runTool.mockResolvedValueOnce({
+        attempts: 1,
+        result: {
+          content: 'Changed: nothing.',
+          repeatSignal: noopSignal,
+          state: { revision: 1 },
+          success: true,
+        },
+        resultPersisted: true,
+        toolMessageId: `noop-row-${turns}`,
+      });
+      ({ newState: state } = await callTool(host)(
+        { payload: { parentMessageId: 'assistant-1', toolCalling: tool }, type: 'call_tool' },
+        state,
+      ));
+    }
+
+    expect(turns).toBe(TOOL_NOOP_STOP_LIMIT);
+    expect(answer).toBe(
+      `Stopped after updateBoard succeeded ${TOOL_NOOP_STOP_LIMIT} times in a row without changing anything.`,
+    );
+    expect(updateToolMessage.mock.calls[TOOL_NOOP_FEEDBACK_LIMIT - 1]).toEqual([
+      `noop-row-${TOOL_NOOP_FEEDBACK_LIMIT - 1}`,
+      expect.objectContaining({
+        content: expect.stringContaining('[Repeated no-op] updateBoard has now succeeded 3 times'),
+        pluginState: expect.objectContaining({
+          _repeatSignal: noopSignal,
+          revision: 1,
+        }),
+      }),
+    ]);
+  });
+
+  it('does not reset uninterrupted streaks on stale cached reads or noops, but resets on novel progress', async () => {
+    let state = createState();
+    // Seed a cached read so subsequent identical reads are recognized as stale.
+    const readTool = call('read', { path: 'same.md' });
+    const askedSeed = await ask(state, [readTool]);
+    state = await run(askedSeed.state, readTool, 'same file body', true);
+    // Ingest the seed result into staleResults via next ask.
+    const askedAfterSeed = await ask(state, [call('fill', { attempt: 0 })]);
+    state = await run(askedAfterSeed.state, call('fill', { attempt: 0 }), FILL_ERROR);
+
+    // Interleave stale identical reads and noop calls with failing fill calls: uninterrupted keeps rising.
+    for (let i = 1; i < TOOL_ERROR_STOP_LIMIT; i++) {
+      const staleRead = call('read', { path: 'same.md' });
+      state = await run(state, staleRead, 'same file body', true);
+
+      runTool.mockResolvedValueOnce({
+        attempts: 1,
+        result: {
+          content: 'Already active',
+          repeatSignal: { effect: 'noop' },
+          state: {},
+          success: true,
+        },
+      });
+      ({ newState: state } = await callTool(host)(
+        {
+          payload: { parentMessageId: 'assistant-1', toolCalling: call('activate') },
+          type: 'call_tool',
+        },
+        state,
+      ));
+
+      state = await run(state, call('fill', { attempt: i }), FILL_ERROR);
+    }
+
+    expect((await ask(state, [call('fill')])).stopped).toBe(true);
+
+    // Now a genuinely novel read resets uninterrupted so fill is no longer stopped.
+    state = await run(state, call('read', { path: 'new.md' }), 'brand new content', true);
+    expect((await ask(state, [call('fill')])).stopped).toBe(false);
   });
 });

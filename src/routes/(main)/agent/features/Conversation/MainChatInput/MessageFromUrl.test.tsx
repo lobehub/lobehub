@@ -11,6 +11,8 @@ import MessageFromUrl from './MessageFromUrl';
 const mocks = vi.hoisted(() => ({
   canUseResource: true,
   editor: null as null | { focus: ReturnType<typeof vi.fn>; setDocument: ReturnType<typeof vi.fn> },
+  params: {} as { aid?: string; topicId?: string },
+  pathname: '/agent/agt_inbox',
   searchParams: new URLSearchParams(),
   sendMessage: vi.fn(),
   setSearchParams: vi.fn(),
@@ -18,8 +20,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('react-router', () => ({
-  useLocation: () => ({ pathname: '/agent/agt_inbox' }),
-  useParams: () => ({}),
+  useLocation: () => ({ pathname: mocks.pathname }),
+  useParams: () => mocks.params,
   useSearchParams: () => [mocks.searchParams, mocks.setSearchParams],
 }));
 
@@ -44,12 +46,24 @@ vi.mock('@/features/Conversation/hooks/useConversationResourceAccess', () => ({
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ allowed: true }) }));
 
 vi.mock('@/store/agent', () => ({
-  useAgentStore: (selector: (s: unknown) => unknown) => selector({}),
+  useAgentStore: (selector: (s: unknown) => unknown) =>
+    selector({
+      builtinAgentIdMap: { inbox: 'agt_inbox' },
+      useResolveAgentSlug: () => {},
+    }),
 }));
 
 vi.mock('@/store/agent/selectors', () => ({
   agentByIdSelectors: {},
-  agentSelectors: { isAgentConfigLoading: () => false },
+  agentSelectors: {
+    getAgentIdBySlug: () => () => undefined,
+    isAgentConfigLoading: () => false,
+    isAgentSlugConfirmed: () => () => false,
+  },
+  builtinAgentSelectors: {
+    getBuiltinAgentId: (slug: string) => (s: { builtinAgentIdMap?: Record<string, string> }) =>
+      s.builtinAgentIdMap?.[slug],
+  },
 }));
 
 vi.mock('@/features/Electron/ScreenCapture/overlayDispatchStore', () => ({
@@ -69,6 +83,8 @@ describe('MessageFromUrl (agent)', () => {
   beforeEach(() => {
     mocks.canUseResource = true;
     mocks.editor = { focus: vi.fn(), setDocument: vi.fn() };
+    mocks.params = {};
+    mocks.pathname = '/agent/agt_inbox';
     mocks.sendMessage.mockClear();
     mocks.setSearchParams.mockClear();
     mocks.updateInputMessage.mockClear();
@@ -173,5 +189,43 @@ describe('MessageFromUrl (agent)', () => {
     expect(mocks.setSearchParams).toHaveBeenCalledTimes(1);
     expect(mocks.sendMessage).not.toHaveBeenCalled();
     expect(mocks.editor!.setDocument).not.toHaveBeenCalled();
+  });
+
+  it('waits during agent switching on workspace-prefixed routes when route agent differs', () => {
+    mocks.pathname = '/team-a/agent/agt_other';
+    mocks.params = { aid: 'agt_other' };
+    mocks.searchParams = new URLSearchParams({ message: 'for other agent' });
+
+    render(<MessageFromUrl />);
+
+    expect(mocks.setSearchParams).not.toHaveBeenCalled();
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.editor!.setDocument).not.toHaveBeenCalled();
+  });
+
+  it('fills the composer on personal project routes whose slug is named agent', () => {
+    mocks.pathname = '/project/agent/topic/tpc_1';
+    mocks.params = {};
+    mocks.searchParams = new URLSearchParams({ message: 'hello project' });
+
+    render(<MessageFromUrl />);
+
+    expect(mocks.setSearchParams).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.editor!.setDocument).toHaveBeenCalledWith('markdown', 'hello project');
+    expect(mocks.updateInputMessage).toHaveBeenCalledWith('hello project');
+  });
+
+  it('resolves inbox slug alias on /popup/agent/inbox so drafts are not blocked', () => {
+    mocks.pathname = '/popup/agent/inbox';
+    mocks.params = { aid: 'inbox' };
+    mocks.searchParams = new URLSearchParams({ message: 'hello popup' });
+
+    render(<MessageFromUrl />);
+
+    expect(mocks.setSearchParams).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.editor!.setDocument).toHaveBeenCalledWith('markdown', 'hello popup');
+    expect(mocks.updateInputMessage).toHaveBeenCalledWith('hello popup');
   });
 });

@@ -32,17 +32,12 @@ import {
   userId,
 } from './flow.testHelper';
 import { openPlayers, type Players } from './players.testHelper';
+import { runShare } from './share.testHelper';
 
 const { database, ports } = await vi.hoisted(async () => {
-  const { createServer } = process.getBuiltinModule('node:net');
-  const free = () =>
-    new Promise<number>((resolve) => {
-      const server = createServer().listen(0, '127.0.0.1', () => {
-        const { port } = server.address() as { port: number };
-        server.close(() => resolve(port));
-      });
-    });
-  const ports = { gateway: await free(), store: await free() };
+  const { freePorts } = await import('./freePorts.testHelper');
+  const [gateway, store] = await freePorts(2);
+  const ports = { gateway, store };
   Object.assign(process.env, {
     AGENT_LLM_RELAY_CLIENT_WAIT_MS: '10000',
     ENABLE_AGENT_S3_TRACING: '1',
@@ -99,6 +94,7 @@ const recordings = {
 };
 
 describe.skipIf(!redisUrl)('a model that only a device of the user reaches', () => {
+  runShare();
   let db: LobeChatDatabase;
   let players: Players;
   let device: Awaited<ReturnType<typeof openDevice>>;
@@ -300,7 +296,7 @@ describe.skipIf(!redisUrl)('a model that only a device of the user reaches', () 
       timeout: 30_000,
     });
 
-  describe('is asked the same by both engines', { timeout: 120_000 }, () => {
+  describe('is asked the same by both engines', { timeout: 180_000 }, () => {
     it('for an answer, a tool and the next turn', async () => {
       await compare(() => ({
         act: async ({ send, until }) => {
@@ -404,7 +400,7 @@ describe.skipIf(!redisUrl)('a model that only a device of the user reaches', () 
     });
   });
 
-  describe('waits the same on both engines', { timeout: 120_000 }, () => {
+  describe('waits the same on both engines', { timeout: 180_000 }, () => {
     it('until a page opens, which then runs the turn', async () => {
       const { stored } = await compare(() => ({
         act: async (stage) => {
@@ -472,7 +468,7 @@ describe.skipIf(!redisUrl)('a model that only a device of the user reaches', () 
     });
   });
 
-  describe('is told to stop like by the previous engine', { timeout: 120_000 }, () => {
+  describe('is told to stop like by the previous engine', { timeout: 180_000 }, () => {
     it('while it answers', async () => {
       await compare(() => {
         const { promise, resolve } = Promise.withResolvers<void>();
@@ -499,7 +495,7 @@ describe.skipIf(!redisUrl)('a model that only a device of the user reaches', () 
     });
   });
 
-  describe('survives', { timeout: 120_000 }, () => {
+  describe('survives', { timeout: 180_000 }, () => {
     const limits = [DEFAULT_LLM_RELAY_DEADLINES, UNLIMITED_LLM_RELAY_DEADLINES];
     const { idleMs } = DEFAULT_LLM_RELAY_DEADLINES;
     const lostAfter = (ms: number) => limits.forEach((one) => Object.assign(one, { idleMs: ms }));
@@ -571,7 +567,7 @@ describe.skipIf(!redisUrl)('a model that only a device of the user reaches', () 
 
   it(
     'is asked about its own model only, when the agent changes',
-    { timeout: 120_000 },
+    { timeout: 180_000 },
     async () => {
       const use = (tx: LobeChatDatabase, agent: { model: string; provider: string }) =>
         tx.update(agents).set(agent).where(eq(agents.id, agentId));

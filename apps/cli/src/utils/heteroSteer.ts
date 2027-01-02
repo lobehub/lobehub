@@ -102,6 +102,11 @@ interface SteerableHandle {
 
 const RETRY_MS = 2000;
 const REPORT_ATTEMPTS = 3;
+/**
+ * Maximum time the first main `stream_start` waits for the initial `blockMs: 1`
+ * steer probe so the very first step already carries `liveSteer: true`.
+ */
+const FIRST_POLL_WAIT_MS = 2000;
 /** How long the end of a run waits for control handlers still running. */
 const CONTROL_SETTLE_MS = 10_000;
 
@@ -186,6 +191,15 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
   // its queue hint changed.
   let supported = false;
   let markedLive = false;
+  let firstPollDone = false;
+  let resolveFirstPoll!: () => void;
+  const firstPollSettled = new Promise<void>((resolve) => {
+    resolveFirstPoll = () => {
+      if (firstPollDone) return;
+      firstPollDone = true;
+      resolve();
+    };
+  });
   // While the session waits on a question or approval nothing is steered.
   const waitingForUser = () => !!context.isWaitingForUser?.();
 
@@ -251,12 +265,17 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
           { signal: abort.signal },
         );
         // An older server answers a child run at once without `control`: stop.
-        if (res.steerable === false && !(acceptsControl && res.control !== undefined)) return;
+        if (res.steerable === false && !(acceptsControl && res.control !== undefined)) {
+          resolveFirstPoll();
+          return;
+        }
         answered = true;
         if (res.steerable !== false) supported = true;
+        resolveFirstPoll();
         if (res.control) handleControl(client, res.control);
         message = res.message;
       } catch (error) {
+        resolveFirstPoll();
         if (abort.signal.aborted) return;
         if (isPermanentRefusal(error)) {
           log.debug('Steer delivery unavailable for this run: %s', String(error));
@@ -297,17 +316,32 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
     }
   };
 
-  const polling = poll().catch((error) => log.debug('Steer polling stopped: %s', String(error)));
+  const polling = poll()
+    .catch((error) => log.debug('Steer polling stopped: %s', String(error)))
+    .finally(() => resolveFirstPoll());
   try {
     for await (const event of handle.events) {
       if (isUserMessageReplay(event)) {
         if (delivered.delete(event.data.uuid)) yield event;
         continue;
       }
-      if (supported && !markedLive && isMainStreamStart(event)) {
-        markedLive = true;
-        yield { ...event, data: { ...event.data, liveSteer: true } };
-        continue;
+      if (!markedLive && isMainStreamStart(event)) {
+        if (!firstPollDone) {
+          let timer: NodeJS.Timeout | undefined;
+          await Promise.race([
+            firstPollSettled,
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, FIRST_POLL_WAIT_MS);
+              timer.unref?.();
+            }),
+          ]);
+          clearTimeout(timer);
+        }
+        if (supported) {
+          markedLive = true;
+          yield { ...event, data: { ...event.data, liveSteer: true } };
+          continue;
+        }
       }
       yield event;
     }

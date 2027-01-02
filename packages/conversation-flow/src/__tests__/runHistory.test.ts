@@ -247,15 +247,10 @@ describe('parseRunHistory', () => {
         row('s2', 'assistant', 'c-result', 10, { agentId: 'sup', tools: calls('cs') }),
         row('s2-result', 'tool', 's2', 11, { tool_call_id: 'cs' }),
       ];
-      // The display drops everything under the broadcast's tool result.
-      expect(read(parse(rows).flatList)).toEqual(['u', 's', 'c-result']);
-      expect(read(parseRunHistory(rows, { rowIds: ['s', 's2'] }).flatList)).toEqual([
-        'u',
-        's',
-        'c-result',
-        's2',
-        's2-result',
-      ]);
+      const { flatList } = parseRunHistory(rows, { rowIds: ['s', 's2'] });
+      expect(read(flatList)).toEqual(['u', 's', 'c-result', 's2', 's2-result']);
+      // The display shows the same steps, so the run reads it as it is.
+      expect(flatList).toEqual(parse(rows).flatList);
     });
   });
 

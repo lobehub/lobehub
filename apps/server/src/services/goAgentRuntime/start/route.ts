@@ -79,6 +79,18 @@ export const modelCard = async ({ model, modelFacts, provider }: RouteTarget) =>
 };
 
 /**
+ * Whether a model of the platform answers with images. Its router then counts thinking as no answer
+ * yet, and so must the engine when such an answer breaks off.
+ */
+const answersWithImages = async (model: string) => {
+  const { loadModels } = await import('@lobechat/business-model-bank/model-config');
+  const card = (await loadModels()).find(
+    ({ id, providerId }) => id === model && providerId === BRANDING_PROVIDER,
+  );
+  return Boolean(card?.abilities?.imageOutput);
+};
+
+/**
  * What the runtime computes the cost of a call with: the price of the model that runs, not of the
  * alias the user selected. Without a price the usage says no cost.
  */
@@ -97,7 +109,8 @@ export async function buildModelRoute(
 ): Promise<ModelRoute> {
   const { db, userId, workspaceId } = owner;
   const { model, provider } = target;
-  const cardJson = JSON.stringify(await modelCard(target));
+  const card = await modelCard(target);
+  const cardJson = JSON.stringify(card);
 
   if (provider === BRANDING_PROVIDER) {
     const { topicId, trigger, userAgent } = metadata;
@@ -126,7 +139,11 @@ export async function buildModelRoute(
     if (billed)
       return create(ModelRouteSchema, {
         ...billed,
-        cardJson: billed.cardJson || cardJson,
+        cardJson:
+          billed.cardJson ||
+          ((await answersWithImages(executionModel))
+            ? JSON.stringify({ ...card, imageOutput: true })
+            : cardJson),
         // The discounts of a plan come with the answer of the model gateway.
         pricingJson: await priceOf(billed.model, billed.provider),
       });

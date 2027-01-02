@@ -34,9 +34,7 @@ import {
   getRunSelectableDevices,
   getScopedOnlineDevices,
 } from '@/server/services/deviceGateway/scopedDevices';
-import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
-import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
 import type { ExecRunContext } from '../../types';
 import { markDegradedStage, traceDiscoveryStage } from '../discoveryTracing';
@@ -302,8 +300,7 @@ const readConnectors = async (
       connectorsMcp,
       hasEventConnector:
         !ctx.shareGate &&
-        hasSupportedEventConnector([...connectorsMcp, ...discoverable.connectorsMcp]) &&
-        (await isWebhookEnabled(deps.userId)),
+        hasSupportedEventConnector([...connectorsMcp, ...discoverable.connectorsMcp]),
       connectorTools,
       discoverableConnectorManifests: discoverable.manifests,
       discoverableConnectorsMcp: discoverable.connectorsMcp,
@@ -380,11 +377,7 @@ const readDiscoverableConnectors = async (
     );
     return {
       connectorsMcp: refreshed,
-      manifests: buildConnectorManifests(
-        refreshed,
-        tools,
-        await isMcpAppsEnabled(deps.userId),
-      ) as LobeToolManifest[],
+      manifests: buildConnectorManifests(refreshed, tools) as LobeToolManifest[],
       tools,
     };
   } catch (error) {

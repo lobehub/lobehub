@@ -7,6 +7,7 @@ import {
   isSilkStream,
   normalizeSilkStream,
   pcmS16ToWav,
+  splitOpusRawPackets,
 } from './voice';
 
 const SILK_MAGIC = Buffer.from('#!SILK_V3', 'ascii');
@@ -24,6 +25,12 @@ async function makeSilk(sampleRate = DEFAULT_WECHAT_VOICE_SAMPLE_RATE): Promise<
   const { data } = await encode(pcm.buffer, sampleRate);
   return Buffer.from(data);
 }
+
+/** 220ms 440Hz sine in the container newer WeChat clients send: 11 Opus packets of 20ms. */
+const OPUS_RAW = Buffer.from(
+  'IyFPUFVTX1JBV19WMQIBAB4AuH60QCiH4jlhxjIT1l6IvGh3SDObBiEapeYAGBw1HgC4Q7wA85mIc98yU+3i534HFVjlevuefdcNMnlwAtEeALgF6NZ+ShP/WhYApNg3KYb+MZFNd+jjtwtFk9Cj2B4AuCIQtUZ1TQGvrfMQPYPL1QXeyMI3TtwuM9ZBuVeVHgC4JH2SOMqsv3o+69vEMwHmb/Q2ByBBK44QyzPIJ9MeALgYJC+KeKSX9h1MzNQGw3nqvzqbLkIDntY2nAQoSh4AuCRu9/ts/O82H67Yc41t8ag+A/r7nn3XDTJ5eF8VHgC4BejUNHy1BOrQDMlXoLIWuckRTXfo47cLRZPbQ9geALgiELVGfhrLXesTJn1tV1TpEHqJevPcLjPWQblXlR4AuCR9kjjKrL96PuvbxDMB5m/0NgcgQSuOEMszyCfTHgC4fpxmaUDBqRyOoDpcTGOmL+2+bQV+26CACB4ADsw=',
+  'base64',
+);
 
 const readWavHeader = (wav: Buffer) => ({
   audioFormat: wav.readUInt16LE(20),
@@ -81,6 +88,22 @@ describe('pcmS16ToWav', () => {
   });
 });
 
+describe('splitOpusRawPackets', () => {
+  it('reads every length-prefixed packet up to the end', () => {
+    const packets = splitOpusRawPackets(OPUS_RAW);
+    expect(packets.map((packet) => packet.length)).toEqual(Array.from({ length: 11 }, () => 30));
+  });
+
+  it.each([
+    ['no packets', OPUS_RAW.subarray(0, 16)],
+    ['a header cut short', OPUS_RAW.subarray(0, 14)],
+    ['half a length', OPUS_RAW.subarray(0, 17)],
+    ['an empty packet', Buffer.concat([OPUS_RAW.subarray(0, 16), Buffer.from([0, 0])])],
+  ])('rejects %s', (_, stream) => {
+    expect(() => splitOpusRawPackets(stream)).toThrow(/OPUS_RAW_V1/);
+  });
+});
+
 describe('decodeWechatVoice', () => {
   it('decodes SILK to a playable WAV using the protocol default sample rate', async () => {
     const silk = await makeSilk();
@@ -109,6 +132,37 @@ describe('decodeWechatVoice', () => {
     const result = await decodeWechatVoice(bare);
     expect(result.mimeType).toBe('audio/wav');
     expect(readWavHeader(result.buffer).dataSize).toBeGreaterThanOrEqual(9600);
+  });
+
+  // Production sample 2026-12-30: iLink sent this container with the MP3 encode type.
+  it.each([7, 6, undefined])('decodes raw Opus labelled encode_type %s', async (encode_type) => {
+    const onError = vi.fn();
+    const result = await decodeWechatVoice(OPUS_RAW, { encode_type }, onError);
+
+    expect(onError).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ durationMs: 220, mimeType: 'audio/wav', name: 'voice.wav' });
+    const header = readWavHeader(result.buffer);
+    expect(header).toMatchObject({ channels: 1, dataSize: 220 * 24 * 2, sampleRate: 24_000 });
+
+    // The tone itself survives: 440Hz crosses zero upwards about 440 times a second.
+    const pcm = new Int16Array(new Uint8Array(result.buffer.subarray(44)).buffer);
+    const crossings = pcm.filter((sample, i) => i > 0 && pcm[i - 1]! < 0 && sample >= 0).length;
+    expect(crossings / 0.22).toBeGreaterThan(380);
+    expect(crossings / 0.22).toBeLessThan(500);
+  });
+
+  it('falls back and reports the error when a raw Opus stream is cut off', async () => {
+    const onError = vi.fn();
+    const cut = OPUS_RAW.subarray(0, -5);
+    const result = await decodeWechatVoice(cut, { encode_type: 7 }, onError);
+
+    expect(result).toEqual({ buffer: cut, mimeType: 'audio/opus', name: 'voice.opus' });
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it('decodes SILK that is labelled MP3', async () => {
+    const result = await decodeWechatVoice(await makeSilk(), { encode_type: 7 });
+    expect(result.mimeType).toBe('audio/wav');
   });
 
   it('passes MP3 through untouched', async () => {

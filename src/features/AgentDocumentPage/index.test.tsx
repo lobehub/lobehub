@@ -1,10 +1,13 @@
 /**
  * @vitest-environment happy-dom
  */
+import { HotkeyEnum } from '@lobechat/const/hotkeys';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useOpenPageFind } from '@/features/PageEditor/PageFind/context';
+import { usePortalDocumentTitleState } from '@/features/Portal/Document/titleContext';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import AgentDocumentPage from './index';
@@ -18,6 +21,7 @@ vi.mock('@/features/FileViewer/FileDocumentPreview', () => ({
 const search = vi.hoisted(() => ({ current: '' }));
 
 vi.mock('react-router', () => ({
+  useMatches: () => [],
   useParams: () => ({ aid: 'agent-from-url' }),
   useSearchParams: () => [new URLSearchParams(search.current), vi.fn()],
 }));
@@ -36,6 +40,30 @@ vi.mock('@/features/PageEditor', () => ({
     );
   },
 }));
+
+const documentDetail = vi.hoisted(() => ({ current: undefined as unknown, isLoading: false }));
+vi.mock('@/store/document', () => ({
+  useDocumentStore: (selector: (state: unknown) => unknown) =>
+    selector({
+      useFetchDocumentDetail: (id?: string) => ({
+        data: id && documentDetail.current,
+        isLoading: !!id && documentDetail.isLoading,
+      }),
+    }),
+}));
+// The body's comments need the panel's title state, so it may only mount inside that provider.
+vi.mock('@/features/Portal/Document/usePortalDocumentHeader', () => ({
+  usePortalDocumentTitle: () => ({ savedTitle: 'Spec' }),
+}));
+vi.mock('@/features/Portal/Document/Body', () => ({
+  default: function DocumentBody() {
+    return <div data-testid="document-body">{usePortalDocumentTitleState().savedTitle}</div>;
+  },
+}));
+
+const useHotkeyById = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/useHotkeys/useHotkeyById', () => ({ useHotkeyById }));
+vi.mock('@/hooks/useHotkeys', () => ({ useRegisterFilesHotkeys: vi.fn() }));
 
 vi.mock('@/features/Portal/Document/SourceEditor', () => ({
   default: ({ documentId, readOnly }: { documentId: string; readOnly?: boolean }) => (
@@ -70,8 +98,8 @@ const headerProps = vi.hoisted(() => ({
 }));
 
 vi.mock('./Header', () => ({
-  default: (props: Record<string, unknown>) => {
-    headerProps.current = props;
+  default: function Header(props: Record<string, unknown>) {
+    headerProps.current = { ...props, openFind: useOpenPageFind() };
     return (
       <div data-document-id={props.documentId as string | undefined} data-testid="header">
         <button
@@ -211,6 +239,39 @@ describe('AgentDocumentPage', () => {
     render(<AgentDocumentPage documentId="docs_abc" />);
     expect(pageEditorProps.current).toMatchObject({ reading: true });
     expect(headerProps.current?.onStartEditing).toBeTypeOf('function');
+  });
+
+  it('reads a Markdown file kept in one code block as its text, and edits the block', () => {
+    chatState.current = { ...chatState.current, portalStack: [] };
+    documentDetail.current = { content: '```mdx\n# Heading\n```\n', filename: 'spec.mdx' };
+
+    const { unmount } = render(<AgentDocumentPage documentId="docs_mdx" />);
+    expect(screen.getByTestId('page-editor')).toBeInTheDocument();
+    unmount();
+
+    search.current = 'reading=1';
+    render(<AgentDocumentPage documentId="docs_mdx" />);
+    expect(screen.getByTestId('document-body')).toBeInTheDocument();
+    expect(screen.queryByTestId('page-editor')).not.toBeInTheDocument();
+    // Its menu offers Find, and the shortcut works, as in the page editor.
+    expect(headerProps.current?.openFind).toBeTypeOf('function');
+    expect(useHotkeyById).toHaveBeenCalledWith(
+      HotkeyEnum.FindInTopic,
+      expect.any(Function),
+      expect.objectContaining({ enabled: true }),
+    );
+  });
+
+  it('mounts no editor before it is known which one reads the document', () => {
+    // Either one takes the linked comment out of the address, so the wrong one would lose it.
+    documentDetail.current = undefined;
+    documentDetail.isLoading = true;
+    search.current = 'reading=1&commentThread=root-1';
+    render(<AgentDocumentPage documentId="docs_mdx" />);
+    documentDetail.isLoading = false;
+
+    expect(screen.queryByTestId('page-editor')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('document-body')).not.toBeInTheDocument();
   });
 
   it('keeps a source file read-only while reading', () => {

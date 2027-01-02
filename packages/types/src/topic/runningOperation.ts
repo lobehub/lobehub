@@ -16,6 +16,16 @@ type TopicOperation = {
   /** Notify-based platform type used to select the cancellation protocol. */
   heteroType?: string | null;
   /**
+   * Whether this running heterogeneous operation accepts follow-up messages
+   * mid-run, when known at dispatch or reported on its first `stream_start`.
+   */
+  liveSteer?: boolean;
+  /** Runtime scope dimensions paired with `liveSteer` when persisted to `topic.metadata.heteroLiveSteer`. */
+  steerScope?: {
+    authMode?: string;
+    codexAppServer?: boolean;
+  };
+  /**
    * Serialized lifecycle hooks (onComplete / onError) registered for this run.
    *
    * Persisted so the heterogeneous-agent terminal path can fire them through

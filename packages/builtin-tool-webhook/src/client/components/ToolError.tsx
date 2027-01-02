@@ -2,6 +2,7 @@
 
 import { useTranslation } from 'react-i18next';
 
+import WebhookPlanUpgrade from '@/business/client/features/WebhookPlanUpgrade';
 import AsyncError from '@/components/AsyncError';
 
 import { toolErrorDetails, toolErrorTitleKey, type WebhookToolError } from '../toolError';
@@ -19,6 +20,11 @@ const ToolError = ({ error }: { error: WebhookToolError }) => {
       details={toolErrorDetails(error)}
       title={t(toolErrorTitleKey(error.code))}
       variant={'inline'}
+      action={
+        error.code === 'plan_limit_reached' || error.code === 'plan_unavailable' ? (
+          <WebhookPlanUpgrade code={error.code} />
+        ) : undefined
+      }
     />
   );
 };

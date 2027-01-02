@@ -1,7 +1,7 @@
 import { AGENT_PLAN_FILE_TYPE, isDesktop } from '@lobechat/const';
 import type { AvailablePluginInfo } from '@lobechat/context-engine';
 import type { ContextFactProviders, ContextFactRequest, CredentialSummary } from '@lobechat/mecha';
-import { type AgentShareVisitorContext, getOptedInPluginIds } from '@lobechat/types';
+import { getOptedInPluginIds } from '@lobechat/types';
 
 import { getActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { lambdaClient } from '@/libs/trpc/client';
@@ -35,17 +35,7 @@ export interface BrowserContextFactSource {
   /** Executing agent, used to scope referenced-topic reads. */
   agentId?: string;
   groupId?: string;
-  /** Present only when the browser answers a share visitor. */
-  shareVisitor?: BrowserShareVisitor;
 }
-
-/**
- * The visitor context a browser caller can supply. `shareId` routes
- * referenced-topic reads through the share-authorized message endpoint.
- */
-export type BrowserShareVisitor = Pick<AgentShareVisitorContext, 'agentId' | 'visitorUserId'> & {
-  shareId?: string;
-};
 
 /** The topic row fields the store carries beyond the `ChatTopic` type. */
 interface StoredTopicOwnership {
@@ -85,7 +75,6 @@ const REVOKED_READS_BATCH = 500;
 export const createBrowserContextFactProviders = ({
   agentId,
   groupId,
-  shareVisitor,
 }: BrowserContextFactSource = {}): ContextFactProviders => ({
   findAgentDocument: async (targetAgentId, documentId) => {
     const doc = await agentDocumentService.readDocument({ agentId: targetAgentId, id: documentId });
@@ -117,15 +106,11 @@ export const createBrowserContextFactProviders = ({
     if (!topic) return null;
     const stored = topic as typeof topic & StoredTopicOwnership;
     return {
-      // A visitor's store only ever holds topics the server already scoped to
-      // this visitor and the shared agent (`shareChat.getTopics` queries by
-      // sender + agent), so a cached topic without explicit ownership columns
-      // is the visitor's own — the shared visibility rule must see it as such.
-      agentId: stored.agentId ?? shareVisitor?.agentId,
+      agentId: stored.agentId,
       groupId: stored.groupId,
       historySummary: topic.historySummary,
       id: topic.id,
-      senderId: stored.senderId ?? shareVisitor?.visitorUserId,
+      senderId: stored.senderId,
       summarizedAt: topic.metadata?.autoSummary?.summarizedAt,
       title: topic.title,
     };
@@ -285,9 +270,6 @@ export const createBrowserContextFactProviders = ({
   listTopicMessages: async (topic) => {
     const msgs = await messageService.getMessages({
       agentId,
-      // Share rows belong to the creator; a visitor must read through the
-      // share-authorized endpoint or the owner-scoped query comes back empty.
-      agentShareId: shareVisitor?.shareId,
       groupId,
       topicId: topic.id,
     });

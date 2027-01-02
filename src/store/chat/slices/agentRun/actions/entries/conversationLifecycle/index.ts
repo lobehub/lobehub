@@ -74,6 +74,11 @@ import {
   resolveUserInterventionConfig,
 } from '@/store/chat/slices/agentRun/actions/transports/gateway/execRequest';
 import {
+  resolveLocalHeteroSteerMetadata,
+  resolveSendSteerMetadata,
+  watchRunIfSteerUnsupported,
+} from '@/store/chat/slices/agentRun/actions/transports/gateway/runSteerInit';
+import {
   canQueueOnServer,
   findServerHeldQueueKey,
   handOffQueuedMessage,
@@ -123,7 +128,7 @@ import {
   processCommands,
 } from '../commandBus';
 import { preparePageConversation } from '../pageConversation';
-import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../persistedMessages';
+import { resolveSendResponseMessages } from '../persistedMessages';
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
 import { resolveAssistantRunModel } from './assistantRunModel';
 import { resolveComposerRuntime } from './composerRuntime';
@@ -749,9 +754,14 @@ export class ConversationLifecycleActionImpl {
       context: { ...operationContext, messageId: tempId },
       label: 'Send Message',
       metadata: {
-        // Mark this as thread operation if threadId exists
         inThread: !!operationContext.threadId,
         inputEditorTempState: jsonState,
+        ...resolveSendSteerMetadata(
+          operationContext,
+          operationContext.topicId
+            ? topicSelectors.getTopicById(operationContext.topicId)(this.#get())?.metadata
+            : undefined,
+        ),
         ...(steeredTurnStartTime === undefined ? {} : { turnStartTime: steeredTurnStartTime }),
       },
     });
@@ -1289,15 +1299,14 @@ export class ConversationLifecycleActionImpl {
           heteroMessageKey,
         );
       this.#get().moveVoiceMessages(operationContext, heteroContext);
-      const heteroMessages = heteroResponseMeta.__isPartialMessages
-        ? mergePartialPersistedMessages(
-            this.#get().messagesMap[heteroMessageKey] || [],
-            heteroData.messages,
-            [tempId, tempAssistantId],
-          )
-        : heteroData.messages;
-
-      // Replace optimistic messages with persisted ones
+      const heteroMessages = resolveSendResponseMessages({
+        currentMessages: this.#get().dbMessagesMap[heteroMessageKey] ?? [],
+        isPartial: !!heteroResponseMeta.__isPartialMessages,
+        messages: heteroData.messages,
+        replacedMessageIds: [tempId, tempAssistantId],
+        userMessageId: heteroData.userMessageId,
+        userMessageMetadata,
+      });
       this.#get().replaceMessages(heteroMessages, {
         action: 'sendMessage/serverResponse',
         context: heteroContext,
@@ -1396,13 +1405,22 @@ export class ConversationLifecycleActionImpl {
       // and bucketed by resolveStatusBucket) plus the running
       // execHeterogeneousAgent operation below (operations-driven overlay).
 
-      // Start heterogeneous agent execution
+      const localSteerMetadata = resolveLocalHeteroSteerMetadata(heterogeneousProvider.type);
       const { operationId: heteroOpId } = this.#get().startOperation({
         context: heteroExecutionContext,
         label: 'Heterogeneous Agent Execution',
-        metadata: { heteroAutoRetryAvailable: true, heterogeneousType: heterogeneousProvider.type },
+        metadata: {
+          heteroAutoRetryAvailable: true,
+          heterogeneousType: heterogeneousProvider.type,
+          ...localSteerMetadata,
+        },
         parentOperationId: operationId,
         type: 'execHeterogeneousAgent',
+      });
+      watchRunIfSteerUnsupported(localSteerMetadata, {
+        context: heteroExecutionContext,
+        get: this.#get,
+        operationId: heteroOpId,
       });
 
       this.#get().associateMessageWithOperation(heteroData.assistantMessageId, heteroOpId);
@@ -1842,7 +1860,7 @@ export class ConversationLifecycleActionImpl {
       data = {
         ...data,
         messages: resolveSendResponseMessages({
-          currentMessages: this.#get().messagesMap[finalMessageKey] || [],
+          currentMessages: this.#get().dbMessagesMap[finalMessageKey] ?? [],
           isPartial: !!responseMeta.__isPartialMessages,
           messages: data.messages,
           replacedMessageIds: [tempId, tempAssistantId],

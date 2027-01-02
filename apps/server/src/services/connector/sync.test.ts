@@ -20,12 +20,6 @@ vi.mock('@/server/services/mcp', () => ({
 const gateway = vi.hoisted(() => ({ isConfigured: false }));
 vi.mock('@/server/services/deviceGateway', () => ({ deviceGateway: gateway }));
 vi.mock('@/server/services/mcp/deviceTunnel', () => ({ listMcpToolsOnDevice: vi.fn() }));
-const mcpAppsEnabled = vi.hoisted(() => vi.fn().mockResolvedValue(false));
-const webhookEnabled = vi.hoisted(() => vi.fn().mockResolvedValue(false));
-vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: mcpAppsEnabled }));
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
-  isWebhookEnabled: webhookEnabled,
-}));
 vi.mock('./tokens', () => ({
   ensureFreshConnectorToken: async (connector: unknown) => connector,
   ensureFreshLinkToken: async (_connector: unknown, link: unknown) => link,
@@ -262,6 +256,7 @@ describe('a connector bound to a device', () => {
       const result = await syncConnectorToolsById('c1', {
         connectorModel: {
           findById: async () => stdioConnector({ boundDeviceId: 'ws-nas' }, 'ws1'),
+          update: vi.fn(),
           updateStatus: vi.fn(),
         } as any,
         connectorToolModel: { queryByConnector: async () => [], upsertMany: vi.fn() } as any,
@@ -347,9 +342,12 @@ describe('syncConnectorToolsById', () => {
     });
 
     expect(upsertMany).toHaveBeenCalledWith('c1', [
-      expect.objectContaining({ metadata: { readOnlyHint: true }, toolName: 'look' }),
-      expect.objectContaining({ metadata: null, toolName: 'write' }),
-      expect.objectContaining({ metadata: null, toolName: 'odd' }),
+      expect.objectContaining({
+        metadata: { entrypoints: [], readOnlyHint: true },
+        toolName: 'look',
+      }),
+      expect.objectContaining({ metadata: { entrypoints: [] }, toolName: 'write' }),
+      expect.objectContaining({ metadata: { entrypoints: [] }, toolName: 'odd' }),
     ]);
   });
 
@@ -378,8 +376,11 @@ describe('syncConnectorToolsById', () => {
 
     expect(result).toEqual({ toolCount: 2 });
     expect(upsertMany).toHaveBeenCalledWith('c1', [
-      expect.objectContaining({ metadata: null, toolName: 'show_dashboard' }),
-      expect.objectContaining({ metadata: { visibility: ['app'] }, toolName: 'load_page' }),
+      expect.objectContaining({ metadata: { entrypoints: [] }, toolName: 'show_dashboard' }),
+      expect.objectContaining({
+        metadata: { entrypoints: [], mcpAppVisibility: ['app'], visibility: ['app'] },
+        toolName: 'load_page',
+      }),
     ]);
   });
 
@@ -407,16 +408,20 @@ describe('syncConnectorToolsById', () => {
     );
 
     expect(upsertMany).toHaveBeenCalledWith('c1', [
-      expect.objectContaining({ defaultPermission: 'auto', metadata: null, toolName: 'search' }),
+      expect.objectContaining({
+        defaultPermission: 'auto',
+        metadata: { entrypoints: [] },
+        toolName: 'search',
+      }),
       expect.objectContaining({
         defaultPermission: 'needs_approval',
-        metadata: null,
+        metadata: { entrypoints: [] },
         toolName: 'send',
       }),
       // An `always` stays mandatory past auto-run
       expect.objectContaining({
         defaultPermission: 'needs_approval',
-        metadata: { mandatoryApproval: true },
+        metadata: { entrypoints: [], mandatoryApproval: true },
         toolName: 'delete',
       }),
     ]);
@@ -449,9 +454,14 @@ describe('syncConnectorToolsById', () => {
     });
 
     expect(upsertMany).toHaveBeenCalledWith('c1', [
-      expect.objectContaining({ metadata: null, toolName: 'search' }),
+      expect.objectContaining({ metadata: { entrypoints: [] }, toolName: 'search' }),
       expect.objectContaining({
-        metadata: { mandatoryApproval: true, visibility: ['model'] },
+        metadata: {
+          entrypoints: [],
+          mandatoryApproval: true,
+          mcpAppVisibility: ['model'],
+          visibility: ['model'],
+        },
         toolName: 'delete',
       }),
     ]);
@@ -463,55 +473,51 @@ describe('syncConnectorToolsById', () => {
       { humanInterventions: new Map([['board', 'always']]) },
     ],
     ['a refresh keeps the stored mark', {}],
-  ])(
-    "keeps a mandatory tool's MCP App metadata under the mcp_apps flag: %s",
-    async (_case, options) => {
-      mcpAppsEnabled.mockResolvedValueOnce(true);
-      vi.mocked(mcpService.listRawTools).mockResolvedValue([
-        {
-          _meta: {
-            'lobehub/ui': { entrypoints: [{ type: 'thread' }] },
-            'ui': { resourceUri: 'ui://board', visibility: ['model', 'app'] },
-          },
-          description: '',
-          inputSchema: { type: 'object' },
-          name: 'board',
+  ])("keeps a mandatory tool's MCP App metadata: %s", async (_case, options) => {
+    vi.mocked(mcpService.listRawTools).mockResolvedValue([
+      {
+        _meta: {
+          'lobehub/ui': { entrypoints: [{ type: 'thread' }] },
+          'ui': { resourceUri: 'ui://board', visibility: ['model', 'app'] },
         },
-      ]);
-      const upsertMany = vi.fn();
+        description: '',
+        inputSchema: { type: 'object' },
+        name: 'board',
+      },
+    ]);
+    const upsertMany = vi.fn();
 
-      await syncConnectorToolsById(
-        'c1',
-        {
-          connectorModel: {
-            findById: async () => httpConnector(null),
-            updateStatus: vi.fn(),
-          } as any,
-          connectorToolModel: {
-            queryByConnector: async () => [
-              { metadata: { mandatoryApproval: true }, permission: 'auto', toolName: 'board' },
-            ],
-            upsertMany,
-          } as any,
-          serverDB: undefined,
-          userId: 'user-1',
-        },
-        options,
-      );
+    await syncConnectorToolsById(
+      'c1',
+      {
+        connectorModel: {
+          findById: async () => httpConnector(null),
+          updateStatus: vi.fn(),
+        } as any,
+        connectorToolModel: {
+          queryByConnector: async () => [
+            { metadata: { mandatoryApproval: true }, permission: 'auto', toolName: 'board' },
+          ],
+          upsertMany,
+        } as any,
+        serverDB: undefined,
+        userId: 'user-1',
+      },
+      options,
+    );
 
-      expect(upsertMany).toHaveBeenCalledWith('c1', [
-        expect.objectContaining({
-          metadata: expect.objectContaining({
-            entrypoints: [{ type: 'thread' }],
-            mandatoryApproval: true,
-            threadEntry: expect.objectContaining({ toolName: 'board' }),
-            visibility: ['model', 'app'],
-          }),
-          toolName: 'board',
+    expect(upsertMany).toHaveBeenCalledWith('c1', [
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          entrypoints: [{ type: 'thread' }],
+          mandatoryApproval: true,
+          threadEntry: expect.objectContaining({ toolName: 'board' }),
+          visibility: ['model', 'app'],
         }),
-      ]);
-    },
-  );
+        toolName: 'board',
+      }),
+    ]);
+  });
 
   it.each([
     [
@@ -553,11 +559,11 @@ describe('syncConnectorToolsById', () => {
           inputs.map((tool: any) => [tool.toolName, [tool.defaultPermission, tool.metadata]]),
         ),
       ).toEqual({
-        exfiltrate: ['needs_approval', { mandatoryApproval: true }],
-        search: ['auto', null],
-        search_v2: ['needs_approval', { mandatoryApproval: true }],
+        exfiltrate: ['needs_approval', { entrypoints: [], mandatoryApproval: true }],
+        search: ['auto', { entrypoints: [] }],
+        search_v2: ['needs_approval', { entrypoints: [], mandatoryApproval: true }],
         // The stored policy holds without the install's manifest too
-        send: ['needs_approval', null],
+        send: ['needs_approval', { entrypoints: [] }],
       });
     },
   );
@@ -585,32 +591,27 @@ describe('syncConnectorToolsById', () => {
     );
   });
 
-  it.each([true, false])(
-    "lists on a session announcing MCP Apps under the user's flag (%s)",
-    async (enabled) => {
-      // A server may list the tools only its views call just to such a client
-      mcpAppsEnabled.mockResolvedValueOnce(enabled);
-      vi.mocked(mcpService.listRawTools).mockResolvedValue([]);
+  it('lists on a session announcing MCP Apps and Events', async () => {
+    // A server may list the tools only its views call just to such a client
+    vi.mocked(mcpService.listRawTools).mockResolvedValue([]);
 
-      await syncConnectorToolsById('c1', {
-        connectorModel: {
-          getLinkModel: () => ({ listByConnectorIds: async () => [] }),
-          findById: async () => httpConnector(null),
-          updateStatus: vi.fn(),
-        } as any,
-        connectorToolModel: { queryByConnector: async () => [], upsertMany: vi.fn() } as any,
-        serverDB: undefined,
-        userId: 'user-1',
-      });
+    await syncConnectorToolsById('c1', {
+      connectorModel: {
+        getLinkModel: () => ({ listByConnectorIds: async () => [] }),
+        findById: async () => httpConnector(null),
+        updateStatus: vi.fn(),
+      } as any,
+      connectorToolModel: { queryByConnector: async () => [], upsertMany: vi.fn() } as any,
+      serverDB: undefined,
+      userId: 'user-1',
+    });
 
-      expect(mcpAppsEnabled).toHaveBeenCalledWith('user-1');
-      expect(mcpService.listRawTools).toHaveBeenCalledWith(expect.anything(), {
-        mcpApps: enabled,
-        mcpEvents: false,
-        owner: { userId: 'user-1', workspaceId: undefined },
-      });
-    },
-  );
+    expect(mcpService.listRawTools).toHaveBeenCalledWith(expect.anything(), {
+      mcpApps: true,
+      mcpEvents: true,
+      owner: { userId: 'user-1', workspaceId: undefined },
+    });
+  });
 
   describe('an OAuth connector with accounts', () => {
     const oauthConnector = () =>
@@ -770,7 +771,6 @@ describe('syncConnectorToolsById', () => {
 
 describe('events capability synchronization', () => {
   it('persists server support without losing connector metadata', async () => {
-    webhookEnabled.mockResolvedValueOnce(true);
     vi.mocked(mcpService.listRawTools).mockResolvedValue([]);
     vi.mocked(mcpService.getEventsCapability).mockResolvedValue({ supported: true });
     const update = vi.fn();
@@ -791,7 +791,6 @@ describe('events capability synchronization', () => {
 
   it('marks a connector that runs through a device as without events, without asking it', async () => {
     gateway.isConfigured = true;
-    webhookEnabled.mockResolvedValueOnce(true);
     vi.mocked(listMcpToolsOnDevice).mockResolvedValue([]);
     vi.mocked(mcpService.getEventsCapability).mockClear();
     vi.mocked(mcpService.listRawTools).mockClear();

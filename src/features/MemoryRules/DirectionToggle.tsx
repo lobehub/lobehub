@@ -1,11 +1,36 @@
 'use client';
 
 import type { ExpertiseRuleDirection } from '@lobechat/types';
-import { cx, Icon, Tooltip } from '@lobehub/ui';
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the svg inside lobe-ui Icon has no slot
+import { createStaticStyles, Icon, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { BanIcon, CircleDashedIcon, type LucideIcon, SparklesIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { sx } from '@/styles/sx';
+
 import { styles } from './styles';
+
+const directionStyles = stylex.create({
+  judged: {
+    color: cssVar.colorTextSecondary,
+  },
+});
+
+// The glyph takes the direction's colour while the label stays secondary.
+const fallback = createStaticStyles(({ css, cssVar }) => ({
+  directionNegative: css`
+    & svg {
+      color: ${cssVar.colorError};
+    }
+  `,
+  directionPositive: css`
+    & svg {
+      color: ${cssVar.colorSuccess};
+    }
+  `,
+}));
 
 /** Shared with the document's property row, so the sheet and the document read the same. */
 export const DIRECTION_ICON: Record<ExpertiseRuleDirection | 'unset', LucideIcon> = {
@@ -34,11 +59,12 @@ const DirectionToggle = ({ disabled, onChange, value }: DirectionToggleProps) =>
   return (
     <Tooltip title={hint}>
       <span
-        className={cx(
+        {...sx(
           styles.modeBtn,
-          value === 'positive' && styles.directionPositive,
-          value === 'negative' && styles.directionNegative,
+          (value === 'positive' || value === 'negative') && directionStyles.judged,
           !value && styles.modeRemind,
+          value === 'positive' && fallback.directionPositive,
+          value === 'negative' && fallback.directionNegative,
         )}
         onClick={(e) => {
           e.stopPropagation();

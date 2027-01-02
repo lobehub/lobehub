@@ -192,73 +192,65 @@ func (s *Server) forwardPublisher(ctx context.Context, ws *websocket.Conn, versi
 	ctx, stopWriter := context.WithCancel(ctx)
 	lease := &writerLease{stop: stopWriter}
 	defer s.releaseWriter(lease)
-	var stream agentLink
-	defer func() {
-		if stream != nil {
-			stream.Close()
-		}
-	}()
 	seen := broadcast{authority: "edge"}
 	defer seen.over()
-	for {
-		wait := publisherIdle
-		if stream == nil {
-			wait = writeTimeout
-		}
-		read, stop := context.WithTimeout(ctx, wait)
-		var f frame
-		err := wsjson.Read(read, ws, &f)
-		stop()
-		if err != nil {
-			return
-		}
-		send, cancel := context.WithTimeout(ctx, writeTimeout)
-		reply := response{Type: "ack", EventID: f.EventID}
-		switch {
-		case stream == nil && f.Type == "open" && f.Init != nil && f.EventID == "" && f.Event == nil:
-			init := *f.Init
-			if init.RouteVersion == 0 {
-				init.RouteVersion = 1
-			}
-			switch {
-			case init.RouteVersion != version || init.AgentAuthority != "" && init.AgentAuthority != "edge":
-				err = refused("stale_route")
-			case !init.valid():
-				err = refused("invalid_init")
-			}
-			if err != nil {
-				seen.heard(f, bridgeReason(err), err)
-				break
-			}
-			var edge *edgeOpen
-			edge, err = s.openEdge(send, lease, init, acquire)
-			if err == nil && edge == nil {
-				cancel()
-				return
-			}
-			if err == nil {
-				stream, reply.viewCursors = edge.link, edge.cursors
-				seen.open(init)
-			}
-		case stream != nil && f.Init == nil && (f.Type == "publish" || f.Type == "end") && validID(f.EventID):
-			if err = stream.Call(send, "batch", []frame{f}, nil); err != nil {
-				seen.heard(f, bridgeReason(err), err)
-			} else {
-				seen.heard(f, "", nil)
-			}
-		default:
-			err = refused("unexpected_frame")
-			seen.heard(f, bridgeReason(err), err)
-		}
-		cancel()
-		if err != nil {
-			reply = response{Type: "reject", Code: "bridge_rejected"}
-		}
-		write, done := context.WithTimeout(ctx, writeTimeout)
-		writeErr := wsjson.Write(write, ws, reply)
-		done()
-		if err != nil || writeErr != nil || f.Type == "end" {
-			return
-		}
+	link, err := s.openRemote(ctx, ws, lease, &seen, version, acquire)
+	if err != nil {
+		reject(ctx, ws)
 	}
+	if link == nil {
+		return
+	}
+	defer link.Close()
+	forwardEvents(ctx, stopWriter, ws, link, &seen)
+}
+
+// openRemote handles the first frame of a worker. It returns no link when the
+// connection has no use any more.
+func (s *Server) openRemote(ctx context.Context, ws *websocket.Conn, lease *writerLease, seen *broadcast, version uint64, acquire acquireLink) (agentLink, error) {
+	read, stop := context.WithTimeout(ctx, writeTimeout)
+	defer stop()
+	var f frame
+	if wsjson.Read(read, ws, &f) != nil {
+		return nil, nil
+	}
+	refuse := func(why refused) (agentLink, error) {
+		seen.heard(f, bridgeReason(why), why)
+		return nil, why
+	}
+	if f.Type != "open" || f.Init == nil || f.EventID != "" || f.Event != nil {
+		return refuse("unexpected_frame")
+	}
+	init := *f.Init
+	if init.RouteVersion == 0 {
+		init.RouteVersion = 1
+	}
+	if init.RouteVersion != version || init.AgentAuthority != "" && init.AgentAuthority != "edge" {
+		return refuse("stale_route")
+	}
+	if !init.valid() {
+		return refuse("invalid_init")
+	}
+	send, cancel := context.WithTimeout(ctx, writeTimeout)
+	defer cancel()
+	edge, err := s.openEdge(send, lease, init, acquire)
+	if err != nil || edge == nil {
+		return nil, err
+	}
+	seen.open(init)
+	if respond(ctx, ws, response{Type: "ack", viewCursors: edge.cursors}) != nil {
+		edge.link.Close()
+		return nil, nil
+	}
+	return edge.link, nil
+}
+
+func respond(ctx context.Context, ws *websocket.Conn, reply response) error {
+	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
+	defer cancel()
+	return wsjson.Write(ctx, ws, reply)
+}
+
+func reject(ctx context.Context, ws *websocket.Conn) {
+	_ = respond(ctx, ws, response{Type: "reject", Code: "bridge_rejected"})
 }

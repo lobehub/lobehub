@@ -207,6 +207,24 @@ async function estimate(services: Pick<Services, 'estimate'>, request: EstimateC
   return response.estimate;
 }
 
+type EstimatePart = ContextEstimate['sections'][number];
+
+const leafPart = ({ estimated, id, label, tokens }: EstimatePart) => ({
+  estimated,
+  id,
+  label,
+  tokens: Number(tokens),
+});
+const partWithItems = (part: EstimatePart) => ({
+  ...(part.children.length > 0 && { children: part.children.map(leafPart) }),
+  ...leafPart(part),
+});
+/** A section of the estimate, its parts and theirs, with the counts as numbers. */
+const contextPart = (part: EstimatePart): TurnContext['sections'][number] => ({
+  ...(part.children.length > 0 && { children: part.children.map(partWithItems) }),
+  ...leafPart(part),
+});
+
 /** `compactsAt` is the size at which this conversation is summarized. */
 export const publicEstimate = (found: ContextEstimate, compactsAt?: number): TurnContext => {
   const budget = Number(found.budget);
@@ -226,12 +244,7 @@ export const publicEstimate = (found: ContextEstimate, compactsAt?: number): Tur
     provider: found.provider,
     remaining: budget - input,
     reserved: Number(found.reserved),
-    sections: found.sections.map(({ estimated, id, label, tokens }) => ({
-      estimated,
-      id,
-      label,
-      tokens: Number(tokens),
-    })),
+    sections: found.sections.map(contextPart),
     unknown: found.unknown,
     window: Number(found.window),
   };

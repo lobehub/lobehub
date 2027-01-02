@@ -23,7 +23,7 @@ import (
 
 // Conn is one channel to the gateway. *gateway.Publisher is the real one.
 type Conn interface {
-	Publish(ctx context.Context, id string, event json.RawMessage) error
+	Send(ctx context.Context, patience time.Duration, events []agentgateway.Event, taken func() bool) error
 	End(ctx context.Context, id string, event json.RawMessage) error
 	Close() error
 }
@@ -88,6 +88,8 @@ type state struct {
 	step            int
 	// open are the calls a browser may run or answer.
 	open []*js.Object
+	// wait says that the model keeps people waiting, or is nil.
+	wait *js.Object
 }
 
 // Show takes what the engine says. It never waits.
@@ -114,8 +116,13 @@ func (h *Hub) begin(turn string, c *engine.Claimed) {
 	l.state.status, l.state.answer, l.state.open = "running", c.Start.GetAssistantMessageId(), c.Open
 	l.out = newSender(h, l)
 	h.mu.Lock()
+	before := h.turns[turn]
 	h.turns[turn] = l
 	h.mu.Unlock()
+	if before != nil {
+		// This worker has the turn again before it let go of it.
+		before.out.close()
+	}
 	h.work.Go(func() {
 		defer close(l.over)
 		l.told = l.out.run()
@@ -170,12 +177,13 @@ func (l *live) show(u engine.Update) {
 	}
 	switch u.Kind {
 	case "stream_start":
-		s.call, s.text, s.reasoning, s.tools = u.Call, nil, nil, nil
+		s.call, s.text, s.reasoning, s.tools, s.wait = u.Call, nil, nil, nil, nil
 		s.model, s.provider = data.Get("model"), data.Get("provider")
 		l.calls = append(l.calls, &agentruntimev1.LlmCallTiming{LlmCallId: u.Call, IterationNo: uint32(u.Step), State: "sent", StartedAtMs: time.Now().UnixMilli()})
 		data = data.With("llmCallId", u.Call)
 	case "stream_retry":
 		l.settleCall("failed")
+		s.text, s.reasoning, s.tools = nil, nil, nil
 	case "stream_end":
 		l.settleCall("completed")
 		if text, ok := data.Get("finalContent").(string); ok {
@@ -200,6 +208,12 @@ func (l *live) show(u engine.Update) {
 		return
 	case "tool_end":
 		l.closeCall(data)
+	case "step_complete":
+		if wait := js.AsObject(data.Get("modelWait")); wait != nil {
+			if s.wait = wait; wait.Get("state") == "resumed" || wait.Get("state") == "ended" {
+				s.wait = nil
+			}
+		}
 	case "compression_start", "compression_complete":
 		// The stored messages changed.
 		l.status(s.status)
@@ -384,6 +398,10 @@ func (h *Hub) Read(turn, visibility string, after uint64) *agentruntimev1.GetVie
 		open[i] = call
 	}
 	data.Set("openCalls", open)
+	if s.wait != nil {
+		since, _ := s.wait.Get("since").(float64)
+		data.Set("modelWait", s.wait.With("elapsedMs", max(0, float64(time.Now().UnixMilli())-since)))
+	}
 	shown := any(data)
 	if visibility != "owner" {
 		shown = redact.Redact(data)

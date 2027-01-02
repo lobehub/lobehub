@@ -215,4 +215,105 @@ describe('local Claude Code CLI input outside Steer mode', () => {
 
     await vi.waitFor(() => expect(run.stdinEnded).toHaveBeenCalled());
   });
+
+  it('terminates a lingering process after a terminal rate_limit error while a background task runs', async () => {
+    vi.stubEnv('LOBE_HETERO_TERMINAL_ERROR_STOP_GRACE_MS', '40');
+    vi.stubEnv('LOBE_HETERO_TERMINAL_ERROR_KILL_GRACE_MS', '40');
+    try {
+      const run = await startQueueModeRun();
+      await run.readPrompt();
+      const proc = run.session.process;
+      const killSpy = vi
+        .spyOn(run.ctr as any, 'killProcessTree')
+        .mockImplementation((_p: any, signal: any) => {
+          if (signal === 'SIGTERM') {
+            proc.stdout.end();
+            proc.stderr.end();
+            proc.emit('exit', null, 'SIGTERM');
+          }
+        });
+
+      run.emit({
+        is_backgrounded: true,
+        subtype: 'task_started',
+        task_id: 'bash-1',
+        task_type: 'local_bash',
+        tool_use_id: 'tool-1',
+        type: 'system',
+      });
+      run.emit({
+        rate_limit_info: {
+          rateLimitType: 'five_hour',
+          resetsAt: 1_798_822_800,
+          status: 'rejected',
+        },
+        type: 'rate_limit_event',
+      });
+      run.emit({
+        api_error: 'usage_limit_reached',
+        is_error: true,
+        result: "You've hit your 5-hour limit · resets 1am (Asia/Singapore)",
+        terminal_reason: 'api_error',
+        type: 'result',
+      });
+
+      await vi.waitFor(() => expect(run.stdinEnded).toHaveBeenCalled());
+      await vi.waitFor(() => expect(killSpy).toHaveBeenCalledWith(proc, 'SIGTERM'), {
+        timeout: 3000,
+      });
+      await vi.waitFor(() => expect(run.settled()).toBe('resolved'), { timeout: 3000 });
+
+      expect(run.events().some((e) => e.type === 'error' && e.data?.code === 'rate_limit')).toBe(
+        true,
+      );
+      expect(run.broadcasts.some((b) => b.channel === 'heteroAgentSessionComplete')).toBe(true);
+      expect(run.broadcasts.some((b) => b.channel === 'heteroAgentSessionError')).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('escalates to SIGKILL when leader exits on SIGTERM but a descendant keeps stdio open', async () => {
+    vi.stubEnv('LOBE_HETERO_TERMINAL_ERROR_STOP_GRACE_MS', '40');
+    vi.stubEnv('LOBE_HETERO_TERMINAL_ERROR_KILL_GRACE_MS', '40');
+    try {
+      const run = await startQueueModeRun();
+      await run.readPrompt();
+      const proc = run.session.process;
+      const signals: string[] = [];
+      vi.spyOn(run.ctr as any, 'killProcessTree').mockImplementation((_p: any, signal: any) => {
+        signals.push(signal);
+        if (signal === 'SIGTERM') {
+          // Leader exits, but a descendant keeps stdout/stderr open.
+          proc.emit('exit', null, 'SIGTERM');
+        } else if (signal === 'SIGKILL') {
+          proc.stdout.end();
+          proc.stderr.end();
+        }
+      });
+
+      run.emit({
+        is_backgrounded: true,
+        subtype: 'task_started',
+        task_id: 'bash-1',
+        task_type: 'local_bash',
+        tool_use_id: 'tool-1',
+        type: 'system',
+      });
+      run.emit({
+        api_error: 'usage_limit_reached',
+        is_error: true,
+        result: "You've hit your 5-hour limit · resets 1am (Asia/Singapore)",
+        terminal_reason: 'api_error',
+        type: 'result',
+      });
+
+      await vi.waitFor(() => expect(signals).toEqual(['SIGTERM', 'SIGKILL']), { timeout: 3000 });
+      await vi.waitFor(() => expect(run.settled()).toBe('resolved'), { timeout: 3000 });
+      expect(run.broadcasts.some((b) => b.channel === 'heteroAgentSessionComplete')).toBe(true);
+      expect(run.broadcasts.some((b) => b.channel === 'heteroAgentSessionError')).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

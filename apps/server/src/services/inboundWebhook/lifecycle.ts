@@ -4,7 +4,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
-import { createKindGate, getInboundWebhookKind } from './kinds';
+import { getInboundWebhookKind } from './kinds';
 import { maintenanceBackoff } from './maintenance';
 
 /** Hide the endpoint before contacting the upstream; failures remain durable for the sweep. */
@@ -81,15 +81,13 @@ export async function refreshByConnector(
   scope: { userId: string; workspaceId?: string },
   connectorId: string,
 ) {
-  const enabledFor = createKindGate();
   const gateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();
   const rows = await new InboundWebhookModel(db, scope.userId, scope.workspaceId).query({
     connectorId,
   });
   for (const row of rows) {
     if (row.status === 'terminated') continue;
-    if (!(await enabledFor(row))) continue;
     const model = new InboundWebhookModel(db, row.userId, row.workspaceId ?? undefined, gateKeeper);
-    await getInboundWebhookKind(row.kind)?.maintain?.({ db, featureEnabled: true, model, row });
+    await getInboundWebhookKind(row.kind)?.maintain?.({ db, model, row });
   }
 }

@@ -25,10 +25,10 @@ func TestLongGeminiEventsAreReadOnce(t *testing.T) {
 		readers = append(readers, strings.NewReader(read))
 	}
 	body := &response{status: 200, header: http.Header{}, source: &byteSource{body: io.MultiReader(readers...)}}
-	s := &modelStream{reading: &reading{}, body: body}
+	events := googleEvents{source: body.source}
 	var parts []any
 	used := allocated(func() {
-		if lost := s.googleEvents(func(document any) {
+		if lost := events.read(func() bool { return false }, func(document any) {
 			content := get(maybe(get(document, "candidates"), "0"), "content")
 			parts = append(parts, maybe(get(content, "parts"), "0"))
 		}); lost != nil {

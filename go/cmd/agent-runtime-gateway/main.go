@@ -10,10 +10,8 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
@@ -24,17 +22,26 @@ import (
 	"github.com/lobehub/lobehub/go/internal/observe"
 	"github.com/lobehub/lobehub/go/internal/settings"
 	"github.com/lobehub/lobehub/go/pkg/mtls"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 	"github.com/lobehub/lobehub/go/pkg/verify"
 )
 
-func main() {
+// A platform that gives a process a minute before it kills it has to be enough.
+// After the notice come leaves, then closes.
+const (
+	leaves = 25 * time.Second
+	closes = 10 * time.Second
+	limit  = 55 * time.Second
+)
+
+func main() { start(shutdown.Plan{Notice: shutdown.Notice, Limit: limit}) }
+
+func start(plan shutdown.Plan) {
 	about := observe.Info{
 		Service: "gateway", Deployment: settings.DeploymentID(), Release: os.Getenv("AGENT_RUNTIME_RELEASE"), Version: settings.Version(),
 	}
 	slog.SetDefault(observe.NewLogger(os.Stderr, about))
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := run(ctx, observe.NewRegistry(about), announce); err != nil {
+	if err := run(plan.OnSignal(), observe.NewRegistry(about), announce); err != nil {
 		slog.Error("gateway stopped", "error", err)
 		os.Exit(1)
 	}
@@ -44,7 +51,7 @@ func main() {
 // or LobeHub Server in a deployment without it.
 func ticketKeys() (*verify.Verifier, error) {
 	service, token, published := os.Getenv("OIDC_SERVICE_URL"), os.Getenv("OIDC_SERVICE_TOKEN"), os.Getenv("AGENT_RUNTIME_GATEWAY_JWKS_URL")
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: shutdown.Transport(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var fetch verify.Fetch
 	switch {
 	case (service == "") == (published == ""):
@@ -98,9 +105,9 @@ func outside(gw *agentgateway.Server) http.Handler {
 	return mux
 }
 
-// run serves until ctx ends. It calls listening once its ports are open, whose
+// run serves until the stop, and then what has begun. It calls listening once its ports are open, whose
 // numbers the system chooses for an address with port 0.
-func run(ctx context.Context, registry *observe.Registry, listening func(ports)) error {
+func run(stop *shutdown.Stop, registry *observe.Registry, listening func(ports)) error {
 	keys, err := ticketKeys()
 	if err != nil {
 		return err
@@ -113,7 +120,7 @@ func run(ctx context.Context, registry *observe.Registry, listening func(ports))
 		defer internal.Close()
 		certificate.Register(registry.Registerer())
 		// Also while the last connections end.
-		life, end := context.WithCancel(context.WithoutCancel(ctx))
+		life, end := context.WithCancel(context.Background())
 		defer end()
 		go certificate.Watch(life)
 	}
@@ -199,7 +206,7 @@ func run(ctx context.Context, registry *observe.Registry, listening func(ports))
 		listeners, servers = append(listeners, internal), append(servers, serving(gw.Internal()))
 	}
 	// Ready means that the ports above are open.
-	quiet, err := registry.Listen(os.Getenv(observe.Addr), gw.Ready, slog.Default())
+	quiet, err := registry.Listen(os.Getenv(observe.Addr), stop.Ready(gw.Ready), slog.Default())
 	if err != nil {
 		return err
 	}
@@ -207,30 +214,17 @@ func run(ctx context.Context, registry *observe.Registry, listening func(ports))
 	listening(open)
 	// The gateway also carries what the workers publish, so it starts without the
 	// keys. Until it has them it turns clients and devices away.
-	go func() { _ = keys.Load(ctx) }()
-	errc := make(chan error, len(servers))
+	go func() { _ = keys.Load(stop.Closing()) }()
 	for i, server := range servers {
-		go func() { errc <- server.Serve(listeners[i]) }()
+		stop.Serve(listeners[i], server)
 	}
-	select {
-	case err := <-errc:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
-		return err
-	case <-ctx.Done():
-		drain, finish := context.WithTimeout(context.Background(), 30*time.Second)
-		if err := gw.Drain(drain); err != nil {
-			slog.Warn("the gateway leaves although not all connections have ended")
-		}
-		finish()
-		// Cancel idle native task streams before HTTP waits for their handlers.
-		closed := gw.Close()
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		for _, server := range servers {
-			closed = errors.Join(closed, server.Shutdown(shutdown))
-		}
-		return closed
+	context.AfterFunc(stop.Told(), gw.Leave)
+	<-stop.Closing().Done()
+	drain, finish := context.WithTimeout(context.Background(), leaves)
+	defer finish()
+	if err := gw.Drain(drain); err != nil {
+		slog.Warn("the gateway leaves although not all connections have ended")
 	}
+	// Cancel idle native task streams before HTTP waits for their handlers.
+	return errors.Join(stop.Err(), gw.Close(), stop.Close(closes))
 }

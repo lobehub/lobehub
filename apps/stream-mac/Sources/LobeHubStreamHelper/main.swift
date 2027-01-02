@@ -14,12 +14,24 @@ func argument(_ flag: String) -> String? {
   return CommandLine.arguments[index + 1]
 }
 
-func log(_ line: String) { FileHandle.standardError.write(Data("[stream-helper] \(line)\n".utf8)) }
+// Goes to ~/Library/Logs/LobeHub/stream-helper.log (the app opens it as stderr), stamped like main.log.
+nonisolated(unsafe) let logStamp: ISO8601DateFormatter = {
+  let formatter = ISO8601DateFormatter()
+  formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+  return formatter
+}()
+let logLock = NSLock()
+func log(_ line: String) {
+  logLock.withLock { FileHandle.standardError.write(Data("[\(logStamp.string(from: Date()))] [stream-helper] \(line)\n".utf8)) }
+}
 
 // This executable also runs as the system shortcuts' tap for a viewer window (see ChildKeyTap):
 // a new process is what reads a permission allowed since the helper started.
-if let target = argument("--key-tap").flatMap(Int32.init) { ChildKeyTap.runChild(target: target) }
+if let target = argument("--key-tap").flatMap(Int32.init) {
+  ChildKeyTap.runChild(target: target, gestures: CommandLine.arguments.contains("--gestures"))
+}
 if CommandLine.arguments.contains("--key-tap-request") { ChildKeyTap.requestFromChild() }
+if let file = argument("--keep-dock") { DockKeeper.runChild(file: file) }
 if CommandLine.arguments.contains("--check-screen") { ScreenGrantWatcher.answerCheck() }
 if CommandLine.arguments.contains("--check-permissions") { HostPermissions.answerCheck() }
 
@@ -36,6 +48,9 @@ final class RuntimeBox: @unchecked Sendable { var runtime: HelperRuntime? }
 let box = RuntimeBox()
 // A Screen Recording grant reaches only a new process: once a fresh one has it, this helper makes way.
 let screenGrant = ScreenGrantWatcher(check: { ScreenGrantWatcher.freshCheck(executable: Bundle.main.executableURL!) })
+// A viewer may ask for this Mac's Dock to stay shown; the file remembers it until the Dock hides again.
+let dockFile = (socket as NSString).deletingLastPathComponent + "/dock-shown"
+let dockKeeper = DockAutoHide.system == nil ? nil : DockKeeper(hold: DockKeeper.child(executable: Bundle.main.executableURL!, file: dockFile))
 let sessions = HelperSessions(send: { signal in gateway.gateway?.sendStreamSignal(signal) }, makeOptions: {
   var options = DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) },
                                         onPermissionNeeded: { permission in
@@ -44,6 +59,7 @@ let sessions = HelperSessions(send: { signal in gateway.gateway?.sendStreamSigna
                                         })
   // Files a viewer lets go on a window or the desktop land there, as dragging them would.
   if let drop = DropHelper.bundled { options.place = { files, point in await DropHelper.place(with: drop, files: files, at: point) } }
+  options.showDock = dockKeeper?.viewer()
   return options
 })
 sessions.log = { log($0) }
@@ -56,6 +72,10 @@ viewers.bindAddress = sessions.bindAddress
 gateway.onStreamSignal = { delivery in
   if viewers.owns(delivery.sessionId) { viewers.handle(delivery) } else { sessions.handle(delivery) }
 }
+// Back from sleep, or on a network again: the gateway socket may be dead without knowing it yet,
+// and a viewer's open sent on it would be lost until its heartbeats run out.
+let wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
+                                                                     queue: nil) { _ in gateway.gateway?.reconnectNow() }
 gateway.onDisconnected = {
   sessions.endAll(reason: "signed_out")
   viewers.endAll(reason: "signed_out")
@@ -89,9 +109,21 @@ screenGrant.onGranted = {
 }
 let menuBar = HelperMenuBar(disconnect: { runtime.endSession($0) }, takeBack: { runtime.takeBackWindows() })
 runtime.onIndicator = { indicator in DispatchQueue.main.async { menuBar.show(indicator) } }
-sessions.requestConsent = { viewerDeviceId, viewerName, credential in
-  await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential)
+sessions.requestConsent = { viewerDeviceId, viewerName, credential, identity, onCode in
+  await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential,
+                               identity: identity, onCode: onCode)
 }
+sessions.requestSimulatorConsent = { viewerDeviceId, viewerName, identity, showCode in
+  await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: nil, identity: identity,
+                               scope: "simulator", onCode: showCode).granted
+}
+sessions.requestPairConsent = { viewerDeviceId, viewerName, identity, showCode in
+  await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: nil, identity: identity,
+                               scope: "pair", onCode: showCode)
+}
+// The app signs this Mac's descriptions for both roles; the runtime keeps the peers' keys.
+sessions.identity = runtime
+viewers.identity = runtime
 
 let viewerSocket = (socket as NSString).deletingLastPathComponent + "/viewer.sock"
 // The viewer template sits beside this helper in LobeHub.app/Contents/Helpers.
@@ -111,18 +143,36 @@ viewers.onCredential = { runtime.saveViewerCredential(deviceId: $0, credential: 
 // After an update, the viewer apps not open now get the new viewer (an open one on its next open).
 DispatchQueue.global(qos: .utility).async { proxies.refreshStale() }
 runtime.onShowPermissions = { locale in DispatchQueue.main.async { checklist.show(locale: locale) } }
-runtime.onOpenViewer = { deviceId, name, relayOnly, udid in
+// LobeHub's consent panels, drawn here natively; the app decides what they say and mean.
+let consentPanels = ConsentPanels()
+consentPanels.answer = { id, choice in runtime.answerConsentPanel(id, choice: choice) }
+runtime.onConsentPanel = { command in DispatchQueue.main.async { consentPanels.handle(command) } }
+/// Makes (or refreshes) another computer's viewer app and opens it. `rdp`: straight into High
+/// Performance (a running viewer hears it as a notification; a launch would not reach it).
+/// `retrust`: compare digits with that Mac and trust its changed key again (the Portal's button).
+@Sendable func openViewer(_ deviceId: String, name: String, relayOnly: Bool, udid: String?, rdp: Bool = false, retrust: Bool = false) {
   DispatchQueue.main.async {
     do {
       let app = try proxies.ensure(.init(deviceId: deviceId, macName: name))
-      // Open already: it shows the Simulator asked for (a launch would not reach it).
-      if let udid, let identifier = Bundle(url: app)?.bundleIdentifier,
+      if let identifier = Bundle(url: app)?.bundleIdentifier,
          !NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty {
-        DistributedNotificationCenter.default().postNotificationName(
-          Notification.Name("com.lobehub.remote.select"), object: identifier, userInfo: ["udid": udid], deliverImmediately: true)
+        // Open already: it shows the Simulator asked for, or goes to High Performance.
+        if let udid {
+          DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.lobehub.remote.select"), object: identifier, userInfo: ["udid": udid], deliverImmediately: true)
+        }
+        if rdp {
+          DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.lobehub.remote.rdp"), object: identifier, userInfo: nil, deliverImmediately: true)
+        }
+        if retrust {
+          DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.lobehub.remote.retrust"), object: identifier, userInfo: nil, deliverImmediately: true)
+        }
       }
       let configuration = NSWorkspace.OpenConfiguration()
-      configuration.arguments = (relayOnly ? ["--relay-only"] : []) + (udid.map { ["--udid", $0] } ?? [])
+      configuration.arguments = (relayOnly ? ["--relay-only"] : []) + (udid.map { ["--udid", $0] } ?? []) + (rdp ? ["--rdp"] : [])
+        + (retrust ? ["--retrust"] : [])
       configuration.activates = true
       NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, error in
         if let error { log("could not open the viewer of \(name): \(error.localizedDescription)") }
@@ -132,6 +182,24 @@ runtime.onOpenViewer = { deviceId, name, relayOnly, udid in
     }
   }
 }
+runtime.onOpenViewer = { deviceId, name, relayOnly, udid, retrust in
+  openViewer(deviceId, name: name, relayOnly: relayOnly, udid: udid, retrust: retrust)
+}
+// LobeHub Remote's home page: the person's computers, read with the sign-in LobeHub hands over.
+let homeFeed = HomeFeed()
+viewers.home = homeFeed
+// The viewers' Mac login passwords, kept in the person's Vault with the same sign-in.
+let unlockVault = UnlockVault()
+viewers.vault = unlockVault
+runtime.onGatewayConfig = { homeFeed.setConfig($0); unlockVault.setConfig($0) }
+viewers.onOpenViewer = { deviceId, name, rdp in openViewer(deviceId, name: name, relayOnly: false, udid: nil, rdp: rdp) }
+// Pairing from LobeHub Remote runs in the app; the pages follow it and see which computers are paired.
+viewers.onPairStart = { runtime.startPair(deviceId: $0) }
+viewers.onPairCancel = { runtime.cancelPair(sessionId: $0) }
+runtime.onPairState = { deviceId, sessionId, stage, code, reason in
+  homeFeed.pairState(deviceId: deviceId, sessionId: sessionId, stage: stage, code: code, reason: reason)
+}
+runtime.onCredentialsChanged = { homeFeed.setPaired($0) }
 viewers.onPopOut = { request in
   DispatchQueue.main.async {
     do {
@@ -161,8 +229,12 @@ viewers.onPopOut = { request in
 let viewerServer: FrameServer
 do {
   try runtime.start()
+  // Killed together with the process keeping the Dock shown, the last helper left it that way.
+  DockKeeper.settle(file: dockFile)
   let peers = PeerCheck.forThisProcess()
   viewerServer = try FrameServer(path: viewerSocket, queue: viewers.queue, admit: { peers.allows(socket: $0, cdhashes: proxies.cdhashes) }) { viewers.attach($0) }
+  // LobeHub Remote (the template in LobeHub.app) finds this helper's viewer socket here.
+  if let host = HelperEndpoint.host(of: Bundle.main.bundleURL) { HelperEndpoint.write(viewerSocket: viewerSocket, host: host) }
 } catch HelperError.alreadyRunning {
   exit(0)
 } catch {

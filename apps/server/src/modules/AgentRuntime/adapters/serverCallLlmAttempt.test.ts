@@ -124,6 +124,7 @@ const createAttempt = (
     },
     ctx,
     events,
+    llmCallId: 'operation-1:2:g:1',
     maxAttempts: 3,
     messageCount: 1,
     model: 'test-model',

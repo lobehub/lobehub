@@ -42,15 +42,6 @@ describe('useConversationContextSync', () => {
     expect(mocks.useFetchDocuments).toHaveBeenCalledWith('tpc_1');
   });
 
-  it('skips owner-scoped syncs on an agent share page', () => {
-    mocks.context = { agentId: 'agt_1', agentShareId: 'shr_1', threadId: null, topicId: 'tpc_1' };
-
-    renderHook(() => useConversationContextSync());
-
-    expect(mocks.useFetchAgentConfig).toHaveBeenCalledWith(false, 'agt_1');
-    expect(mocks.useFetchDocuments).toHaveBeenCalledWith(undefined);
-  });
-
   it('skips the notebook but keeps agent config on a topic share page', () => {
     mocks.context = { agentId: 'agt_1', threadId: null, topicId: 'tpc_1', topicShareId: 'shr_1' };
 

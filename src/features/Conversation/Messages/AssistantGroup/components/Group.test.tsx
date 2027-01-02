@@ -12,6 +12,7 @@ import Group from './Group';
 
 let mockIsCollapsed = false;
 let mockIsGenerating = false;
+let mockIsModelWaiting = false;
 let mockCreatingIds = new Set<string>();
 let mockDbMessages: {
   createdAt?: Date | number | string | null;
@@ -30,12 +31,6 @@ vi.mock('@/store/chat/slices/operation/selectors', () => ({
   },
 }));
 
-// The `mcp_apps` flag's default: these cases cover the layout without MCP App views.
-vi.mock('@/store/serverConfig', () => ({
-  serverConfigSelectors: { enableMcpApps: () => false },
-  useServerConfigStore: (selector: (s: unknown) => unknown) => selector({}),
-}));
-
 // Mock the council list so importing Group doesn't pull in the AgentCouncil
 // render chain (→ shared-tool-ui inspectors → `@lobehub/ui` `keyframes`), which is
 // out of scope for this unit test.
@@ -52,6 +47,11 @@ vi.mock('../../../store', () => ({
   },
   useConversationStore: (selector: (state: unknown) => unknown) =>
     selector({ dbMessages: mockDbMessages }),
+}));
+
+vi.mock('./useTurnFollowUp', () => ({
+  useHasFollowUpBelow: () => false,
+  useIsTurnHandingOff: () => false,
 }));
 
 vi.mock('./SteerMessage', () => ({
@@ -170,9 +170,27 @@ vi.mock('./GroupItem', () => ({
 }));
 
 vi.mock('@/features/Conversation/Messages/components/ContentLoading', () => ({
-  default: ({ id, startTime }: { id: string; startTime?: number }) => (
-    <div data-id={id} data-start-time={startTime} data-testid="tail-running" />
+  default: ({
+    hideBackgroundRunHint,
+    id,
+    startTime,
+  }: {
+    hideBackgroundRunHint?: boolean;
+    id: string;
+    startTime?: number;
+  }) => (
+    <div
+      data-hide-hint={hideBackgroundRunHint}
+      data-id={id}
+      data-start-time={startTime}
+      data-testid="tail-running"
+    />
   ),
+}));
+
+vi.mock('@/features/Conversation/Messages/components/ModelWaitNotice', () => ({
+  default: ({ ids }: { ids: string[] }) =>
+    mockIsModelWaiting && <div data-ids={ids.join()} data-testid="model-wait" />,
 }));
 
 const blk = (p: Partial<AssistantContentBlock> & { id: string }): AssistantContentBlock =>
@@ -209,6 +227,7 @@ describe('Group', () => {
     cleanup();
     mockIsCollapsed = false;
     mockIsGenerating = false;
+    mockIsModelWaiting = false;
     mockCreatingIds = new Set();
     mockDbMessages = [];
     mockOperations = [];
@@ -222,6 +241,21 @@ describe('Group', () => {
     );
 
     expect(parseAnswerSegment()).toMatchObject({ content: '', id: 'block-1' });
+  });
+
+  it('leaves room for a silent model below whatever the turn has so far', () => {
+    mockIsModelWaiting = true;
+    render(
+      <Group
+        blocks={[blk({ content: 'So', id: 'block-1' }), blk({ content: 'far', id: 'block-2' })]}
+        continuations={[{ blocks: [blk({ content: '', id: 'block-3' })], id: 'assistant-2' }]}
+        id="assistant-1"
+        messageIndex={0}
+      />,
+    );
+
+    const last = screen.getByTestId('model-wait').parentElement!.lastElementChild as HTMLElement;
+    expect(last.dataset.ids).toBe('assistant-1,block-1,block-2,assistant-2,block-3');
   });
 
   it('keeps a long mixed single-tool block inline in its natural order', () => {
@@ -775,6 +809,15 @@ describe('Group', () => {
     expect(screen.getByTestId('tail-running')).toHaveAttribute('data-id', 'assistant-1');
   });
 
+  it('keeps the "running on the server" hint off the tail, the steps above show it runs', () => {
+    mockIsGenerating = true;
+    render(
+      <Group isLatestItem blocks={[blk(completedToolInput())]} id="assistant-1" messageIndex={0} />,
+    );
+
+    expect(screen.getByTestId('tail-running')).toHaveAttribute('data-hide-hint', 'true');
+  });
+
   it('does not add a tail indicator when the inline segment ends on a LOADING_FLAT placeholder', () => {
     // The settled tool is followed by a LOADING_FLAT placeholder that stays
     // inside the inline segment; that block mounts MessageContent and renders
@@ -976,203 +1019,5 @@ describe('Group', () => {
     expect(screen.getByTestId('workflow-segment').getAttribute('data-chrome-complete')).toBe(
       'false',
     );
-  });
-
-  describe('steered continuations', () => {
-    const chain1 = [
-      blk({
-        content: 'Looking into it.',
-        id: 'a1',
-        tools: [{ apiName: 'search', id: 't1' } as any],
-      }),
-      blk({ content: 'Turn one answer.', id: 'a2' }),
-    ];
-    const chain2 = [
-      blk({ content: '', id: 'b1', tools: [{ apiName: 'readFile', id: 't2' } as any] }),
-      blk({ content: 'Final answer.', id: 'b2' }),
-    ];
-
-    it('renders steer bubbles inline between chains while streaming', () => {
-      mockIsGenerating = true;
-
-      const { container } = render(
-        <Group
-          isLatestItem
-          blocks={chain1}
-          continuations={[{ blocks: chain2, id: 'group-2', steerUserId: 'steer-1' }]}
-          id="group-1"
-          messageIndex={0}
-        />,
-      );
-
-      const sequence = Array.from(container.querySelectorAll('[data-testid]')).map((node) =>
-        node.getAttribute('data-testid'),
-      );
-      expect(sequence).toEqual([
-        'answer-segment',
-        'answer-segment',
-        'steer-message',
-        'answer-segment',
-        'answer-segment',
-      ]);
-      expect(screen.getByTestId('steer-message').getAttribute('data-id')).toBe('steer-1');
-      expect(screen.queryByTestId('process-fold')).not.toBeInTheDocument();
-    });
-
-    it('folds each turn separately and keeps every turn’s final answer outside its fold', () => {
-      mockOperations = [];
-
-      const { container } = render(
-        <Group
-          enableProcessFold
-          isLatestItem
-          blocks={chain1}
-          continuations={[{ blocks: chain2, id: 'group-2', steerUserId: 'steer-1' }]}
-          id="group-1"
-          messageIndex={0}
-        />,
-      );
-
-      const folds = screen.getAllByTestId('process-fold');
-      expect(folds.map((fold) => fold.getAttribute('data-step-count'))).toEqual(['2', '2']);
-
-      const steer = screen.getByTestId('steer-message');
-      expect(
-        folds[0]!.compareDocumentPosition(steer) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-      expect(
-        steer.compareDocumentPosition(folds[1]!) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-      expect(folds.some((fold) => fold.contains(steer))).toBe(false);
-
-      const idsIn = (root: Element) =>
-        Array.from(root.querySelectorAll('[data-testid="answer-segment"]')).map(
-          (node) => JSON.parse(node.getAttribute('data-block') || '{}').id,
-        );
-      expect(idsIn(folds[0]!)).toEqual(['a1']);
-      expect(idsIn(folds[1]!)).toEqual(['b1']);
-
-      // A queued follow-up is only sent after the turn it follows has finished,
-      // so that turn's answer is a real reply and must stay readable, sitting
-      // between its own fold and the steer bubble.
-      const sequence = Array.from(container.querySelectorAll('[data-testid]'))
-        .filter((node) => !folds.some((fold) => fold !== node && fold.contains(node)))
-        .map((node) =>
-          node.getAttribute('data-testid') === 'answer-segment'
-            ? JSON.parse(node.getAttribute('data-block') || '{}').id
-            : node.getAttribute('data-testid'),
-        );
-      expect(sequence).toEqual(['process-fold', 'a2', 'steer-message', 'process-fold', 'b2']);
-    });
-
-    it('folds the whole of an earlier turn that stopped on a tool call', () => {
-      mockOperations = [];
-
-      render(
-        <Group
-          enableProcessFold
-          isLatestItem
-          blocks={[chain1[0]!]}
-          continuations={[{ blocks: chain2, id: 'group-2', steerUserId: 'steer-1' }]}
-          id="group-1"
-          messageIndex={0}
-        />,
-      );
-
-      const folds = screen.getAllByTestId('process-fold');
-      expect(folds).toHaveLength(2);
-      expect(
-        Array.from(folds[0]!.querySelectorAll('[data-testid="answer-segment"]')).map(
-          (node) => JSON.parse(node.getAttribute('data-block') || '{}').id,
-        ),
-      ).toEqual(['a1']);
-    });
-
-    it('keeps the loading placeholder of a continuation that is still being created', () => {
-      mockCreatingIds = new Set(['pending-assistant']);
-
-      const { container } = render(
-        <Group
-          enableProcessFold
-          isLatestItem
-          blocks={chain1}
-          id="group-1"
-          messageIndex={0}
-          continuations={[
-            {
-              blocks: [blk({ content: LOADING_FLAT, id: 'pending-assistant' })],
-              id: 'pending-assistant',
-              steerUserId: 'steer-1',
-            },
-          ]}
-        />,
-      );
-
-      const ids = Array.from(container.querySelectorAll('[data-testid="answer-segment"]')).map(
-        (node) => JSON.parse(node.getAttribute('data-block') || '{}').id,
-      );
-      expect(ids).toContain('pending-assistant');
-      expect(screen.queryByTestId('process-fold')).not.toBeInTheDocument();
-    });
-
-    it('skips the fold for a continuation whose whole output is the final answer', () => {
-      mockOperations = [];
-
-      render(
-        <Group
-          enableProcessFold
-          isLatestItem
-          blocks={chain1}
-          id="group-1"
-          messageIndex={0}
-          continuations={[
-            {
-              blocks: [blk({ content: 'Final answer.', id: 'b2' })],
-              id: 'group-2',
-              steerUserId: 'steer-1',
-            },
-          ]}
-        />,
-      );
-
-      const folds = screen.getAllByTestId('process-fold');
-      expect(folds).toHaveLength(1);
-      expect(folds[0]!.getAttribute('data-step-count')).toBe('2');
-      expect(screen.getByTestId('steer-message')).toBeInTheDocument();
-    });
-
-    it('marks earlier steered chain workflow chrome complete while the continuation streams', () => {
-      mockIsGenerating = true;
-      const done = (id: string) =>
-        ({ apiName: 'command_execution', id, result: { content: 'ok' } }) as any;
-
-      render(
-        <Group
-          isLatestItem
-          blocks={[blk({ content: '', id: 'a1', tools: [done('t1'), done('t2')] })]}
-          id="group-1"
-          messageIndex={0}
-          continuations={[
-            {
-              blocks: [
-                blk({
-                  content: '',
-                  id: 'b1',
-                  tools: [done('t3'), { apiName: 'command_execution', id: 't4' } as any],
-                }),
-              ],
-              id: 'group-2',
-              steerUserId: 'steer-1',
-            },
-          ]}
-        />,
-      );
-
-      const workflows = screen.getAllByTestId('workflow-segment');
-      expect(workflows.map((node) => node.getAttribute('data-chrome-complete'))).toEqual([
-        'true',
-        'false',
-      ]);
-    });
   });
 });

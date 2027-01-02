@@ -1,6 +1,7 @@
 import Billing from '@/business/client/BusinessSettingPages/Billing';
 import CodingPlans from '@/business/client/BusinessSettingPages/CodingPlans';
 import Credits from '@/business/client/BusinessSettingPages/Credits';
+import Invoices from '@/business/client/BusinessSettingPages/Invoices';
 import Plans from '@/business/client/BusinessSettingPages/Plans';
 import Referral from '@/business/client/BusinessSettingPages/Referral';
 import Usage from '@/business/client/BusinessSettingPages/Usage';
@@ -8,6 +9,7 @@ import { SettingsTabs } from '@/store/global/initialState';
 
 import About from '../about';
 import Advanced from '../advanced';
+import AdvancedSecurity from '../advanced-security';
 import APIKey from '../apikey';
 import Appearance from '../appearance';
 import Automations from '../automations';
@@ -49,6 +51,7 @@ export const componentMap = {
   [SettingsTabs.SystemTools]: SystemTools,
   [SettingsTabs.Storage]: Storage,
   [SettingsTabs.Trash]: Trash,
+  [SettingsTabs.AdvancedSecurity]: AdvancedSecurity,
   [SettingsTabs.Devices]: Devices,
   [SettingsTabs.Environments]: Environments,
   [SettingsTabs.SubscriptionAccounts]: SubscriptionAccounts,
@@ -69,5 +72,6 @@ export const componentMap = {
   [SettingsTabs.CodingPlans]: CodingPlans,
   [SettingsTabs.Credits]: Credits,
   [SettingsTabs.Billing]: Billing,
+  [SettingsTabs.Invoices]: Invoices,
   [SettingsTabs.Referral]: Referral,
 };

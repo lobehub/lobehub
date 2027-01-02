@@ -181,6 +181,11 @@ export async function loadOrCreateState(
     // Legacy/finish-only callers may not have a readable assistant row; keep
     // the historical topic-owner fallback for those paths.
     agentId: baseAssistantMessage?.agentId ?? topic?.agentId ?? null,
+    deviceId: running?.deviceId ?? null,
+    // Left undefined until this run's own stream_start persists it to topic.metadata.heteroLiveSteer,
+    // even when runningOperation.liveSteer was already seeded at dispatch.
+    heteroLiveSteer: undefined,
+    steerScope: running?.steerScope,
     // Left undefined until the run's own stream_start reports it (or a cold
     // replica recovers it from a stamped message). NOT seeded from
     // topic.metadata.heteroSessionId: that holds the id we ASKED CC to resume,

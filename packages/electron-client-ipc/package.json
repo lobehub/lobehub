@@ -11,6 +11,7 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "dependencies": {
+    "@lobechat/device-key": "workspace:*",
     "@lobechat/heterogeneous-agents": "workspace:*",
     "sf-symbols-typescript": "^2.2.0",
     "zod": "^4.4.3"

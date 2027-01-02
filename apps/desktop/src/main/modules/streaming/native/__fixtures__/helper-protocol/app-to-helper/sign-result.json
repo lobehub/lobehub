@@ -1,0 +1,9 @@
+{
+  "identity": {
+    "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "sig": "9OVznEeWchBWEZj89KOrRyyZf3TYbVHl1Ty6SE-2BU2vF08_P_Z5gcliFqdH3VbDM1meuvGhjpFtP-wgutSsDA",
+    "v": 1
+  },
+  "requestId": 7,
+  "type": "sign-result"
+}

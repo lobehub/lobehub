@@ -53,6 +53,18 @@ const scenarios: Record<string, Scenario> = {
     await call('workspace', ({ internalTokens }) =>
       internalTokens.signWorkspaceDeviceToken(WORKSPACE),
     );
+    for (const viewerName of [undefined, 'Mia'])
+      await call('stream', ({ internalTokens }) =>
+        internalTokens.signDeviceStreamToken({
+          access: 'view',
+          deviceId: DEVICE,
+          grantExpiresAt: new Date(Date.now() + 3_600_000),
+          grantId: 'grant-0001',
+          ownerId: 'user_b',
+          userId: 'user_a',
+          viewerName,
+        }),
+      );
     for (const target of [{}, { workspaceId: WORKSPACE }]) {
       const { token } = await call('managed', ({ internalTokens }) =>
         internalTokens.signManagedDeviceToken({

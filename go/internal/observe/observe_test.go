@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/lobehub/lobehub/go/pkg/shutdown/shutdowntest"
 )
 
 func line(t *testing.T, write func(*slog.Logger)) map[string]any {
@@ -82,12 +83,7 @@ func TestMetricsNameTheEngine(t *testing.T) {
 }
 
 func TestMetricsAndProbesHaveAPortOfTheirOwn(t *testing.T) {
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := free.Addr().String()
-	free.Close()
+	addr := shutdowntest.Address(t)
 	r, log := NewRegistry(Info{}), slog.New(slog.DiscardHandler)
 	var ready atomic.Bool
 	isReady := func(context.Context) bool { return ready.Load() }

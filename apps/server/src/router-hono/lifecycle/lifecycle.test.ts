@@ -244,9 +244,9 @@ describe('Kubernetes lifecycle shutdown', () => {
     expect(host.exit).not.toHaveBeenCalled();
   });
 
-  it('closes keep-alive connections after their current response once draining', async () => {
+  it('tells clients once draining that a connection ends, and closes no other', async () => {
     const app = await application();
-    const { host } = await start({ drainDelayMs: 10_000 });
+    const { host, serverCleanup } = await start({ drainDelayMs: 1000 });
 
     // Before the signal the server keeps connections alive.
     const before = await get(app.port, '/before');
@@ -263,15 +263,20 @@ describe('Kubernetes lifecycle shutdown', () => {
     expect(late.head).toMatch(/connection: close/i);
     expect(await late.closedByServer).toMatch(/\r\n\r\nok$/);
 
-    // Also when the application itself asks for keep-alive.
+    // Their clients heard that they stay, and may be sending the next request.
     const explicit = await get(app.port, '/keep-alive');
     expect(explicit.head).toMatch(/connection: keep-alive/i);
-    expect(await explicit.closedByServer).toMatch(/\r\n\r\nok$/);
-
-    // A response that was already streaming completes, then the server closes its connection.
-    expect(stream.isOpen()).toBe(true);
     app.finish();
-    expect(await stream.closedByServer).toContain('data: complete');
+    await sleep(200);
+    expect(serverCleanup).not.toHaveBeenCalled();
+    expect(stream.isOpen()).toBe(true);
+    expect(explicit.isOpen()).toBe(true);
+
+    // Later there is no next request.
+    const last = await get(app.port, '/stream');
+    await vi.waitFor(() => expect(serverCleanup).toHaveBeenCalled(), { timeout: 2000 });
+    app.finish();
+    expect(await last.closedByServer).toContain('data: complete');
   });
 
   it('closes resumable subscription streams when it stops accepting', async () => {

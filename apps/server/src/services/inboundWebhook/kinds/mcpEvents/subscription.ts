@@ -13,7 +13,6 @@ import {
 } from '@/server/services/connector/links';
 import { connectorSessionOwner } from '@/server/services/connector/sessionOwner';
 import { buildConnectorMcpParams } from '@/server/services/connector/sync';
-import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { mcpService, type McpSessionOwner } from '@/server/services/mcp';
 
 import { maintenanceBackoff } from '../../maintenance';
@@ -113,7 +112,6 @@ export async function applySubscriptionResult(
 }
 
 export async function refreshSubscription(ctx: InboundWebhookContext<'mcp_events'>): Promise<void> {
-  if (!(ctx.featureEnabled ?? (await isWebhookEnabled(ctx.row.userId)))) return;
   const { connector, connectorModel } = await connectorForWebhook(ctx);
   if (!connector.isEnabled) {
     // Preserve the remote subscription while disabled; finite subscriptions resume via the sweep.

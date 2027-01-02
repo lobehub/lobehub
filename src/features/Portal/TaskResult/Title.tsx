@@ -1,4 +1,5 @@
 import { cssVar, Flexbox, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -30,7 +31,7 @@ const Title = memo(() => {
           {agentMeta?.title ?? liveRun.activity.author?.name}
         </Text>
         <Text
-          className={oneLineEllipsis}
+          className={stylex.props(oneLineEllipsis).className}
           fontSize={13}
           style={{ color: cssVar.colorTextSecondary, flex: '0 1 auto', minWidth: 0 }}
         >
@@ -49,7 +50,7 @@ const Title = memo(() => {
         </Text>
       )}
       <Text
-        className={oneLineEllipsis}
+        className={stylex.props(oneLineEllipsis).className}
         fontSize={14}
         style={{ flex: '0 1 auto', minWidth: 0 }}
         weight={500}

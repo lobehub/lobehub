@@ -1,6 +1,6 @@
 'use client';
 
-import { Flexbox, Icon, Text } from '@lobehub/ui';
+import { Flexbox, Icon, Text, textStyles } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ArrowRight, type LucideIcon, ShieldCheck } from 'lucide-react';
@@ -12,6 +12,7 @@ import { ICON_SIZE } from '@/const/iconSize';
 import { TASK_HOLD_VISUALS } from '@/features/AgentGoals/ProcessControl/taskHold';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 import { shinyTextStyles } from '@/styles';
+import { sx } from '@/styles/sx';
 
 import type { GoalCardModel, PlanStep, PlanStepState } from './goalCardModel';
 
@@ -173,7 +174,7 @@ const PlanChain = memo<{
         className={stylex.props(styles.placeholder).className}
         style={{ alignSelf: 'flex-start' }}
       >
-        <Text className={shinyTextStyles.shinyText} fontSize={12}>
+        <Text className={sx(shinyTextStyles.shinyText, textStyles.shiny).className} fontSize={12}>
           {t('goalTask.plan.drafting')}
         </Text>
       </Flexbox>

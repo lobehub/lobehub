@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fileSearchMock } = vi.hoisted(() => ({
   fileSearchMock: {
@@ -7,16 +11,10 @@ const { fileSearchMock } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('@lobechat/local-file-shell', async () => {
-  const actual = await vi.importActual<typeof import('@lobechat/local-file-shell')>(
-    '@lobechat/local-file-shell',
-  );
-
-  return {
-    ...actual,
-    createFileSearchModule: vi.fn(() => fileSearchMock),
-  };
-});
+vi.mock('@lobechat/local-file-shell', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  createFileSearchModule: vi.fn(() => fileSearchMock),
+}));
 
 describe('runLocalSystemTool file search routing', () => {
   beforeEach(() => {
@@ -85,5 +83,44 @@ describe('runLocalSystemTool file search routing', () => {
       limit: 100,
       scope: '/tmp',
     });
+  });
+});
+
+describe('runLocalSystemTool moveFiles', () => {
+  let cwd: string;
+  beforeEach(() => {
+    cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-move-files-'));
+    fs.writeFileSync(path.join(cwd, 'a.txt'), 'a');
+    fs.writeFileSync(path.join(cwd, 'b.txt'), 'b');
+  });
+  afterEach(() => fs.rmSync(cwd, { force: true, recursive: true }));
+
+  it('moves files, with relative paths in the working directory', async () => {
+    const { runLocalSystemTool } = await import('./localSystemRuntime');
+
+    const result = await runLocalSystemTool('moveFiles', {
+      cwd,
+      items: [{ newPath: 'sub/c.txt', oldPath: 'a.txt' }],
+    });
+
+    expect(result).toMatchObject({ state: { successCount: 1, totalCount: 1 }, success: true });
+    expect(fs.readFileSync(path.join(cwd, 'sub/c.txt'), 'utf8')).toBe('a');
+    expect(fs.existsSync(path.join(cwd, 'a.txt'))).toBe(false);
+  });
+
+  it('does not overwrite a file that is already there', async () => {
+    const { runLocalSystemTool } = await import('./localSystemRuntime');
+
+    const result = await runLocalSystemTool('moveFiles', {
+      items: [{ newPath: path.join(cwd, 'b.txt'), oldPath: path.join(cwd, 'a.txt') }],
+    });
+
+    expect(result).toMatchObject({
+      state: {
+        results: [{ error: expect.stringContaining('already exists'), success: false }],
+        successCount: 0,
+      },
+    });
+    expect(fs.readFileSync(path.join(cwd, 'b.txt'), 'utf8')).toBe('b');
   });
 });

@@ -88,6 +88,7 @@ import {
 import { getNativeHeteroSessionBindingKey, isRecoverableResumeError } from './heteroResume';
 import { preserveSkippedIntervention } from './interventionAck';
 import { buildLocalResumeReplay } from './localResumeReplay';
+import { registerLocalRunCancel } from './localRunCancel';
 import { applyLocalModeReport, registerLocalRunControls } from './localRunControls';
 import { claimLocalRunFee, type LocalRunFeeClaim, settleLocalRunFee } from './localRunFee';
 import { trackLocalRunWaiting } from './localRunHeartbeat';
@@ -1849,19 +1850,11 @@ export const executeHeterogeneousAgent = async (
 
     writeTopicStatus('running');
 
-    // Register cancel hook on the operation — when the user hits Stop, the op
-    // framework calls this; we SIGINT the CC process via the main-process IPC
-    // so the CLI exits instead of running to completion off-screen.
-    const sidForCancel = ipcRunSessionId;
-    get().onOperationCancel?.(operationId, async () => {
-      try {
-        await heterogeneousAgentService.cancelSession(sidForCancel);
-      } catch (error) {
-        // Let the operation layer report an unconfirmed cancellation so a
-        // replacement turn cannot start while the native writer may still live.
-        console.error('[HeterogeneousAgent] IPC session cancellation failed:', error);
-        throw error;
-      }
+    registerLocalRunCancel(get, {
+      completedCallIds: completedToolStateCallIds,
+      mainCallIds: mainToolCallIds,
+      operationId,
+      sessionId: ipcRunSessionId,
     });
 
     // ─── Debug tracing (dev only) ───
@@ -2346,7 +2339,7 @@ export const executeHeterogeneousAgent = async (
     unregisterTaskStopper = registerLocalRunControls({
       adapterType,
       operationId,
-      sessionId: sidForCancel,
+      sessionId: ipcRunSessionId,
       topicId: context.topicId,
     });
     const runTopicMetadata = getTopicMetadataById(get(), context.topicId ?? undefined);

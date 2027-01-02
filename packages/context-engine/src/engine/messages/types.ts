@@ -152,6 +152,7 @@ export interface UserMemoryIdentityItem {
 }
 
 export interface UserMemoryPersonaItem {
+  id?: string;
   narrative?: string | null;
   tagline?: string | null;
   [key: string]: unknown;
@@ -224,7 +225,6 @@ export interface PlanTodoConfig {
  */
 export interface MessagesEngineParams {
   contextReplay?: ContextReplayInput;
-  enableMcpAppContext?: boolean;
   // ========== Required parameters ==========
   /** Original message list */
   messages: UIChatMessage[];

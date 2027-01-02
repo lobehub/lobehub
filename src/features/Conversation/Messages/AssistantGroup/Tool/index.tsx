@@ -1,6 +1,7 @@
 import { showsBuiltinStreamingWhilePending } from '@lobechat/builtin-tools/displayControls';
 import { getBuiltinRender } from '@lobechat/builtin-tools/renders';
 import { getBuiltinStreaming } from '@lobechat/builtin-tools/streamings';
+import type { ToolIntervention } from '@lobechat/types';
 import { Accordion, Divider, Flexbox, Skeleton } from '@lobehub/ui';
 import { memo, useState } from 'react';
 
@@ -9,7 +10,6 @@ import { getMcpAppFromState } from '@/libs/mcp/mcpApp';
 import dynamic from '@/libs/next/dynamic';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useToolStore } from '@/store/tool';
 import { toolSelectors } from '@/store/tool/selectors';
 import { useUserStore } from '@/store/user';
@@ -41,6 +41,9 @@ export interface GroupToolProps {
   id: string;
 }
 
+/** Shown at once for a call a stop cut off; its row is marked the same way later. */
+const CUT_OFF_INTERVENTION: ToolIntervention = { status: 'aborted' };
+
 const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) => {
   const { density } = useDensity();
   // Subscribe directly to this tool's data so a streaming chunk that only
@@ -58,7 +61,12 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   const apiName = tool?.apiName ?? '';
   const identifier = tool?.identifier ?? '';
   const requestArgs = tool?.arguments;
-  const intervention = tool?.intervention;
+  const isCutOff = useChatStore((s) =>
+    operationSelectors
+      .getOperationsByMessage(assistantMessageId)(s)
+      .some((op) => op.metadata.cutOffToolCallIds?.includes(id)),
+  );
+  const intervention = isCutOff ? CUT_OFF_INTERVENTION : tool?.intervention;
   const result = tool?.result;
   const type = tool?.type;
   const toolMessageId = tool?.result_msg_id;
@@ -70,9 +78,7 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
     toolSelectors.getRenderDisplayControl(identifier, apiName, result?.state, requestArgs),
   );
   // MCP Apps results open by default so their interactive view is visible
-  const isMcpApp = useServerConfigStore(
-    (s) => serverConfigSelectors.enableMcpApps(s) && !!getMcpAppFromState(result?.state),
-  );
+  const isMcpApp = !!getMcpAppFromState(result?.state);
   // With `showImageReadPreview` off, a call that only read an image stays
   // collapsed like any other call; the user can still click it open.
   const showImageReads = useUserStore(userGeneralSettingsSelectors.showImageReadPreview);

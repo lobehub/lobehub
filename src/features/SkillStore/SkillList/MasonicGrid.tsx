@@ -1,5 +1,6 @@
 'use client';
 
+import * as stylex from '@stylexjs/stylex';
 import { useSize } from 'ahooks';
 import { useMasonry, usePositioner, useResizeObserver } from 'masonic';
 import {
@@ -206,7 +207,7 @@ const MasonicGrid = <T extends object>({ footer, ...props }: MasonicGridProps<T>
       ref={setScroller}
       style={{ height: '60vh', overflowY: 'auto', position: 'relative', width: '100%' }}
     >
-      <div className={masonicGridStyles.list}>
+      <div {...stylex.props(masonicGridStyles.list)}>
         <div ref={setContainer}>
           {scroll.height > 0 && width > 0 && (
             <Grid {...props} gutter={contentGap} offset={offset} scroll={scroll} width={width} />

@@ -70,6 +70,14 @@ export default class RemoteServerSyncCtr extends ControllerModule {
       }
 
       const remoteServerUrl = await this.remoteServerConfigCtr.getRemoteServerUrl();
+      if (!remoteServerUrl) {
+        logger.warn(`${logPrefix} Remote server URL is not configured.`);
+        event.sender.send(
+          `stream:error:${requestId}`,
+          new Error('Remote server sync not active or configured'),
+        );
+        return;
+      }
       const token = await this.remoteServerConfigCtr.getAccessToken();
 
       if (!token) {

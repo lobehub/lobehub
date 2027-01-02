@@ -77,6 +77,17 @@ const extraction: FileExtraction = {
     element('K#1', 'span', 'cx(styles.a,', {
       variables: [{ kind: 'unknown', name: 'state' }],
     }),
+    element('S#0', 'div', '', {
+      bindings: [
+        {
+          expr: '{ className: styles.a, headerActions: <>{headerActions}</> }',
+          prop: '...',
+          spread: true,
+        },
+      ],
+      opaque: ['headerActions'],
+      slots: ['styles.a'],
+    }),
     element('B#0', 'SortableList.Item', 'styles.a', {
       bindings: [
         { expr: 'styles.a', prop: 'className', spread: false },
@@ -196,6 +207,14 @@ const plan: FilePlan = {
     },
     {
       combos: [],
+      elementIds: { base: 'S#0', head: 'S#0' },
+      file: 'a.tsx',
+      flags: [],
+      key: 'a.tsx|S#0',
+      variables: [],
+    },
+    {
+      combos: [],
       elementIds: { base: 'B#0', head: 'B#0' },
       file: 'a.tsx',
       flags: [],
@@ -239,6 +258,11 @@ describe('generateModule', () => {
     expect(
       render(cases['a.tsx|A#1']({ isActive: false, isDragging: false, item: false })),
     ).toContain('class="a"');
+  });
+
+  it('declares a name that only JSX inside a spread binding reads instead of throwing', async () => {
+    const { cases } = await load();
+    expect(render(cases['a.tsx|S#0']({}))).toContain('class="a"');
   });
 
   it('renders an unmodeled value that is read through members and indexes instead of throwing', async () => {
@@ -317,9 +341,14 @@ describe('CaseList', () => {
         cases: plan.cases
           .filter(
             (entry) =>
-              !['a.tsx|D#0/0', 'a.tsx|I#1', 'a.tsx|K#1', 'a.tsx|P#1', 'a.tsx|T#0'].includes(
-                entry.key,
-              ),
+              ![
+                'a.tsx|D#0/0',
+                'a.tsx|I#1',
+                'a.tsx|K#1',
+                'a.tsx|P#1',
+                'a.tsx|S#0',
+                'a.tsx|T#0',
+              ].includes(entry.key),
           )
           .map((entry) => ({
             ...entry,
@@ -366,9 +395,14 @@ describe('CaseList', () => {
         cases: plan.cases
           .filter(
             (entry) =>
-              !['a.tsx|D#0/0', 'a.tsx|I#1', 'a.tsx|K#1', 'a.tsx|P#1', 'a.tsx|T#0'].includes(
-                entry.key,
-              ),
+              ![
+                'a.tsx|D#0/0',
+                'a.tsx|I#1',
+                'a.tsx|K#1',
+                'a.tsx|P#1',
+                'a.tsx|S#0',
+                'a.tsx|T#0',
+              ].includes(entry.key),
           )
           .map((entry) => ({
             ...entry,

@@ -32,7 +32,8 @@ export const attachPointerInput = (
     locate?: () => PointLocator | undefined;
     /** Whether a touch source still takes the wheel: an Android phone scrolls with it. */
     scrollsWithWheel?: () => boolean;
-    sendInput: (input: ViewerInput) => void;
+    /** `capsLock`: the lock's state, sent with the keys of a real key event. */
+    sendInput: (input: ViewerInput, capsLock?: boolean) => void;
   },
 ) => {
   const { isDisplay, locate, scrollsWithWheel = () => false, sendInput } = deps;
@@ -153,6 +154,8 @@ export const attachPointerInput = (
 
   const onKey = (event: KeyboardEvent) => {
     const down = event.type === 'keydown';
+    // A Mac's Caps Lock says on and off rather than pressed: the state lets a PC's follow it.
+    const capsLock = event.getModifierState?.('CapsLock');
     // macOS sends no keyup for a key released while ⌘ is down, so letting go of ⌘ releases them.
     if (
       !down &&
@@ -164,7 +167,7 @@ export const attachPointerInput = (
     // A key pressed into the stream is released there wherever focus has moved since.
     if (!down && held.delete(event.code)) {
       event.preventDefault();
-      sendInput({ code: event.code, phase: 'up', t: 'key' });
+      sendInput({ code: event.code, phase: 'up', t: 'key' }, capsLock);
       return;
     }
     // Keys go to the stream while the picture (or nothing) has focus; a focused picker or menu
@@ -176,7 +179,7 @@ export const attachPointerInput = (
     event.preventDefault();
     syncModifiers(event);
     if (down) held.add(event.code);
-    sendInput({ code: event.code, phase: down ? 'down' : 'up', t: 'key' });
+    sendInput({ code: event.code, phase: down ? 'down' : 'up', t: 'key' }, capsLock);
   };
 
   /** A window that loses focus never sees the keyups, so everything still held is let go. */

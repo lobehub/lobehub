@@ -5,8 +5,6 @@ import {
   ActionIcon,
   Avatar,
   Button,
-  createStaticStyles,
-  cssVar,
   Flexbox,
   Icon,
   stopPropagation,
@@ -16,7 +14,7 @@ import {
   Tooltip,
   useResponsive,
 } from '@lobehub/ui';
-import { cssVar as vars } from '@lobehub/ui/stylex/cssVar.stylex';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
   BookmarkIcon,
@@ -47,20 +45,12 @@ import InstallationIcon from '../../components/MCPDepsIcon';
 import PublishedTime from '../../components/PublishedTime';
 import { useDetailContext } from './DetailProvider';
 
-const timeStyles = stylex.create({
-  time: { fontSize: '12px', color: vars.colorTextDescription },
-});
-
-const styles = createStaticStyles(({ css }) => {
-  return {
-    desc: css`
-      color: ${cssVar.colorTextSecondary};
-    `,
-    version: css`
-      font-family: ${cssVar.fontFamilyCode};
-      font-size: 13px;
-    `,
-  };
+const styles = stylex.create({
+  time: { fontSize: '12px', color: cssVar.colorTextDescription },
+  version: {
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '13px',
+  },
 });
 
 const Header = memo<{ inModal?: boolean; mobile?: boolean }>(({ mobile: isMobile, inModal }) => {
@@ -221,7 +211,7 @@ const Header = memo<{ inModal?: boolean; mobile?: boolean }>(({ mobile: isMobile
             </Flexbox>
           </Flexbox>
           <Flexbox horizontal align={'center'} gap={4}>
-            <div className={styles.version}>{version}</div>
+            <div {...stylex.props(styles.version)}>{version}</div>
             <Icon icon={DotIcon} />
             {author?.url ? (
               <a href={author?.url} rel="noreferrer" target={'_blank'}>
@@ -232,7 +222,7 @@ const Header = memo<{ inModal?: boolean; mobile?: boolean }>(({ mobile: isMobile
             )}
             {isClaimed && <Tag size={'small'}>{t('isClaimed')}</Tag>}
             <Icon icon={DotIcon} />
-            <PublishedTime date={(updatedAt || createdAt) as string} xstyle={timeStyles.time} />
+            <PublishedTime date={(updatedAt || createdAt) as string} xstyle={styles.time} />
           </Flexbox>
         </Flexbox>
       </Flexbox>

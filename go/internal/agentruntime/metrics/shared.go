@@ -64,8 +64,8 @@ func sharedHistogram(name, help string) *prometheus.HistogramVec {
 
 // runs are the series that both engines have.
 type runs struct {
-	stopped, steps, calls, retries *prometheus.CounterVec
-	wall, phases, ttft, cost, size *prometheus.HistogramVec
+	stopped, steps, calls, retries, waits *prometheus.CounterVec
+	wall, phases, ttft, cost, size        *prometheus.HistogramVec
 }
 
 func newRuns(to prometheus.Registerer) *runs {
@@ -74,13 +74,14 @@ func newRuns(to prometheus.Registerer) *runs {
 		steps:   sharedCounter("lobehub_agent_steps_total", "Steps of runs. All of this engine are executed: there is no queue that delivers one twice."),
 		calls:   sharedCounter("lobehub_agent_llm_calls_total", "Requests for a reply with all their attempts, by provider. Incomplete ones failed or were stopped."),
 		retries: sharedCounter("lobehub_agent_llm_retries_total", "Attempts to get a reply after the first one."),
+		waits:   sharedCounter("lobehub_agent_model_waits_total", "Times a model kept a run waiting so long that people were told: nothing arrived yet (first_chunk), nothing more came (stream_idle) or hardly any output did (too_slow). The request goes on."),
 		wall:    sharedHistogram("lobehub_agent_run_wall_seconds", "From the creation of a run to its end, waits included."),
 		phases:  sharedHistogram("lobehub_agent_step_phase_seconds", "Parts of a step: until the first piece of the reply (llm.ttft), until its end (llm.stream), and the time of its tools added up (tool)."),
 		ttft:    sharedHistogram("lobehub_agent_llm_ttft_seconds", "From the first attempt to get a reply to its first piece."),
 		cost:    sharedHistogram("lobehub_agent_run_cost_usd", "What a run cost until its end, in US dollars."),
 		size:    sharedHistogram("lobehub_agent_run_steps", "Steps of a run that ended."),
 	}
-	to.MustRegister(r.stopped, r.steps, r.calls, r.retries, r.wall, r.phases, r.ttft, r.cost, r.size)
+	to.MustRegister(r.stopped, r.steps, r.calls, r.retries, r.waits, r.wall, r.phases, r.ttft, r.cost, r.size)
 	return r
 }
 
@@ -139,6 +140,13 @@ func (m *Metrics) Step() {
 func (m *Metrics) Tools(took time.Duration) {
 	if m != nil && took > 0 {
 		m.runs.phases.WithLabelValues("tool").Observe(took.Seconds())
+	}
+}
+
+// Waited counts that people were told that a model keeps them waiting.
+func (m *Metrics) Waited(provider, stage string) {
+	if m != nil {
+		m.runs.waits.With(prometheus.Labels{"provider": among("provider", provider), "stage": among("stage", stage)}).Inc()
 	}
 }
 

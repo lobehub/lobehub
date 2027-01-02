@@ -1,6 +1,7 @@
 import path from 'node:path';
 
 import type { CodexSpeedMode, HeterogeneousAgentModel } from '@lobechat/types';
+import { isCodexReasoningEffort } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 
 import { resolveHeteroSpawnCwd } from '../../spawn/workingDirectory';
@@ -52,6 +53,15 @@ const catalogConfig = (source: string[], initialCwd: string) => {
   return { args, cwd };
 };
 
+/** `supportedReasoningEfforts` entries are `{ reasoningEffort, description }`. */
+const readEffortLevels = (value: unknown) =>
+  Array.isArray(value)
+    ? value
+        .map((entry) => (isRecord(entry) ? entry.reasoningEffort : undefined))
+        .filter((effort): effort is string => typeof effort === 'string')
+        .filter(isCodexReasoningEffort)
+    : [];
+
 /** A short-lived catalog connection, independent of the exec/app-server task transport. */
 export const listCodexModels = async ({
   args = [],
@@ -91,8 +101,16 @@ export const listCodexModels = async ({
         }
         if (item.hidden === true || models.has(item.model)) continue;
         // `model`, not the catalog entry's `id`, is accepted by codex exec --model.
+        const effortLevels = readEffortLevels(item.supportedReasoningEfforts);
+        const defaultEffort =
+          typeof item.defaultReasoningEffort === 'string' &&
+          isCodexReasoningEffort(item.defaultReasoningEffort)
+            ? item.defaultReasoningEffort
+            : undefined;
         models.set(item.model, {
           id: item.model,
+          ...(effortLevels.length > 0 ? { effortLevels } : {}),
+          ...(defaultEffort ? { defaultEffort } : {}),
           ...(typeof item.displayName === 'string' && item.displayName.trim()
             ? { label: item.displayName }
             : {}),

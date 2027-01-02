@@ -32,9 +32,53 @@ vi.mock('@/server/modules/ModelRuntime', () => ({
   initModelRuntimeFromDB: vi.fn(),
 }));
 
+const resolveWorkspaceModel = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/systemAgent/workspaceModel', () => ({ resolveWorkspaceModel }));
+
 describe('aiChatRouter structured output', () => {
   const mockCtx = { userId: 'u1' };
   describe('outputJSON', () => {
+    it('lets a workspace replace a personal model choice, but not a model named on purpose', async () => {
+      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
+      const generateObject = vi.fn().mockResolvedValue({ completion: 'x' });
+      vi.mocked(initModelRuntimeFromDB).mockResolvedValue(
+        objectGenerationRuntime(generateObject) as any,
+      );
+      resolveWorkspaceModel.mockResolvedValue({ model: 'default-mini', provider: 'lobehub' });
+      const caller = aiChatRouter.createCaller({
+        ...mockCtx,
+        serverDB: {},
+      } as any);
+      const input = {
+        messages: [{ content: 'test', role: 'user' }],
+        model: 'deepseek-v4-flash',
+        provider: 'deepseek',
+        schema: { name: 'X', schema: { properties: {}, type: 'object' as const } },
+      };
+
+      await caller.outputJSON({
+        ...input,
+        tracing: { promptVersion: 'v1', scenario: 'input_completion' },
+      });
+      expect(resolveWorkspaceModel).toHaveBeenCalledWith(
+        expect.objectContaining({
+          model: 'deepseek-v4-flash',
+          provider: 'deepseek',
+          taskKey: 'inputCompletion',
+        }),
+      );
+      expect(initModelRuntimeFromDB).toHaveBeenLastCalledWith({}, 'u1', 'lobehub', undefined);
+      expect(generateObject.mock.lastCall?.[0].model).toBe('default-mini');
+
+      resolveWorkspaceModel.mockClear();
+      await caller.outputJSON({
+        ...input,
+        tracing: { promptVersion: 'v1', scenario: 'builder_suggestion' },
+      });
+      expect(resolveWorkspaceModel).not.toHaveBeenCalled();
+      expect(initModelRuntimeFromDB).toHaveBeenLastCalledWith({}, 'u1', 'deepseek', undefined);
+    });
+
     it('should successfully generate structured output', async () => {
       const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
 

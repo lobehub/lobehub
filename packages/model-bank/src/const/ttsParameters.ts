@@ -593,3 +593,13 @@ export const googleTTSSchema: TTSModelParamsSchema = {
   },
   voice: { default: 'Kore' },
 };
+
+/**
+ * Qwen3-TTS self-hosted / OpenAI-compatible speech synthesis schema.
+ * Voices are cloned dynamically via `cloneVoice` and passed by `voice_id`.
+ */
+export const qwen3TTSSchema: TTSModelParamsSchema = {
+  format: { default: 'mp3', enum: ['mp3', 'opus', 'aac', 'flac', 'wav'] },
+  speed: { default: 1, max: 2, min: 0.5, step: 0.05 },
+  voice: { default: '' },
+};

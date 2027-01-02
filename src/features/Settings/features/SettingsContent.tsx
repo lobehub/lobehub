@@ -70,7 +70,13 @@ const SettingsContent = ({ mobile, activeTab }: SettingsContentProps) => {
         SettingsTabs.Creds,
         SettingsTabs.Security,
         ...(enableBusinessFeatures
-          ? [SettingsTabs.Plans, SettingsTabs.Credits, SettingsTabs.Billing, SettingsTabs.Referral]
+          ? [
+              SettingsTabs.Plans,
+              SettingsTabs.Credits,
+              SettingsTabs.Billing,
+              SettingsTabs.Invoices,
+              SettingsTabs.Referral,
+            ]
           : []),
       ].includes(tab as any)
     ) {

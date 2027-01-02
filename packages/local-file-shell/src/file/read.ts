@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
-  isReadableFileType,
+  isOpaqueFileType,
   loadFile,
   sniffBinaryFile,
   SPECIAL_PARSED_FILE_TYPES,
@@ -83,7 +83,7 @@ export async function readLocalFile({
     );
   }
 
-  if (extension && !isReadableFileType(extension)) {
+  if (isOpaqueFileType(extension)) {
     return buildErrorResult(
       filePath,
       `Error: Unsupported binary file type: .${extension}. Use a different tool (e.g., 'runCommand' with file/hexdump/strings) to inspect binary files.`,
@@ -115,7 +115,7 @@ export async function readLocalFile({
   }
 
   try {
-    const fileDocument = await loadFile(filePath);
+    const fileDocument = await loadFile(filePath, undefined, { unknownAsText: true });
 
     if (fileDocument.metadata?.error) {
       return {

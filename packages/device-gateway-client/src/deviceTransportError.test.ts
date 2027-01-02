@@ -94,8 +94,11 @@ describe('describeGatewayResponseFailure', () => {
     // the failure it applies to, not in a static preamble paid for on every
     // call that also silently rots when the wire copy changes.
     const undelivered = describeGatewayResponseFailure(503, '', 'tool call');
-    expect(undelivered.content).toContain('retry up to 8 times');
-    expect(undelivered.content).toContain('stop retrying it and replan');
+    expect(undelivered.content).toContain('retry at most once');
+    expect(undelivered.content).toContain('do not sleep or poll in a loop');
+    expect(undelivered.content).toContain('stop retrying immediately');
+    expect(undelivered.content).not.toContain('retry up to 8 times');
+    expect(undelivered.content).not.toContain('wait a few seconds');
 
     const unanswered = describeGatewayResponseFailure(504, '', 'tool call');
     expect(unanswered.content).toContain('safe to repeat');

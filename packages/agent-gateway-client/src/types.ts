@@ -1,4 +1,4 @@
-import type { UIChatMessage } from '@lobechat/types';
+import type { ModelWaitChange, UIChatMessage } from '@lobechat/types';
 
 // ─── Agent Stream Event (mirrors server StreamEvent) ───
 
@@ -311,6 +311,16 @@ export interface SubAgentProgressData extends StepCompleteData {
  */
 export interface OperationHeartbeatData extends StepCompleteData {
   phase: 'operation_heartbeat';
+}
+
+/**
+ * `step_complete` carrying `phase: 'model_wait'`: the model keeps the run waiting, or no longer
+ * does. The request goes on either way. It is sent once for each change, and is no step boundary:
+ * a phase, like the ones above, passes older gateways and clients that do not know it.
+ */
+export interface ModelWaitData extends StepCompleteData {
+  modelWait: ModelWaitChange;
+  phase: 'model_wait';
 }
 
 /** Semantic interaction shape, independent of the legacy tool renderer id. */

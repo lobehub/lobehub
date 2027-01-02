@@ -15,6 +15,7 @@ export const claudeCodeDefinition = {
     tokenHeader: 'bearer',
   },
   sessionInitialModel: false,
+  steer: 'supported',
   type: 'claude-code',
 } as const satisfies HarnessDefinition;
 

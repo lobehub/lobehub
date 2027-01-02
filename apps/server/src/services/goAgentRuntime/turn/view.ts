@@ -1,4 +1,10 @@
-import type { TurnOpenCall, TurnThreadOperation, TurnViewSnapshot } from '@lobechat/types';
+import type { GetViewResponse } from '@lobechat/proto/agent-runtime/turn';
+import type {
+  ModelWait,
+  TurnOpenCall,
+  TurnThreadOperation,
+  TurnViewSnapshot,
+} from '@lobechat/types';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { messages } from '@/database/schemas';
@@ -20,6 +26,7 @@ export interface TurnView {
   llmCallId?: string;
   messageId: string;
   model?: string | null;
+  modelWait?: ModelWait;
   openCalls?: TurnOpenCall[];
   provider?: string | null;
   reasoning?: string;
@@ -34,10 +41,13 @@ export async function readView(
   turnId: string,
   visibility: 'owner' | 'visitor' = 'owner',
 ) {
-  const found = await view({ turnId, visibility });
-  if (!found.found) return;
-  const live: Partial<TurnView> = found.viewJson ? JSON.parse(found.viewJson) : {};
-  return { ...live, epoch: Number(found.epoch), viewSeq: Number(found.viewSeq) };
+  return shownView(await view({ turnId, visibility }));
+}
+
+export function shownView({ epoch, found, viewJson, viewSeq }: GetViewResponse) {
+  if (!found) return;
+  const live: Partial<TurnView> = viewJson ? JSON.parse(viewJson) : {};
+  return { ...live, epoch: Number(epoch), viewSeq: Number(viewSeq) };
 }
 
 /** The newest answer Go stored. It writes no text before an answer is complete. */
@@ -84,6 +94,11 @@ export async function turnSnapshot(
     epoch: live?.epoch ?? accepted?.epoch ?? 0,
     generation: live?.generation ?? accepted?.generation ?? 0,
     historyRev: live?.historyRev ?? accepted?.historyRev ?? 0,
+    ...(running &&
+      live.modelWait && {
+        // Which request it is, only the owner may know.
+        modelWait: owner ? live.modelWait : { ...live.modelWait, llmCallId: undefined },
+      }),
     messageId: (running && live.messageId) || answer?.id || accepted?.assistantMessageId || '',
     openCalls: owner && !ended ? (live?.openCalls ?? []) : [],
     operationId: turnId,

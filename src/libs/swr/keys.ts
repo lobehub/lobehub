@@ -63,8 +63,6 @@ export const channelKeys = {
 // ---- message ------------------------------------------------------------
 export interface MessageListQueryContext {
   agentId?: string | null;
-  /** Agent-share visitor surface — routes the read through `shareChat.getMessages`. */
-  agentShareId?: string;
   groupId?: string | null;
   threadId?: string | null;
   topicId?: string | null;
@@ -73,7 +71,6 @@ export interface MessageListQueryContext {
 
 export interface CanonicalMessageListContext {
   agentId: string | null;
-  agentShareId?: string;
   groupId: string | null;
   threadId: string | null;
   topicId: string | null;
@@ -94,7 +91,6 @@ export const normalizeMessageListQueryContext = (
   threadId: context.threadId ?? null,
   topicId: context.topicId ?? null,
   ...(context.topicShareId === undefined ? {} : { topicShareId: context.topicShareId }),
-  ...(context.agentShareId === undefined ? {} : { agentShareId: context.agentShareId }),
 });
 
 /** Message key schema version. Version 2 canonicalizes the query context. */
@@ -489,19 +485,6 @@ export const verifyKeys = {
   ]),
 };
 
-// ---- inbox / notifications ----------------------------------------------
-export const inboxKeys = {
-  unreadCount: def('inbox:unreadCount', (workspaceId: string | null) => [
-    'inbox:unreadCount',
-    workspaceId,
-  ]),
-  /** Desktop mention-banner watcher: unread `mention` rows of the active workspace. */
-  unreadMentions: def('inbox:unreadMentions', (workspaceId: string | null) => [
-    'inbox:unreadMentions',
-    workspaceId,
-  ]),
-};
-
 // ---- share (shared agent / topic / page) ---------------------------------
 export const shareKeys = {
   artifact: def('share:artifact', (id: string) => ['share:artifact', id]),
@@ -713,7 +696,6 @@ export const swrKeys = {
   global: globalKeys,
   image: imageKeys,
   imessage: imessageKeys,
-  inbox: inboxKeys,
   localFile: localFileKeys,
   message: messageKeys,
   messenger: messengerKeys,

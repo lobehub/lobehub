@@ -4,17 +4,19 @@ import type { DocumentCommentAnchorItem } from '@lobechat/types';
 import type { Dispatch, SetStateAction } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useDocumentStore } from '@/store/document';
+import { readWrappedMarkdownFile } from '@/utils/wrappedMarkdownFile';
+
 import { usePageEditorStore } from '../../store';
 import { focusCommentCard, scrollAnchorIntoView } from './commentLocator';
 import { clearCommentHighlights, paintCommentHighlights } from './highlights';
 import type { AnchorResolveCache } from './resolveAnchors';
-import { EMPTY_ANCHOR_RESOLVE_CACHE, resolveAnchors } from './resolveAnchors';
+import { EMPTY_ANCHOR_RESOLVE_CACHE, resolveAnchor, resolveAnchors } from './resolveAnchors';
 import type { AnchorMatch, FlattenedText } from './textAnchor';
 import {
   buildAnchorRange,
   EMPTY_FLATTENED_TEXT,
   flattenEditorText,
-  locateAnchor,
   offsetFromClientPoint,
 } from './textAnchor';
 import { useEditorBody } from './useEditorBody';
@@ -105,6 +107,7 @@ export const useDocumentCommentAnchors = (
   { hasGutter, onPickUnloaded }: DocumentCommentAnchorsOptions = {},
 ): DocumentCommentAnchorsValue => {
   const editor = usePageEditorStore((s) => s.editor);
+  const documentId = usePageEditorStore((s) => s.documentId);
   // A quote captured before a document switch belongs to the previous body;
   // painting it here would highlight whatever text happens to match.
   const pendingAnchor = usePageEditorStore((s) =>
@@ -112,7 +115,12 @@ export const useDocumentCommentAnchors = (
       ? s.pendingCommentAnchor.anchor
       : undefined,
   );
-  const { element, revision } = useEditorBody(editor);
+  // Such a file is read as its text and edited as its source; a comment belongs to both.
+  const detail = useDocumentStore((s) =>
+    documentId ? s.documentDetailMap[documentId]?.document : undefined,
+  );
+  const ignoreMarkup = useMemo(() => !!detail && !!readWrappedMarkdownFile(detail), [detail]);
+  const { element, revision } = useEditorBody(editor, { watchDom: ignoreMarkup });
 
   const [hoveredRootId, setHoveredRootId] = useState<string | null>(null);
   const [selectedRootId, setSelectedRootId] = useState<string | null>(null);
@@ -149,26 +157,30 @@ export const useDocumentCommentAnchors = (
     // Most documents carry no anchors at all; skip the body walk entirely for them.
     const flat =
       entries.length > 0 || hasPendingAnchor ? flattenEditorText(element) : EMPTY_FLATTENED_TEXT;
-    const { cache, matches, orphaned } = resolveAnchors(flat, entries, resolveCacheRef.current);
+    const { cache, matches, orphaned } = resolveAnchors(flat, entries, resolveCacheRef.current, {
+      ignoreMarkup,
+    });
 
     resolveCacheRef.current = cache;
     flatRef.current = flat;
     matchesRef.current = matches;
     setOrphanedRootIds((current) => (sameRootIds(current, orphaned) ? current : orphaned));
     setResolvedAt((current) => current + 1);
-  }, [anchorSignature, element, hasPendingAnchor, revision]);
+  }, [anchorSignature, element, hasPendingAnchor, ignoreMarkup, revision]);
 
   // The pending selection is re-located on the same schedule as the stored
   // anchors, so the composer beside it and its highlight never disagree.
   useEffect(() => {
-    pendingMatchRef.current = pendingAnchor ? locateAnchor(flatRef.current, pendingAnchor) : null;
+    pendingMatchRef.current = pendingAnchor
+      ? resolveAnchor(flatRef.current, pendingAnchor, { ignoreMarkup })
+      : null;
     paintCommentHighlights({
       activeRootId,
       flat: flatRef.current,
       matches: matchesRef.current,
       pending: pendingMatchRef.current,
     });
-  }, [activeRootId, pendingAnchor, resolvedAt]);
+  }, [activeRootId, ignoreMarkup, pendingAnchor, resolvedAt]);
 
   useEffect(() => () => clearCommentHighlights(), []);
 

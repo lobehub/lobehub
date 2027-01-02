@@ -322,6 +322,15 @@ func (p *Pool) endIdle(link *peer) {
 	}
 }
 
+// Crowded reports whether calls to the same target use more than half of the
+// streams that it may have. A call that only waits should not hold one then:
+// the others could not be made anymore.
+func (s *Stream) Crowded() bool {
+	s.pool.mu.Lock()
+	defer s.pool.mu.Unlock()
+	return s.peer.refs > maxConcurrent/2
+}
+
 // WatchPublisher lets an agent authority reject a previously acknowledged
 // open after another gateway takes over. Old peers can ignore the opt-in.
 // The cancellation affects only the matching upstream publishing operation.

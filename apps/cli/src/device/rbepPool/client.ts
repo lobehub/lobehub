@@ -667,6 +667,7 @@ export const pooledRunRemoteDeviceExec = async (
       argv: options.argv,
       ...(options.cwd ? { cwd: options.cwd } : {}),
       ...(options.env ? { env: options.env } : {}),
+      ...(options.envTicket ? { envTicket: options.envTicket } : {}),
       op: 'exec',
       target: {
         deviceId: options.deviceId,

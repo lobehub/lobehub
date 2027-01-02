@@ -14,6 +14,7 @@ import { useUserStore } from '@/store/user';
 import { settingsSelectors, userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import { FontSizeControl } from './FontSize';
+import HeteroSelectorStyle from './HeteroSelectorStyle';
 import LinkIconPreview from './LinkIconPreview';
 
 /** How messages render: text size, link icons and the per-reply usage row. */
@@ -24,6 +25,9 @@ const Display = memo(() => {
     (s) => settingsSelectors.currentSettings(s).general.enableMessageLinkIcon ?? true,
   );
   const showMessageUsage = useUserStore(userGeneralSettingsSelectors.showMessageUsage);
+  const heteroModelSelectorStyle = useUserStore(
+    userGeneralSettingsSelectors.heteroModelSelectorStyle,
+  );
   const [setSettings, isUserStateInit] = useUserStore((s) => [s.setSettings, s.isUserStateInit]);
   const { status: saveStatus, lastSavedAt, save, retry } = useSaveState();
   const form = useForm();
@@ -78,6 +82,23 @@ const Display = memo(() => {
         label: (
           <SettingsSearchAnchor id={'conversation-message-usage'}>
             {t('settingChatAppearance.showMessageUsage.title')}
+          </SettingsSearchAnchor>
+        ),
+        minWidth: undefined,
+      },
+      {
+        children: (
+          <HeteroSelectorStyle
+            value={heteroModelSelectorStyle}
+            onChange={(value) =>
+              save(() => setSettings({ general: { heteroModelSelectorStyle: value } }))
+            }
+          />
+        ),
+        desc: t('settingChatAppearance.heteroModelSelector.desc'),
+        label: (
+          <SettingsSearchAnchor id={'conversation-hetero-model-selector'}>
+            {t('settingChatAppearance.heteroModelSelector.title')}
           </SettingsSearchAnchor>
         ),
         minWidth: undefined,

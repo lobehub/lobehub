@@ -376,6 +376,10 @@ export default {
   'agentDocument.portal.export': 'Export',
   'agentNotFound.desc':
     "It may have been deleted, or it's another member's private agent. Ask its creator to publish it to the workspace.",
+  'pendingSteer.hint': 'Read after the current step',
+  'pendingSteer.sendNow': 'Send now',
+  'pendingSteer.sendNowTooltip': 'Stop the current run and answer this right away',
+  'pendingSteer.stopping': 'Stopping the current run',
   'pendingUpload.cancel': 'Cancel',
   'pendingUpload.discard': 'Discard',
   'pendingUpload.retry': 'Retry',
@@ -526,7 +530,6 @@ export default {
   'codexLogin.row.expired': '{{account}} · login expired',
   'codexLogin.row.signedOut':
     'Sign in once to use Codex in the cloud sandbox and on all your cloud machines.',
-  'codexLogin.row.title': 'Codex in the cloud',
   'codexLogin.setting.title': 'Cloud login',
   'codexLogin.signIn': 'Sign in to Codex',
   'codexLogin.signInAgain': 'Sign in again',
@@ -534,7 +537,12 @@ export default {
   'codexLogin.signOut.desc':
     'Codex in the cloud sandbox and on your cloud machines stops using this account. Runs already in progress may finish.',
   'codexLogin.signOut.failed': "Couldn't sign out. Try again.",
+  'codexLogin.signOut.menu': 'Sign out of the cloud login',
   'codexLogin.signOut.title': 'Sign out of Codex?',
+  'codexLogin.status.desc':
+    'LobeHub keeps this login. You run Codex with it in the cloud sandbox and on all your cloud machines; other members cannot use it.',
+  'codexLogin.status.expired': 'Expired',
+  'codexLogin.status.signedIn': 'Signed in',
   'compressedHistory': 'Compressed history',
   'compression.cancel': 'Uncompress',
   'compression.cancelConfirm':
@@ -795,6 +803,9 @@ export default {
   'extendParams.urlContext.desc':
     'When enabled, web links will be automatically parsed to retrieve the actual webpage context content',
   'extendParams.urlContext.title': 'Extract webpage link content',
+  'group.council.more': '{{count}} more',
+  'group.council.next': 'Next member',
+  'group.council.previous': 'Previous member',
   'group.desc': 'Move a task forward with multiple agents in one shared space.',
   'group.memberTooltip': 'There are {{count}} members in the group',
   'group.orchestratorThinking': 'Orchestrator is thinking...',
@@ -1000,7 +1011,6 @@ export default {
   'heteroAgent.codexQuota.resetCredits_one': '1 rate-limit reset available',
   'heteroAgent.codexQuota.resetCredits_other': '{{count}} rate-limit resets available',
   'heteroAgent.codexQuota.resetCredits_zero': 'No rate-limit resets available',
-  'heteroAgent.codexQuota.resetCreditsUnavailable': 'Reset credits unavailable',
   'heteroAgent.codexQuota.resetFailed': "Couldn't reset Codex usage. Try again.",
   'heteroAgent.codexQuota.resetNoCredit':
     'No reset credits are available. Quota has been refreshed.',
@@ -1035,6 +1045,13 @@ export default {
   'heteroAgent.quota.duration.minute_other': '{{count}}m',
   'heteroAgent.quota.used': '{{percent}}% used',
   'heteroAgent.quota.noData': 'Quota is not available yet.',
+  'heteroAgent.quota.pace.ahead': '{{points}} pts ahead of pace',
+  'heteroAgent.quota.pace.even': 'On pace',
+  'heteroAgent.quota.pace.exhausted': 'Limit reached. Available again {{time}}, in {{duration}}.',
+  'heteroAgent.quota.pace.lasts': 'On pace to last until it resets {{time}}.',
+  'heteroAgent.quota.pace.runsOut':
+    'At this pace it runs out in ~{{duration}} ({{time}}), {{gap}} before it resets.',
+  'heteroAgent.quota.pace.under': '{{points}} pts under pace',
   'heteroAgent.quota.refresh': 'Refresh quota',
   'heteroAgent.quota.refreshFailed': "Couldn't refresh quota. Showing the last available data.",
   'heteroAgent.quota.resetsIn': 'Resets in {{duration}}',
@@ -1063,6 +1080,7 @@ export default {
   'heteroAgent.modelSelector.reasoning.max': 'Max',
   'heteroAgent.modelSelector.reasoning.medium': 'Medium',
   'heteroAgent.modelSelector.reasoning.none': 'None',
+  'heteroAgent.modelSelector.reasoning.persistent': 'Persistent',
   'heteroAgent.modelSelector.reasoning.ultra': 'Ultra',
   'heteroAgent.modelSelector.reasoning.xhigh': 'Extra high',
   'heteroAgent.modelSelector.source.agent': 'Agent default',
@@ -1277,8 +1295,10 @@ export default {
     'Send again when one finishes, or upgrade to Pro for higher concurrency and automatic queueing.',
   'input.concurrencyLimit.queuedPersonal':
     'At concurrent run limit — queued to start automatically when a slot opens.',
+  'input.concurrencyLimit.queuedPersonalShort': 'Queued for a slot',
   'input.concurrencyLimit.queuedWorkspace':
     'Workspace is at capacity — queued to start automatically when a slot opens.',
+  'input.concurrencyLimit.queuedWorkspaceShort': 'Workspace full — queued',
   'input.concurrencyLimit.title': 'Too many agent tasks running at once',
   'input.concurrencyLimit.workspace.title': 'This workspace is running as many tasks as it can',
   'input.concurrencyLimit.workspace.titleWithCount_one':
@@ -1315,6 +1335,12 @@ export default {
   'input.idleCache.toolsChangedTitle':
     'Tools changed: the next reply re-reads this conversation, about {{amount}}',
   'input.idleCache.title': 'This conversation is long: the next reply costs about {{amount}}',
+  'input.inputCompletionError.reason.credential':
+    'The API key of the model used for suggestions is missing or was refused. Add a working key or pick another model in Settings.',
+  'input.inputCompletionError.reason.quota':
+    'The model used for suggestions has run out of quota. Add quota or pick another model, then retry.',
+  'input.inputCompletionError.reason.temporary':
+    'Several suggestions in a row failed. They resume by themselves in a few minutes.',
   'input.inputCompletionError.retry': 'Retry',
   'input.inputCompletionError.settings': 'Settings',
   'input.inputCompletionError.title': 'Input suggestions paused',
@@ -1341,6 +1367,7 @@ export default {
   'input.schedule.pending': 'Will be sent at {{time}}',
   'input.schedule.scheduled': 'Scheduled for {{time}}',
   'input.schedule.title': 'Send later',
+  'input.queue': 'Queue',
   'input.send': 'Send',
   'input.sendWithCmdEnter': 'Press <key/> to send',
   'input.sendWithEnter': 'Press <key/> to send',
@@ -1353,7 +1380,6 @@ export default {
   'input.warp': 'New line',
   'input.warpWithKey': 'Press <key/> to insert a line break',
   'inputQueue.delete': 'Delete',
-  'inputQueue.deliveringHint': 'With the agent, shows in the chat once it reads it',
   'inputQueue.edit': 'Edit',
   'inputQueue.enqueueRejected': 'Queue is full. Try again after the current run finishes.',
   'inputQueue.queuedHint': 'Sends when the current step finishes',
@@ -1386,6 +1412,33 @@ export default {
   'turn.context.inputTokens': 'Input',
   'turn.context.outputTokens': 'Output',
   'turn.context.cachedTokens': 'Cache hits',
+  'turn.context.part.account': 'Account',
+  'turn.context.part.bot': 'Bot platform',
+  'turn.context.part.connectors': 'Connectors',
+  'turn.context.part.documents': 'Agent documents',
+  'turn.context.part.eval': 'Eval environment',
+  'turn.context.part.identity': 'Identity',
+  'turn.context.part.model': 'Model info',
+  'turn.context.part.project': 'Project instructions',
+  'turn.context.part.role': 'Agent role',
+  'turn.context.part.skills': 'Skills',
+  'turn.context.part.tools': 'Tool instructions',
+  'turn.context.part.visuals': 'Inline visuals',
+  'turn.context.part.workspace': 'Workspace',
+  'turn.context.part.builder': 'Agent builder',
+  'turn.context.part.conversation': 'Conversation',
+  'turn.context.part.discord': 'Discord',
+  'turn.context.part.discovery': 'Tool discovery',
+  'turn.context.part.expertise': 'Expertise',
+  'turn.context.part.group': 'Group',
+  'turn.context.part.knowledge': 'Knowledge',
+  'turn.context.part.listing': 'List header',
+  'turn.context.part.management': 'Agent management',
+  'turn.context.part.memory': 'Memories',
+  'turn.context.part.plan': 'Plan',
+  'turn.context.part.goal': 'Goal',
+  'turn.context.part.references': 'References',
+  'turn.context.part.runtime': 'Run context',
   'turn.context.title': 'Context usage',
   'turn.context.last': 'Last request',
   'turn.context.next': 'Next request',
@@ -2083,6 +2136,18 @@ export default {
   'operation.execClientSubAgent': 'Running sub-agent',
   'operation.execHeterogeneousAgent': '{{name}} is running',
   'operation.heterogeneousAgentFallback': 'External agent',
+  'operation.modelWait.first_chunk_one':
+    'No reply from the model for {{count}} minute. Still waiting',
+  'operation.modelWait.first_chunk_other':
+    'No reply from the model for {{count}} minutes. Still waiting',
+  'operation.modelWait.stream_idle_one':
+    'Nothing new from the model for {{count}} minute. Still waiting',
+  'operation.modelWait.stream_idle_other':
+    'Nothing new from the model for {{count}} minutes. Still waiting',
+  'operation.modelWait.too_slow_one':
+    'The model is replying very slowly, {{count}} minute so far. Still going',
+  'operation.modelWait.too_slow_other':
+    'The model is replying very slowly, {{count}} minutes so far. Still going',
   'operation.streamRetry': '{{name}} upstream is busy ({{status}}), retrying',
   'operation.streamRetry.unknownStatus': 'unknown status',
   'operation.streamRetry.withAttempt':
@@ -2272,8 +2337,6 @@ export default {
   'globalApproval.userRequestLabel': 'Request',
   'followUpPlaceholder': 'Follow up.',
   'followUpPlaceholderHeterogeneous': 'Follow up.',
-  'followUpPlaceholderAlternate.queue': 'Follow up. <key/> to queue it instead',
-  'followUpPlaceholderAlternate.steer': 'Follow up. <key/> to steer the current run instead',
   'sendPlaceholder': 'Ask, create, or start a task, <hotkey><hotkey/>',
   'sendPlaceholderChat': 'Ask, search, or brainstorm, <hotkey><hotkey/>',
   'sendPlaceholderChatWithAgentAssignment':
@@ -4592,9 +4655,9 @@ export default {
   'workingPanel.openMenu.title': 'Open workspace panel',
   'workingPanel.openMenu.tools': 'Tools',
   'workingPanel.openMenu.workspace': 'Workspace',
-  'workingPanel.overview.backgroundTasks.collapse': 'Show less',
+  'workingPanel.overview.backgroundTasks.finishedCount': '{{count}} finished',
+  'workingPanel.overview.backgroundTasks.finishedTitle': 'Finished tasks',
   'workingPanel.overview.backgroundTasks.locate': 'Show in conversation',
-  'workingPanel.overview.backgroundTasks.showAll': 'Show all ({{count}})',
   'workingPanel.overview.backgroundTasks.status.completed': 'Done',
   'workingPanel.overview.backgroundTasks.status.failed': 'Failed',
   'workingPanel.overview.backgroundTasks.status.interrupted': 'Interrupted',
@@ -4613,6 +4676,10 @@ export default {
   'workingPanel.overview.changes': 'Changes',
   'workingPanel.overview.changes.none': 'No changes',
   'workingPanel.overview.ci.failure': 'Failed',
+  'workingPanel.overview.device.usageAlert.cpu': 'CPU {{percent}}%',
+  'workingPanel.overview.device.usageAlert.disk': 'Disk {{percent}}%',
+  'workingPanel.overview.device.usageAlert.memory': 'Memory {{percent}}%',
+  'workingPanel.overview.group.environment': 'Environment',
   'workingPanel.overview.pr.autoFix': 'Auto-fix',
   'workingPanel.overview.pr.autoFix.capped':
     'Notified the agent {{count}}/{{max}} times, the limit. Turn it off and on again to allow more',
@@ -4774,7 +4841,6 @@ export default {
   'workingPanel.works.file.download': 'Download',
   'workingPanel.works.file.downloadFailed': "Couldn't download {{name}}",
   'workingPanel.works.file.preview': 'Preview',
-  'workingPanel.works.documentLoadError': 'Failed to load document',
   'workingPanel.works.canvasShared': 'Shared',
   'workingPanel.works.canvasUntitled': 'Untitled canvas',
   'workingPanel.works.collectionCount_one': '{{count}} image',

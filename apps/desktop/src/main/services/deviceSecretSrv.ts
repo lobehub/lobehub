@@ -2,6 +2,7 @@ import { hostname } from 'node:os';
 
 import type { DeviceSecretRpcDeps } from '@lobechat/device-control';
 import type { DeviceSecretPairedClient, DeviceSecretSettings } from '@lobechat/electron-client-ipc';
+import type { StreamIdentity, StreamIdentityFields } from '@lobechat/electron-client-ipc/streaming';
 import * as sharedKeychain from '@lobechat/electron-mac-keychain';
 import {
   type AscEnvelope,
@@ -40,6 +41,7 @@ import {
   probeTerminalState,
   typeIntoSecureField,
 } from '@/modules/deviceSecret/platform';
+import { signStreamIdentity } from '@/modules/streaming/identity/crypto';
 import { getRemoteTerminals } from '@/modules/terminal/remote';
 import type { StoredDeviceSecretIdentity, StoredDeviceSecretPairedClientInfo } from '@/types/store';
 import { createLogger } from '@/utils/logger';
@@ -217,6 +219,20 @@ export default class DeviceSecretSrv extends ServiceModule implements ServiceLif
       identityKeyFp: fingerprintIdentityKey(publicKey),
       identityPublicKey: publicKey,
     };
+  }
+
+  /**
+   * Signs this device's part of a stream session (session, role, both device ids, its DTLS
+   * fingerprint) with the same identity it registers. Only these structured fields are ever signed
+   * for streaming, so a caller cannot obtain a signature that means anything elsewhere.
+   */
+  signStreamIdentity(fields: StreamIdentityFields): StreamIdentity {
+    const { secretKey } = this.loadIdentity();
+    try {
+      return signStreamIdentity(fields, secretKey);
+    } finally {
+      secretKey.fill(0);
+    }
   }
 
   /**

@@ -18,6 +18,7 @@ import (
 
 	"github.com/lobehub/lobehub/go/pkg/caller"
 	"github.com/lobehub/lobehub/go/pkg/oidc/connector"
+	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
 
 // deployment is the main package of a closed-source build.
@@ -63,6 +64,7 @@ func TestAnotherModuleReplacesASlot(t *testing.T) {
 	binary := buildDeployment(t)
 
 	t.Run("answers and stops", func(t *testing.T) {
+		t.Parallel()
 		p := launch(t, binary, db.URL)
 		if code := status(t, p.address+"/readyz"); code != 200 {
 			t.Fatalf("/readyz: %d", code)
@@ -85,13 +87,14 @@ func TestAnotherModuleReplacesASlot(t *testing.T) {
 		if err := json.NewDecoder(answer.Body).Decode(&document); err != nil || document.ClientName != "Cloud" {
 			t.Errorf("got %v, %v", document, err)
 		}
-		p.signal(t)
+		p.signal(t, syscall.SIGTERM)
 		if err := p.wait(t, shutdownLimit); err != nil {
 			t.Errorf("stopped with %v", err)
 		}
 	})
 
-	t.Run("a second signal stops at once", func(t *testing.T) {
+	t.Run("only an interrupt stops at once", func(t *testing.T) {
+		t.Parallel()
 		p := launch(t, binary, db.URL)
 		answered := make(chan error, 1)
 		go func() {
@@ -105,8 +108,8 @@ func TestAnotherModuleReplacesASlot(t *testing.T) {
 			answered <- err
 		}()
 		p.waiting(t, answered)
-		p.signal(t)
-		// The first signal is handled when the port is closed.
+		told := time.Now()
+		p.signal(t, syscall.SIGTERM)
 		for deadline := time.Now().Add(shutdownLimit); ; time.Sleep(10 * time.Millisecond) {
 			conn, err := net.Dial("tcp", strings.TrimPrefix(p.address, "http://"))
 			if err != nil {
@@ -117,7 +120,16 @@ func TestAnotherModuleReplacesASlot(t *testing.T) {
 				t.Fatal("still listening")
 			}
 		}
-		p.signal(t)
+		if took := time.Since(told); took < shutdown.Notice {
+			t.Errorf("closed its port after %s", took)
+		}
+		p.signal(t, syscall.SIGTERM)
+		select {
+		case err := <-p.exited:
+			t.Fatalf("a second signal ended it: %v", err)
+		case <-time.After(time.Second):
+		}
+		p.signal(t, os.Interrupt)
 		if err := p.wait(t, 3*time.Second); err == nil {
 			t.Error("stopped as if the request had finished")
 		}
@@ -199,9 +211,9 @@ func (p process) waiting(t *testing.T, answered <-chan error) {
 	}
 }
 
-func (p process) signal(t *testing.T) {
+func (p process) signal(t *testing.T, it os.Signal) {
 	t.Helper()
-	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+	if err := p.cmd.Process.Signal(it); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -217,7 +229,7 @@ func (p process) wait(t *testing.T, limit time.Duration) error {
 	}
 }
 
-const shutdownLimit = 15 * time.Second
+const shutdownLimit = shutdown.Notice + 10*time.Second
 
 func buildDeployment(t *testing.T) string {
 	t.Helper()

@@ -8,6 +8,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import BenchmarkModalContent from './index';
 
+// StyleX emits `<file>__styles.<key>` class names under test.
+const CELL_MISSING = '[class~="index__styles.cellMissing"]';
+const BEST_PILL = '[class~="index__styles.bestPill"]';
+
 vi.mock('@lobehub/ui', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const factories: ((original: typeof importOriginal) => unknown)[] = [
@@ -197,7 +201,7 @@ describe('BenchmarkModalContent', () => {
     );
 
     // model-e only has intelligence — the other five dimension rows are dashed
-    expect(container.querySelectorAll('.cellMissing').length).toBeGreaterThan(0);
+    expect(container.querySelectorAll(CELL_MISSING).length).toBeGreaterThan(0);
     // radar vertex label + table row label
     expect(screen.getAllByText('Intelligence').length).toBe(2);
   });
@@ -215,7 +219,7 @@ describe('BenchmarkModalContent', () => {
     // detail-only columns disappear in compare mode
     expect(screen.queryByText('Raw value')).not.toBeInTheDocument();
     // best-in-row highlighting: model-a wins every dimension, pill tinted with its series color
-    expect(container.querySelectorAll('.bestPill').length).toBe(6);
+    expect(container.querySelectorAll(BEST_PILL).length).toBe(6);
   });
 
   it('caps the selection at four models', () => {
@@ -238,7 +242,7 @@ describe('BenchmarkModalContent', () => {
 
     const removeButtons = screen
       .getAllByRole('button')
-      .filter((el) => el.classList.contains('chipRemove'));
+      .filter((el) => el.classList.contains('index__styles.chipRemove'));
     fireEvent.click(removeButtons[1]);
 
     // back to single-model detail view

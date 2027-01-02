@@ -5,6 +5,7 @@ import type {
   ApprovalSchema,
   CompressionSchema,
   DeviceSchema,
+  SourceCheckSchema,
 } from '@lobechat/proto/agent-runtime/input';
 import { type Plan, PlanSchema } from '@lobechat/proto/agent-runtime/signal';
 import {
@@ -27,6 +28,7 @@ import {
   REMOTE_DEVICE_TOOL_IDENTIFIERS,
 } from '@/server/services/aiAgent/deviceToolRegistry';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { timePart } from '@/server/utils/workTimings';
 
 import { sealToolRun, toolRunFacts, withoutConnection } from '../host/runtime';
 import { hasServerHook } from '../hostHooks';
@@ -88,6 +90,8 @@ export interface RequestInput {
   run: CollectedRun;
   /** Snapshots only this server's own store has. */
   snapshots: Record<string, string>;
+  /** Who judges what the turn may still read, if not this server alone. */
+  sourceCheck?: MessageInitShape<typeof SourceCheckSchema>;
 }
 
 const milliseconds = (value: number | undefined) => BigInt(Math.ceil(value ?? 0));
@@ -223,11 +227,15 @@ async function materialsOf({ db, deployment, hookTypes, run }: Omit<ContextReque
   const { provider } = state.modelRuntimeConfig!;
   const facts = toolRunFacts(state);
   const [apiMode, policy] = await Promise.all([
-    resolveProviderResponseApiMode(db, owner.userId, provider, owner.workspaceId),
-    buildPolicy(
-      { ...owner, topicId: state.origin?.topicId, trigger: state.origin?.trigger },
-      facts,
-      mentionedIds(state.messages),
+    timePart('apiMode', () =>
+      resolveProviderResponseApiMode(db, owner.userId, provider, owner.workspaceId),
+    ),
+    timePart('policy', () =>
+      buildPolicy(
+        { ...owner, topicId: state.origin?.topicId, trigger: state.origin?.trigger },
+        facts,
+        mentionedIds(state.messages),
+      ),
     ),
   ]);
   const materials = buildMaterials({
@@ -243,10 +251,13 @@ async function materialsOf({ db, deployment, hookTypes, run }: Omit<ContextReque
   };
 }
 
-const contextOf = async ({ snapshots, ...input }: ContextRequest) => ({
-  firstMessagesJson: JSON.stringify(input.run.built.processedMessages),
+const contextOf = async ({ snapshots, sourceCheck, ...input }: ContextRequest) => ({
+  ...(input.run.assembled
+    ? { firstMessagesJson: JSON.stringify(input.run.built.processedMessages) }
+    : { fresh: true }),
   materialsJson: JSON.stringify(await materialsOf(input)),
   snapshotsJson: snapshots,
+  sourceCheck,
 });
 
 const compressionOf = async (
@@ -317,10 +328,10 @@ export async function buildStartRequest(input: RequestInput): Promise<StartReque
   const { maxLlmCalls, maxSteps, operationId: turnId, origin, world } = state;
 
   const [context, route, compression, toolset] = await Promise.all([
-    contextOf(input),
-    routeOf(db, state, mainModel(run)),
-    compressionOf(db, state),
-    toolsetOf(db, state),
+    timePart('materials', () => contextOf(input)),
+    timePart('route', () => routeOf(db, state, mainModel(run))),
+    timePart('compression', () => compressionOf(db, state)),
+    timePart('toolset', () => toolsetOf(db, state)),
   ]);
 
   return create(StartRequestSchema, {

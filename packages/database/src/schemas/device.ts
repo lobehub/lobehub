@@ -1,5 +1,7 @@
 import type { WorkingDirEntry } from '@lobechat/types';
+import { DEVICE_OWNER_TYPES } from '@lobechat/types';
 import { sql } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { index, jsonb, pgTable, text, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
 
 import { timestamps, timestamptz } from './_helpers';
@@ -56,6 +58,29 @@ export const devices = pgTable(
     // workspace twins. NULL for personal rows and for devices enrolled directly
     // on the machine (`lh connect --workspace`).
     sharedFromDeviceId: varchar('shared_from_device_id', { length: 64 }),
+
+    /**
+     * Asset ownership of the canonical device entity:
+     * - `'user'` (default): owned by `ownerId` (a userId); may be bound into
+     *   any workspace the owner belongs to via `device_workspace_bindings`.
+     * - `'workspace'`: owned by `ownerId` (a workspaceId), e.g. workspace-paid
+     *   managed cloud devices or explicitly transferred team servers; locked
+     *   inside that workspace and never shared outward.
+     *
+     * `ownerId` stays nullable during Phase 1 rollout so legacy writers keep
+     * inserting cleanly; readers fall back to `userId` (or `workspaceId` for
+     * workspace-owned rows).
+     */
+    ownerType: text('owner_type', { enum: DEVICE_OWNER_TYPES }).default('user').notNull(),
+    ownerId: text('owner_id'),
+    /**
+     * Transition pointer for historical shared workspace shadow rows
+     * (`shared_from_device_id IS NOT NULL`), linking them to the canonical
+     * personal `devices.id`. NULL on every canonical device row.
+     */
+    canonicalDeviceUuid: uuid('canonical_device_uuid').references((): AnyPgColumn => devices.id, {
+      onDelete: 'set null',
+    }),
 
     /**
      * Machine-derived id (sha256 truncated to 32 chars; 64 leaves room for
@@ -117,6 +142,9 @@ export const devices = pgTable(
     index('devices_user_id_idx').on(t.userId),
     index('devices_workspace_id_idx').on(t.workspaceId),
     index('devices_workspace_visibility_idx').on(t.workspaceId, t.visibility, t.userId),
+    index('devices_owner_idx')
+      .on(t.ownerType, t.ownerId)
+      .where(sql`${t.canonicalDeviceUuid} IS NULL`),
   ],
 );
 

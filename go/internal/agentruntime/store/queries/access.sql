@@ -2,18 +2,28 @@
 -- What decides whether the people of a turn may still use it.
 SELECT
   EXISTS (
-    SELECT 1 FROM topics t JOIN agents a ON a.id = @agent_id
-    WHERE t.id = @topic_id
-      AND t.is_deleted IS NOT TRUE AND a.is_deleted IS NOT TRUE
-      -- A sub-agent works in the topic of another agent, and a group has several.
-      -- An agent that was mentioned in the topic answers in a thread of its own.
-      AND (@child::boolean OR t.agent_id = a.id OR t.group_id IS NOT NULL OR EXISTS (
-        SELECT 1 FROM threads h WHERE h.id = sqlc.narg(thread_id) AND h.topic_id = t.id AND h.agent_id = a.id))
+    SELECT 1 FROM topics t
+    WHERE t.id = @topic_id AND t.is_deleted IS NOT TRUE
       AND (sqlc.narg(visitor_id)::text IS NULL OR t.sender_id = sqlc.narg(visitor_id))
       AND CASE WHEN sqlc.narg(workspace_id)::text IS NULL
-        THEN t.workspace_id IS NULL AND a.workspace_id IS NULL AND t.user_id = @user_id AND a.user_id = @user_id
-        ELSE t.workspace_id = sqlc.narg(workspace_id) AND a.workspace_id = sqlc.narg(workspace_id) END
-  ) AS conversation,
+        THEN t.workspace_id IS NULL AND t.user_id = @user_id
+        ELSE t.workspace_id = sqlc.narg(workspace_id) END
+  ) AS topic,
+  EXISTS (
+    SELECT 1 FROM agents a
+    WHERE a.id = @agent_id AND a.is_deleted IS NOT TRUE
+      AND CASE WHEN sqlc.narg(workspace_id)::text IS NULL
+        THEN a.workspace_id IS NULL AND a.user_id = @user_id
+        ELSE a.workspace_id = sqlc.narg(workspace_id) END
+  ) AS agent,
+  -- The agents of one owner may work in the topics of each other. A visitor only came
+  -- for the one that is shared: with a sub-agent of it, a group, or an agent that was
+  -- mentioned and answers in a thread of its own.
+  (sqlc.narg(visitor_id)::text IS NULL OR @child::boolean OR EXISTS (
+    SELECT 1 FROM topics t
+    WHERE t.id = @topic_id AND (t.agent_id = @agent_id OR t.group_id IS NOT NULL OR EXISTS (
+      SELECT 1 FROM threads h WHERE h.id = sqlc.narg(thread_id) AND h.topic_id = t.id AND h.agent_id = @agent_id))
+  ))::boolean AS paired,
   (sqlc.narg(thread_id)::text IS NULL OR EXISTS (
     SELECT 1 FROM threads h
     WHERE h.id = sqlc.narg(thread_id) AND h.topic_id = @topic_id AND h.is_deleted IS NOT TRUE

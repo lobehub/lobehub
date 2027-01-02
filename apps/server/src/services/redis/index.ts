@@ -24,9 +24,13 @@ import { linear } from './linear';
 import {
   managedCredentialCommand,
   managedCredentialRun,
+  managedHandExecEnv,
+  ownCredentialCommand,
   ownCredentialRun,
+  ownHandExecEnv,
 } from './managedCredentialCommand';
 import { mcpDeviceRelay } from './mcpDeviceRelay';
+import { modelWait } from './modelWait';
 import { openapi } from './openapi';
 import { pageCollab } from './pageCollab';
 import { qqPassive } from './qqPassive';
@@ -68,9 +72,13 @@ export const redisService = {
   linear,
   managedCredentialCommand,
   managedCredentialRun,
+  managedHandExecEnv,
   mcpDeviceRelay,
+  modelWait,
   openapi,
+  ownCredentialCommand,
   ownCredentialRun,
+  ownHandExecEnv,
   pageCollab,
   qqPassive,
   sandboxContext,

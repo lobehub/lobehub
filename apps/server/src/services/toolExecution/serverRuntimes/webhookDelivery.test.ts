@@ -3,7 +3,10 @@ import { WebhookDeliveryIdentifier } from '@lobechat/builtin-tool-webhook';
 import { RequestTrigger } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { webhookRouteDigest } from '@/server/services/inboundWebhook/routeGrant';
+import {
+  webhookBranchDigest,
+  webhookRouteDigest,
+} from '@/server/services/inboundWebhook/routeGrant';
 
 import type { ToolExecutionContext } from '../types';
 import { getServerRuntime, hasServerRuntime } from './index';
@@ -254,5 +257,211 @@ describe('webhook delivery server runtime (Layer 2)', () => {
     expect(result.success).toBe(false);
     expect(result.error?.type).toBe('forbidden');
     expect(mocks.deliverWebhookRouteToChannel).not.toHaveBeenCalled();
+  });
+
+  it('fans out in parallel to all targets of a matched branch with per-target custom formatting', async () => {
+    const branches = [
+      {
+        condition: 'Paid user support email',
+        id: 'br_paid',
+        targets: [
+          {
+            channelId: 'chn_support',
+            id: 'tg_support',
+            instructions: 'Full ticket with user plan tier',
+          },
+          { channelId: 'chn_oncall', id: 'tg_oncall', threadId: 'cht_incidents' },
+        ],
+      },
+      {
+        condition: 'Free user bug report',
+        id: 'br_free',
+        targets: [
+          // Same chn_support channel reused in another branch with different instructions
+          { channelId: 'chn_support', id: 'tg_support_free', instructions: 'Standard summary' },
+        ],
+      },
+      {
+        fallback: true,
+        id: 'br_else',
+        targets: [{ channelId: 'chn_dm', id: 'tg_dm', instructions: 'One-line digest' }],
+      },
+    ];
+    mocks.findWebhookById.mockResolvedValue({
+      ...activeWebhook(),
+      config: { autoApprove: true, branches, identifier: 'support', topicMode: 'new' },
+    });
+    mocks.findOperationById.mockResolvedValue({
+      ...operation,
+      metadata: {
+        webhookRouteGrant: {
+          ...grant,
+          orderedBranches: true,
+          routeDigests: branches.map(webhookBranchDigest),
+        },
+      },
+    });
+    mocks.deliverWebhookRouteToChannel
+      .mockResolvedValueOnce({ messageId: 'cmsg_support', result: 'posted' })
+      .mockResolvedValueOnce({ messageId: 'cmsg_oncall', result: 'posted' });
+
+    const runtime = webhookDeliveryRuntime.factory(context);
+
+    // Missing targetContents for tg_support (which has custom instructions in a multi-target branch) is rejected
+    const missingCustom = await runtime.deliverToRoute({
+      branchId: 'br_paid',
+      content: 'Shared summary',
+    });
+    expect(missingCustom.success).toBe(false);
+    expect(missingCustom.error?.type).toBe('bad_request');
+    expect(mocks.deliverWebhookRouteToChannel).not.toHaveBeenCalled();
+
+    // Providing targetContents for tg_support + shared content for tg_oncall fans out to both
+    const delivered = await runtime.deliverToRoute({
+      branchId: 'br_paid',
+      content: 'Shared summary for oncall',
+      targetContents: { tg_support: '[Pro] Ticket: Login broken' },
+    });
+    expect(delivered.success).toBe(true);
+    expect(delivered.state).toEqual({
+      branchId: 'br_paid',
+      channelId: 'chn_support',
+      deliveries: [
+        {
+          channelId: 'chn_support',
+          messageId: 'cmsg_support',
+          result: 'posted',
+          targetId: 'tg_support',
+          threadId: null,
+        },
+        {
+          channelId: 'chn_oncall',
+          messageId: 'cmsg_oncall',
+          result: 'posted',
+          targetId: 'tg_oncall',
+          threadId: 'cht_incidents',
+        },
+      ],
+      messageId: 'cmsg_support',
+      result: 'posted',
+      routeId: 'br_paid',
+      threadId: null,
+    });
+    expect(mocks.deliverWebhookRouteToChannel).toHaveBeenCalledTimes(2);
+    expect(mocks.deliverWebhookRouteToChannel).toHaveBeenNthCalledWith(
+      1,
+      context.serverDB,
+      expect.objectContaining({
+        content: '[Pro] Ticket: Login broken',
+        route: expect.objectContaining({ channelId: 'chn_support', id: 'tg_support' }),
+      }),
+    );
+    expect(mocks.deliverWebhookRouteToChannel).toHaveBeenNthCalledWith(
+      2,
+      context.serverDB,
+      expect.objectContaining({
+        content: 'Shared summary for oncall',
+        route: expect.objectContaining({
+          channelId: 'chn_oncall',
+          id: 'tg_oncall',
+          threadId: 'cht_incidents',
+        }),
+      }),
+    );
+  });
+
+  it('invalidates downstream branches when an earlier condition in the if-else chain changed', async () => {
+    const branches = [
+      {
+        condition: 'Paid user support email',
+        id: 'br_paid',
+        targets: [{ channelId: 'chn_support', id: 'tg_support' }],
+      },
+      {
+        fallback: true,
+        id: 'br_else',
+        targets: [{ channelId: 'chn_dm', id: 'tg_dm' }],
+      },
+    ];
+    mocks.findOperationById.mockResolvedValue({
+      ...operation,
+      metadata: {
+        webhookRouteGrant: {
+          ...grant,
+          orderedBranches: true,
+          routeDigests: branches.map(webhookBranchDigest),
+        },
+      },
+    });
+    // Mutate condition 1 mid-run: br_else depends on condition 1 not matching, so br_else is rejected
+    mocks.findWebhookById.mockResolvedValue({
+      ...activeWebhook(),
+      config: {
+        autoApprove: true,
+        branches: [{ ...branches[0], condition: 'Enterprise users only' }, branches[1]],
+        identifier: 'support',
+        topicMode: 'new',
+      },
+    });
+
+    const result = await webhookDeliveryRuntime
+      .factory(context)
+      .deliverToRoute({ branchId: 'br_else', content: 'Fallback summary' });
+    expect(result.success).toBe(false);
+    expect(result.error?.type).toBe('route_not_allowed');
+  });
+
+  it('delivers in-flight pre-deployment flat-route grants across multiple always routes without orderedBranches', async () => {
+    const legacyAlwaysRoutes = [
+      { channelId: 'chn_ops', id: 'rt_ops' },
+      { channelId: 'chn_audit', id: 'rt_audit', threadId: 'cht_log' },
+    ];
+    mocks.findWebhookById.mockResolvedValue({
+      ...activeWebhook(),
+      config: {
+        autoApprove: true,
+        identifier: 'support',
+        routes: legacyAlwaysRoutes,
+        topicMode: 'new',
+      },
+    });
+    mocks.findOperationById.mockResolvedValue({
+      ...operation,
+      metadata: {
+        webhookRouteGrant: {
+          ...grant,
+          // Pre-deployment grant: no orderedBranches flag, individual route digests
+          routeDigests: legacyAlwaysRoutes.map(webhookRouteDigest),
+        },
+      },
+    });
+    mocks.deliverWebhookRouteToChannel
+      .mockResolvedValueOnce({ messageId: 'cmsg_ops', result: 'posted' })
+      .mockResolvedValueOnce({ messageId: 'cmsg_audit', result: 'posted' });
+
+    const first = await webhookDeliveryRuntime
+      .factory({ ...context, toolCallId: 'call_ops' })
+      .deliverToRoute({ content: 'Ops alert', routeId: 'rt_ops' });
+    const second = await webhookDeliveryRuntime
+      .factory({ ...context, toolCallId: 'call_audit' })
+      .deliverToRoute({ content: 'Audit log', routeId: 'rt_audit' });
+
+    expect(first.success).toBe(true);
+    expect(first.state).toEqual({
+      channelId: 'chn_ops',
+      messageId: 'cmsg_ops',
+      result: 'posted',
+      routeId: 'rt_ops',
+      threadId: null,
+    });
+    expect(second.success).toBe(true);
+    expect(second.state).toEqual({
+      channelId: 'chn_audit',
+      messageId: 'cmsg_audit',
+      result: 'posted',
+      routeId: 'rt_audit',
+      threadId: 'cht_log',
+    });
+    expect(mocks.deliverWebhookRouteToChannel).toHaveBeenCalledTimes(2);
   });
 });

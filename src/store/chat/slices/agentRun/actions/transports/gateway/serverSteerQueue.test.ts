@@ -74,7 +74,6 @@ describe('canQueueOnServer', () => {
   it.each([
     ['the run is not on the Gateway', () => {}, context, false],
     ['the conversation is a thread', () => {}, { ...context, threadId: 'thd-1' }, true],
-    ['the visitor is on a share', () => {}, { ...context, agentShareId: 'shr-1' }, true],
     // The server queue is per topic: these share one topic between several
     // message buckets it cannot tell apart.
     ['it is a group conversation', () => {}, { ...context, groupId: 'grp-1' }, true],
@@ -736,6 +735,20 @@ describe('restoreServerQueuedMessages', () => {
 
     await vi.advanceTimersByTimeAsync(SERVER_QUEUE_POLL_MS);
     expect(queue()).toHaveLength(0);
+  });
+
+  it('does not bring back one withdrawn while the queue was being read', async () => {
+    const reading = Promise.withResolvers<any[]>();
+    vi.spyOn(aiAgentService, 'listQueuedFollowUps').mockReturnValueOnce(reading.promise as any);
+    startRun();
+    get().enqueueMessage(key, queued('q1', { serverDelivery: 'server', serverRequest: request }));
+
+    const restoring = restoreServerQueuedMessages(get, context);
+    get().removeQueuedMessage(key, 'q1');
+    reading.resolve([pending('q1'), pending('q2')]);
+    await restoring;
+
+    expect(queue().map((message) => message.id)).toEqual(['q2']);
   });
 
   it('restores one a run is already delivering as on its way', async () => {

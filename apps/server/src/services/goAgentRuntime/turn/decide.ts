@@ -28,7 +28,7 @@ import { isTurn } from './identity';
 import type { TurnServices } from './services';
 
 type ClaimedResolution = Extract<ResolveAgentInterventionResult, { state: 'claimed' }>;
-type Services = Pick<TurnServices, 'db' | 'renew' | 'report' | 'signal' | 'store'>;
+type Services = Pick<TurnServices, 'db' | 'renew' | 'report' | 'signal' | 'stores'>;
 
 async function readOperation(
   { db }: Services,
@@ -190,7 +190,7 @@ export async function decideByRun(
           type: 'resume_approval',
         },
     actorId: shareGate?.visitorUserId ?? userId,
-    approval: await approvalFor(turn, operation.id, userInterventionConfig),
+    approval: await approvalFor(turn, operation, userInterventionConfig),
     operation,
     renewal: { ...params, userInterventionConfig },
     resolutionId: params.approvalResolutionRequestId ?? `legacy_${nanoid()}`,

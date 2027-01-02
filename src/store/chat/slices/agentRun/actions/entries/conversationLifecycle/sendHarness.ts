@@ -50,7 +50,6 @@ export function acceptsGatewayHandoff(
   );
 }
 
-/** Share visitors use their authorized mirror. Only the server may reveal their engine and endpoint. */
 export const shouldUseGateway = (
   get: () => ChatStore,
   context: ConversationContext,
@@ -58,7 +57,6 @@ export const shouldUseGateway = (
   agentId: string,
 ) =>
   go ||
-  !!context.agentShareId ||
   get().isGatewayModeEnabled(agentId, context.topicId) ||
   pageConversationNeedsGateway(context);
 
@@ -78,12 +76,11 @@ export const resolveSendHarness = (
   executorId: string = context.agentId,
   startsNoRun = false,
 ) => {
-  const { agentId, agentShareId, groupId, topicId } = context;
+  const { agentId, groupId, topicId } = context;
   const boundTopic: ChatTopic | undefined = topicId
     ? topicSelectors.getTopicById(topicId)(get())
     : undefined;
   const go =
-    !agentShareId &&
     !(startsNoRun && boundTopic && boundTopic.metadata?.harness !== 'go-v1') &&
     usesGoHarness({ agentId, executorId, groupId, topicId }, boundTopic);
   return { boundTopic, go };
@@ -106,9 +103,9 @@ export const waitsBehindGo = (get: () => ChatStore, context: ConversationContext
  */
 export const findUnlistedGoTopic = async (
   get: () => ChatStore,
-  { agentId, agentShareId, groupId, topicId }: ConversationContext,
+  { agentId, groupId, topicId }: ConversationContext,
 ): Promise<ChatTopic | undefined> => {
-  if (!topicId || agentShareId || !hasGoEngine(getGatewayServerConfig())) return;
+  if (!topicId || !hasGoEngine(getGatewayServerConfig())) return;
   if (topicSelectors.getTopicById(topicId)(get())) return;
   if (runsExternalAgent(getAgentStoreState().agentMap[agentId])) return;
   const topic = await topicService.getTopicDetail(topicId).catch(() => undefined);

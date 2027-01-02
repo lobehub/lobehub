@@ -20,11 +20,33 @@ struct SharedFiles<Link: Hashable> {
   private var batches: [Local: Int] = [:], batchOwners: [Int: Local] = [:]
   /// The file whose chunks the channel carries now.
   private var current: (link: Link, id: Int)?
+  /// Files dragged out of the picture (DragOut.swift): the publisher sends one pull at a time, so its
+  /// binary frames go to the link whose pull is under way.
+  private var nextPull = 1
+  private var pulls: [Local: Int] = [:], pullOwners: [Int: Local] = [:]
+  private var pulling: Int?
   private var waiting: [Waiting] = []
 
   /// A frame from a link: what goes to the publisher now.
   mutating func fromLink(_ link: Link, _ frame: Frame) -> [Out] {
     let object = frame.binary ? nil : Self.object(frame.data)
+    // Drags out wait for no file's turn: they carry no bytes this way.
+    if var object, let t = object["t"] as? String, t.hasPrefix("pull") {
+      guard let number = Self.number(object["id"]) else { return [] }
+      let local = Local(link: link, number: number)
+      if t == "pull" {
+        let id = nextPull
+        nextPull += 1
+        pulls[local] = id
+        pullOwners[id] = local
+        pulling = id
+        object["id"] = id
+      } else {
+        guard let id = pulls[local] else { return [] }
+        object["id"] = id
+      }
+      return [.toPublisher(binary: false, data: Self.data(object))]
+    }
     let takesTurn = frame.binary || object?["t"] as? String == "offer"
     let othersTurn = current.map { $0.link != link } ?? false
     if waiting.contains(where: { $0.link == link }) || (takesTurn && othersTurn) {
@@ -66,8 +88,20 @@ struct SharedFiles<Link: Hashable> {
 
   /// A reply from the publisher: to the link its number belongs to, and what waited for its turn.
   mutating func fromPublisher(_ frame: Frame) -> [Out] {
-    guard !frame.binary, var object = Self.object(frame.data) else { return [] }
+    if frame.binary {
+      guard let pulling, let owner = pullOwners[pulling] else { return [] }
+      return [.toLink(owner.link, binary: true, data: frame.data)]
+    }
+    guard var object = Self.object(frame.data) else { return [] }
     let t = object["t"] as? String
+    if let t, t.hasPrefix("pull") {
+      guard let id = Self.number(object["id"]), let owner = pullOwners[id] else { return [] }
+      object["id"] = owner.number
+      if t == "pull-done" || (t == "pulled" && (object["items"] as? [Any])?.isEmpty != false) {
+        if pulling == id { pulling = nil }
+      }
+      return [.toLink(owner.link, binary: false, data: Self.data(object))]
+    }
     let local: Local
     var finished: Int?
     if t == "placed" {
@@ -89,6 +123,11 @@ struct SharedFiles<Link: Hashable> {
   mutating func linkClosed(_ link: Link) -> [Out] {
     waiting.removeAll { $0.link == link }
     var out: [Out] = []
+    if let pulling, pullOwners[pulling]?.link == link {
+      out.append(.toPublisher(binary: false, data: Self.data(["t": "pull-cancel", "id": pulling])))
+      self.pulling = nil
+    }
+    for (local, id) in pulls where local.link == link { pulls[local] = nil; pullOwners[id] = nil }
     if let current, current.link == link {
       out.append(.toPublisher(binary: false, data: Self.data(["t": "cancel", "id": current.id])))
       out += release()

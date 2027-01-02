@@ -2,6 +2,7 @@ import type {
   ChatToolPayload,
   RuntimeStepContext,
   StepContextTodoItem,
+  ToolRepeatSignal,
   WorkRegistrationIntent,
 } from '@lobechat/types';
 
@@ -22,6 +23,8 @@ export interface ToolRunResult {
   deviceExecutionTime?: number;
   error?: unknown;
   executionTime?: number;
+  /** Optional repeat/progress hint for the runtime repeat guard. */
+  repeatSignal?: ToolRepeatSignal;
   state?: Record<string, any>;
   /** Tool result requests the current runtime flow to stop. */
   stop?: boolean;

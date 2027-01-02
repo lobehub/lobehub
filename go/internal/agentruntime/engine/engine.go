@@ -71,6 +71,8 @@ type Request struct {
 	Summary, Closing bool
 	// Sent is told the body of every request before it leaves, unless it is nil.
 	Sent func(body []byte)
+	// Asked is told whether the model was asked for one document, unless it is nil.
+	Asked func(document bool)
 }
 
 // Models sends requests to models. The error of a call that failed upstream is
@@ -91,6 +93,18 @@ type Access interface {
 	Allowed(ctx context.Context, start *agentruntimev1.StartRequest) (*store.Denied, error)
 	// OwnerDenied reports why the account of the turn may not be used, or nothing.
 	OwnerDenied(ctx context.Context, start *agentruntimev1.StartRequest) *store.Denied
+}
+
+// Sources judges what a conversation may still read by itself, where the turn
+// leaves that to this engine. *store.Store is the real one.
+type Sources interface {
+	// JudgeSources also says which sources it cannot tell about.
+	JudgeSources(ctx context.Context, by store.Reader, sources []string) store.Judgement
+	// HeldDocuments returns which ids are documents of the agent, with their
+	// bindings.
+	HeldDocuments(ctx context.Context, by store.Reader, ids []string) (map[string][]string, error)
+	// DeletedSources returns which of the sources nobody can read any more.
+	DeletedSources(ctx context.Context, sources []string) ([]string, error)
 }
 
 // Snapshots keeps what context each request added, by user and answer.
@@ -155,6 +169,9 @@ type Claimed struct {
 type Config struct {
 	// Slots is how many turns run here at once.
 	Slots int
+	// Memory lets fewer run when they take much. Without Memory.Used only their
+	// number counts.
+	Memory Memory
 	// Outage is how long the host may be out of reach while it runs a call, 10
 	// minutes by default.
 	Outage time.Duration
@@ -164,16 +181,21 @@ type Config struct {
 	// LargeStates is how many bytes the states of several large turns may have
 	// together, or 0 for any number. A larger one runs without another beside it.
 	LargeStates int
-	Store       Store
-	Host        Host
-	Device      Tools
-	Models      Models
-	Access      Access
-	Snapshots   Snapshots
-	Viewer      Viewer
-	Recorder    Recorder
-	Names       agentruntime.ToolNames
-	Log         *slog.Logger
+	// Patience is how long people wait for a model before they are told, by
+	// default that of LobeHub Server.
+	Patience Patience
+	Store    Store
+	Host     Host
+	Device   Tools
+	Models   Models
+	Access   Access
+	// Sources is nil where the host judges all sources.
+	Sources   Sources
+	Snapshots Snapshots
+	Viewer    Viewer
+	Recorder  Recorder
+	Names     agentruntime.ToolNames
+	Log       *slog.Logger
 	// Metrics counts what happens here, unless it is nil.
 	Metrics *metrics.Metrics
 	Now     func() time.Time
@@ -207,6 +229,9 @@ type Engine struct {
 func New(l *state.Ledger, c Config) *Engine {
 	if c.Outage == 0 {
 		c.Outage = outageTime
+	}
+	if c.Patience == (Patience{}) {
+		c.Patience = normalPatience
 	}
 	if c.Recheck == 0 {
 		c.Recheck = accessTime

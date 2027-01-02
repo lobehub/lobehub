@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TaskListOriginContext } from '../shared/taskListOrigin';
@@ -97,12 +97,10 @@ vi.mock('@/features/EditorCanvas', () => ({
     disabled,
     editor,
     editorData,
-    style,
   }: {
     disabled?: boolean;
     editor?: { setDocument?: (format: string, value: unknown) => void };
     editorData?: { content?: string; editorData?: unknown };
-    style?: CSSProperties;
   }) => {
     // Mirrors EditorDataMode: the rich-text mirror wins, and the markdown is
     // only read when there is no mirror to load.
@@ -113,7 +111,6 @@ vi.mock('@/features/EditorCanvas', () => ({
     return (
       <textarea
         data-disabled={String(!!disabled)}
-        data-padding-bottom={String(style?.paddingBottom)}
         data-testid="task-editor"
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.defaultPrevented) insertNewlineMock();
@@ -364,42 +361,6 @@ describe('CreateTaskInlineEntry', () => {
     rerender(<CreateTaskInlineEntry variant="hero" />);
 
     expect(screen.getByTestId('visibility-trigger')).toHaveAttribute('data-locked', 'false');
-  });
-
-  it('uses the compact default editor padding and aligned action controls', () => {
-    const { container } = render(<CreateTaskInlineEntry variant="hero" />);
-
-    const editor = screen.getByTestId('task-editor');
-    expect(editor.parentElement).toHaveStyle({ padding: '8px 12px 0' });
-    expect(editor).toHaveAttribute('data-padding-bottom', '8');
-
-    const assigneeControl = screen.getByText('createTask.assignee').parentElement;
-    expect(assigneeControl?.style.getPropertyValue('--lobe-flex-height')).toBe('22px');
-    expect(assigneeControl?.style.getPropertyValue('--lobe-flex-padding-block')).toBe('3px');
-
-    const attachmentAction = container
-      .querySelector('svg.lucide-paperclip')
-      ?.closest<HTMLElement>('button');
-    expect(attachmentAction).toBeEnabled();
-    expect(attachmentAction?.parentElement?.style.getPropertyValue('--lobe-flex-align')).toBe(
-      'center',
-    );
-
-    const visibilityTrigger = screen.getByTestId('visibility-trigger');
-    expect(visibilityTrigger.nextElementSibling).toHaveTextContent('createTask.submit');
-  });
-
-  it('keeps the roomier editor padding and chips when the user chose loose density', () => {
-    userSettingsMock.general = { interfaceDensity: 'loose' };
-
-    render(<CreateTaskInlineEntry variant="hero" />);
-
-    const editor = screen.getByTestId('task-editor');
-    expect(editor.parentElement).toHaveStyle({ padding: '12px 16px 0' });
-    expect(editor).toHaveAttribute('data-padding-bottom', '12');
-
-    const assigneeControl = screen.getByText('createTask.assignee').parentElement;
-    expect(assigneeControl?.style.getPropertyValue('--lobe-flex-height')).toBe('24px');
   });
 
   it('captures Cmd+Enter before the editor inserts a newline and submits the task', async () => {

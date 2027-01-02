@@ -365,7 +365,6 @@ describe('TaskDetailHeaderActions', () => {
     expect(button).not.toHaveAttribute('aria-disabled');
     expect(button).not.toBeDisabled();
     expect(button).toHaveAttribute('aria-description', 'taskList.contextMenu.archiveBlocked');
-    expect(button).toHaveStyle({ cursor: 'not-allowed' });
     fireEvent.click(button);
 
     expect(mocks.archiveTask).not.toHaveBeenCalled();

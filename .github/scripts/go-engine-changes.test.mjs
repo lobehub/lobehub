@@ -18,6 +18,15 @@ describe('code that both engines have', () => {
     assert.deepEqual(findUnfollowed([engine, 'go/internal/agentgateway/mux.go'], ''), [engine]);
     assert.deepEqual(findUnfollowed([engine, 'go/internal/agentruntime/README.md'], ''), [engine]);
     assert.deepEqual(findUnfollowed([engine, 'go/pkg/mtls/mtls.go'], ''), [engine]);
+    // A single file that Go copied, in a package it otherwise has nothing of.
+    const text = 'packages/builtin-tool-auv/src/commands.ts';
+    assert.deepEqual(findUnfollowed([text, 'packages/builtin-tool-auv/src/manifest.ts'], ''), [
+      text,
+    ]);
+    const signal = 'packages/builtin-tool-auv/src/repeatSignal.ts';
+    assert.deepEqual(findUnfollowed([signal], ''), [signal]);
+    const digest = 'packages/utils/src/stableJsonDigest.ts';
+    assert.deepEqual(findUnfollowed([digest, 'go/pkg/js/digest.go'], ''), []);
     const card = 'packages/model-bank/src/aiModels/openai.ts';
     assert.deepEqual(findUnfollowed([card], ''), [card]);
     assert.deepEqual(findUnfollowed([card, 'go/pkg/modelbank/catalog.json'], ''), []);

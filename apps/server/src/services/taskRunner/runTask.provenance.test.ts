@@ -11,6 +11,7 @@ import { readTaskRun } from './runProvenance';
 const mocks = vi.hoisted(() => ({
   buildTaskPrompt: vi.fn(),
   execAgent: vi.fn(),
+  isChannelEnabled: vi.fn(),
   mergeMetadata: vi.fn(),
   wasAccepted: vi.fn(),
 }));
@@ -19,6 +20,9 @@ vi.mock('@/server/modules/GoAgentRuntime/configuration', () => ({
   readGoAgentRuntimeDeployment: () => ({}),
 }));
 
+vi.mock('@/business/server/channel/featureGate', () => ({
+  isChannelEnabled: mocks.isChannelEnabled,
+}));
 vi.mock('@/database/models/task', () => ({ TaskModel: vi.fn() }));
 vi.mock('@/database/models/taskTopic', () => ({ TaskTopicModel: vi.fn() }));
 vi.mock('@/database/models/agent', () => ({
@@ -61,6 +65,7 @@ describe('TaskRunnerService.runTask run provenance', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.isChannelEnabled.mockResolvedValue(false);
     task = {
       assigneeAgentId: 'agt_1',
       config: { model: 'm', provider: 'p' },
@@ -180,6 +185,16 @@ describe('TaskRunnerService.runTask run provenance', () => {
       expect(readTaskRun(metadata)).toEqual({ taskId: 'task-1', trigger });
       expect(onOperationCreated).toHaveBeenCalledWith('op-1');
       expect(order).toEqual(['stamp', 'caller']);
+    },
+  );
+
+  it.each([true, false])(
+    'brings the Channel reads whenever Channels are available to its person (%s)',
+    async (available) => {
+      mocks.isChannelEnabled.mockResolvedValue(available);
+      await new TaskRunnerService(db, 'user-1').runTask({ taskId: 'T-1', trigger: 'schedule' });
+      const { additionalPluginIds } = mocks.execAgent.mock.calls[0][0];
+      expect(additionalPluginIds.includes('lobe-channel')).toBe(available);
     },
   );
 

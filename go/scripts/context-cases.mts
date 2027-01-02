@@ -300,6 +300,7 @@ export class Cases {
       state = { ...state, images: this.some(3, () => this.pick<Any>([
         { url: 'https://cdn.example.com/s.png', mediaType: 'image/png' }, { url: 'data:image/png;base64,AAAA' }, { url: 'https://cdn.example.com/s.avif', mediaType: 'image/avif; q=1' }, { url: 'ftp://no' }, { mediaType: 'image/png' }, null,
         { url: 'http://127.0.0.1:1/s.png' }, { url: 'data:image/svg+xml;base64,PHN2Zz4=' }, { url: 'https://cdn.example.com/s.svg', mediaType: 'image/svg+xml' },
+        { url: 'https://app.example.com/f/file_a-1', mediaType: 'image/png' }, { url: 'HTTPS://app.example.com/F/file_b' }, { url: 'https://app.example.com/f/file_c', mediaType: 'image/svg+xml' }, { url: 'https://app.example.com/f/file_d?workspaceId=ws' },
       ])) };
       if (this.chance(0.5)) content = `${String(content).slice(0, 5000)} ![shot](https://cdn.example.com/s.png) ![[x](https://cdn.example.com/s.png)`;
     }
@@ -544,7 +545,7 @@ export class Cases {
       activities: () => this.some(2, () => ({ id: this.pick(['mem_1', undefined]), narrative: this.words(3) })),
       contexts: () => this.some(2, () => this.opt(0.7, { id: () => 'mem_2', title: () => this.words(2), description: () => this.words(3) })),
       identities: () => this.some(3, () => this.opt(0.6, { id: () => 'mem_3', description: () => this.words(3), role: () => 'dev', type: () => 'work', capturedAt: () => this.pick<unknown>([this.date(), 'bad']) })),
-      persona: () => this.opt(0.7, { narrative: () => this.words(4), tagline: () => this.words(2) }),
+      persona: () => this.opt(0.7, { id: () => 'persona_1', narrative: () => this.words(4), tagline: () => this.words(2) }),
       preferences: () => this.some(2, () => this.opt(0.7, { id: () => 'mem_4', conclusionDirectives: () => this.words(3) })),
     });
 
@@ -706,7 +707,7 @@ export class Cases {
       model, provider, ...this.opt(rich, this.parts()),
       ...this.opt(0.8, { additionalVariables: () => ({ ...this.opt(0.7, { hostname: () => 'mac', workingDirectory: () => '/w', username: this.blankish, nested: () => '{{locale}} & {{date}}', language: () => 'zh-CN', locale: () => 'zh-CN' }), odd: this.pick([null, 5, true]) }), capabilities: () => this.opt(0.8, { isCanUseAudio: () => this.chance(0.5), isCanUseFC: () => this.chance(0.9), isCanUseVideo: () => this.chance(0.5), isCanUseVision: () => this.chance(0.7) }) }),
       ...this.opt(0.12, { enableAgentMode: () => this.chance(0.4), enableStaleToolResultTrim: () => this.chance(0.3), forceFinish: () => this.chance(0.7), inlineVisuals: () => this.chance(0.6), enableHistoryCount: () => this.chance(0.8), ...(this.chance(0.5) && { enableHistoryCount: () => true }) }),
-      ...this.opt(0.4, { enableExpertise: () => this.chance(0.8), enableMcpAppContext: () => this.chance(0.5), historyCount: () => this.pick([0, 1, 2, 4, 9]) }),
+      ...this.opt(0.4, { enableExpertise: () => this.chance(0.8), historyCount: () => this.pick([0, 1, 2, 4, 9]) }),
       ...(this.chance(0.05) && { runtimePrompt: this.pick(['none', 'default']) }),
     };
     return input;

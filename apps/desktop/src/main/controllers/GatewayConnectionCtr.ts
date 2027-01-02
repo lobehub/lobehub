@@ -32,6 +32,7 @@ import {
 import { waitForExternalAgentPid } from '@lobechat/heterogeneous-agents/startedPid';
 import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managedProcess';
+import { app as electronApp } from 'electron';
 
 import { withEmbeddedCliEnv } from '@/modules/cliEmbedding';
 import type { AuvRunCommandParams } from '@/services/auvSrv';
@@ -388,7 +389,11 @@ export default class GatewayConnectionCtr extends ControllerModule {
   private getLocalSystemRuntime(): LocalSystemExecutionRuntime {
     if (!this.localSystemRuntime) {
       this.localSystemRuntime = new LocalSystemExecutionRuntime(
-        createGatewayLocalSystemService(this.localFileCtr, this.shellCommandCtr),
+        createGatewayLocalSystemService(
+          this.localFileCtr,
+          this.shellCommandCtr,
+          electronApp.getPath('home'),
+        ),
       );
     }
     return this.localSystemRuntime;
@@ -396,7 +401,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
   /** Desktop handlers for the shared `@lobechat/device-control` dispatcher. */
   private get deviceControlDeps(): DeviceControlDeps {
-    return createDesktopDeviceControlDeps(this.app);
+    return createDesktopDeviceControlDeps(this.app, () => this.getServerAuth());
   }
 
   /**
@@ -758,6 +763,8 @@ export default class GatewayConnectionCtr extends ControllerModule {
       this.remoteServerConfigCtr.getAccessToken(),
     ]);
 
+    const jwt = runToken || accessToken || undefined;
+
     // Never inherit the launcher's run identity (or JWT file) for a dispatched run.
     const inheritedEnv = stripInheritedRunIdentity(process.env);
 
@@ -767,7 +774,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
     const childEnv: NodeJS.ProcessEnv = {
       ...withEmbeddedCliEnv(inheritedEnv),
       ...(agentId && { LOBEHUB_AGENT_ID: agentId }),
-      ...((runToken || accessToken) && { LOBEHUB_JWT: runToken || accessToken }),
+      ...(jwt && { LOBEHUB_JWT: jwt }),
       LOBEHUB_OPERATION_ID: operationId,
       ...(serverUrl && { LOBEHUB_SERVER: serverUrl }),
       LOBEHUB_TOPIC_ID: topicId,

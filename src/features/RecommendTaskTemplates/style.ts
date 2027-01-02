@@ -1,60 +1,69 @@
-import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 
-export const styles = createStaticStyles(({ css, cssVar }) => ({
-  card: css`
-    &:hover {
-      border-color: ${cssVar.colorBorder} !important;
-    }
+import { taskTemplateCardMarker, taskTemplateRowMarker } from './markers.stylex';
 
-    &:hover .task-template-dismiss {
-      pointer-events: auto;
-      opacity: 1;
-    }
-  `,
-  compactRow: css`
-    margin-inline: -8px;
-    padding-inline-end: 4px;
-    border-radius: ${cssVar.borderRadius};
-    transition: background ${cssVar.motionDurationFast};
+export { taskTemplateCardMarker, taskTemplateRowMarker } from './markers.stylex';
 
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
+const COMPACT = ':is(html[data-density="compact"] *)';
 
-    &:hover .task-template-dismiss,
-    &:focus-within .task-template-dismiss {
-      pointer-events: auto;
-      opacity: 1;
-    }
-  `,
-  compactMain: css`
-    flex: 1;
-    justify-content: flex-start;
+export const styles = stylex.create({
+  /** Merge with `taskTemplateCardMarker`, which `dismissBtn` listens to. */
+  card: {
+    borderColor: { 'default': null, ':hover': `${cssVar.colorBorder} !important` },
+  },
+  /** Merge with `taskTemplateRowMarker`, which `dismissBtn` listens to. */
+  compactRow: {
+    marginInline: '-8px',
+    paddingInlineEnd: '4px',
+    borderRadius: cssVar.borderRadius,
+    transition: `background ${cssVar.motionDurationFast}`,
 
-    height: auto;
-    padding-block: 6px;
-    padding-inline: 8px 4px;
-    border: 0;
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+  compactMain: {
+    flex: '1',
+    justifyContent: 'flex-start',
 
-    text-align: start;
+    height: 'auto',
+    paddingBlock: { default: '6px', [COMPACT]: '4px' },
+    paddingInlineStart: '8px',
+    paddingInlineEnd: '4px',
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
 
-    html[data-density='compact'] & {
-      padding-block: 4px;
-    }
+    textAlign: 'start',
 
     /* compactRow owns the hover highlight; the selector mirrors base-ui's
        variantText hover rule so it can outrank its fill */
-    &:hover:not(:disabled, [aria-disabled='true']) {
-      background: none;
-    }
-  `,
-  compactTitle: css`
-    min-width: 0;
-  `,
-  dismissBtn: css`
-    pointer-events: none;
-    flex-shrink: 0;
-    opacity: 0;
-    transition: opacity 0.15s;
-  `,
-}));
+    backgroundColor: {
+      'default': null,
+      ':hover:not(:disabled, [aria-disabled="true"])': 'transparent',
+    },
+    backgroundImage: {
+      'default': null,
+      ':hover:not(:disabled, [aria-disabled="true"])': 'none',
+    },
+  },
+  compactTitle: {
+    minWidth: 0,
+  },
+  dismissBtn: {
+    pointerEvents: {
+      default: 'none',
+      [stylex.when.ancestor(':hover', taskTemplateCardMarker)]: 'auto',
+      [stylex.when.ancestor(':hover', taskTemplateRowMarker)]: 'auto',
+      [stylex.when.ancestor(':focus-within', taskTemplateRowMarker)]: 'auto',
+    },
+    flexShrink: 0,
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(':hover', taskTemplateCardMarker)]: 1,
+      [stylex.when.ancestor(':hover', taskTemplateRowMarker)]: 1,
+      [stylex.when.ancestor(':focus-within', taskTemplateRowMarker)]: 1,
+    },
+    transition: 'opacity 0.15s',
+  },
+});

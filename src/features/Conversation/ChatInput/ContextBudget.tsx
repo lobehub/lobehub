@@ -1,11 +1,17 @@
 'use client';
 
 import type { TurnContext } from '@lobechat/types';
-import { Flexbox, Text } from '@lobehub/ui';
+import { Flexbox, Icon, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useToolStore } from '@/store/tool';
+import { toolSelectors } from '@/store/tool/selectors';
+
+import { mergeParts, partLabelKey } from './contextParts';
 import { RequestUsage } from './RequestUsage';
 import { inputCapacity } from './turnContext';
 import { UsageTile as Tile } from './UsageTile';
@@ -43,7 +49,7 @@ const sectionColors: Record<string, string> = {
 };
 const colorOf = (id: string) => sectionColors[id] ?? cssVar.colorTextQuaternary;
 
-const number = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
+export const number = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
 const share = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : 0);
 const percent = (n: number) => (n > 0 && n < 1 ? '<1%' : `${Math.round(n)}%`);
 
@@ -120,6 +126,31 @@ const styles = stylex.create({
     blockSize: '100%',
     marginInlineEnd: 1.5,
   },
+  children: {
+    paddingInlineStart: 18,
+  },
+  // The skills under Skills: a thin line keeps them apart from the providers.
+  items: {
+    marginInlineStart: 2,
+    paddingInlineStart: 12,
+    borderInlineStartWidth: 1,
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: cssVar.colorBorderSecondary,
+  },
+  toggle: {
+    cursor: 'pointer',
+    display: 'flex',
+    gap: 8,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    inlineSize: '100%',
+    padding: 0,
+    borderWidth: 0,
+    font: 'inherit',
+    color: 'inherit',
+    textAlign: 'start',
+    backgroundColor: 'transparent',
+  },
   swatch: {
     flex: 'none',
     inlineSize: 10,
@@ -147,7 +178,13 @@ export const SectionTitle = ({ children, extra }: { children: string; extra?: st
 
 /** How much of the window the next request fills, by source, with the
  * compression threshold and the output reserve drawn where they fall. */
-const WindowBar = ({ value, warning }: { value: TurnContext; warning: boolean }) => {
+export const WindowBar = ({
+  value,
+  warning = false,
+}: {
+  value: Pick<TurnContext, 'compressionThreshold' | 'reserved' | 'sections' | 'window'>;
+  warning?: boolean;
+}) => {
   const { t } = useTranslation('chat');
   const window = value.window;
   const threshold = value.compressionThreshold;
@@ -203,7 +240,141 @@ const WindowBar = ({ value, warning }: { value: TurnContext; warning: boolean })
 };
 
 /** Where the input goes, largest first, each source in its own color. */
-export const Composition = ({ value, note }: { value: TurnContext; note?: string }) => {
+type Section = TurnContext['sections'][number];
+
+const Amount = ({ section, part }: { part: number; section: Section }) => (
+  <Flexbox horizontal align={'baseline'} gap={12} style={{ flex: 'none' }}>
+    <Text>
+      {section.estimated ? '≈ ' : ''}
+      {number(section.tokens)}
+    </Text>
+    <Text fontSize={12} style={{ minWidth: 34, textAlign: 'end' }} type={'secondary'}>
+      {percent(part)}
+    </Text>
+  </Flexbox>
+);
+
+/** A part of a source: its name, its tokens and its share of the source. */
+const PartRow = ({
+  label,
+  part,
+  size = 13,
+  whole,
+}: {
+  label: string;
+  part: Pick<Section, 'estimated' | 'tokens'>;
+  size?: number;
+  whole: number;
+}) => (
+  <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
+    <Text ellipsis fontSize={size} type={'secondary'}>
+      {label}
+    </Text>
+    <Flexbox horizontal align={'baseline'} gap={12} style={{ flex: 'none' }}>
+      <Text fontSize={size} type={'secondary'}>
+        {part.estimated ? '≈ ' : ''}
+        {number(part.tokens)}
+      </Text>
+      <Text fontSize={12} style={{ minWidth: 34, textAlign: 'end' }} type={'secondary'}>
+        {percent(share(part.tokens, whole))}
+      </Text>
+    </Flexbox>
+  </Flexbox>
+);
+
+/** One source of the input. A source that is split, such as the instructions
+ * by provider or the tool definitions by tool, opens to show its parts. */
+const SectionRow = ({
+  label,
+  section,
+  total,
+}: {
+  label: string;
+  section: Section;
+  total: number;
+}) => {
+  const { t } = useTranslation('chat');
+  const [open, setOpen] = useState(false);
+  const color = colorOf(section.id);
+  const part = share(section.tokens, total);
+  const childLabel = (child: Section) => {
+    if (child.id === 'other') return t('turn.context.other');
+    if (section.id === 'tools') {
+      const title = toolSelectors.getMetaById(child.id)(useToolStore.getState())?.title;
+      return typeof title === 'string' && title ? title : child.label;
+    }
+    return t(partLabelKey(child.id));
+  };
+  const children =
+    section.id === 'tools'
+      ? (section.children?.filter((child) => child.tokens > 0) ?? [])
+      : mergeParts(section.children ?? []);
+  const title = (
+    <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
+      <div {...stylex.props(styles.swatch, dynamic.color(color))} />
+      <Text ellipsis>{label}</Text>
+      {children.length > 0 && (
+        <Icon color={cssVar.colorTextQuaternary} icon={open ? ChevronDown : ChevronRight} />
+      )}
+    </Flexbox>
+  );
+  return (
+    <Flexbox gap={6}>
+      {children.length > 0 ? (
+        <button
+          aria-expanded={open}
+          type={'button'}
+          {...stylex.props(styles.toggle)}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {title}
+          <Amount part={part} section={section} />
+        </button>
+      ) : (
+        <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
+          {title}
+          <Amount part={part} section={section} />
+        </Flexbox>
+      )}
+      <div {...stylex.props(styles.mini)}>
+        <div {...stylex.props(styles.segment, dynamic.color(color), dynamic.width(`${part}%`))} />
+      </div>
+      {open && (
+        <Flexbox gap={6} {...stylex.props(styles.children)}>
+          {children.map((child) => (
+            <Flexbox gap={6} key={child.id}>
+              <PartRow label={childLabel(child)} part={child} whole={section.tokens} />
+              {child.children?.some((item) => item.tokens > 0) && (
+                <Flexbox gap={4} {...stylex.props(styles.items)}>
+                  {child.children
+                    .filter((item) => item.tokens > 0)
+                    .map((item) => (
+                      <PartRow
+                        key={item.id}
+                        label={item.id === 'other' ? t('turn.context.part.listing') : item.label}
+                        part={item}
+                        size={12}
+                        whole={child.tokens}
+                      />
+                    ))}
+                </Flexbox>
+              )}
+            </Flexbox>
+          ))}
+        </Flexbox>
+      )}
+    </Flexbox>
+  );
+};
+
+/** Where the input goes, largest first, each source in its own color. */
+export const Composition = ({
+  value,
+  note,
+}: {
+  note?: string;
+  value: Pick<TurnContext, 'sections'>;
+}) => {
   const { t } = useTranslation('chat');
   const label = (id: string, fallback: string) => {
     const key = Object.hasOwn(sectionLabels, id)
@@ -219,37 +390,14 @@ export const Composition = ({ value, note }: { value: TurnContext; note?: string
   return (
     <Flexbox gap={10} {...stylex.props(styles.section)}>
       <SectionTitle extra={note}>{t('turn.context.composition')}</SectionTitle>
-      {sections.map((section) => {
-        const part = share(section.tokens, total);
-        return (
-          <Flexbox gap={6} key={section.id}>
-            <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-              <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-                <div {...stylex.props(styles.swatch, dynamic.color(colorOf(section.id)))} />
-                <Text ellipsis>{label(section.id, section.label)}</Text>
-              </Flexbox>
-              <Flexbox horizontal align={'baseline'} gap={12} style={{ flex: 'none' }}>
-                <Text>
-                  {section.estimated ? '≈ ' : ''}
-                  {number(section.tokens)}
-                </Text>
-                <Text fontSize={12} style={{ minWidth: 34, textAlign: 'end' }} type={'secondary'}>
-                  {percent(part)}
-                </Text>
-              </Flexbox>
-            </Flexbox>
-            <div {...stylex.props(styles.mini)}>
-              <div
-                {...stylex.props(
-                  styles.segment,
-                  dynamic.color(colorOf(section.id)),
-                  dynamic.width(`${part}%`),
-                )}
-              />
-            </div>
-          </Flexbox>
-        );
-      })}
+      {sections.map((section) => (
+        <SectionRow
+          key={section.id}
+          label={label(section.id, section.label)}
+          section={section}
+          total={total}
+        />
+      ))}
     </Flexbox>
   );
 };

@@ -86,7 +86,6 @@ describe('useNextMessageSuggestionStore', () => {
 
     it.each([
       ['esc', 'negative'],
-      ['typing', 'neutral'],
       ['sent', 'neutral'],
     ] as const)('reports %s as %s', async (reason, signal) => {
       await seed();
@@ -98,6 +97,30 @@ describe('useNextMessageSuggestionStore', () => {
       expect(aiChatService.recordTracingFeedback).toHaveBeenCalledWith(
         expect.objectContaining({ signal, source: `next_message_${reason}`, tracingId: 'trace-1' }),
       );
+    });
+
+    it('reports typing only when the message goes out, up to the first letter', async () => {
+      vi.useFakeTimers();
+      try {
+        await seed();
+        store().markShown(KEY);
+        vi.advanceTimersByTime(1000);
+        store().markTyped(KEY);
+        vi.advanceTimersByTime(5000);
+        store().markTyped(KEY);
+        expect(aiChatService.recordTracingFeedback).not.toHaveBeenCalled();
+
+        store().dismiss(KEY, 'sent');
+        expect(aiChatService.recordTracingFeedback).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ visibleMs: 1000 }),
+            signal: 'neutral',
+            source: 'next_message_typing',
+          }),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('reports taking it as positive and returns the text once', async () => {
@@ -114,7 +137,8 @@ describe('useNextMessageSuggestionStore', () => {
 
     it('reports nothing for a prediction nobody saw', async () => {
       await seed();
-      store().dismiss(KEY, 'typing');
+      store().markTyped(KEY);
+      store().dismiss(KEY, 'sent');
       expect(aiChatService.recordTracingFeedback).not.toHaveBeenCalled();
     });
   });

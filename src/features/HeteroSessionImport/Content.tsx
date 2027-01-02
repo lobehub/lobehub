@@ -9,8 +9,6 @@ import type {
 import {
   Button,
   Checkbox,
-  createStaticStyles,
-  cx,
   Flexbox,
   Icon,
   Progress,
@@ -20,6 +18,8 @@ import {
   Text,
   useModalContext,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Check, FolderSearch, TriangleAlert } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -28,47 +28,47 @@ import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { electronHeteroSessionService } from '@/services/electron/heteroSession';
 import { topicService } from '@/services/topic';
 import { useChatStore } from '@/store/chat';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { SessionRow } from './SessionList';
 import SidebarTree, { type TreeScope } from './SidebarTree';
 import { importHeteroSession } from './syncAgentHistory';
 import { deriveSessionStatus, dirKeyOf, fmtTokens, type ImportRowState, selectable } from './utils';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  footer: css`
-    padding-block: ${densityVars.contentGap};
-    padding-inline: ${densityVars.cardPadding};
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  heroIcon: css`
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
-
-    color: ${cssVar.colorSuccess};
-
-    background: ${cssVar.colorSuccessBg};
-  `,
-  heroIconWarning: css`
-    color: ${cssVar.colorWarning};
-    background: ${cssVar.colorWarningBg};
-  `,
-  resultList: css`
-    overflow: hidden auto;
-
-    max-height: 360px;
-    padding: 4px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    background: ${cssVar.colorBgContainer};
-  `,
-}));
+const styles = stylex.create({
+  footer: {
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartWidth: 1,
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+  },
+  heroIcon: {
+    alignItems: 'center',
+    backgroundColor: cssVar.colorSuccessBg,
+    borderRadius: '50%',
+    color: cssVar.colorSuccess,
+    display: 'flex',
+    height: 48,
+    justifyContent: 'center',
+    width: 48,
+  },
+  heroIconWarning: {
+    backgroundColor: cssVar.colorWarningBg,
+    color: cssVar.colorWarning,
+  },
+  resultList: {
+    backgroundColor: cssVar.colorBgContainer,
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    borderStyle: 'solid',
+    borderWidth: 1,
+    maxHeight: 360,
+    overflowX: 'hidden',
+    overflowY: 'auto',
+    padding: 4,
+  },
+});
 
 const CONTENT_HEIGHT = 'min(680px, calc(100vh - 240px))';
 
@@ -324,7 +324,9 @@ const Content = memo<ContentProps>(({ agentId }) => {
         <Flexbox gap={20} style={{ padding: '8px 24px 24px' }}>
           {phase === 'done' && (
             <Flexbox align="center" gap={10} style={{ paddingBlock: 8 }}>
-              <div className={cx(styles.heroIcon, doneStats.failed > 0 && styles.heroIconWarning)}>
+              <div
+                {...stylex.props(styles.heroIcon, doneStats.failed > 0 && styles.heroIconWarning)}
+              >
                 <Icon icon={doneStats.failed ? TriangleAlert : Check} size={ICON_SIZE.xxl} />
               </div>
               <Text fontSize={16} weight={600}>
@@ -351,7 +353,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
               )}
             </Flexbox>
           )}
-          <div className={styles.resultList}>{rows.map(renderRow)}</div>
+          <div {...stylex.props(styles.resultList)}>{rows.map(renderRow)}</div>
         </Flexbox>
       ) : (
         <Flexbox horizontal style={{ height: CONTENT_HEIGHT }}>
@@ -394,7 +396,12 @@ const Content = memo<ContentProps>(({ agentId }) => {
       )}
 
       {phase === 'select' && (
-        <Flexbox horizontal align="center" className={styles.footer} justify="space-between">
+        <Flexbox
+          horizontal
+          align="center"
+          className={stylex.props(styles.footer).className}
+          justify="space-between"
+        >
           <Text fontSize={13} type="secondary">
             {selected.size > 0
               ? t('heteroImport.footer.selected', {
@@ -416,7 +423,11 @@ const Content = memo<ContentProps>(({ agentId }) => {
       )}
 
       {phase === 'importing' && (
-        <Flexbox className={styles.footer} gap={4} style={{ width: '100%' }}>
+        <Flexbox
+          className={stylex.props(styles.footer).className}
+          gap={4}
+          style={{ width: '100%' }}
+        >
           <Flexbox horizontal align="center" justify="space-between">
             <Text fontSize={13} type="secondary">
               {t('heteroImport.progress', { done: doneStates.length, total: selectedItems.length })}
@@ -430,7 +441,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
       )}
 
       {phase === 'done' && (
-        <Flexbox horizontal className={styles.footer} justify="flex-end">
+        <Flexbox horizontal className={stylex.props(styles.footer).className} justify="flex-end">
           <Button variant="primary" onClick={close}>
             {t('heteroImport.done.cta')}
           </Button>

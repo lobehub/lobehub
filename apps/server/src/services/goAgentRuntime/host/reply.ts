@@ -1,6 +1,7 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { type DeferredSchema, ExecuteToolEventSchema } from '@lobechat/proto/agent-runtime/host';
 import type { ToolResultSchema } from '@lobechat/proto/agent-runtime/signal';
+import { withRepeatSignalState } from '@lobechat/types';
 
 import type { McpInputRequest } from './question';
 import type { MemberAnchor, ToolRowChanges } from './toolRow';
@@ -74,7 +75,7 @@ export function resultEvent(
     materialsPatchJson: encode(filled(materialsPatch)),
     metadataJson: encode(metadata),
     startedAtMs: BigInt(startedAtMs),
-    stateJson: encode(result.state),
+    stateJson: encode(withRepeatSignalState(result.state, result.repeatSignal)),
     stop: result.stop === true,
     success: result.success,
   };

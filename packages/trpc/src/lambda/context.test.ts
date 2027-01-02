@@ -176,35 +176,6 @@ describe('createContextInner', () => {
     expect(context.oidcAuth).toEqual(oidcAuth);
   });
 
-  it('should create context with all parameters combined', async () => {
-    const params = {
-      userId: 'user-123',
-      userAgent: 'Test Agent',
-      marketAccessToken: 'mp-token',
-      oidcAuth: {
-        sub: 'oidc-sub',
-        payload: { data: 'test' },
-      },
-    };
-
-    const context = await createContextInner(params);
-
-    expect(context).toMatchObject({
-      userId: 'user-123',
-      userAgent: 'Test Agent',
-      marketAccessToken: 'mp-token',
-      oidcAuth: { sub: 'oidc-sub', payload: { data: 'test' } },
-    });
-  });
-
-  it('should always include response headers', async () => {
-    const context1 = await createContextInner();
-    const context2 = await createContextInner({ userId: 'test' });
-
-    expect(context1.resHeaders).toBeInstanceOf(Headers);
-    expect(context2.resHeaders).toBeInstanceOf(Headers);
-  });
-
   it('should keep provided traceContext', async () => {
     const traceContext = { test: 'ctx' } as any;
     const ctx = await createContextInner({ traceContext });

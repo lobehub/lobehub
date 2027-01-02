@@ -37,7 +37,6 @@ import {
   type McpRelayDevice,
   relayDeviceViewState,
 } from '@/server/services/mcp/deviceView';
-import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { isEvalStdioMcpAllowed } from '@/server/services/mcp/stdioAccess';
 import { redisService } from '@/server/services/redis';
 import type { McpRelayTargetEntry } from '@/server/services/redis/mcpDeviceRelay';
@@ -137,7 +136,6 @@ export interface ConnectorExecContext extends ConnectorToolSyncContext {
    * connector's call fails instead of reaching the device.
    */
   serverDB?: LobeChatDatabase;
-  /** `userId` decides the caller's `mcp_apps` flag. */
   userId?: string | null;
 }
 
@@ -274,12 +272,10 @@ const resolveConnectorDevice = async (
   {
     binding,
     cached,
-    mcpApps,
     viewDevice,
   }: {
     binding?: McpDeviceBinding;
     cached: boolean;
-    mcpApps: boolean;
     viewDevice?: McpRelayDevice;
   },
   ctx: ConnectorExecContext,
@@ -321,7 +317,7 @@ const resolveConnectorDevice = async (
       serverDB,
       userId,
     });
-    const features = mcpApps ? await resolveMcpDeviceFeatures(userId, target) : [];
+    const features = await resolveMcpDeviceFeatures(userId, target);
     // Thrown so that it isn't kept: a device that is still connecting answers the next try
     if (cached && !features) {
       throw new ConnectorToolCallError('PRECONDITION_FAILED', DEVICE_DID_NOT_ANSWER);
@@ -446,7 +442,6 @@ export const callConnectorToolById = async (
   // The tool MUST be present in the synced list — this is the single source of
   // truth for what is callable. Unknown names (unsynced or hand-crafted) are
   // rejected before reaching the remote server.
-  const mcpApps = await isMcpAppsEnabled(ctx.userId);
   const tools = await ctx.connectorToolModel.queryByConnector(connector.id);
   const tool = tools.find((t) => t.toolName === params.toolName);
   if (!tool) {
@@ -474,11 +469,7 @@ export const callConnectorToolById = async (
   }
   // A view-only tool never enters the model's tool list; refuse a model call
   // that names it anyway.
-  if (
-    !params.fromEntrypoint &&
-    !params.fromApp &&
-    !isSyncedMcpToolVisibleTo(tool, 'model', mcpApps)
-  ) {
+  if (!params.fromEntrypoint && !params.fromApp && !isSyncedMcpToolVisibleTo(tool, 'model')) {
     throw new ConnectorToolCallError(
       'FORBIDDEN',
       `Tool '${params.toolName}' can only be called from its interactive view`,
@@ -542,11 +533,11 @@ export const callConnectorToolById = async (
     const viewDevice = params.fromApp ? viewDeviceOf(params) : undefined;
     const viewCall = !!(params.fromApp || params.fromEntrypoint);
     if (deviceGateway.isConfigured && (binding || viewDevice)) {
-      if (viewCall) assertDeviceViewCall(tool, params, mcpApps);
+      if (viewCall) assertDeviceViewCall(tool, params);
       return runConnectorToolOnDevice(
         connector,
         { binding, viewDevice },
-        { ...params, mcpApps, schemas: tools.map((t) => t.inputSchema) },
+        { ...params, schemas: tools.map((t) => t.inputSchema) },
         ctx,
       );
     }
@@ -558,7 +549,7 @@ export const callConnectorToolById = async (
   }
 
   const report = await resolveReporter(connector, ctx);
-  const run = { ...params, mcpApps, schemas: tools.map((t) => t.inputSchema) };
+  const run = { ...params, schemas: tools.map((t) => t.inputSchema) };
   if (!report) return runConnectorTool(connector, run, ctx);
 
   const startTime = Date.now();
@@ -673,8 +664,6 @@ const runConnectorTool = async (
   params: ConnectorCallAccount & {
     elicitation?: McpElicitationCall;
     fromEntrypoint?: boolean;
-    /** The caller's `mcp_apps` flag, as the call's checks read it. */
-    mcpApps: boolean;
     toolName: string;
   },
   ctx: ConnectorExecContext & { mcpElicitationService?: McpElicitationService },
@@ -721,7 +710,7 @@ const runConnectorTool = async (
       clientParams: buildConnectorMcpParams(account.fresh),
       fromApp: params.fromApp,
       fromEntrypoint: params.fromEntrypoint,
-      mcpApps: params.mcpApps,
+      mcpApps: true,
       owner: connectorSessionOwner(account.fresh, ctx),
       processContentBlocks: fileService
         ? (blocks) => processContentBlocks(blocks, fileService)
@@ -745,21 +734,19 @@ const runConnectorTool = async (
  * What a device is trusted to check for a view's call, checked here first:
  * an older client ignores the call's MCP Apps options and would run it as a
  * model call. A view reaches only app-visible tools, and a thread entrypoint
- * only a tool that declares one, while MCP Apps are on.
+ * only a tool that declares one.
  */
 const assertDeviceViewCall = (
   tool: { metadata?: Record<string, unknown> | null; toolName: string },
   params: { fromApp?: boolean; fromEntrypoint?: boolean },
-  mcpApps: boolean,
 ) => {
-  if (!mcpApps) throw new ConnectorToolCallError('FORBIDDEN', 'Interactive views are turned off');
   if (params.fromEntrypoint && !tool.metadata?.threadEntry) {
     throw new ConnectorToolCallError(
       'FORBIDDEN',
       'This tool does not declare an enabled thread entrypoint.',
     );
   }
-  if (!params.fromEntrypoint && !isSyncedMcpToolVisibleTo(tool, 'app', mcpApps)) {
+  if (!params.fromEntrypoint && !isSyncedMcpToolVisibleTo(tool, 'app')) {
     throw new ConnectorToolCallError(
       'FORBIDDEN',
       `The tool "${tool.toolName}" can't be called from an interactive view.`,
@@ -784,7 +771,6 @@ const runConnectorToolOnDevice = async (
   params: ConnectorCallAccount & {
     elicitation?: McpElicitationCall;
     fromEntrypoint?: boolean;
-    mcpApps: boolean;
     toolName: string;
   },
   ctx: ConnectorExecContext,
@@ -792,7 +778,7 @@ const runConnectorToolOnDevice = async (
   const viewCall = !!(params.fromApp || params.fromEntrypoint);
   const target = await resolveConnectorDevice(
     connector,
-    { binding, cached: viewCall, mcpApps: params.mcpApps, viewDevice },
+    { binding, cached: viewCall, viewDevice },
     ctx,
   );
   if (viewCall && !target.apps) {
@@ -876,8 +862,7 @@ const runConnectorToolOnDevice = async (
 /**
  * Read an MCP Apps `ui://` resource from a connector's server, so the chat can
  * render a connector tool result's interactive view. Same connector checks as
- * {@link callConnectorToolById}, minus the per-tool ones. Refused while the
- * `mcp_apps` flag is off, since the read opens a session that advertises MCP Apps.
+ * {@link callConnectorToolById}, minus the per-tool ones.
  */
 export const readConnectorUiResourceById = async (
   /** `server`: the server the result came from; the view is read from no other. */
@@ -894,10 +879,6 @@ export const readConnectorUiResourceById = async (
   },
   ctx: ConnectorExecContext,
 ) => {
-  if (!(await isMcpAppsEnabled(ctx.userId))) {
-    throw new ConnectorToolCallError('FORBIDDEN', 'Interactive views are turned off');
-  }
-
   const [connector] = await resolveConnectorForRun(params, ctx);
   if (!connector) {
     throw new ConnectorToolCallError('NOT_FOUND', 'Connector not found');
@@ -939,11 +920,7 @@ export const readConnectorUiResourceById = async (
   }
 
   const target = viaDevice
-    ? await resolveConnectorDevice(
-        connector,
-        { binding, cached: true, mcpApps: true, viewDevice },
-        ctx,
-      )
+    ? await resolveConnectorDevice(connector, { binding, cached: true, viewDevice }, ctx)
     : undefined;
   if (target && !target.apps) {
     throw new ConnectorToolCallError('PRECONDITION_FAILED', DEVICE_SERVES_NO_VIEWS);

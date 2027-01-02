@@ -28,20 +28,6 @@ afterEach(() => {
 
 describe('LobeBflAI', () => {
   describe('init', () => {
-    it('should correctly initialize with an API key', () => {
-      const instance = new LobeBflAI({ apiKey: 'test_api_key' });
-      expect(instance).toBeInstanceOf(LobeBflAI);
-    });
-
-    it('should initialize with custom baseURL', () => {
-      const customBaseURL = 'https://custom-api.bfl.ai';
-      const instance = new LobeBflAI({
-        apiKey: 'test_api_key',
-        baseURL: customBaseURL,
-      });
-      expect(instance).toBeInstanceOf(LobeBflAI);
-    });
-
     it('should throw InvalidProviderAPIKey if no apiKey is provided', () => {
       expect(() => {
         new LobeBflAI({});

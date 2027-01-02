@@ -369,7 +369,7 @@ export interface MCPClientOptions {
   elicitationEnabled?: boolean;
   /**
    * Announce MCP Apps (SEP-1865), so servers expose their interactive views.
-   * Only for users with the `mcp_apps` flag: a server may answer an
+   * Only when the caller asks for it: a server may answer an
    * announcing client with app-specific results instead of its text fallback.
    */
   mcpApps?: boolean;

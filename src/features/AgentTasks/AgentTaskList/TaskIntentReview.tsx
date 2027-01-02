@@ -1,7 +1,9 @@
 'use client';
 
 import type { TaskIntentAnalysis } from '@lobechat/types';
-import { Button, createStaticStyles, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
+import { Button, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar as sxVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ArrowLeft, Sparkles, Target } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,13 +12,13 @@ import ClarificationQuestions, {
   type ClarificationAnswer,
   type ClarificationQuestion,
 } from '@/features/ClarificationQuestions';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import type { ClarificationAnswers } from './taskIntent';
 
-const styles = createStaticStyles(({ css }) => ({
-  body: css`
-    overflow-y: auto;
+const styles = stylex.create({
+  body: {
+    overflowY: 'auto',
 
     /* Viewport-relative, because the footer holds the only way forward: a fixed
        cap sized for a tall window pushed "create" below the fold on a short one,
@@ -24,63 +26,52 @@ const styles = createStaticStyles(({ css }) => ({
        question list scrolls inside this box instead, and the footer stays put.
        (The absolute cap is the leftover from the confirm step's instruction
         editor, which no longer exists — the questions never needed it.) */
-    max-height: min(420px, 42dvh);
-    padding-block: ${densityVars.contentGap} 16px;
-    padding-inline: ${densityVars.cardPadding};
-  `,
-  footer: css`
-    padding-block: 8px;
-    padding-inline: 8px 16px;
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  goalCallout: css`
-    padding-block: 10px;
-    padding-inline: ${densityVars.contentGap};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-    font-size: 13px;
-  `,
-  head: css`
-    padding-block: ${densityVars.contentGap} 0;
-    padding-inline: ${densityVars.cardPadding};
-  `,
-  // Reuses OptionCard's row rhythm so the recap reads as the same list the
-  // user just answered, not as a different kind of object.
-  answerRow: css`
-    cursor: pointer;
+    maxHeight: 'min(420px, 42dvh)',
+    paddingBlockStart: densityTokens['--lobe-density-content-gap'],
+    paddingBlockEnd: '16px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+  },
+  footer: {
+    paddingBlock: '8px',
+    paddingInlineStart: '8px',
+    paddingInlineEnd: '16px',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: sxVar.colorBorderSecondary,
+  },
+  goalCallout: {
+    paddingBlock: '10px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: sxVar.colorBorderSecondary,
+    borderRadius: sxVar.borderRadiusLG,
+    fontSize: '13px',
+  },
+  head: {
+    paddingBlockStart: densityTokens['--lobe-density-content-gap'],
+    paddingBlockEnd: 0,
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+  },
+  title: {
+    boxSizing: 'border-box',
+    width: '100%',
+    paddingBlock: '2px',
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
 
-    padding-block: 8px;
-    padding-inline: ${densityVars.contentGap};
-    border-radius: 8px;
+    fontFamily: 'inherit',
+    fontSize: densityTokens['--lobe-density-page-title-font-size'],
+    fontWeight: 600,
+    lineHeight: 1.4,
+    color: 'inherit',
 
-    transition: background 0.12s ease;
-
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
-  instruction: css`
-    overflow-y: auto;
-    max-height: 220px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-  `,
-  title: css`
-    box-sizing: border-box;
-    width: 100%;
-    padding-block: 2px;
-    border: none;
-
-    font-family: inherit;
-    font-size: ${densityVars.pageTitleFontSize};
-    font-weight: 600;
-    line-height: 1.4;
-    color: inherit;
-
-    background: transparent;
-    outline: none;
-  `,
-}));
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    outline: 'none',
+  },
+});
 
 export interface TaskIntentReviewProps {
   analysis: TaskIntentAnalysis;
@@ -158,7 +149,7 @@ const TaskIntentReview = memo<TaskIntentReviewProps>((props) => {
 
   return (
     <>
-      <Flexbox className={styles.head} gap={6}>
+      <Flexbox className={stylex.props(styles.head).className} gap={6}>
         <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
           <Icon color={cssVar.colorTextDescription} icon={Sparkles} />
           <Text fontSize={12} type={'secondary'}>
@@ -166,20 +157,25 @@ const TaskIntentReview = memo<TaskIntentReviewProps>((props) => {
           </Text>
         </Flexbox>
         <input
-          className={styles.title}
           placeholder={t('createTask.titlePlaceholder')}
           value={title}
+          {...stylex.props(styles.title)}
           onChange={(e) => onTitleChange(e.target.value)}
         />
       </Flexbox>
 
-      <Flexbox className={styles.body} gap={16}>
+      <Flexbox className={stylex.props(styles.body).className} gap={16}>
         <Text fontSize={13} type={'secondary'}>
           {analysis.summary}
         </Text>
 
         {showGoalExit && (
-          <Flexbox horizontal align={'center'} className={styles.goalCallout} gap={12}>
+          <Flexbox
+            horizontal
+            align={'center'}
+            className={stylex.props(styles.goalCallout).className}
+            gap={12}
+          >
             <Icon color={cssVar.colorTextSecondary} icon={Target} />
             <Flexbox flex={1} gap={2}>
               <Text fontSize={13} weight={500}>
@@ -212,7 +208,12 @@ const TaskIntentReview = memo<TaskIntentReviewProps>((props) => {
         )}
       </Flexbox>
 
-      <Flexbox horizontal align={'center'} className={styles.footer} justify={'space-between'}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.footer).className}
+        justify={'space-between'}
+      >
         <Button icon={ArrowLeft} size={'small'} variant={'ghost'} onClick={onBack}>
           {t('taskIntent.back')}
         </Button>

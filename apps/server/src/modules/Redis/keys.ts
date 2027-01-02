@@ -109,6 +109,8 @@ export const RedisKeyNamespace = {
 export const RedisKeys = {
   inboundWebhook: {
     wake: (id: string) => `wake:v1:${id}`,
+    /** Merge window of one group (thread) of a webhook; its remaining life is its state. */
+    wakeWindow: (id: string, group: string) => `wake_window:v1:${id}:${group}`,
     check: (id: string) => `check:v1:${id}`,
     maintenance: (id: string) => `maintenance:v1:${id}`,
     sweep: () => 'sweep:v1:slot',
@@ -249,7 +251,10 @@ export const RedisKeys = {
   agentRun: {
     managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
     managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
+    managedHandExecEnv: (digest: string): string => `managed_hand_exec_env:v1:${digest}`,
+    ownCredentialCommand: (digest: string): string => `own_credential_command:v1:${digest}`,
     ownCredentialRun: (digest: string): string => `own_credential_run:v1:${digest}`,
+    ownHandExecEnv: (digest: string): string => `own_hand_exec_env:v1:${digest}`,
     /**
      * One user's in-flight run leases (field = holder id, value = expiry in ms).
      * Full key: agentRun:run_slots:v1:{userId}
@@ -264,6 +269,11 @@ export const RedisKeys = {
      * Full key: agentRun:hetero_activity:v1:{operationId}
      */
     heteroActivity: (operationId: string): string => `hetero_activity:v1:${operationId}`,
+    /**
+     * That a model keeps a run waiting now.
+     * Full key: agentRun:model_wait:v1:{operationId}
+     */
+    modelWait: (operationId: string): string => `model_wait:v1:${operationId}`,
     /**
      * Caller tool calls a heterogeneous run is blocked on (field = tool call id).
      * Full key: agentRun:hetero_caller_tools:v1:{operationId}
@@ -483,10 +493,10 @@ export const RedisKeys = {
   sendPathCache: {
     /**
      * A routed device's system info, per principal pool.
-     * Full key: sendPathCache:device_system_info:v1:{userId}:{pool}:{deviceId}
+     * Full key: sendPathCache:device_system_info:v2:{userId}:{pool}:{deviceId}
      */
     deviceSystemInfo: (userId: string, pool: string, deviceId: string): string =>
-      `device_system_info:v1:${userId}:${pool}:${deviceId}`,
+      `device_system_info:v2:${userId}:${pool}:${deviceId}`,
     /**
      * The MCP features a device client reports for tunneled MCP calls.
      * Full key: sendPathCache:mcp_device_features:v1:{userId}:{pool}:{deviceId}:{clientKinds}

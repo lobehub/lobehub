@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 
 import { CURRENT_VERSION } from '@lobechat/const';
 import { HostService } from '@lobechat/proto/agent-runtime/host';
@@ -21,14 +22,21 @@ import { requestScope } from '@/server/utils/requestScope';
 
 import { agentRuntimeHostOptions } from '../host/rpc';
 import { hostService } from '../host/service';
+import { freePorts } from './freePorts.testHelper';
 
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const server = createServer().listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as AddressInfo;
-      server.close(() => resolve(port));
-    });
-  });
+/** What the error hooks of a deployment tell the reader of an error. */
+export const SHOWN = { traceId: 'log-1' };
+
+/** The answer of a vendor, and after it what the engine asks a model gateway to say at the end. */
+async function* toldToTheEnd(answer: Response) {
+  try {
+    if (answer.body) yield* answer.body;
+  } catch {
+    const mark = (name: string) => `\0agent-runtime-gateway:${name}\0`;
+    const said = mark('error-body') + JSON.stringify(SHOWN) + mark('interrupted');
+    yield new TextEncoder().encode(said);
+  }
+}
 
 /** The model gateway of a deployment that pays for a model: it only sends the request on. */
 const passOn = async (request: Request) => {
@@ -38,8 +46,13 @@ const passOn = async (request: Request) => {
     headers: { 'content-type': 'application/json', ...(beta && { 'anthropic-beta': beta }) },
     method: 'POST',
   });
-  return new Response(answer.body, {
-    headers: { 'content-type': answer.headers.get('content-type')! },
+  return new Response(Readable.toWeb(Readable.from(toldToTheEnd(answer))) as ReadableStream, {
+    headers: {
+      'agent-runtime-channel-id': request.headers.get('agent-runtime-channel-id') ?? '',
+      'agent-runtime-error-body': 'marked',
+      'agent-runtime-interruption': 'marked',
+      'content-type': answer.headers.get('content-type')!,
+    },
     status: answer.status,
   });
 };
@@ -87,6 +100,7 @@ export async function openWorker({
   db,
   deviceUrl,
   env = {},
+  hosts = 1,
   redisUrl,
 }: {
   databaseUrl: string;
@@ -95,6 +109,8 @@ export async function openWorker({
   deviceUrl?: string;
   /** More settings of the engine. */
   env?: Record<string, string>;
+  /** Servers behind one address, which take the calls of the engine in turn. */
+  hosts?: number;
   redisUrl: string;
 }) {
   const place = mkdtempSync(path.join(tmpdir(), 'agent-runtime-worker-'));
@@ -115,13 +131,7 @@ export async function openWorker({
         stdio: 'inherit',
       },
     );
-  const [enginePort, gatewayPort, applicationPort, hostPort, gatewayTlsPort] = [
-    await freePort(),
-    await freePort(),
-    await freePort(),
-    await freePort(),
-    await freePort(),
-  ];
+  const [enginePort, gatewayPort, applicationPort, hostPort, gatewayTlsPort] = await freePorts(5);
   const ownTlsDir = process.env.INTERNAL_TLS_DIR;
   const ca = ownTlsDir ? await createTestCa() : undefined;
   if (ca && deviceUrl) throw new Error('The stand-in for devices has no certificate');
@@ -166,8 +176,12 @@ export async function openWorker({
       INTERNAL_RPC_TOKENS: `agent-runtime=${hostToken}`,
     }),
   });
-  const offered = {
-    routes: [{ handle: passOn, method: 'POST /internal/llm/{protocol}' }],
+  const inTurn = <T>(answers: T[]) => {
+    let next = 0;
+    return () => answers[next++ % answers.length];
+  };
+  const offered = Array.from({ length: hosts }, () => ({
+    routes: [{ handle: passOn, method: 'POST /internal/llm/{protocol}' as const }],
     services: [
       rpcService(HostService, {
         implementation: hostService(db, deployment),
@@ -175,17 +189,15 @@ export async function openWorker({
       }),
     ],
     table: agentRuntimeAccessTable,
-  };
+  }));
   const calls = new Hono<{ Bindings: CallerBindings }>().use('*', requestScope());
   if (ca) {
-    const answer = createCertificateRpcHandler(offered);
-    calls.post('*', (c) => answer(c.req.raw, c.env.caller));
+    const answer = inTurn(offered.map(createCertificateRpcHandler));
+    calls.post('*', (c) => answer()(c.req.raw, c.env.caller));
   } else {
-    const answer = createRpcHandler({
-      ...offered,
-      credentials: [{ name: 'agent-runtime', token: hostToken }],
-    });
-    calls.post('*', (c) => answer(c.req.raw));
+    const credentials = [{ name: 'agent-runtime' as const, token: hostToken }];
+    const answer = inTurn(offered.map((own) => createRpcHandler({ ...own, credentials })));
+    calls.post('*', (c) => answer()(c.req.raw));
   }
   const own = { host: '127.0.0.1', keepAliveTimeoutMs: 65_000 };
   const host = createStandaloneServer(calls as unknown as Hono, {

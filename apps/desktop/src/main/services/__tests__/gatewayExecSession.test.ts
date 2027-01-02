@@ -55,6 +55,34 @@ describe('serveExecSession', () => {
     });
   });
 
+  it('forwards serverUrl and accessToken on stdin when getServerAuth is provided', async () => {
+    const stdin = new PassThrough();
+    const child = Object.assign(new EventEmitter(), { stderr: new PassThrough(), stdin });
+    const spawn = vi.fn().mockReturnValue(child);
+
+    const written = new Promise<string>((resolve) => {
+      let data = '';
+      stdin.on('data', (chunk) => (data += chunk));
+      stdin.on('end', () => resolve(data));
+    });
+
+    serveExecSession('https://gateway.example', request, {
+      execPath: '/app/LobeHub',
+      getServerAuth: async () => ({
+        serverUrl: 'https://app.lobehub.com',
+        token: 'user-oidc-token',
+      }),
+      spawn: spawn as never,
+    });
+
+    expect(JSON.parse(await written)).toEqual({
+      accessToken: 'user-oidc-token',
+      gatewayUrl: 'https://gateway.example',
+      request,
+      serverUrl: 'https://app.lobehub.com',
+    });
+  });
+
   it('never throws when the CLI cannot start', () => {
     const spawn = vi.fn(() => {
       throw new Error('ENOENT');

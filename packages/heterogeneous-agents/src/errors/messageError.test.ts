@@ -24,6 +24,36 @@ describe('heterogeneous message errors', () => {
     });
     expect(normalizeHeterogeneousMessageError(result)).toEqual(result);
   });
+  it("reclassifies an older CLI's server_overloaded payload when the text is an account rate-limit rejection", () => {
+    const rawError =
+      "API Error: Request rejected (429) · This request would exceed your account's rate limit. Please try again later.";
+    const result = normalizeHeterogeneousMessageError({
+      type: 'HeteroAgentRuntimeError',
+      message: rawError,
+      body: {
+        agentType: 'claude-code',
+        code: 'overloaded',
+        details: { kind: 'server_overloaded' },
+        error: rawError,
+        message: rawError,
+        stderr: rawError,
+      },
+    });
+    expect(result).toMatchObject({
+      errorRef: 'H2001',
+      attribution: 'user',
+      countAsFailure: false,
+      retryable: false,
+      type: 'HeteroAgentRuntimeError',
+      body: {
+        agentType: 'claude-code',
+        clearEchoedContent: true,
+        code: 'rate_limit',
+        details: { kind: 'usage_limit' },
+      },
+    });
+    expect(normalizeHeterogeneousMessageError(result)).toEqual(result);
+  });
   it('recovers a Kimi Code quota rejection the CLI printed as a bare message', () => {
     const result = normalizeHeterogeneousMessageError(
       {

@@ -11,6 +11,7 @@ import {
   buildClaudeCodeEntrypointEnv,
   buildHeteroExecStdinPayload,
   type HeteroExecImageRef,
+  sanitizeDeviceAgentEnv,
 } from '@lobechat/heterogeneous-agents/protocol';
 import type { AgentRunChatGPTTokensSecret, HeteroPermissionMode } from '@lobechat/types';
 import debug from 'debug';
@@ -27,6 +28,8 @@ const log = debug('lobe-server:hetero-sandbox-runner');
 const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
 
 export interface SandboxRunParams {
+  /** Sanitized agent-configured env vars injected into the sandbox execution environment. */
+  agentEnv?: Record<string, string>;
   agentType: 'claude-code' | 'codex';
   /** Resolved `lh hetero exec` wrapper args. */
   args?: string[];
@@ -246,7 +249,11 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
   // (e.g. a cloudflare tunnel). APP_URL is NOT used here because it's tied to
   // auth callbacks and must stay as localhost in dev.
   const serverUrl = process.env.LOBEHUB_HETERO_SERVER_URL ?? appEnv.APP_URL;
+  const sanitizedAgentEnv = sanitizeDeviceAgentEnv(params.agentEnv);
   const envVars = [
+    ...(sanitizedAgentEnv
+      ? Object.entries(sanitizedAgentEnv).map(([key, value]) => `${key}=${shellQuote(value)}`)
+      : []),
     `LOBEHUB_JWT=${shellQuote(jwt)}`,
     `LOBEHUB_SERVER=${shellQuote(serverUrl)}`,
     `LOBEHUB_ASSISTANT_MESSAGE_ID=${shellQuote(assistantMessageId)}`,

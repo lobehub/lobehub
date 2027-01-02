@@ -1,20 +1,23 @@
-import type {
-  ArtboardBoardView,
-  ArtboardCommentThreadView,
-  ArtboardCommentView,
-  ArtboardContent,
-  BuiltinServerRuntimeOutput,
-  WorkRegistrationIntent,
+import {
+  type ArtboardBoardView,
+  type ArtboardCommentThreadView,
+  type ArtboardCommentView,
+  type ArtboardContent,
+  type BuiltinServerRuntimeOutput,
+  checkArtboard,
+  formatArtboardCheck,
+  type WorkRegistrationIntent,
 } from '@lobechat/types';
 
 import {
   ArtboardApiName,
+  type ArtboardCheckState,
   type ArtboardToolFailure,
-  type ArtboardToolFile,
   type ArtboardToolService,
   type ArtboardToolSnapshot,
   type ArtboardToolState,
   type AskArtboardQuestionParams,
+  type CheckArtboardParams,
   type CreateArtboardParams,
   type ListArtboardCommentsParams,
   type ReadArtboardFileParams,
@@ -101,6 +104,21 @@ const formatBoard = (artboard: ArtboardToolSnapshot) => {
   ].join('\n');
 };
 
+/**
+ * A write is never refused for an unfinished journey: it is built over several writes. What still
+ * keeps it from being finalized rides along with the result, the way `adeck canvas patch` returns
+ * its warnings; checkArtboard is the gate before the board is handed over.
+ */
+const checkNote = (artboard: ArtboardToolSnapshot) => {
+  const report = checkArtboard(artboard.content);
+  if (report.status !== 'issues') return '';
+  return [
+    '',
+    ...formatArtboardCheck(artboard.content, report),
+    `The write is saved. Fix these before you tell the user the artboard is ready, then call ${ArtboardApiName.checkArtboard} again.`,
+  ].join('\n');
+};
+
 const formatAuthor = (comment: ArtboardCommentView) => (comment.authorAgentId ? 'agent' : 'user');
 
 const formatThread = (thread: ArtboardCommentThreadView) =>
@@ -159,7 +177,7 @@ export class ArtboardExecutionRuntime {
 
     const taskNote = task ? ` for task ${task.identifier}` : '';
     return {
-      content: `Created artboard ${artboard.id} "${artboard.title}"${taskNote} · revision ${artboard.revision} · ${describeArtboardContent(artboard.content)}. The user sees it as a card under your reply; use ${ArtboardApiName.updateArtboard} with this id and revision for changes.`,
+      content: `Created artboard ${artboard.id} "${artboard.title}"${taskNote} · revision ${artboard.revision} · ${describeArtboardContent(artboard.content)}. The user sees it as a card under your reply; use ${ArtboardApiName.updateArtboard} with this id and revision for changes.${checkNote(artboard)}`,
       state: toState(artboard, changedIds),
       success: true,
     };
@@ -194,8 +212,15 @@ export class ArtboardExecutionRuntime {
       this.registerFileChange(artboard, ArtboardApiName.updateArtboard, context);
     }
 
+    const isNoop = changedIds.length === 0 && changedPaths.length === 0;
     return {
-      content: `Updated artboard ${artboard.id} · revision ${artboard.revision} · ${describeArtboardContent(artboard.content)}. Changed: ${[...changedIds, ...changedPaths].join(', ') || 'nothing'}.`,
+      content: `Updated artboard ${artboard.id} · revision ${artboard.revision} · ${describeArtboardContent(artboard.content)}. Changed: ${[...changedIds, ...changedPaths].join(', ') || 'nothing'}.${checkNote(artboard)}`,
+      ...(isNoop && {
+        repeatSignal: {
+          effect: 'noop',
+          hint: 'Every requested artboard patch already matched the current board state.',
+        },
+      }),
       state: toState(artboard, changedIds),
       success: true,
     };
@@ -217,6 +242,26 @@ export class ArtboardExecutionRuntime {
     };
   }
 
+  async checkArtboard(params: CheckArtboardParams): Promise<BuiltinServerRuntimeOutput> {
+    const outcome = await this.service.read(params);
+    if (!outcome.ok) return failure(outcome);
+
+    const { artboard } = outcome;
+    const report = checkArtboard(artboard.content);
+    const state: ArtboardCheckState = {
+      artboardId: artboard.id,
+      errors: report.errors.length,
+      pending: report.pending.length,
+      status: report.status,
+      warnings: report.warnings.length,
+    };
+    return {
+      content: formatArtboardCheck(artboard.content, report).join('\n'),
+      state,
+      success: true,
+    };
+  }
+
   async writeArtboardFiles(
     params: WriteArtboardFilesParams,
     context?: ArtboardRuntimeContext,
@@ -231,6 +276,12 @@ export class ArtboardExecutionRuntime {
       content: paths.length
         ? `Saved ${count} on artboard ${params.id}: ${paths.join(', ')}.`
         : `Saved no new content on artboard ${params.id}.`,
+      ...(paths.length === 0 && {
+        repeatSignal: {
+          effect: 'noop',
+          hint: 'All requested artboard files already matched their current content.',
+        },
+      }),
       state: { artboardId: params.id, paths },
       success: true,
     };
@@ -302,9 +353,15 @@ export class ArtboardExecutionRuntime {
   ): Promise<BuiltinServerRuntimeOutput> {
     const outcome = await this.service.replyComment(params);
     if (!outcome.ok) return failure(outcome);
+    const resolved = outcome.resolvedThread
+      ? ' The user had answered your question, so the thread is now resolved.'
+      : '';
     return {
-      content: `Replied in thread ${params.commentId} as comment ${outcome.commentId}.`,
-      state: { commentId: outcome.commentId },
+      content: `Replied in thread ${params.commentId} as comment ${outcome.commentId}.${resolved}`,
+      state: {
+        commentId: outcome.commentId,
+        ...(outcome.resolvedThread && { resolvedThread: true }),
+      },
       success: true,
     };
   }
@@ -327,7 +384,7 @@ export class ArtboardExecutionRuntime {
     const outcome = await this.service.askQuestion(params);
     if (!outcome.ok) return failure(outcome);
     return {
-      content: `Asked as thread ${outcome.commentId} on artboard ${params.id}. The user answers on the board; the board cannot finalize until you resolve this thread with ${ArtboardApiName.resolveArtboardComment}.`,
+      content: `Asked as thread ${outcome.commentId} on artboard ${params.id}. The user answers on the board, and the board cannot finalize while the question is open; once the user has answered, your ${ArtboardApiName.replyArtboardComment} in this thread closes it.`,
       state: { artboardId: params.id, commentId: outcome.commentId },
       success: true,
     };

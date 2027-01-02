@@ -18,7 +18,8 @@ const redis = url ? new Redis(url) : undefined;
 afterAll(async () => {
   if (!redis) return;
   const keys = await redis.keys(`agent:*:${deployment}:*`);
-  if (keys.length) await redis.del(...keys);
+  // One at a time: in cluster mode, no command takes keys of several slots.
+  for (const key of keys) await redis.del(key);
   redis.disconnect();
 });
 

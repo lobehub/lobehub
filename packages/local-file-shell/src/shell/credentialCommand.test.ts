@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { runCredentialCommand } from './credentialCommand';
+import { runCredentialCommand, runOwnCredentialCommand } from './credentialCommand';
 import { credentialSupervisor } from './credentialSupervisor';
 
 const hostSupportsLandlock =
@@ -52,6 +52,75 @@ afterEach(async () => {
 
 it.runIf(!hostSupportsJobs)('refuses to run without process containment', async () => {
   expect(await runCredentialCommand(job)).toMatchObject({ success: false });
+});
+
+describe('own self-connected device credential command', () => {
+  it('injects env vars, scrubs secrets from stdout/stderr, and omits ambient host secrets', async () => {
+    vi.stubEnv('LOBEHUB_JWT', 'ambient-never-forward');
+    const result = await runOwnCredentialCommand({
+      command:
+        process.platform === 'win32'
+          ? 'echo out:%EXAMPLE_TOKEN% & echo jwt:%LOBEHUB_JWT%'
+          : 'printf "out:%s|jwt:%s" "$EXAMPLE_TOKEN" "${LOBEHUB_JWT:-}"; printf "err:%s" "$EXAMPLE_TOKEN" >&2',
+      env: { EXAMPLE_TOKEN: 'fixture-token-999' },
+      sandbox: false,
+      sandboxNetwork: false,
+    });
+    expect(result).toMatchObject({
+      exitCode: 0,
+      success: true,
+    });
+    expect(result.stdout).toContain('[redacted]');
+    expect(result.stdout).not.toContain('fixture-token-999');
+    expect(result.stdout).not.toContain('ambient-never-forward');
+    if (process.platform !== 'win32') {
+      expect(result.stderr).toBe('err:[redacted]');
+    }
+  });
+
+  it('rejects reserved env names and non-absolute fileEnv paths', async () => {
+    expect(
+      await runOwnCredentialCommand({
+        command: 'echo hi',
+        env: { LD_PRELOAD: '/tmp/evil.so' },
+        sandbox: false,
+        sandboxNetwork: false,
+      }),
+    ).toMatchObject({ success: false });
+
+    expect(
+      await runOwnCredentialCommand({
+        command: 'echo hi',
+        env: {},
+        fileEnv: { VAULT_FILE_SA: 'relative/path.json' },
+        sandbox: false,
+        sandboxNetwork: false,
+      }),
+    ).toMatchObject({ success: false });
+  });
+
+  it('scrubs extra redactValues and reclaims background descendants on normal exit', async () => {
+    const dir = await directory();
+    const marker = path.join(dir, 'leaked-descendant');
+    const result = await runOwnCredentialCommand({
+      command:
+        process.platform === 'win32'
+          ? 'echo secret-file-line-xyz'
+          : `(sleep 0.3; touch ${JSON.stringify(marker)}) >/dev/null 2>&1 & printf 'line:secret-file-line-xyz'`,
+      env: { EXAMPLE_TOKEN: 'fixture-token-999' },
+      redactValues: ['secret-file-line-xyz'],
+      sandbox: false,
+      sandboxNetwork: false,
+    });
+    expect(result).toMatchObject({ exitCode: 0, success: true });
+    expect(result.stdout).toContain('[redacted]');
+    expect(result.stdout).not.toContain('secret-file-line-xyz');
+
+    if (process.platform !== 'win32') {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      expect(existsSync(marker)).toBe(false);
+    }
+  });
 });
 
 it.runIf(process.platform === 'linux' && !hostSupportsJobs)(

@@ -99,7 +99,8 @@ var (
 	}
 	requestWords = []string{
 		"assistant message prefill", "conversation must end with a user message", "context length exceeded", "context_length_exceeded", "does not support parameter",
-		"expected a string", "failed to decode image data", "unable to process input image", "input is too long", "input tokens exceed", "invalid input", "invalid request",
+		"expected a string", "failed to decode image data", "image_decode_failed", "invalid image data", "invalid image or video input",
+		"the image format could not be determined", "unable to process input image", "input is too long", "input tokens exceed", "invalid input", "invalid request",
 		"invalid schema", "invalid type for", "maximum allowed number of input tokens", "maximum context length", "maximum input length", "messages with role",
 		"missing required parameter", "prompt is too long", "request body too large", "request too large for model", "response_format", "schema validation error",
 		"string_above_max_length", "tool_choice", "tool_calls", "too many input tokens", "unsupported parameter", "unrecognized request argument",

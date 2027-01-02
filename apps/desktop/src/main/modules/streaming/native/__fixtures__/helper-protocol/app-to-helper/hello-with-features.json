@@ -1,0 +1,6 @@
+{
+  "appVersion": "2.4.0",
+  "features": ["stream-identity"],
+  "protocol": 1,
+  "type": "hello"
+}

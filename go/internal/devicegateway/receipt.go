@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -106,10 +107,51 @@ func (h *Hub) receive(s *session, m envelope) {
 
 func (h *Hub) resolve(key pendingDispatch, result Result) {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	if wait := h.pending[key]; wait != nil {
 		wait.finish(result)
 	}
+	key.Epoch = 0
+	for news, waits := range h.probes {
+		if waits == key {
+			select {
+			case news <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
+// otherReplicas is how often a waiting probe looks for a result that another
+// replica recorded, because the device is connected there.
+const otherReplicas = time.Second
+
+// await finds a call like find. While the call has no result it waits for one,
+// for as long as the probe may take.
+func (h *Hub) await(ctx context.Context, r Request) (record, error) {
+	news := make(chan struct{}, 1)
+	h.mu.Lock()
+	h.probes[news] = pendingDispatch{Target: r.Target, ID: r.DispatchID}
 	h.mu.Unlock()
+	defer func() { h.mu.Lock(); delete(h.probes, news); h.mu.Unlock() }()
+	over := time.NewTimer(time.Duration(min(r.WaitMS, callTimeout.Milliseconds())) * time.Millisecond)
+	defer over.Stop()
+	look := time.NewTicker(otherReplicas)
+	defer look.Stop()
+	for {
+		rec, err := h.find(r.Target, r.DispatchID, r.OperationID, r.ToolCallID)
+		if err != nil || !r.answers(rec) || rec.Outcome.Status == "completed" || len(rec.Outcome.Result) > 0 {
+			return rec, err
+		}
+		select {
+		case <-news:
+		case <-look.C:
+		case <-over.C:
+			return rec, nil
+		case <-ctx.Done():
+			return rec, nil
+		}
+	}
 }
 
 // A reconnect is allowed to deliver the original device's receipt even when

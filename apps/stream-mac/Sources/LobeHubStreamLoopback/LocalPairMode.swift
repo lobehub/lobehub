@@ -35,7 +35,9 @@ func runLocalPair(_ dir: String) -> Never {
     DesktopPublisherOptions(requestConsent: { (_: String, _: String?) in ConsentAnswer(granted: true) },
                             openInput: { (global: Bool) in RecordingInput(global: global) })
   })
-  sessions.requestConsent = { (_: String, _: String, _: String?) in ConsentResult(granted: true, credential: nil) }
+  sessions.requestConsent = { (_: String, _: String, _: String?, _: ConsentIdentity, _: @escaping @Sendable () -> Void) in
+    ConsentResult(granted: true, credential: nil)
+  }
   let bind = environment["LOBEHUB_BIND_ADDRESS"] ?? "127.0.0.1"
   viewers.bindAddress = bind
   sessions.bindAddress = bind

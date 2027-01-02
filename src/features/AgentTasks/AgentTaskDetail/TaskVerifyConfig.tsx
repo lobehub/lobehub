@@ -6,8 +6,6 @@ import {
   Block,
   Button,
   confirmModal,
-  createStaticStyles,
-  cssVar,
   type DropdownItem,
   DropdownMenu,
   Flexbox,
@@ -19,6 +17,8 @@ import {
   TextArea,
   toast,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   ChevronRight,
   ChevronUp,
@@ -46,84 +46,60 @@ import { useSingleton } from '@/hooks/useSingleton';
 import { type VerifyCriterionDraft, verifyService } from '@/services/verify';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { resolveTaskAcceptanceGoal } from './resolveTaskAcceptanceGoal';
 import TaskSectionHeader from './TaskSectionHeader';
 
 const SAVE_DEBOUNCE_MS = 600;
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  collapsedRequirement: css`
+const styles = stylex.create({
+  collapsedRequirement: {
     /* full requirement, wrapping to as many lines as it needs — readable at a glance.
        Inset past the trigger icon so it reads flat under the title, not as a clickable row. */
-    padding-inline: 32px 8px;
-    line-height: 1.5;
-  `,
-  list: css`
-    width: 100%;
-  `,
-  row: css`
-    cursor: pointer;
-    padding-block: 8px;
-    padding-inline: ${densityVars.contentGap};
-
-    & + & {
-      border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-    }
-
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
-  rowTitle: css`
-    flex: 1;
-  `,
-  section: css`
-    padding-block: ${densityVars.contentGap};
-    padding-inline: ${densityVars.contentGap};
-  `,
-  subtitle: css`
-    color: ${cssVar.colorTextSecondary};
-  `,
+    paddingInlineStart: '32px',
+    paddingInlineEnd: '8px',
+    lineHeight: 1.5,
+  },
+  section: {
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+  },
+  subtitle: {
+    color: cssVar.colorTextSecondary,
+  },
   // Empty state under the heading: one muted line whose two actions are
   // inline text buttons, so it never outweighs sections that hold content.
-  emptyLine: css`
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 6px;
-    align-items: center;
-
-    padding-inline-start: 24px;
-
-    font-size: 12px;
-    line-height: 20px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  emptyLink: css`
-    cursor: pointer;
-
-    padding: 0;
-    border: 0;
-    border-radius: 4px;
-
-    font: inherit;
-    color: ${cssVar.colorTextSecondary};
-    text-decoration: underline;
-    text-underline-offset: 3px;
-
-    background: none;
-
-    &:hover {
-      color: ${cssVar.colorText};
-    }
-
-    &:focus-visible {
-      outline: 2px solid ${cssVar.colorPrimary};
-      outline-offset: 2px;
-    }
-  `,
-}));
+  emptyLine: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    rowGap: '4px',
+    columnGap: '6px',
+    alignItems: 'center',
+    paddingInlineStart: '24px',
+    fontSize: '12px',
+    lineHeight: '20px',
+    color: cssVar.colorTextTertiary,
+  },
+  emptyLink: {
+    cursor: 'pointer',
+    padding: 0,
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    borderRadius: '4px',
+    font: 'inherit',
+    color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
+    textDecoration: 'underline',
+    textUnderlineOffset: '3px',
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    outlineWidth: { 'default': null, ':focus-visible': '2px' },
+    outlineStyle: { 'default': null, ':focus-visible': 'solid' },
+    outlineColor: { 'default': null, ':focus-visible': cssVar.colorPrimary },
+    outlineOffset: { 'default': null, ':focus-visible': '2px' },
+  },
+});
 
 /** Working item: a draft plus a stable client id, so reorder/edit is jitter-free. */
 interface DraftItem extends VerifyCriterionDraft {
@@ -555,15 +531,19 @@ const TaskVerifyConfig = memo(() => {
       return (
         <Flexbox gap={4}>
           <TaskSectionHeader icon={ShieldCheck} title={t('verifyConfig.empty.title')} />
-          <div className={styles.emptyLine}>
+          <div {...stylex.props(styles.emptyLine)}>
             <span>{t('verifyConfig.emptyState')}</span>
-            <button className={styles.emptyLink} type={'button'} onClick={handleCollapsedClick}>
+            <button
+              type={'button'}
+              onClick={handleCollapsedClick}
+              {...stylex.props(styles.emptyLink)}
+            >
               {t('verifyConfig.collapsedHint')}
             </button>
             <span aria-hidden>·</span>
             <button
-              className={styles.emptyLink}
               type={'button'}
+              {...stylex.props(styles.emptyLink)}
               onClick={() => {
                 setExpanded(true);
                 handleManualAdd();
@@ -591,7 +571,7 @@ const TaskVerifyConfig = memo(() => {
     return (
       <Flexbox gap={2}>
         {trigger}
-        <Text className={styles.collapsedRequirement} fontSize={14}>
+        <Text className={stylex.props(styles.collapsedRequirement).className} fontSize={14}>
           {requirementPreview}
         </Text>
       </Flexbox>
@@ -601,10 +581,12 @@ const TaskVerifyConfig = memo(() => {
   // ---- B. generating ----
   if (generating) {
     return (
-      <Block className={styles.section} variant={'outlined'}>
+      <Block className={stylex.props(styles.section).className} variant={'outlined'}>
         <Flexbox horizontal align={'center'} gap={12}>
           <Spin size="middle" variant="network" />
-          <Text className={styles.subtitle}>{t('verifyConfig.generating')}</Text>
+          <Text className={stylex.props(styles.subtitle).className}>
+            {t('verifyConfig.generating')}
+          </Text>
         </Flexbox>
       </Block>
     );
@@ -630,7 +612,7 @@ const TaskVerifyConfig = memo(() => {
       },
     ];
     return (
-      <Block className={styles.section} variant={'outlined'}>
+      <Block className={stylex.props(styles.section).className} variant={'outlined'}>
         <Flexbox gap={12}>
           <Flexbox horizontal align={'center'} justify={'space-between'}>
             <Flexbox horizontal align={'center'} gap={8}>
@@ -663,7 +645,7 @@ const TaskVerifyConfig = memo(() => {
               />
             </Flexbox>
           </Flexbox>
-          <Text className={styles.subtitle}>
+          <Text className={stylex.props(styles.subtitle).className}>
             {requirement.trim()
               ? t('verifyConfig.empty.materializeHint')
               : t('verifyConfig.empty.subtitle')}
@@ -760,7 +742,7 @@ const TaskVerifyConfig = memo(() => {
         />
 
         <Flexbox gap={6}>
-          <Text className={styles.subtitle} fontSize={12}>
+          <Text className={stylex.props(styles.subtitle).className} fontSize={12}>
             {t('taskDetail.acceptance.goal')}
           </Text>
           <Text type={requirementText ? undefined : 'secondary'}>

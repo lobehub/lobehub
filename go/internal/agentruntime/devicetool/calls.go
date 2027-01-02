@@ -28,7 +28,7 @@ const (
 
 // The calls of the builtin device tools. A run may offer fewer of them.
 var builtins = map[string][]string{
-	localSystem: {"readFile", "searchFiles", "moveFiles", "writeFile", "editFile", "runCommand", "getCommandOutput", "killCommand", "grepContent", "globFiles"},
+	localSystem: {"readFile", "searchFiles", "moveFiles", "writeFile", "editFile", "runCommand", "executeCode", "getCommandOutput", "killCommand", "grepContent", "globFiles"},
 	browser:     {"navigate", "snapshot", "click", "fill", "press", "scroll", "setViewport", "screenshot", "readPage", "listTabs", "switchTab", "closeTab"},
 	computerUse: {"runCommand"},
 	// A call from before the tool had its name.
@@ -38,7 +38,7 @@ var builtins = map[string][]string{
 // directoryKey is the argument that carries the working directory. Other calls
 // take none.
 var directoryKey = map[string]string{
-	"editFile": "cwd", "moveFiles": "cwd", "readFile": "cwd", "runCommand": "cwd", "writeFile": "cwd",
+	"editFile": "cwd", "executeCode": "cwd", "moveFiles": "cwd", "readFile": "cwd", "runCommand": "cwd", "writeFile": "cwd",
 	"globFiles": "scope", "grepContent": "scope", "searchFiles": "scope",
 }
 
@@ -77,6 +77,13 @@ func (f *facts) runs() bool { return f.identifier == localSystem && f.api == "ru
 func (f *facts) command() (string, bool) {
 	text, ok := js.AsObject(f.args).Get("command").(string)
 	return text, ok && f.runs()
+}
+
+// spawns reports whether the call starts a process that the model wrote: a shell
+// command, or a snippet of code, which the device starts through the same shell.
+func (f *facts) spawns() bool {
+	_, command := f.command()
+	return command || f.identifier == localSystem && f.api == "executeCode"
 }
 
 // spread is `{...value}`.
@@ -188,7 +195,7 @@ func (f *facts) localArguments(as signIn) (args *js.Object, scans bool) {
 			args.Set(key, f.directory)
 		}
 	}
-	if _, ok := f.command(); ok {
+	if f.spawns() {
 		args = args.Without("sandboxRoot").Set("topicId", present(f.scope.GetTopicId())).Set("agentId", present(f.scope.GetAgentId()))
 		args.Set("env", f.environment(as).Assign(spread(args.Get("env"))))
 		if fenced, ok := f.device.Get("sandbox").(bool); ok {
@@ -241,7 +248,7 @@ func (c *call) plainCall(ctx context.Context) deviceCall {
 		return deviceCall{deviceMCP, "execute", c.ticket(c.MCPKey, c.until.UnixMilli())}
 	}
 	var as signIn
-	if _, ok := c.command(); ok && c.scope.GetVisitor() == nil {
+	if c.spawns() && c.scope.GetVisitor() == nil {
 		as = c.signedIn(ctx)
 	}
 	args, _ := c.localArguments(as)

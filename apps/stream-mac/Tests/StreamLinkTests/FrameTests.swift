@@ -9,12 +9,22 @@ import Testing
     .audio(timestamp: 48_000, packet: Data([0xfc, 1, 2])),
     .clipboard(binary: true, data: Data([1, 2, 3])),
     .files(binary: false, data: Data("{\"t\":\"x\"}".utf8)),
+    .rdpUdp(Data(repeating: 0xa5, count: 1232)),
   ]
   var buffer = frames.reduce(Data()) { $0 + $1.encoded() }
   var out: [ViewerLinkFrame] = []
   while let frame = try ViewerLinkFrame.take(from: &buffer) { out.append(frame) }
   #expect(out == frames)
   #expect(buffer.isEmpty)
+}
+
+@Test func carriesWhatThePublisherIdentityShowedAndARetrustingOpen() throws {
+  let identity = ViewerLinkMessage(type: "identity", state: "verified", sessionId: "s1", pairingCode: "503091")
+  let json = try #require(String(data: try JSONEncoder().encode(identity), encoding: .utf8))
+  #expect(json.contains(#""pairingCode":"503091""#))
+  #expect(try JSONDecoder().decode(ViewerLinkMessage.self, from: Data(json.utf8)) == identity)
+  let open = try JSONDecoder().decode(ViewerLinkMessage.self, from: Data(#"{"type":"open","deviceId":"air","retrust":true}"#.utf8))
+  #expect(open.retrust == true)
 }
 
 @Test func waitsForTheRestOfAFrame() throws {
@@ -32,6 +42,18 @@ import Testing
   #expect(throws: ViewerLinkError.self) { try ViewerLinkFrame.take(from: &unknown) }
   var badVideo = Data([0, 0, 0, 4, 2, 7, 0, 0])
   #expect(throws: ViewerLinkError.self) { try ViewerLinkFrame.take(from: &badVideo) }
+}
+
+@Test func anRdpUdpDatagramIsOneWholeDatagramNoLargerThanTheTrackTakes() throws {
+  // RDP-UDP's datagrams are at most 1232 bytes; anything empty or past what the RTP track carries
+  // is no datagram a viewer or helper of ours sends.
+  for size in [0, ViewerLinkFrame.maxDatagram + 1] {
+    var buffer = Data()
+    buffer.append(u32: UInt32(size + 1)); buffer.append(8); buffer.append(Data(repeating: 1, count: size))
+    #expect(throws: ViewerLinkError.self) { try ViewerLinkFrame.take(from: &buffer) }
+  }
+  var largest = ViewerLinkFrame.rdpUdp(Data(repeating: 2, count: ViewerLinkFrame.maxDatagram)).encoded()
+  #expect(try ViewerLinkFrame.take(from: &largest) == .rdpUdp(Data(repeating: 2, count: ViewerLinkFrame.maxDatagram)))
 }
 
 @Test func controlMessagesKeepTheirJson() throws {

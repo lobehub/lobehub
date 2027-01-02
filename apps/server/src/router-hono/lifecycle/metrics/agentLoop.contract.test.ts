@@ -20,7 +20,10 @@ import { AGENT_LABEL_VALUES, installAgentLoopMetrics } from './agentLoop';
 
 const read = (name: string) =>
   JSON.parse(
-    readFileSync(path.resolve(__dirname, '../../../../../../go/internal/agentruntime/metrics', name), 'utf8'),
+    readFileSync(
+      path.resolve(__dirname, '../../../../../../go/internal/agentruntime/metrics', name),
+      'utf8',
+    ),
   );
 const shared = read('shared.json') as {
   labels: Record<string, string[]>;
@@ -98,6 +101,10 @@ describe('series that both engines have', () => {
           }
           case 'tools': {
             observers.step({ exit: 'skipped', subMs: { 'tool.a': event.tookMs } });
+            break;
+          }
+          case 'wait': {
+            observers.modelWait(event);
             break;
           }
           case 'step': {

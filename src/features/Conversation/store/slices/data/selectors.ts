@@ -397,6 +397,21 @@ const getVerifyOrdinal = (id: string) => (s: State) => {
   return ordinal || 1;
 };
 
+/**
+ * Whether steered follow-ups, and nothing else, sit below this row: its turn is
+ * the conversation's last one, and the reply to them has not started. A
+ * follow-up that was answered is inside the row (see `collectSteerChains`), so
+ * this looks below the row's tail.
+ */
+const hasOnlySteersBelow = (rowId: string) => (s: State) => {
+  const tailId = rowTailId(rowId)(s);
+  const index = s.displayMessages.findIndex((message) => message.id === tailId);
+  if (index === -1 || index === s.displayMessages.length - 1) return false;
+  return s.displayMessages
+    .slice(index + 1)
+    .every((message) => message.role === 'user' && !!message.metadata?.steer);
+};
+
 export const dataSelectors = {
   hasLaterMessages,
   isRefreshingAt,
@@ -420,6 +435,7 @@ export const dataSelectors = {
   getToolMessageCreatedAt,
   getToolsInBlock,
   hasNoRenderedReply,
+  hasOnlySteersBelow,
   hostRowOf,
   isSecondLastMessageFromUser,
   messagesInit,

@@ -165,7 +165,7 @@ export class ArtboardCommentService {
   async reply(
     commentId: string,
     input: { clientId?: string; content: string },
-  ): Promise<ArtboardCommentView> {
+  ): Promise<ArtboardCommentView & { resolvedThread: boolean }> {
     requireRowId(commentId, 'comment');
     requireText(input.content);
     const reply = await guardArtboard(() =>
@@ -175,7 +175,27 @@ export class ArtboardCommentService {
         content: input.content,
       }),
     );
-    return toCommentView(reply, await this.deps.comments.authorsOf([reply]));
+    const resolvedThread = reply.authorAgentId ? await this.closeAnsweredQuestion(reply) : false;
+    return { ...toCommentView(reply, await this.deps.comments.authorsOf([reply])), resolvedThread };
+  }
+
+  /**
+   * An agent's question is settled once the user has answered it and the agent has replied to the
+   * answer: it no longer holds up finalizing. A thread the user opened stays open until the agent
+   * resolves it, since only the agent knows when what it asks for is done.
+   */
+  private async closeAnsweredQuestion(reply: {
+    artboardId: string;
+    parentCommentId: string | null;
+  }) {
+    const threads = await this.deps.comments.listThreads(reply.artboardId, {
+      unresolvedOnly: true,
+    });
+    const thread = threads.find(({ root }) => root.id === reply.parentCommentId);
+    if (!thread?.root.authorAgentId) return false;
+    if (!thread.replies.some((item) => !item.authorAgentId)) return false;
+    await this.deps.comments.resolve(thread.root.id);
+    return true;
   }
 
   async settle(commentId: string, resolved: boolean) {

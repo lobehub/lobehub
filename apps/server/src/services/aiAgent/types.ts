@@ -409,7 +409,7 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    */
   sentAt?: Date;
   /**
-   * Shared-agent visitor gate. Set ONLY by the shareChat router after the
+   * Shared-agent visitor gate. Set ONLY on the server after the
    * share access check — never client-passable. Restricts tools/memory/files at
    * operation-build time, denies device access, and scopes the visitor's rows.
    */

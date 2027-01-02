@@ -719,7 +719,12 @@ export default class GatewayConnectionService extends ServiceModule {
       this.handleAgentRunRequest(client, request, scope?.workspaceId);
     });
 
-    serveDeviceSessionsOf(client, scope);
+    serveDeviceSessionsOf(client, scope, async () => {
+      const session = this.session;
+      if (!session) return undefined;
+      const token = await this.resolvePersonalToken(session);
+      return token ? { serverUrl: session.serverUrl, token } : undefined;
+    });
 
     client.on('auth_expired', () => {
       if (scope) {
@@ -1316,6 +1321,24 @@ export default class GatewayConnectionService extends ServiceModule {
 
   getKeepAwake(): boolean {
     return this.app.storeManager.get('gatewayKeepAwake', true);
+  }
+
+  /**
+   * Sends this machine's registration again while signed in: what it reports about itself changed
+   * (remote control turned on or off on Windows), and other devices read it from the registry.
+   */
+  async refreshDeviceRegistration() {
+    const session = this.session;
+    if (!session?.userId) return;
+    const token = await this.resolvePersonalToken(session);
+    if (!token) return;
+    const identity = await this.resolveDeviceIdentity(session.userId);
+    await registerBeforeConnect(
+      this.deviceRegistrar,
+      identity,
+      { serverUrl: session.serverUrl, token },
+      logger,
+    );
   }
 
   setKeepAwake(enabled: boolean) {

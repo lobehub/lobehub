@@ -6,19 +6,21 @@ import { MessageSquareShareIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import Thread from '@/features/PageEditor/DocumentComments/Thread';
+import type { DocumentCommentsState } from '@/features/PageEditor/DocumentComments/useDocumentCommentsState';
 
 import { handoffActions } from './handoffStore';
 import { useHandoffTarget } from './handoffTarget';
 import { useHandoff } from './useHandoff';
 
 interface PanelThreadProps extends DocumentCommentThread {
-  documentId: string;
+  comments: DocumentCommentsState;
   onMutated: () => void | Promise<void>;
   showQuote?: boolean;
 }
 
 /** A comment thread that can also be put into the conversation beside the document. */
-const PanelThread = ({ documentId, onMutated, replyCount, root, showQuote }: PanelThreadProps) => {
+const PanelThread = ({ comments, onMutated, replyCount, root, showQuote }: PanelThreadProps) => {
+  const { documentId, focus, handleReplyFocusMissing } = comments;
   const { t } = useTranslation('chat');
   const target = useHandoffTarget();
   const { handOff, pending } = useHandoff(documentId);
@@ -28,6 +30,7 @@ const PanelThread = ({ documentId, onMutated, replyCount, root, showQuote }: Pan
     <Thread
       compact
       documentId={documentId}
+      focus={focus?.rootCommentId === root.id ? focus : undefined}
       replyCount={replyCount}
       root={root}
       showQuote={showQuote}
@@ -43,6 +46,7 @@ const PanelThread = ({ documentId, onMutated, replyCount, root, showQuote }: Pan
           />
         )
       }
+      onFocusMissing={handleReplyFocusMissing}
       onMutated={onMutated}
       onReplied={() => {
         if (target) handoffActions.mark(documentId, root.id);

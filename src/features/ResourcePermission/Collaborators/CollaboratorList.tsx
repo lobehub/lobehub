@@ -3,14 +3,14 @@
 import {
   ActionIcon,
   confirmModal,
-  createStaticStyles,
-  cssVar,
   Flexbox,
   SkeletonAvatar,
   SkeletonText,
   Tag,
   Text,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { XIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,22 +20,22 @@ import { useWorkspaceMembers } from '@/business/client/hooks/useWorkspaceMembers
 import AsyncError from '@/components/AsyncError';
 import UserAvatar from '@/components/UserAvatar';
 import type { PermissionResourceType, ResourceCollaborator } from '@/services/resourcePermission';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 import { getWorkspaceMemberName } from '@/utils/workspaceMemberName';
 
 import { useAccessLevelOptions } from '../useAccessLevelOptions';
 import { useResourceCollaborators } from '../useResourceCollaborators';
 
-const styles = createStaticStyles(({ css }) => ({
-  empty: css`
-    padding-block: ${densityVars.contentGap};
-    font-size: ${densityVars.fontSize};
-    color: ${cssVar.colorTextDescription};
-  `,
-  row: css`
-    padding-block: 8px;
-  `,
-}));
+const styles = stylex.create({
+  empty: {
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    fontSize: densityTokens['--lobe-density-font-size'],
+    color: cssVar.colorTextDescription,
+  },
+  row: {
+    paddingBlock: '8px',
+  },
+});
 
 /** Collaborator rows carry no nickname; it comes from the workspace's member list. */
 const displayName = (collaborator: ResourceCollaborator, nickname?: string | null) =>
@@ -71,7 +71,13 @@ const CollaboratorList = memo<CollaboratorListProps>(({ resourceId, resourceType
     return (
       <Flexbox gap={4}>
         {[0, 1].map((key) => (
-          <Flexbox horizontal align={'center'} className={styles.row} gap={12} key={key}>
+          <Flexbox
+            horizontal
+            align={'center'}
+            className={stylex.props(styles.row).className}
+            gap={12}
+            key={key}
+          >
             <SkeletonAvatar size={32} />
             <SkeletonText style={{ marginBottom: 0, width: 160 }} />
           </Flexbox>
@@ -80,7 +86,7 @@ const CollaboratorList = memo<CollaboratorListProps>(({ resourceId, resourceType
     );
 
   if (!collaborators || collaborators.length === 0)
-    return <div className={styles.empty}>{t('permission.collaborators.empty')}</div>;
+    return <div {...stylex.props(styles.empty)}>{t('permission.collaborators.empty')}</div>;
 
   return (
     <Flexbox>
@@ -95,7 +101,7 @@ const CollaboratorList = memo<CollaboratorListProps>(({ resourceId, resourceType
           <Flexbox
             horizontal
             align={'center'}
-            className={styles.row}
+            className={stylex.props(styles.row).className}
             gap={12}
             key={collaborator.userId}
           >

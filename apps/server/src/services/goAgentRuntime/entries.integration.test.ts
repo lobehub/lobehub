@@ -86,9 +86,6 @@ vi.mock('@/server/services/agentSignal', () => ({
 }));
 vi.mock('@/server/services/agentSpace', () => ({ scheduleAgentSpaceMigration: vi.fn() }));
 vi.mock('@/server/services/file', () => ({ FileService: vi.fn(function () {}) }));
-vi.mock('@/server/services/inboundWebhook/featureGate', () => ({
-  isWebhookEnabled: async () => true,
-}));
 vi.mock('@/server/utils/scheduleAfterResponse', async (original) => ({
   ...(await original<object>()),
   after: vi.fn(),

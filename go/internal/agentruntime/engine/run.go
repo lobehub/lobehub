@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -50,12 +49,15 @@ type worker struct {
 	running map[string]*turn
 	groups  map[string]int
 	work    sync.WaitGroup
+	// comparing has a place for every comparison of two judgements, see
+	// compare.
+	comparing chan struct{}
 }
 
 func newWorker() *worker {
 	return &worker{
 		draining: make(chan struct{}), due: make(chan struct{}, 1), outbox: make(chan struct{}, 1),
-		running: map[string]*turn{}, groups: map[string]int{},
+		running: map[string]*turn{}, groups: map[string]int{}, comparing: make(chan struct{}, mostComparisons),
 	}
 }
 
@@ -85,6 +87,7 @@ func (e *Engine) Run(ctx context.Context) {
 	var others sync.WaitGroup
 	others.Go(func() { e.ledger.Watch(helpers, e.signaled) })
 	others.Go(func() { e.report(helpers) })
+	others.Go(func() { e.relieve(helpers) })
 	for range deliverers {
 		others.Go(func() { e.deliverAll(helpers) })
 	}
@@ -124,10 +127,7 @@ func (e *Engine) report(ctx context.Context) {
 		if e.leaving() {
 			state = fleet.Draining
 		}
-		e.mu.Lock()
-		free := e.Slots - len(e.running)
-		e.mu.Unlock()
-		if err := e.ledger.Report(ctx, state, free); err != nil && ctx.Err() == nil {
+		if err := e.ledger.Report(ctx, state, e.Accepts()); err != nil && ctx.Err() == nil {
 			e.Log.Warn("the worker could not report", "error", err)
 		}
 		select {
@@ -145,8 +145,8 @@ func (e *Engine) claimAll(ctx context.Context) {
 	defer tick.Stop()
 	for {
 		for !e.leaving() && ctx.Err() == nil {
-			free, room := e.load()
-			if free <= 0 {
+			fits, room := e.load()
+			if !fits {
 				break
 			}
 			claim, group, err := e.ledger.Next(ctx, room)
@@ -172,25 +172,6 @@ func (e *Engine) claimAll(ctx context.Context) {
 	}
 }
 
-// load says how many turns fit in, and what the next one may be like.
-func (e *Engine) load() (free int, room state.Room) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	room.Running = maps.Clone(e.groups)
-	large := 0
-	for _, t := range e.running {
-		room.Strained = room.Strained || t.strained
-		if size := t.claim.Size(); size > light {
-			large += size
-		}
-	}
-	if large > 0 && e.LargeStates > 0 {
-		// Without another large one here, every size fits in.
-		room.Most = max(light, e.LargeStates-large)
-	}
-	return e.Slots - len(e.running), room
-}
-
 func (e *Engine) newTurn(claim *state.Claim) *turn {
 	return &turn{
 		Engine: e, id: claim.Turn, claim: claim, signaled: make(chan struct{}, 1), strained: claim.Crashes >= state.Strained,
@@ -208,16 +189,19 @@ func (e *Engine) begin(ctx context.Context, claim *state.Claim, group string) {
 	e.work.Go(func() {
 		defer func() {
 			e.mu.Lock()
-			delete(e.running, t.id)
+			// The turn can be here again by now, as another one.
+			if e.running[t.id] == t {
+				delete(e.running, t.id)
+				if e.Viewer != nil {
+					e.Viewer.Show(t.id, Update{Kind: "left"})
+				}
+			}
 			if e.groups[group]--; e.groups[group] == 0 {
 				delete(e.groups, group)
 			}
 			e.mu.Unlock()
 			nudge(e.due)
 			nudge(e.outbox)
-			if e.Viewer != nil {
-				e.Viewer.Show(t.id, Update{Kind: "left"})
-			}
 		}()
 		_ = t.live(ctx)
 	})
@@ -323,7 +307,8 @@ func (t *turn) keep(ctx context.Context, lost context.CancelCauseFunc) {
 			return
 		case <-time.After(wait):
 		}
-		accepted, err := t.claim.Renew(ctx, t.leaving())
+		// A turn that leaves alone still counts the loss of its worker.
+		accepted, err := t.claim.Renew(ctx, t.Engine.leaving())
 		wait = renewTime
 		switch {
 		case err == nil:
@@ -349,9 +334,12 @@ func (t *turn) keep(ctx context.Context, lost context.CancelCauseFunc) {
 		}
 		if row := t.held.Load(); row != nil && time.Since(beat) >= beatTime {
 			beat = time.Now()
-			if err := t.Store.Heartbeat(ctx, *row); err != nil && ctx.Err() == nil {
+			// All connections can be taken. The lease must not wait for one.
+			soon, cancel := context.WithTimeout(ctx, renewTime/2)
+			if err := t.Store.Heartbeat(soon, *row); err != nil && ctx.Err() == nil {
 				t.log.Warn("the operation could not be touched", "error", store.Loggable(err))
 			}
+			cancel()
 		}
 	}
 }

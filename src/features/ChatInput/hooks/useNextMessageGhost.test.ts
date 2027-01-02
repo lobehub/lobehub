@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { $createParagraphNode, $createTextNode, $getRoot, createEditor } from 'lexical';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { aiChatService } from '@/services/aiChat';
@@ -34,7 +35,18 @@ vi.mock('../store', () => ({
   useChatInputStore: (selector: any) => selector({ draftKey: KEY }),
 }));
 
-const editor = { focus: vi.fn(), getLexicalEditor: vi.fn(), setDocument: vi.fn() } as any;
+const lexical = createEditor();
+/** What is in the input right now, ahead of the state the editor reports. */
+const setContent = (text: string) =>
+  lexical.update(
+    () => {
+      const paragraph = $createParagraphNode();
+      if (text) paragraph.append($createTextNode(text));
+      $getRoot().clear().append(paragraph);
+    },
+    { discrete: true },
+  );
+const editor = { focus: vi.fn(), getLexicalEditor: () => lexical, setDocument: vi.fn() } as any;
 const key = (name: string, init: KeyboardEventInit = {}) =>
   new KeyboardEvent('keydown', { key: name, ...init });
 
@@ -58,6 +70,7 @@ const lastFeedback = () => vi.mocked(aiChatService.recordTracingFeedback).mock.l
 describe('useNextMessageGhost', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setContent('');
     env.available = true;
     env.lastUserId = 'u1';
     env.switchedOn = true;
@@ -98,26 +111,27 @@ describe('useNextMessageGhost', () => {
     expect(lastFeedback()).toMatchObject({ signal: 'negative' });
   });
 
-  it('goes away on the first typed key, before the editor reports its content', () => {
+  it('comes back once what the user wrote is cleared, and Tab still takes it', () => {
     const view = setup();
-    expect(press(view, key('a'))).toBe(false);
-    expect(view.result.current.text).toBeUndefined();
-    expect(lastFeedback()).toMatchObject({ signal: 'neutral', source: 'next_message_typing' });
-  });
-
-  it('goes away for good once the input has content, such as a paste', () => {
-    const view = setup();
+    setContent('a');
     view.rerender({ isEmpty: false });
-    view.rerender({ isEmpty: true });
+    expect(press(view, key('Tab'))).toBe(false);
 
-    expect(view.result.current.text).toBeUndefined();
-    expect(lastFeedback()).toMatchObject({ signal: 'neutral', source: 'next_message_typing' });
+    // Ready at once, before `isEmpty` reports the cleared input.
+    setContent('');
+    expect(view.result.current.text).toBe('Open the PR');
+    expect(press(view, key('Tab'))).toBe(true);
+    expect(aiChatService.recordTracingFeedback).toHaveBeenCalledTimes(1);
+    expect(lastFeedback()).toMatchObject({ signal: 'positive' });
   });
 
-  it('goes away when an input method starts composing, before the document changes', () => {
+  it.each(['a', ' '])('leaves Tab and Escape alone right after typing "%s"', (typed) => {
     const view = setup();
-    act(() => view.result.current.handleCompositionStart());
-    expect(view.result.current.text).toBeUndefined();
+    setContent(typed);
+
+    expect(press(view, key('Tab'))).toBe(false);
+    expect(press(view, key('Escape'))).toBe(false);
+    expect(editor.setDocument).not.toHaveBeenCalled();
   });
 
   it('takes a ready suggestion away once suggestions are turned off', () => {
@@ -166,21 +180,16 @@ describe('useNextMessageGhost', () => {
       expect(view.result.current.text).toBe('Open the PR');
     });
 
-    it('never shows it after a letter typed and deleted again', async () => {
-      const view = setup();
-      const arrive = startPending();
-      press(view, key('A', { shiftKey: true }));
-      await arrive();
-      expect(view.result.current.text).toBeUndefined();
-    });
-
-    it('never shows it after a paste that was cleared again', async () => {
+    it('waits behind what the user is writing, and shows once that is cleared', async () => {
       const view = setup();
       const arrive = startPending();
       view.rerender({ isEmpty: false });
-      view.rerender({ isEmpty: true });
       await arrive();
-      expect(view.result.current.text).toBeUndefined();
+      expect(useNextMessageSuggestionStore.getState().suggestions[KEY].shownAt).toBeUndefined();
+
+      view.rerender({ isEmpty: true });
+      expect(view.result.current.text).toBe('Open the PR');
+      expect(useNextMessageSuggestionStore.getState().suggestions[KEY].shownAt).toBeDefined();
     });
 
     it('never shows it after suggestions are turned off', async () => {
@@ -195,9 +204,9 @@ describe('useNextMessageGhost', () => {
     });
   });
 
-  it('never shows over a draft and does not count as seen', () => {
-    const view = setup(false);
-    expect(view.result.current.text).toBeUndefined();
+  it('does not count as seen behind a draft', () => {
+    setup(false);
+    act(() => useNextMessageSuggestionStore.getState().dismiss(KEY, 'sent'));
     expect(aiChatService.recordTracingFeedback).not.toHaveBeenCalled();
   });
 

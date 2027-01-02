@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router';
 
+import { useResolvedAgentRouteId } from '@/features/AgentRoute/useResolvedAgentRouteId';
 import {
   CHAT_MODEL_QUERY,
   CHAT_PROVIDER_QUERY,
@@ -22,6 +23,8 @@ import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import type { UploadFileItem } from '@/types/files/upload';
 
+import { resolveRouteAgentId } from './routeAgentId';
+
 /**
  * MessageFromUrl
  *
@@ -38,7 +41,10 @@ const MessageFromUrl = () => {
   const agentId = context.agentId;
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const { topicId: routeTopicId } = useParams<{ topicId?: string }>();
+  const { aid: routeAid, topicId: routeTopicId } = useParams<{
+    aid?: string;
+    topicId?: string;
+  }>();
   const isAgentConfigLoading = useAgentStore(agentSelectors.isAgentConfigLoading);
   const { allowed: canCreate } = usePermission('create_content');
   const { allowed: canEdit } = usePermission('edit_own_content');
@@ -51,10 +57,22 @@ const MessageFromUrl = () => {
     s.clearPendingDispatch,
   ]);
 
-  const routeAgentId = useMemo(() => {
-    const match = location.pathname?.match(/^\/agent\/([^#/?]+)/);
-    return match?.[1];
-  }, [location.pathname]);
+  const isPopupRoute = location.pathname?.startsWith('/popup/');
+  // Only resolve slug aliases in popup windows where AgentIdSync is not mounted
+  // to rewrite `/agent/<slug>` to `/agent/<realId>`.
+  const { agentId: resolvedPopupAgentId } = useResolvedAgentRouteId(
+    isPopupRoute ? routeAid : undefined,
+  );
+
+  const routeAgentId = useMemo(
+    () =>
+      resolveRouteAgentId({
+        pathname: location.pathname,
+        resolvedAgentId: resolvedPopupAgentId,
+        routeAid,
+      }),
+    [location.pathname, resolvedPopupAgentId, routeAid],
+  );
 
   // Track last processed (agentId, message) to prevent duplicate sends on re-render,
   // while still allowing sending when navigating to a different agent (or message).

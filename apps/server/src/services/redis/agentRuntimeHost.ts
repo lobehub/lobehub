@@ -1,6 +1,9 @@
+import { Code, ConnectError } from '@connectrpc/connect';
 import type Redis from 'ioredis';
 
 import { getAgentRuntimeRedisClient } from '@/server/modules/AgentRuntime/redis';
+import { isRedisDisabledByEnv } from '@/server/modules/Redis';
+import { getEngineHostRedisClient, getEngineRedisUrl } from '@/server/modules/Redis/engine';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 /**
@@ -75,7 +78,13 @@ export function redisStore(redis: Redis, deploymentId: string): HostStore {
       connection.on('error', (error) =>
         turnLog.error('The channel of the tool host was interrupted', { error }),
       );
-      await connection.subscribe(channel);
+      try {
+        await connection.subscribe(channel);
+      } catch (error) {
+        // The caller tries again with a connection of its own.
+        connection.disconnect();
+        throw error;
+      }
     },
   };
 }
@@ -131,9 +140,91 @@ export function memoryStore(): HostStore {
   };
 }
 
+/** `metadata.turn.hostStore` of a turn whose keys are in the Redis at `AGENT_RUNTIME_REDIS_URL`. */
+export const ENGINE_REDIS = 'agent-runtime';
+
+/**
+ * The stores of this server, while the keys move from `REDIS_URL` to the Redis of the agent engine.
+ * Each turn says in its row where its keys are, and keeps to it until it ends: with half of them in
+ * each, a tool could run twice.
+ */
+export interface HostStores {
+  /** All in use, for what may be in either. */
+  all: HostStore[];
+  /** For keys that belong to no turn: `REDIS_URL`, or process memory without it. */
+  main: HostStore;
+  /**
+   * Where the keys of a turn are. Those about its children are with it as well, not with them.
+   *
+   * It never falls back to another store. One that this server cannot reach fails with
+   * `Unavailable`, upon which the engine tries again.
+   */
+  storeOf: (turn: { metadata?: unknown }) => HostStore;
+}
+
+const unavailable = (cause?: unknown) =>
+  new ConnectError(
+    'The execution service is temporarily unavailable.',
+    Code.Unavailable,
+    undefined,
+    undefined,
+    cause,
+  );
+
+const overEach = (
+  store: HostStore,
+  over: (name: string, run: () => Promise<unknown>) => Promise<unknown>,
+) =>
+  Object.fromEntries(
+    Object.entries(store).map(([name, run]) => [
+      name,
+      (...args: unknown[]) =>
+        over(name, () => (run as (...args: unknown[]) => Promise<unknown>)(...args)),
+    ]),
+  ) as unknown as HostStore;
+
+/** Says `Unavailable` for whatever goes wrong with Redis. */
+export const engineStore = (redis: Redis, deploymentId: string) =>
+  overEach(redisStore(redis, deploymentId), async (command, run) => {
+    try {
+      return await run();
+    } catch (error) {
+      turnLog.warn('The Redis of the agent engine did not take a command', { command, error });
+      // It is connected and does not answer. Nothing else would notice that the peer is gone.
+      if (redis.status === 'ready' && (error as Error)?.message === 'Command timed out')
+        redis.disconnect(true);
+      throw unavailable(error);
+    }
+  });
+
+const marked = (turn: { metadata?: unknown }) =>
+  (turn.metadata as { turn?: { hostStore?: unknown } } | null | undefined)?.turn?.hostStore;
+
+export function hostStores(main: HostStore, engine?: HostStore): HostStores {
+  const missing = overEach(main, async () => {
+    throw unavailable();
+  });
+  return {
+    all: engine ? [main, engine] : [main],
+    main,
+    storeOf: (turn) => {
+      const mark = marked(turn);
+      if (mark === undefined) return main;
+      return (mark === ENGINE_REDIS && engine) || missing;
+    },
+  };
+}
+
 let shared: HostStore | undefined;
 
-export function createHostStore(deploymentId: string): HostStore {
+export function createHostStores(deploymentId: string): HostStores {
   const redis = getAgentRuntimeRedisClient();
-  return redis ? redisStore(redis, deploymentId) : (shared ??= memoryStore());
+  const engine = isRedisDisabledByEnv() ? null : getEngineHostRedisClient();
+  return hostStores(
+    redis ? redisStore(redis, deploymentId) : (shared ??= memoryStore()),
+    engine ? engineStore(engine, deploymentId) : undefined,
+  );
 }
+
+/** Whether this server has a Redis of the agent engine, so that a turn may be marked with it. */
+export const hasEngineRedis = () => !isRedisDisabledByEnv() && !!getEngineRedisUrl();

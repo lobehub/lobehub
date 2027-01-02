@@ -209,7 +209,7 @@ export interface GatewayMcpCallOptions {
   fromApp?: boolean;
   /** A thread entrypoint's call: only a tool that declares one runs, with `{}`. */
   fromEntrypoint?: boolean;
-  /** The user's `mcp_apps` flag: the session announces MCP Apps, a result names its view. */
+  /** The session announces MCP Apps, a result names its view. Left out by servers that predate them. */
   mcpApps?: boolean;
 }
 
@@ -722,7 +722,9 @@ export interface AgentRunAckMessage {
 
 // ─── Device streaming signaling ───
 
-export type StreamSignalKind = 'answer' | 'candidate' | 'close' | 'offer' | 'open' | 'reject';
+/** `invite`: asks the target to open a pairing session to the sender (see pairInvites). */
+export type StreamSignalKind =
+  'answer' | 'candidate' | 'close' | 'invite' | 'offer' | 'open' | 'reject';
 
 export interface StreamIceServer {
   credential?: string;

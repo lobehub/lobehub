@@ -19,8 +19,7 @@ export const generationTarget = async (context: ConversationContext) => {
     topic,
   );
   const heterogeneousProvider = agencyConfig?.heterogeneousProvider;
-  if (go || context.agentShareId)
-    return { heterogeneousProvider, runtimeType: 'gateway' as const, topic };
+  if (go) return { heterogeneousProvider, runtimeType: 'gateway' as const, topic };
   const runtimeType = selectRuntimeType({
     boundDeviceId: agencyConfig?.boundDeviceId,
     executionTarget: agencyConfig?.executionTarget,

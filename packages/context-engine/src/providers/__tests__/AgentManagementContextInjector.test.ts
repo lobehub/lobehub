@@ -155,6 +155,59 @@ describe('AgentManagementContextInjector', () => {
         '<current_agent id="agt_1" title="Shadow Arvin" />',
       );
     });
+
+    it('instructs the model not to pass available_plugins IDs to activateTools', async () => {
+      const injector = new AgentManagementContextInjector({
+        context: {
+          availablePlugins: [
+            {
+              description: 'Search the web',
+              identifier: 'lobe-web-browsing',
+              name: 'Web Browsing',
+              type: 'builtin',
+            },
+          ],
+        },
+        enabled: true,
+      });
+
+      const result = await injector.process(
+        createContext([
+          { role: 'system', content: 'sys' },
+          { role: 'user', content: 'create an agent' },
+        ]),
+      );
+      const content = result.messages[1].content as string;
+
+      expect(content).toContain('<available_plugins>');
+      expect(content).toContain('do NOT pass these plugin IDs to `activateTools`');
+      expect(content).toContain('<available_tools>');
+    });
+
+    it('omits the activateTools plugin warning when availablePlugins is not injected', async () => {
+      const injector = new AgentManagementContextInjector({
+        context: {
+          availableProviders: [
+            {
+              id: 'openai',
+              models: [{ id: 'gpt-4', name: 'GPT-4' }],
+              name: 'OpenAI',
+            },
+          ],
+        },
+        enabled: true,
+      });
+
+      const result = await injector.process(
+        createContext([
+          { role: 'system', content: 'sys' },
+          { role: 'user', content: 'hi' },
+        ]),
+      );
+      const content = result.messages[1].content as string;
+
+      expect(content).not.toContain('do NOT pass these plugin IDs to `activateTools`');
+    });
   });
 
   describe('mentionedAgents delegation', () => {

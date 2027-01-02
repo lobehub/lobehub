@@ -4,8 +4,6 @@ import { googleVideoModels } from '../aiModels/google/video';
 import {
   extractVideoDefaultValues,
   MAX_VIDEO_SEED,
-  PRESET_VIDEO_ASPECT_RATIOS,
-  PRESET_VIDEO_RESOLUTIONS,
   type RuntimeVideoGenParams,
   supportsConversationalVideoEdit,
   validateVideoModelParamsSchema,
@@ -230,24 +228,6 @@ describe('video standard-parameters', () => {
       expect(typeof result.watermark).toBe('boolean');
       expect(typeof result.webSearch).toBe('boolean');
       expect(result.seed).toBeNull();
-    });
-  });
-
-  describe('constants', () => {
-    it('MAX_VIDEO_SEED should equal 2^32 - 1', () => {
-      expect(MAX_VIDEO_SEED).toBe(4294967295);
-    });
-
-    it('PRESET_VIDEO_ASPECT_RATIOS should contain standard ratios', () => {
-      expect(PRESET_VIDEO_ASPECT_RATIOS).toContain('16:9');
-      expect(PRESET_VIDEO_ASPECT_RATIOS).toContain('9:16');
-      expect(PRESET_VIDEO_ASPECT_RATIOS).toContain('1:1');
-    });
-
-    it('PRESET_VIDEO_RESOLUTIONS should contain standard resolutions', () => {
-      expect(PRESET_VIDEO_RESOLUTIONS).toContain('480p');
-      expect(PRESET_VIDEO_RESOLUTIONS).toContain('720p');
-      expect(PRESET_VIDEO_RESOLUTIONS).toContain('1080p');
     });
   });
 

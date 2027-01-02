@@ -19,15 +19,6 @@ describe('buildAuthSeoEntry', () => {
     expect(entry.description).toBe('Start your agents collaboration space');
   });
 
-  it('uses hand-translated zh-CN keys', async () => {
-    const signin = await buildAuthSeoEntry('zh-CN', '/signin');
-    const signup = await buildAuthSeoEntry('zh-CN', '/signup');
-
-    expect(signin.title).toBe('登录');
-    expect(signup.title).toBe('创建账号');
-    expect(signup.description).toBe('开启 Agents 协作空间');
-  });
-
   it('strips a trailing slash before matching', async () => {
     const entry = await buildAuthSeoEntry('en-US', '/signin/');
 

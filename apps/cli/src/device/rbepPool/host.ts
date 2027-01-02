@@ -19,6 +19,7 @@ import {
   renderAgentFiles,
 } from '../execAgentFiles';
 import { type OpenedRbepClientSession, openRbepClientSession } from '../execRelay';
+import { encodeRunEnvRequest, RUN_ENV_EXTENSION } from '../execRunEnv';
 import { readRemoteAgentFilesViaFs } from '../remoteContextFs';
 import { copyRemoteFile, editRemoteFile, readRemoteFiles, writeRemoteFile } from '../remoteFsOps';
 import { MAX_COPY_BYTES } from '../textOps';
@@ -1057,6 +1058,13 @@ export class RbepPoolHost {
               clearEnv: false,
               cwd: req.cwd ?? '',
               env: req.env ?? {},
+              ...(req.envTicket
+                ? {
+                    extensions: {
+                      [RUN_ENV_EXTENSION]: encodeRunEnvRequest({ ticket: req.envTicket }),
+                    },
+                  }
+                : {}),
               noStdin: false,
               tty: req.tty ? { cols: req.tty.cols, rows: req.tty.rows } : undefined,
             },

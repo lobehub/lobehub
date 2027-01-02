@@ -3,6 +3,8 @@ name: Go Engine Changes
 # The Go agent engine (go/internal/agentruntime, and what it uses in go/pkg) does again what the engine in TypeScript does. A
 # change of one belongs into the other in the same pull request, or its
 # description says why not. See .github/scripts/go-engine-changes.mjs.
+# The same for what tRPC and the API service in Go (go/pkg/api) both answer, in
+# both directions. See .github/scripts/go-api-changes.mjs.
 # No `paths`: a required check has to report on every pull request.
 on:
   pull_request:
@@ -29,11 +31,17 @@ jobs:
           # The merge commit and the target branch it was made from.
           fetch-depth: 2
 
-      - name: Check
+      - name: Check the agent engine
         run: node .github/scripts/go-engine-changes.mjs
-        env:
+        env: &pull-request
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
           PR_TITLE: ${{ github.event.pull_request.title }}
+
+      - name: Check the API service
+        # Both are told at once.
+        if: ${{ !cancelled() }}
+        run: node .github/scripts/go-api-changes.mjs
+        env: *pull-request

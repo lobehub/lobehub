@@ -767,8 +767,6 @@
   "share.entry": "Сподели този агент",
   "share.settings.modelRestriction.description": "За да изберете модел от друг доставчик, първо изключете споделянето.",
   "share.settings.modelRestriction.title": "Споделянето е включено: моделите са ограничени до доставчика LobeHub",
-  "share.visitor.upload.creatorStorageBlocked": "Пространството за качване на този Аджент е запълнено. Помолете създателя му да освободи място или да увеличи лимита.",
-  "share.visitor.upload.fileTooLarge": "Файловете трябва да са под {{max}}.",
   "transfer.button": "Прехвърляне",
   "transfer.confirm.botChannels": "Връзките с каналите на бота може да се наложи да бъдат обновени след прехвърляне",
   "transfer.confirm.chatGroups": "Асоциациите на групите с много агенти ще бъдат премахнати",

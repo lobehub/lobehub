@@ -767,8 +767,6 @@
   "share.entry": "이 에이전트를 공유하기",
   "share.settings.modelRestriction.description": "다른 제공업체의 모델을 선택하려면 먼저 공유를 비활성화하세요.",
   "share.settings.modelRestriction.title": "공유가 활성화됨: 모델은 LobeHub 제공업체로 제한됩니다",
-  "share.visitor.upload.creatorStorageBlocked": "이 Ajan의 업로드 공간이 가득 찼습니다. 생성자에게 공간을 확보하거나 한도를 늘려달라고 요청하세요.",
-  "share.visitor.upload.fileTooLarge": "파일은 {{max}} 이하이어야 합니다.",
   "transfer.button": "전송",
   "transfer.confirm.botChannels": "전송 후 봇 채널 연결을 새로 고침해야 할 수 있습니다.",
   "transfer.confirm.chatGroups": "다중 에이전트 그룹 연결이 제거됩니다.",
