@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo } from 'react';
 
+import { useUploadFilesValidation } from '@/routes/(main)/(create)/image/features/ConfigPanel/hooks/useUploadFilesValidation';
 import { useFileStore } from '@/store/file';
 
 import type { UploadData } from './UploadCard';
@@ -76,6 +77,7 @@ export const useReferenceImageUpload = ({
   onLimitExceeded,
 }: UseReferenceImageUploadOptions) => {
   const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
+  const { validateFiles } = useUploadFilesValidation(undefined, maxFileSize);
 
   const maxCount = useMemo(() => slots.reduce((sum, slot) => sum + slot.capacity, 0), [slots]);
 
@@ -106,6 +108,7 @@ export const useReferenceImageUpload = ({
       const uploadableFiles = maxFileSize
         ? imageFiles.filter((file) => file.size <= maxFileSize)
         : imageFiles;
+      if (uploadableFiles.length !== imageFiles.length) validateFiles(imageFiles);
       if (uploadableFiles.length === 0) return;
 
       // Account for both landed images and any in-flight uploads.
@@ -185,6 +188,7 @@ export const useReferenceImageUpload = ({
       canCreate,
       maxCount,
       maxFileSize,
+      validateFiles,
       imagePreviewUrls,
       uploadingPreviews,
       uploadWithProgress,

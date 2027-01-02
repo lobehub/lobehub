@@ -10,6 +10,7 @@ import { memo, useCallback, useRef, useState } from 'react';
 
 import { ICON_SIZE } from '@/const/iconSize';
 import Image from '@/libs/next/Image';
+import { useUploadFilesValidation } from '@/routes/(main)/(create)/image/features/ConfigPanel/hooks/useUploadFilesValidation';
 import { useFileStore } from '@/store/file';
 import { densityTokens } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
@@ -164,6 +165,7 @@ const UploadCard = memo<UploadCardProps>(
   }) => {
     const inputRef = useRef<HTMLInputElement>(null);
     const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
+    const { validateFiles } = useUploadFilesValidation(undefined, maxFileSize);
     const [isUploading, setIsUploading] = useState(false);
     const [uploadPreview, setUploadPreview] = useState<string | null>(null);
 
@@ -189,7 +191,7 @@ const UploadCard = memo<UploadCardProps>(
         const file = e.target.files?.[0];
         if (!file) return;
 
-        if (maxFileSize && file.size > maxFileSize) return;
+        if (maxFileSize && !validateFiles([file])) return;
 
         const previewUrl = URL.createObjectURL(file);
         setUploadPreview(previewUrl);
@@ -215,7 +217,7 @@ const UploadCard = memo<UploadCardProps>(
           setIsUploading(false);
         }
       },
-      [maxFileSize, uploadWithProgress, onUpload, onUploadFiles],
+      [maxFileSize, validateFiles, uploadWithProgress, onUpload, onUploadFiles],
     );
 
     const showPreview = uploadPreview || imageUrl;
