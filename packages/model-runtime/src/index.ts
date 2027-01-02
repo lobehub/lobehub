@@ -85,6 +85,12 @@ export * from './providers/openai/modelId';
 export { LobeOpenRouterAI } from './providers/openrouter';
 export { LobePerplexityAI } from './providers/perplexity';
 export { LobeQwenAI } from './providers/qwen';
+export {
+  deleteQwenEnrolledVoice,
+  type DeleteQwenEnrolledVoiceOptions,
+  QWEN_VOICE_ENROLLMENT_MODEL,
+  resolveDashScopeVoiceCustomizationURL,
+} from './providers/qwen/cloneVoice';
 export { LobeStepfunAI } from './providers/stepfun';
 export { LobeStraicoAI } from './providers/straico';
 export { LobeStreamLakeAI } from './providers/streamlake';

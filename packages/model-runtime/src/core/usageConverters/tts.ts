@@ -50,6 +50,17 @@ const QWEN3_SPEECH_MODEL_PATTERN = /^(?:qwen\/)?qwen3-tts/i;
 export const isQwen3SpeechModel = (model?: string) =>
   !!model && QWEN3_SPEECH_MODEL_PATTERN.test(model);
 
+const QWEN_OMNI_REALTIME_CLONE_MODEL_PATTERN =
+  /^(?:qwen\/)?(?:qwen3(?:\.\d+)?-omni-(?:flash|plus)-realtime|qwen3-tts-vc-realtime)/i;
+
+/**
+ * Whether a model id uses DashScope's native `qwen-voice-enrollment` API
+ * (`POST /api/v1/services/audio/tts/customization`) rather than an OpenAI-compatible
+ * `/v1/voices/clone` worker.
+ */
+export const isQwenOmniRealtimeCloneModel = (model?: string) =>
+  !!model && QWEN_OMNI_REALTIME_CLONE_MODEL_PATTERN.test(model.trim());
+
 /**
  * Fish Audio bills per million UTF-8 bytes, so a Han character costs three times a Latin
  * letter. Gateways that resell these models (e.g. OpenRouter `fish-audio/s2.1-pro`) bill the

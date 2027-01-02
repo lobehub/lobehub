@@ -1,25 +1,48 @@
 import { AgentRuntimeErrorType } from '@lobechat/types';
 import createDebug from 'debug';
 
-import { convertTextToSpeechUsage } from '../../core/usageConverters/tts';
+import {
+  convertTextToSpeechUsage,
+  isQwenOmniRealtimeCloneModel,
+} from '../../core/usageConverters/tts';
 import type { ILobeAgentRuntimeErrorType } from '../../types/error';
 import type { CloneVoiceOptions, CloneVoicePayload, CloneVoiceResponse } from '../../types/tts';
 import { toCloneVoiceAudioBlob } from '../../types/tts';
 import type { ChatCompletionErrorPayload } from '../../types/type';
+import { rewriteBaseURLPath } from '../../utils/baseURL';
 import { AgentRuntimeError } from '../../utils/createError';
 import { getModelPricing } from '../../utils/getModelPricing';
-import type { ModelIdMappingOptions } from '../../utils/modelIdMapping';
+import { type ModelIdMappingOptions, resolveMappedModelId } from '../../utils/modelIdMapping';
 
 const log = createDebug('lobe-tts:qwen:clone');
 
 export const QWEN_DEFAULT_CLONE_MODEL = 'qwen3-tts-1.7b';
+export const QWEN_VOICE_ENROLLMENT_MODEL = 'qwen-voice-enrollment';
+
+const DASHSCOPE_DEFAULT_ORIGIN = 'https://dashscope.aliyuncs.com';
+const DASHSCOPE_CUSTOMIZATION_PATH = '/api/v1/services/audio/tts/customization';
+const DASHSCOPE_BASE_SUFFIX =
+  /(?:\/compatible-mode\/v1|\/api\/v1(?:\/services\/audio\/tts\/customization)?|\/v1)\/?$/i;
+const PREFERRED_NAME_MAX_LENGTH = 16;
 
 export interface QwenCloneVoiceOptions extends CloneVoiceOptions, ModelIdMappingOptions {
   apiKey: string;
-  /** OpenAI-compatible worker base URL, with or without a trailing `/v1`. */
+  /**
+   * OpenAI-compatible worker base URL (for `qwen3-tts-*`) or DashScope base URL
+   * (e.g. `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` for Omni Realtime enrollment).
+   */
   baseURL: string;
   /** Provider id used for pricing lookup and error payloads. */
   provider: string;
+}
+
+export interface DeleteQwenEnrolledVoiceOptions {
+  apiKey: string;
+  baseURL: string;
+  headers?: Record<string, string>;
+  provider?: string;
+  signal?: AbortSignal;
+  voiceId: string;
 }
 
 const HTTP_ERROR_TYPES: Record<number, ILobeAgentRuntimeErrorType> = {
@@ -36,7 +59,17 @@ interface QwenCloneVoiceApiResponse {
   voice_id?: string;
 }
 
+interface DashScopeEnrollmentApiResponse {
+  code?: string;
+  message?: string;
+  output?: {
+    voice?: string;
+  };
+  request_id?: string;
+}
+
 interface QwenCloneVoiceErrorBody {
+  code?: string;
   detail?: unknown;
   error?: string | { message?: string };
   message?: string;
@@ -67,6 +100,46 @@ export const resolveQwenCloneVoiceURL = (baseURL: string): string => {
   return /\/v1$/i.test(clean) ? `${clean}/voices/clone` : `${clean}/v1/voices/clone`;
 };
 
+/**
+ * Resolves DashScope's native voice-enrollment endpoint (`/api/v1/services/audio/tts/customization`)
+ * from either an OpenAI-compatible baseURL (`/compatible-mode/v1`) or a bare DashScope origin,
+ * preserving the host via `rewriteBaseURLPath`.
+ */
+export const resolveDashScopeVoiceCustomizationURL = (baseURL: string): string => {
+  const trimmed = baseURL.trim();
+  if (!trimmed) return `${DASHSCOPE_DEFAULT_ORIGIN}${DASHSCOPE_CUSTOMIZATION_PATH}`;
+
+  return rewriteBaseURLPath(trimmed, (path) => {
+    const stripped = trimTrailingSlashes(path.replace(DASHSCOPE_BASE_SUFFIX, ''));
+    return `${stripped}${DASHSCOPE_CUSTOMIZATION_PATH}`;
+  });
+};
+
+/**
+ * Normalizes a human-readable voice title to DashScope's `preferred_name` constraint
+ * (ASCII letters/digits/underscores, starting with a letter, up to 16 chars).
+ */
+export const sanitizeDashScopePreferredName = (name: string): string => {
+  const cleaned = name
+    .trim()
+    .replaceAll(/[^\dA-Za-z_]+/g, '_')
+    .replaceAll(/^_+|_+$/g, '')
+    .toLowerCase();
+  if (!cleaned) return 'lobevoice';
+  const safe = /^\d/.test(cleaned) ? `v_${cleaned}` : cleaned;
+  return safe.slice(0, PREFERRED_NAME_MAX_LENGTH);
+};
+
+const toBase64 = (bytes: Uint8Array): string => {
+  if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+};
+
 const readErrorBody = async (response: Response): Promise<QwenCloneVoiceErrorBody | undefined> => {
   const text = await response.text().catch(() => '');
   if (!text) return;
@@ -94,27 +167,173 @@ const readableMessage = (body?: QwenCloneVoiceErrorBody): string | undefined => 
   if (body.error && typeof body.error === 'object' && typeof body.error.message === 'string') {
     return body.error.message;
   }
+  if (typeof body.code === 'string' && body.code) return body.code;
 };
 
+const mapDashScopeErrorType = (
+  status: number,
+  body?: QwenCloneVoiceErrorBody,
+): ILobeAgentRuntimeErrorType => {
+  if (HTTP_ERROR_TYPES[status]) return HTTP_ERROR_TYPES[status];
+  const code = body?.code ?? '';
+  if (/invalidapikey|unauthorized/i.test(code)) return AgentRuntimeErrorType.InvalidProviderAPIKey;
+  if (/accessdenied|forbidden/i.test(code)) return AgentRuntimeErrorType.PermissionDenied;
+  if (/throttl|ratelimit/i.test(code)) return AgentRuntimeErrorType.RateLimitExceeded;
+  return AgentRuntimeErrorType.ProviderBizError;
+};
+
+async function cloneDashScopeEnrolledVoice(
+  payload: CloneVoicePayload,
+  logicalModel: string,
+  options: QwenCloneVoiceOptions,
+): Promise<CloneVoiceResponse> {
+  const { apiKey } = options;
+  const endpoint = resolveDashScopeVoiceCustomizationURL(options.baseURL);
+  const title = payload.name.trim();
+  const mappedModel = resolveMappedModelId(logicalModel, options);
+  const targetModel = mappedModel.replace(/^qwen\//i, '');
+  const { mimeType } = toCloneVoiceAudioBlob(payload.audio, payload.fileName, payload.mimeType);
+  const bytes = payload.audio instanceof Uint8Array ? payload.audio : new Uint8Array(payload.audio);
+  const dataUri = `data:${mimeType};base64,${toBase64(bytes)}`;
+  const preferredName = sanitizeDashScopePreferredName(title);
+
+  log(
+    'enrolling DashScope realtime voice: target=%s preferredName=%s mime=%s bytes=%d',
+    targetModel,
+    preferredName,
+    mimeType,
+    bytes.byteLength,
+  );
+
+  const response = await fetch(endpoint, {
+    body: JSON.stringify({
+      input: {
+        action: 'create',
+        audio: { data: dataUri },
+        preferred_name: preferredName,
+        target_model: targetModel,
+      },
+      model: QWEN_VOICE_ENROLLMENT_MODEL,
+    }),
+    headers: {
+      ...options.headers,
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    method: 'POST',
+    signal: options.signal,
+  });
+
+  if (!response.ok) {
+    const errorBody = await readErrorBody(response);
+    const reason = readableMessage(errorBody) || response.statusText || 'request failed';
+
+    throw new QwenCloneVoiceError(
+      `DashScope voice enrollment error (${response.status}): ${reason}`,
+      mapDashScopeErrorType(response.status, errorBody),
+      { detail: errorBody, status: response.status },
+    );
+  }
+
+  const data = (await response.json()) as DashScopeEnrollmentApiResponse;
+  const voiceId = data.output?.voice?.trim();
+  if (!voiceId) {
+    throw new QwenCloneVoiceError(
+      'DashScope voice enrollment returned no voice id',
+      AgentRuntimeErrorType.ProviderBizError,
+      { detail: data },
+    );
+  }
+
+  log('DashScope realtime voice ready: id=%s target=%s', voiceId, targetModel);
+
+  return {
+    model: logicalModel,
+    name: title,
+    voiceId,
+  };
+}
+
 /**
- * Clones a voice against a Qwen3-TTS OpenAI-compatible worker (`POST /v1/voices/clone`).
- * The returned `voiceId` is used directly as `voice` in `POST /v1/audio/speech`.
+ * Deletes an enrolled voice on DashScope (`qwen-voice-enrollment`, `action: "delete"`).
+ */
+export async function deleteQwenEnrolledVoice(
+  options: DeleteQwenEnrolledVoiceOptions,
+): Promise<void> {
+  const endpoint = resolveDashScopeVoiceCustomizationURL(options.baseURL);
+  const provider = options.provider ?? 'qwen';
+
+  try {
+    const response = await fetch(endpoint, {
+      body: JSON.stringify({
+        input: {
+          action: 'delete',
+          voice: options.voiceId,
+        },
+        model: QWEN_VOICE_ENROLLMENT_MODEL,
+      }),
+      headers: {
+        ...options.headers,
+        'Authorization': `Bearer ${options.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      method: 'POST',
+      signal: options.signal,
+    });
+
+    if (!response.ok) {
+      const errorBody = await readErrorBody(response);
+      const reason = readableMessage(errorBody) || response.statusText || 'request failed';
+
+      throw new QwenCloneVoiceError(
+        `DashScope voice delete error (${response.status}): ${reason}`,
+        mapDashScopeErrorType(response.status, errorBody),
+        { detail: errorBody, status: response.status },
+      );
+    }
+  } catch (error) {
+    if ((error as Error)?.name === 'AbortError') throw error;
+
+    const errorType =
+      error instanceof QwenCloneVoiceError
+        ? error.errorType
+        : AgentRuntimeErrorType.ProviderBizError;
+
+    throw AgentRuntimeError.chat({
+      error: {
+        message: (error as Error)?.message ?? String(error),
+        ...(error instanceof QwenCloneVoiceError ? error.detail : undefined),
+      },
+      errorType,
+      provider,
+    } satisfies ChatCompletionErrorPayload);
+  }
+}
+
+/**
+ * Clones a voice either via DashScope native `qwen-voice-enrollment` (for Omni Realtime models
+ * like `qwen3.8-omni-flash-realtime`) or against a Qwen3-TTS OpenAI-compatible worker
+ * (`POST /v1/voices/clone` for `qwen3-tts-1.7b`).
  */
 export async function cloneQwenVoice(
   payload: CloneVoicePayload,
   options: QwenCloneVoiceOptions,
 ): Promise<CloneVoiceResponse> {
   const { apiKey, provider } = options;
-  const endpoint = resolveQwenCloneVoiceURL(options.baseURL);
+  const logicalModel = payload.model?.trim() || QWEN_DEFAULT_CLONE_MODEL;
 
   try {
+    if (isQwenOmniRealtimeCloneModel(logicalModel)) {
+      return await cloneDashScopeEnrolledVoice(payload, logicalModel, options);
+    }
+
+    const endpoint = resolveQwenCloneVoiceURL(options.baseURL);
     const { blob, fileName } = toCloneVoiceAudioBlob(
       payload.audio,
       payload.fileName,
       payload.mimeType,
     );
     const title = payload.name.trim();
-    const logicalModel = payload.model?.trim() || QWEN_DEFAULT_CLONE_MODEL;
     const previewText = payload.text?.trim();
 
     const form = new FormData();

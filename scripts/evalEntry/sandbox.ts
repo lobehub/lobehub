@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
-import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 
 import { SANDBOX_PORT } from './env';
+import { readJsonLines, writeJsonLine } from './jsonLines';
 
 /**
  * Hand LobeHub's sandbox to whoever started this command. LobeHub calls Onlyboxes' API on a local
@@ -26,7 +26,7 @@ export const sandbox = (input: Readable, output: Writable, port = SANDBOX_PORT) 
     const answer = await new Promise<{ body: unknown; status: number }>((resolve) => {
       waiting.set(id, resolve);
       const body = text ? JSON.parse(text) : undefined;
-      output.write(`${JSON.stringify({ body, id, method: request.method, path: request.url })}\n`);
+      writeJsonLine(output, { body, id, method: request.method, path: request.url });
     });
     waiting.delete(id);
     await upload(text, answer.body);
@@ -34,17 +34,15 @@ export const sandbox = (input: Readable, output: Writable, port = SANDBOX_PORT) 
     response.end(JSON.stringify(answer.body));
   });
 
-  createInterface({ input })
-    .on('line', (line) => {
-      const { id, ...answer } = JSON.parse(line);
-      waiting.get(id)?.(answer);
-    })
-    .on('close', () => {
-      server.close();
-      server.closeAllConnections();
-    });
+  readJsonLines(input, (line) => {
+    const { id, ...answer } = JSON.parse(line);
+    waiting.get(id)?.(answer);
+  }).on('close', () => {
+    server.close();
+    server.closeAllConnections();
+  });
 
-  server.listen(port, '127.0.0.1', () => output.write('{"ready":true}\n'));
+  server.listen(port, '127.0.0.1', () => writeJsonLine(output, { ready: true }));
   return server;
 };
 
