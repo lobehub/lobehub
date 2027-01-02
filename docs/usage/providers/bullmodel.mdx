@@ -1,0 +1,34 @@
+---
+title: Using BullModel in LobeHub
+description: Configure a BullModel API key in LobeHub to access 220+ AI models through one OpenAI-compatible endpoint.
+tags:
+  - LobeHub
+  - BullModel
+  - AI Gateway
+  - API key
+---
+
+# Using BullModel in LobeHub
+
+[BullModel](https://www.bullmodel.com/) is an OpenAI-compatible AI gateway that provides unified access to 220+ models (Claude, GPT, Gemini, DeepSeek, Qwen, Grok) with transparent pricing and speed metrics.
+
+<Steps>
+  ### Step 1: Create an API key
+
+  1. Sign in at [bullmodel.com/console/sign-in](https://www.bullmodel.com/console/sign-in).
+  2. Generate an API key in the console.
+
+  ### Step 2: Configure LobeHub
+
+  1. Open **Settings → AI Provider** and select **BullModel**.
+  2. Paste your **API Key**.
+  3. Keep the default API URL (`https://api.bullmodel.com/v1`) and click **Check** to verify connectivity.
+
+  ### Step 3: Fetch models and start chatting
+
+  Click **Fetch Model List** (populated from `/v1/models`) or pick any model ID listed in the [BullModel Model Directory](https://www.bullmodel.com/models/directory/).
+</Steps>
+
+## Self-hosted environment variable
+
+Set `BULLMODEL_API_KEY` in your deployment environment to pre-enable BullModel for all workspace users.

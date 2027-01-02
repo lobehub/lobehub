@@ -11,6 +11,7 @@ import { LobeBaichuanAI } from './providers/baichuan';
 import { LobeBailianCodingPlanAI } from './providers/bailianCodingPlan';
 import { LobeBedrockAI } from './providers/bedrock';
 import { LobeBflAI } from './providers/bfl';
+import { LobeBullModelAI } from './providers/bullmodel';
 import { LobeCerebrasAI } from './providers/cerebras';
 import { LobeChatGPTAI } from './providers/chatGPT';
 import { LobeCloudflareAI } from './providers/cloudflare';
@@ -104,6 +105,7 @@ export const providerRuntimeMap = {
   baichuan: LobeBaichuanAI,
   bedrock: LobeBedrockAI,
   bfl: LobeBflAI,
+  bullmodel: LobeBullModelAI,
   cerebras: LobeCerebrasAI,
   chatgpt: LobeChatGPTAI,
   cloudflare: LobeCloudflareAI,
