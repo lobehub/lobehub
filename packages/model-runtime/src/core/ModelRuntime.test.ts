@@ -55,6 +55,10 @@ const specialProviders = [
     },
   },
   {
+    id: ModelProvider.FunASR,
+    payload: { baseURL: 'https://speech.example.com/v1' },
+  },
+  {
     id: ModelProvider.Ollama,
     payload: { baseURL: 'https://user-ollama-url' },
   },
