@@ -5,7 +5,6 @@ import { useFetchAgentList } from '@/hooks/useFetchAgentList';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
 
-import { type AgentItemData } from './AgentItem';
 import { selectAddableAgents, toPickableAgents } from './selectAddableAgents';
 
 /**
@@ -30,7 +29,7 @@ export const useAddableGroupMembers = (
 
   const allAgents = useMemo(() => toPickableAgents(sidebarAgents), [sidebarAgents]);
   // Existing members and the inbox (which cannot join a group) are not offered.
-  const availableAgents = useMemo<AgentItemData[]>(
+  const availableAgents = useMemo(
     () => selectAddableAgents(allAgents, existingMembers),
     [allAgents, existingMembers],
   );

@@ -1,5 +1,6 @@
 'use client';
 
+import { agentDisplayName } from '@lobechat/types';
 import {
   Accordion,
   Button,
@@ -27,13 +28,12 @@ import ImperativeModal from '@/components/ImperativeModal';
 import GroupAvatar from '@/features/GroupAvatar';
 import ModelSelect from '@/features/ModelSelect';
 import { useSelectableChatModels } from '@/hooks/useSelectableChatModels';
-import { useSessionStore } from '@/store/session';
+import { type AvailableAgentItem } from '@/services/agent';
 import { sx } from '@/styles/sx';
-import { type LobeAgentSession } from '@/types/session';
-import { LobeSessionType } from '@/types/session';
 
 import { type GroupTemplate } from './templates';
 import { useGroupTemplates } from './templates';
+import { useWizardAgents } from './useWizardAgents';
 
 const styles = stylex.create({
   container: {
@@ -148,18 +148,16 @@ const TemplateItem = memo<{
 });
 
 const ExistingMemberItem = memo<{
-  agent: LobeAgentSession;
+  agent: AvailableAgentItem;
   isSelected: boolean;
   onToggle: (_agentId: string) => void;
 }>(({ agent, isSelected, onToggle }) => {
   const { t } = useTranslation(['chat', 'common']);
-  const agentId = agent.config?.id;
-  const title = agent.meta?.title || t('defaultSession', { ns: 'common' });
-  const description = agent.meta?.description || '';
-  const avatar = agent.meta?.avatar;
-  const avatarBackground = agent.meta?.backgroundColor;
-
-  if (!agentId) return null;
+  const agentId = agent.id;
+  const title = agentDisplayName(agent, t('defaultSession', { ns: 'common' }));
+  const description = agent.description || '';
+  const avatar = agent.avatar;
+  const avatarBackground = agent.backgroundColor ?? undefined;
 
   return (
     <div {...stylex.props(styles.listItem)} onClick={() => onToggle(agentId)}>
@@ -215,14 +213,6 @@ const ChatGroupWizard = memo<ChatGroupWizardProps>(
     const { t } = useTranslation(['chat', 'common']);
     const groupTemplates = useGroupTemplates();
     const enabledModels = useSelectableChatModels();
-    const agentSessions = useSessionStore((s) =>
-      (s.sessions || []).filter((session) => session.type === LobeSessionType.Agent),
-    );
-
-    const visibleAgentSessions = useMemo(
-      () => agentSessions.filter((session) => !session.config?.virtual),
-      [agentSessions],
-    );
 
     const defaultModel = useMemo(() => {
       if (enabledModels.length > 0 && enabledModels[0].children.length > 0) {
@@ -239,6 +229,7 @@ const ChatGroupWizard = memo<ChatGroupWizardProps>(
 
     const [inputValue, setInputValue] = useState('');
     const [searchTerm, setSearchTerm] = useState('');
+    const { availableAgents, filteredAgents } = useWizardAgents(searchTerm);
     const [selectedTemplate, setSelectedTemplate] = useState<string>('');
     const [selectedAgents, setSelectedAgents] = useState<string[]>([]);
     const [removedMembers, setRemovedMembers] = useState<Record<string, string[]>>({});
@@ -346,7 +337,7 @@ const ChatGroupWizard = memo<ChatGroupWizardProps>(
       }, 300);
     }, []);
 
-    const agentCount = visibleAgentSessions.length;
+    const agentCount = availableAgents.length;
 
     // Cleanup debounce timer on unmount
     useEffect(() => {
@@ -365,9 +356,9 @@ const ChatGroupWizard = memo<ChatGroupWizardProps>(
 
     useEffect(() => {
       setSelectedAgents((prev) =>
-        prev.filter((id) => visibleAgentSessions.some((session) => session.config?.id === id)),
+        prev.filter((id) => availableAgents.some((agent) => agent.id === id)),
       );
-    }, [visibleAgentSessions]);
+    }, [availableAgents]);
 
     const handlePanelChange = useCallback((keys: string[]) => {
       const nextKey = keys[0];
@@ -393,21 +384,6 @@ const ChatGroupWizard = memo<ChatGroupWizardProps>(
         );
       });
     }, [groupTemplates, searchTerm]);
-
-    const filteredAgents = useMemo(() => {
-      const searchLower = searchTerm.trim().toLowerCase();
-      if (!searchLower) return visibleAgentSessions;
-
-      return visibleAgentSessions.filter((agent) => {
-        const title = agent.meta?.title || '';
-        const description = agent.meta?.description || '';
-
-        return (
-          title.toLowerCase().includes(searchLower) ||
-          description.toLowerCase().includes(searchLower)
-        );
-      });
-    }, [visibleAgentSessions, searchTerm]);
 
     const templateMemberItems = useMemo(() => {
       if (!selectedTemplate) return [];
@@ -438,13 +414,13 @@ const ChatGroupWizard = memo<ChatGroupWizardProps>(
     const selectedAgentListItems = useMemo(() => {
       return selectedAgents
         .map((agentId) => {
-          const agent = agentSessions.find((session) => session.config?.id === agentId);
+          const agent = availableAgents.find((item) => item.id === agentId);
           if (!agent) return null;
 
-          const title = agent.meta?.title || t('defaultSession', { ns: 'common' });
-          const avatar = agent.meta?.avatar;
-          const avatarBackground = agent.meta?.backgroundColor;
-          const description = agent.meta?.description || '';
+          const title = agentDisplayName(agent, t('defaultSession', { ns: 'common' }));
+          const avatar = agent.avatar;
+          const avatarBackground = agent.backgroundColor ?? undefined;
+          const description = agent.description || '';
 
           return {
             actions: (
@@ -480,7 +456,7 @@ const ChatGroupWizard = memo<ChatGroupWizardProps>(
         })
 
         .filter((item): item is NonNullable<typeof item> => Boolean(item));
-    }, [selectedAgents, agentSessions, t, handleRemoveAgent]);
+    }, [selectedAgents, availableAgents, t, handleRemoveAgent]);
 
     const normalizedHostModelConfig = useMemo(() => {
       const model = hostModelConfig.model ?? defaultModel.model;
@@ -628,7 +604,7 @@ const ChatGroupWizard = memo<ChatGroupWizardProps>(
                           {filteredAgents.map((agent) => (
                             <ExistingMemberItem
                               agent={agent}
-                              isSelected={selectedAgents.includes(agent.config?.id || '')}
+                              isSelected={selectedAgents.includes(agent.id)}
                               key={agent.id}
                               onToggle={handleAgentToggle}
                             />
