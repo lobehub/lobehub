@@ -6,8 +6,10 @@ import type { ShellCommandTitle } from './shellCommand/types';
 // title) lead because they state what the step does; then query/pattern
 // outranks path (Grep/Glob-style calls carry both, and the pattern is the
 // informative half); pure file tools (Read/Edit/Write) only carry a path.
-const NAME_KEYS = ['name', 'title', 'skill', 'description', 'prompt'];
-const COMMAND_KEYS = ['command', 'cmd', 'script'];
+// Antigravity's ACP tools spell their args in PascalCase: `run_command` carries
+// `toolSummary` (the description) and `CommandLine` (the command).
+const NAME_KEYS = ['name', 'title', 'skill', 'description', 'prompt', 'toolSummary'];
+const COMMAND_KEYS = ['command', 'cmd', 'script', 'CommandLine'];
 const QUERY_KEYS = ['query', 'q', 'pattern', 'keywords'];
 const PATH_KEYS = ['file_path', 'filePath', 'path', 'filename', 'file'];
 const URL_KEYS = ['url', 'urls'];
@@ -91,6 +93,6 @@ export const getShellCommandTitle = (
 ): ShellCommandTitle | undefined => {
   if (!args || pickString(args, NAME_KEYS)) return undefined;
   // `script` is left out: it can hold source code for a non-shell runtime.
-  const command = pickString(args, ['command', 'cmd']);
+  const command = pickString(args, ['command', 'cmd', 'CommandLine']);
   return command ? describeShellCommandTitle(command) : undefined;
 };
