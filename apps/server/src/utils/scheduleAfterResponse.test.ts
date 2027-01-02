@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 
-import { afterTaskStats } from './requestScope';
+import { afterTaskStats, runWithRequestScope } from './requestScope';
 import {
   after,
   afterUnscoped,
@@ -198,6 +198,41 @@ describe('scheduled work scope', () => {
 
     await sleep(100);
     expect(finished).toBe(true);
+  });
+});
+
+describe('work that a scope does not hold back', () => {
+  const endless = <T>(work: () => T) => runWithRequestScope(new Request('http://127.0.0.1/'), work);
+
+  it('starts at once inside a scope, although the request goes on', async () => {
+    const done = Promise.withResolvers<void>();
+    const nested = vi.fn(() => done.promise);
+    const { running } = afterTaskStats();
+
+    await endless(() =>
+      runWithScheduledWorkScope(async () => {
+        afterUnscoped(() => after(nested), { startEarly: true });
+        await sleep(5);
+
+        // What it defers itself belongs to no step and to no request either.
+        expect(nested).toHaveBeenCalledOnce();
+        await expect(flushScheduledWork({ timeoutMs: 10 })).resolves.toBe(true);
+        // The process waits for it before it ends.
+        expect(afterTaskStats().running).toBe(running + 1);
+      }),
+    );
+    done.resolve();
+  });
+
+  it('waits for the response everywhere else', async () => {
+    const work = vi.fn();
+
+    await endless(async () => {
+      afterUnscoped(work, { startEarly: true });
+      await sleep(5);
+    });
+
+    expect(work).not.toHaveBeenCalled();
   });
 });
 

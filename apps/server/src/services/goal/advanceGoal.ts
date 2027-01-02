@@ -4,6 +4,7 @@ import debug from 'debug';
 
 import { GoalModel } from '@/database/models/goal';
 import { getServerDB } from '@/database/server';
+import { expectLongRequest } from '@/server/utils/requestScope';
 
 import { GoalAdvanceRecorder, TERMINAL_GOAL_STATUSES } from './goalTraceRecorder';
 import { GoalService } from './index';
@@ -63,6 +64,8 @@ export const advanceGoal = async ({
   userId,
   workspaceId,
 }: AdvanceGoalParams): Promise<AdvanceGoalOutcome> => {
+  // The ticks after one that started a run can take long, and that run should not wait for them.
+  expectLongRequest();
   const db = await getServerDB();
   const service = new GoalService(db, userId, workspaceId);
   const recorder = new GoalAdvanceRecorder(db, goalId, trigger);

@@ -2,7 +2,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import debug from 'debug';
 
-import { afterResponse, captureAfterTaskOrigin, reportAfterTaskFailure } from './requestScope';
+import {
+  afterResponse,
+  besideResponse,
+  captureAfterTaskOrigin,
+  isLongRequest,
+  reportAfterTaskFailure,
+} from './requestScope';
 
 const log = debug('lobe-server:schedule-after-response');
 
@@ -68,10 +74,23 @@ const drain = async (scope: ScheduledWorkScope) => {
  * take tens of seconds — would stall that flush and push the continuation
  * back onto the queue. Hand such work straight to the host instead: it still
  * runs after the response, just not on the step's clock.
+ *
+ * That response can be minutes away: the step loop answers once for many steps.
+ * With `startEarly`, work that somebody waits for does not wait for it inside a
+ * step, nor in a request that said it goes on (`expectLongRequest`). It starts
+ * at once, no step boundary waits for it, and the host still does at shutdown.
+ * In every other request it runs after the response all the same.
  */
-export const afterUnscoped = (work: ScheduleAfterResponseWork): void => {
+export const afterUnscoped = (
+  work: ScheduleAfterResponseWork,
+  { startEarly = false }: { startEarly?: boolean } = {},
+): void => {
   const origin = captureAfterTaskOrigin(afterUnscoped);
-  scheduleOnHost(() => runWork(work, origin), origin);
+  const run = () => runWork(work, origin);
+
+  if (startEarly && (scopeStorage.getStore() || isLongRequest()))
+    scopeStorage.exit(() => besideResponse(run, origin));
+  else scheduleOnHost(run, origin);
 };
 
 export const after = (work: ScheduleAfterResponseWork): void => {
