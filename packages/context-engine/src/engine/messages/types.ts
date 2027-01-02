@@ -152,6 +152,7 @@ export interface UserMemoryIdentityItem {
 }
 
 export interface UserMemoryPersonaItem {
+  id?: string;
   narrative?: string | null;
   tagline?: string | null;
   [key: string]: unknown;

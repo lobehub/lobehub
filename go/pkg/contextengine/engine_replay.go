@@ -172,7 +172,10 @@ func memorySource(kind string, item any) string {
 }
 
 func personaSource(persona object) string {
-	return "memory-persona:" + revision(persona.Get("narrative"), persona.Get("tagline"))
+	if id := persona.Get("id"); js.Truthy(id) {
+		return "memory-persona:" + text(id)
+	}
+	return "unverified-memory:" + revision(persona.Get("narrative"), persona.Get("tagline"))
 }
 
 func memorySources(memories object) []string {

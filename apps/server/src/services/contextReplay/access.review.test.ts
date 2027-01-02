@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   resourceMeta: vi.fn(),
   topic: vi.fn(),
   memory: vi.fn(),
+  personaFindById: vi.fn(),
   topicConstructor: vi.fn(),
   unreadable: vi.fn(),
 }));
@@ -47,6 +48,11 @@ vi.mock('@/database/models/userMemory/context', () => ({
     findById = mocks.memory;
   },
 }));
+vi.mock('@/database/models/userMemory/persona', () => ({
+  UserPersonaModel: class {
+    findById = mocks.personaFindById;
+  },
+}));
 vi.mock('@/server/routers/lambda/_helpers/conversationResourceGuard', () => ({
   assertCanViewMessageTargets: vi.fn(),
   assertCanViewTopicTargets: vi.fn(),
@@ -56,6 +62,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.unreadable.mockResolvedValue([]);
   mocks.memory.mockResolvedValue(undefined);
+  mocks.personaFindById.mockResolvedValue(undefined);
 });
 it('checks every bound document of an agent in one query', async () => {
   mocks.unreadable.mockResolvedValue(['gone']);
@@ -103,6 +110,60 @@ it('validates the exact historical memory item even while other memories remain 
     'memory:contexts:deleted',
   ]);
   expect(mocks.memory).toHaveBeenCalledWith('deleted');
+});
+it('checks persona readability by persona id rather than latest content hash', async () => {
+  mocks.personaFindById.mockImplementation(async (id: string) =>
+    id === 'persona_live' ? { id, persona: 'updated narrative', tagline: 'v2' } : undefined,
+  );
+  expect(
+    await revokedContextSources(ctx, [
+      'memory-persona:persona_live',
+      'memory-persona:persona_deleted',
+      'memory-persona:',
+    ]),
+  ).toEqual(['memory-persona:persona_deleted', 'memory-persona:']);
+  expect(mocks.personaFindById).toHaveBeenCalledWith('persona_live');
+  expect(mocks.personaFindById).toHaveBeenCalledWith('persona_deleted');
+  expect(mocks.personaFindById).not.toHaveBeenCalledWith('');
+
+  const shareVisitor = {
+    agentId: 'agent',
+    allowReadMemory: false,
+    shareId: 'share',
+    visitorUserId: 'visitor',
+  } as never;
+  expect(
+    await revokedContextSources({ ...ctx, shareVisitor }, ['memory-persona:persona_live']),
+  ).toEqual(['memory-persona:persona_live']);
+});
+it('allows unverified memories for callers that may read memory so engine local checks govern them', async () => {
+  expect(
+    await revokedContextSources(ctx, ['unverified-memory:abc123', 'unverified-memory:']),
+  ).toEqual(['unverified-memory:']);
+
+  const deniedVisitor = {
+    agentId: 'agent',
+    allowReadMemory: false,
+    shareId: 'share',
+    visitorUserId: 'visitor',
+  } as never;
+  expect(
+    await revokedContextSources({ ...ctx, shareVisitor: deniedVisitor }, [
+      'unverified-memory:abc123',
+    ]),
+  ).toEqual(['unverified-memory:abc123']);
+
+  const allowedVisitor = {
+    agentId: 'agent',
+    allowReadMemory: true,
+    shareId: 'share',
+    visitorUserId: 'visitor',
+  } as never;
+  expect(
+    await revokedContextSources({ ...ctx, shareVisitor: allowedVisitor }, [
+      'unverified-memory:abc123',
+    ]),
+  ).toEqual([]);
 });
 it('uses the trusted visitor scope for a file and its own shared topic', async () => {
   const shareVisitor = { shareId: 'share', visitorUserId: 'visitor', agentId: 'agent' } as never;

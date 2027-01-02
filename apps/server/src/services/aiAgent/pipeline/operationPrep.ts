@@ -796,11 +796,13 @@ export const prepareOperation = async (
       const persona = input.evalMemory ? evalPersona : await userPersonaPromise;
 
       if (persona?.persona) {
+        const personaId = 'id' in persona ? persona.id : undefined;
         userMemory = {
           fetchedAt: Date.now(),
           memories: {
             contexts: [],
             persona: {
+              ...(personaId && { id: personaId }),
               narrative: persona.persona,
               tagline: persona.tagline,
             },
