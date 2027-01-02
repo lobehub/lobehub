@@ -10,6 +10,7 @@ import { reviewIdOfTask } from '@/server/services/acceptanceReview/roundContext'
 
 import { AcceptanceService, buildAcceptanceCheckUnion } from './acceptanceService';
 import { VerifyPlanGeneratorService } from './planGenerator';
+import { ensureRequiredChecks } from './requiredChecks';
 import { attachTaskRunToAcceptance, resolveTaskAcceptance } from './taskAcceptance';
 import { releaseUndeliveredRound } from './undeliveredRound';
 
@@ -151,8 +152,12 @@ const instantiatePlan = async (
         })),
       ).flatMap((check) => (check.planItem ? [{ ...check.planItem, id: check.id }] : []));
       if (previousPlan.length) {
+        // Older rounds can carry an all-optional plan from before the generator
+        // guard. Reusing it verbatim traps retries in "Goal Acceptance has no
+        // required checks", so promote all items when none are required.
+        const retryPlan = ensureRequiredChecks(previousPlan);
         const retry = await runModel.ensureForOperation(params.operationId);
-        await runModel.setPlan(retry.id, previousPlan);
+        await runModel.setPlan(retry.id, retryPlan);
         if (typeof verifyConfig.maxIterations === 'number') {
           await runModel.setMetadata(retry.id, { maxRepairRounds: verifyConfig.maxIterations });
         }

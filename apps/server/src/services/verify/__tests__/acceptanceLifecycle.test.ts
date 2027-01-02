@@ -136,6 +136,63 @@ describe('Verify acceptance lifecycle', () => {
     Object.values(mocks).forEach((mock) => mock.mockReset());
   });
 
+  /**
+   * Regression: an older Goal round whose plan marked every check `required: false`
+   * was copied verbatim on every retry, trapping the task in a loop where
+   * `reviewGoalDelivery` errored with "Goal Acceptance has no required checks".
+   */
+  it('promotes an all-optional Goal plan to required on retry so review can run', async () => {
+    mocks.goalFind.mockResolvedValue({ id: 'goal-1' });
+    mocks.taskAcceptanceResolve.mockResolvedValue({
+      acceptance: { id: 'a1' },
+      config: { enabled: true },
+      requirement: 'Bind menus and shortcuts',
+    });
+    mocks.taskFindById.mockResolvedValue({ name: 'Menus' });
+    const allOptionalPlan = [
+      { id: 'c1', required: false, title: 'App menu' },
+      { id: 'c2', required: false, title: 'Tray menu' },
+    ];
+    mocks.loadRounds.mockResolvedValue({
+      runs: [{ id: 'r1', plan: allOptionalPlan, roundIndex: 1 }],
+      results: [],
+    });
+    mocks.ensureForOperation.mockResolvedValue({ id: 'retry' });
+
+    await instantiateVerifyPlanOnStart(db, 'u1', { operationId: 'op2', taskId: 't1' });
+
+    expect(mocks.setPlan).toHaveBeenCalledWith('retry', [
+      { id: 'c1', required: true, title: 'App menu' },
+      { id: 'c2', required: true, title: 'Tray menu' },
+    ]);
+    expect(mocks.confirmPlan).toHaveBeenCalledWith('retry');
+    expect(mocks.acceptanceAttachPolicyRun).toHaveBeenCalledWith('retry', 'a1');
+    expect(mocks.generateDraftPlan).not.toHaveBeenCalled();
+  });
+
+  it('keeps optional checks intact on Goal retry when at least one check is required', async () => {
+    mocks.goalFind.mockResolvedValue({ id: 'goal-1' });
+    mocks.taskAcceptanceResolve.mockResolvedValue({
+      acceptance: { id: 'a1' },
+      config: { enabled: true },
+      requirement: 'Bind menus and shortcuts',
+    });
+    mocks.taskFindById.mockResolvedValue({ name: 'Menus' });
+    const mixedPlan = [
+      { id: 'c1', required: true, title: 'App menu' },
+      { id: 'c2', required: false, title: 'Nice-to-have polish' },
+    ];
+    mocks.loadRounds.mockResolvedValue({
+      runs: [{ id: 'r1', plan: mixedPlan, roundIndex: 1 }],
+      results: [],
+    });
+    mocks.ensureForOperation.mockResolvedValue({ id: 'retry' });
+
+    await instantiateVerifyPlanOnStart(db, 'u1', { operationId: 'op2', taskId: 't1' });
+
+    expect(mocks.setPlan).toHaveBeenCalledWith('retry', mixedPlan);
+  });
+
   it('attaches the verify run to the task acceptance that owns its policy', async () => {
     mocks.taskAcceptanceResolve.mockResolvedValue({
       acceptance: { id: 'acceptance-1' },
