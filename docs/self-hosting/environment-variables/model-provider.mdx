@@ -1069,4 +1069,29 @@ Connect to your own Unsloth Studio instance. See [Using Unsloth in LobeHub](/doc
 - Default: Unset; the browser sends the requests.
 - Example: `http://magpie.example.com:3425/v1`
 
+## HopBase
+
+See [Using HopBase in LobeHub](/docs/usage/providers/hopbase) for setup instructions.
+
+### `HOPBASE_API_KEY`
+
+- Type: Optional for the deployment; required when providing a shared server key. Users can instead configure their own key in provider settings.
+- Description: An API key created in the [HopBase Console](https://api.hop-base.com/login). Setting a non-empty key enables HopBase in the server configuration (`ENABLED_HOPBASE` is derived from this key).
+- Default: `-`
+- Example: `sk-xxxxxx...xxxxxx`
+
+### `HOPBASE_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the HopBase gateway base URL. Supply the gateway root (`https://api.hop-base.com`); protocol version suffixes are appended automatically per route.
+- Default: `https://api.hop-base.com`
+- Example: `https://api.hop-base.com`
+
+### `HOPBASE_MODEL_LIST`
+
+- Type: Optional
+- Description: Customizes the HopBase model list using the shared [model-list syntax][model-list]: `+` adds a model, `-` hides a model, and `model_id=display_name` renames a model. Separate entries with commas.
+- Default: `-`
+- Example: `-all,+claude-sonnet-5-5,+deepseek-v4.1-flash-1017`
+
 [model-list]: /docs/self-hosting/advanced/model-list

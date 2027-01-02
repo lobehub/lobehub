@@ -31,6 +31,7 @@ export enum ModelProvider {
   Google = 'google',
   Groq = 'groq',
   Higress = 'higress',
+  HopBase = 'hopbase',
   HuggingFace = 'huggingface',
   Hunyuan = 'hunyuan',
   InfiniAI = 'infiniai',
