@@ -60,7 +60,7 @@ export const describeRegistrationFailure = (
   if (!isOwnDeviceLimitError(error)) return message;
   const where = workspaceId
     ? "the workspace's device settings"
-    : `${serverUrl.replace(/\/+$/, '')}/settings/devices`;
+    : `${serverUrl.replace(/\/+$/, '')}/settings/devices?connect=1`;
   return `${message}\nManage your devices or upgrade your plan at ${where}.`;
 };
 

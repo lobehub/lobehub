@@ -171,15 +171,16 @@ export class BriefService {
    * Day-scoped "news" digest for the home inbox. Unlike {@link listUnresolved}
    * this keeps resolved briefs — a day's digest is a record, not a queue — and
    * reports whether any older news exists so the client's day pager knows when
-   * to stop.
+   * to stop. `excludeNoChange` applies to both.
    */
-  async listNewsByDay(range: {
+  async listNewsByDay(params: {
     endAt: Date;
+    excludeNoChange?: boolean;
     startAt: Date;
   }): Promise<{ data: BriefWithAgent[]; hasEarlier: boolean }> {
     const [rows, hasEarlier] = await Promise.all([
-      this.briefModel.listNewsEnriched(range),
-      this.briefModel.hasNewsBefore(range.startAt),
+      this.briefModel.listNewsEnriched(params),
+      this.briefModel.hasNewsBefore(params.startAt, { excludeNoChange: params.excludeNoChange }),
     ]);
 
     return { data: rows.map((row) => this.mapEnrichedRow(row)), hasEarlier };

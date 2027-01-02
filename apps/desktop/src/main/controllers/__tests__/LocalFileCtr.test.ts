@@ -202,70 +202,6 @@ describe('LocalFileCtr', () => {
     });
   });
 
-  describe('handleOpenLocalFolder', () => {
-    it('should open directory when isDirectory is true', async () => {
-      vi.mocked(mockShell.openPath).mockResolvedValue('');
-
-      const result = await localFileCtr.handleOpenLocalFolder({
-        path: '/test/folder',
-        isDirectory: true,
-      });
-
-      expect(result).toEqual({ success: true });
-      expect(mockShell.openPath).toHaveBeenCalledWith('/test/folder');
-    });
-
-    it('should expand a leading ~ when opening a directory', async () => {
-      const os = await import('node:os');
-      vi.mocked(mockShell.openPath).mockResolvedValue('');
-
-      const result = await localFileCtr.handleOpenLocalFolder({
-        path: '~/git/work',
-        isDirectory: true,
-      });
-
-      expect(result).toEqual({ success: true });
-      expect(mockShell.openPath).toHaveBeenCalledWith(path.join(os.homedir(), 'git/work'));
-    });
-
-    it('should reveal and select the file when isDirectory is false', async () => {
-      const result = await localFileCtr.handleOpenLocalFolder({
-        path: '/test/folder/file.txt',
-        isDirectory: false,
-      });
-
-      expect(result).toEqual({ success: true });
-      expect(mockShell.showItemInFolder).toHaveBeenCalledWith('/test/folder/file.txt');
-      expect(mockShell.openPath).not.toHaveBeenCalled();
-    });
-
-    it('should expand a leading ~ when revealing a file', async () => {
-      const os = await import('node:os');
-
-      const result = await localFileCtr.handleOpenLocalFolder({
-        path: '~/git/work/file.txt',
-        isDirectory: false,
-      });
-
-      expect(result).toEqual({ success: true });
-      expect(mockShell.showItemInFolder).toHaveBeenCalledWith(
-        path.join(os.homedir(), 'git/work/file.txt'),
-      );
-    });
-
-    it('should return error when opening folder fails', async () => {
-      const error = new Error('Failed to open folder');
-      vi.mocked(mockShell.openPath).mockRejectedValue(error);
-
-      const result = await localFileCtr.handleOpenLocalFolder({
-        path: '/test/folder',
-        isDirectory: true,
-      });
-
-      expect(result).toEqual({ success: false, error: 'Failed to open folder' });
-    });
-  });
-
   // readFile / readFiles e2e tests live in LocalFileCtr.readFile.test.ts so
   // they exercise real fs + file-loaders without fighting the heavy mocks
   // this suite needs for execa-driven tools, electron, and the like.
@@ -1315,7 +1251,7 @@ describe('LocalFileCtr', () => {
   describe('listLocalFiles', () => {
     it('should list directory contents successfully', async () => {
       vi.mocked(mockFsPromises.readdir).mockResolvedValue(['file1.txt', 'file2.txt', 'folder1']);
-      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath) => {
+      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath: unknown) => {
         const name = (filePath as string).split('/').pop();
         if (name === 'folder1') {
           return createFileStats(true, 4096) as any;
@@ -1343,7 +1279,7 @@ describe('LocalFileCtr', () => {
         'Thumbs.db',
         'folder1',
       ]);
-      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath) => {
+      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath: unknown) => {
         const name = (filePath as string).split('/').pop();
         if (name === 'folder1') {
           return createFileStats(true, 4096) as any;
@@ -1370,7 +1306,7 @@ describe('LocalFileCtr', () => {
 
     it('should filter out $RECYCLE.BIN system folder', async () => {
       vi.mocked(mockFsPromises.readdir).mockResolvedValue(['file1.txt', '$RECYCLE.BIN', 'folder1']);
-      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath) => {
+      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath: unknown) => {
         const name = (filePath as string).split('/').pop();
         const isDir = name === 'folder1' || name === '$RECYCLE.BIN';
         return {
@@ -1405,7 +1341,7 @@ describe('LocalFileCtr', () => {
 
     it('should sort by modifiedTime descending by default', async () => {
       vi.mocked(mockFsPromises.readdir).mockResolvedValue(['old.txt', 'new.txt', 'mid.txt']);
-      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath) => {
+      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath: unknown) => {
         const name = (filePath as string).split('/').pop();
         const dates: Record<string, Date> = {
           'new.txt': new Date('2024-01-20'),
@@ -1429,7 +1365,7 @@ describe('LocalFileCtr', () => {
 
     it('should sort by size ascending when specified', async () => {
       vi.mocked(mockFsPromises.readdir).mockResolvedValue(['large.txt', 'small.txt', 'medium.txt']);
-      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath) => {
+      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath: unknown) => {
         const name = (filePath as string).split('/').pop();
         const sizes: Record<string, number> = {
           'large.txt': 10000,
@@ -1491,7 +1427,7 @@ describe('LocalFileCtr', () => {
         'oldest.txt',
         'middle.txt',
       ]);
-      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath) => {
+      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath: unknown) => {
         const name = (filePath as string).split('/').pop();
         const dates: Record<string, Date> = {
           'newest.txt': new Date('2024-03-01'),
@@ -1522,7 +1458,7 @@ describe('LocalFileCtr', () => {
         'oldest.txt',
         'middle.txt',
       ]);
-      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath) => {
+      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath: unknown) => {
         const name = (filePath as string).split('/').pop();
         const dates: Record<string, Date> = {
           'newest.txt': new Date('2024-03-01'),
@@ -1562,7 +1498,7 @@ describe('LocalFileCtr', () => {
 
     it('should sort by size descending when specified', async () => {
       vi.mocked(mockFsPromises.readdir).mockResolvedValue(['small.txt', 'large.txt', 'medium.txt']);
-      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath) => {
+      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath: unknown) => {
         const name = (filePath as string).split('/').pop();
         const sizes: Record<string, number> = {
           'large.txt': 10000,
@@ -1589,7 +1525,7 @@ describe('LocalFileCtr', () => {
 
     it('should sort by modifiedTime ascending when specified', async () => {
       vi.mocked(mockFsPromises.readdir).mockResolvedValue(['old.txt', 'new.txt', 'mid.txt']);
-      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath) => {
+      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath: unknown) => {
         const name = (filePath as string).split('/').pop();
         const dates: Record<string, Date> = {
           'new.txt': new Date('2024-01-20'),
@@ -1635,7 +1571,7 @@ describe('LocalFileCtr', () => {
         'file4.txt',
         'file5.txt',
       ]);
-      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath) => {
+      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath: unknown) => {
         const name = (filePath as string).split('/').pop();
         const dates: Record<string, Date> = {
           'file1.txt': new Date('2024-01-01'),
@@ -1719,7 +1655,7 @@ describe('LocalFileCtr', () => {
 
     it('should skip files that cannot be stat', async () => {
       vi.mocked(mockFsPromises.readdir).mockResolvedValue(['good.txt', 'bad.txt']);
-      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath) => {
+      vi.mocked(mockFsPromises.stat).mockImplementation(async (filePath: unknown) => {
         if ((filePath as string).includes('bad.txt')) {
           throw new Error('Cannot stat file');
         }

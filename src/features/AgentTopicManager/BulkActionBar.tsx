@@ -1,6 +1,8 @@
 'use client';
 
-import { ActionIcon, createStaticStyles, cssVar, Flexbox, Text } from '@lobehub/ui';
+import { ActionIcon, Flexbox, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Archive, ArchiveRestore, FolderInput, Pin, Trash2, X } from 'lucide-react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,43 +11,43 @@ import { confirmRemoveTopic } from '@/features/DeleteTopicConfirm';
 import { openAssociateTopicModal } from '@/features/Projects/WorkingDirectories/AssociateTopicModal';
 import { usePermission } from '@/hooks/usePermission';
 import { useChatStore } from '@/store/chat';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 import type { ChatTopic } from '@/types/topic';
 
 import MoveToAgentButton from './MoveToAgentButton';
 import { useTopicsViewStore } from './store';
 import { areAllTopicsArchived } from './utils';
 
-const styles = createStaticStyles(({ css }) => ({
-  bar: css`
-    pointer-events: auto;
-
-    padding-block: ${densityVars.spaceSm};
-    padding-inline: ${densityVars.cardPadding};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 999px;
-
-    background: ${cssVar.colorBgElevated};
-    box-shadow: ${cssVar.boxShadowSecondary};
-  `,
-  divider: css`
-    width: 1px;
-    height: 16px;
-    margin-inline: 2px;
-    background: ${cssVar.colorBorderSecondary};
-  `,
-  overlay: css`
-    pointer-events: none;
-
-    position: fixed;
-    z-index: 1000;
-    inset-block-end: 24px;
-    inset-inline: 0;
-
-    display: flex;
-    justify-content: center;
-  `,
-}));
+const styles = stylex.create({
+  bar: {
+    pointerEvents: 'auto',
+    paddingBlock: densityTokens['--lobe-density-space-sm'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: '999px',
+    backgroundColor: cssVar.colorBgElevated,
+    backgroundImage: 'none',
+    boxShadow: cssVar.boxShadowSecondary,
+  },
+  divider: {
+    width: '1px',
+    height: '16px',
+    marginInline: '2px',
+    backgroundColor: cssVar.colorBorderSecondary,
+    backgroundImage: 'none',
+  },
+  overlay: {
+    pointerEvents: 'none',
+    position: 'fixed',
+    zIndex: 1000,
+    insetBlockEnd: '24px',
+    insetInline: 0,
+    display: 'flex',
+    justifyContent: 'center',
+  },
+});
 
 interface BulkActionBarProps {
   topics: ChatTopic[];
@@ -108,8 +110,8 @@ const BulkActionBar = memo<BulkActionBarProps>(({ topics }) => {
   if (selectedIds.length === 0) return null;
 
   return (
-    <div className={styles.overlay}>
-      <Flexbox horizontal align={'center'} className={styles.bar} gap={4}>
+    <div {...stylex.props(styles.overlay)}>
+      <Flexbox horizontal align={'center'} className={stylex.props(styles.bar).className} gap={4}>
         <Text style={{ marginInlineEnd: 8 }} weight={500}>
           {t('management.bulk.selectedCount', { count: selectedIds.length })}
         </Text>
@@ -151,7 +153,7 @@ const BulkActionBar = memo<BulkActionBarProps>(({ topics }) => {
           title={t('management.bulk.delete')}
           onClick={handleBatchDelete}
         />
-        <span className={styles.divider} />
+        <span {...stylex.props(styles.divider)} />
         <ActionIcon
           icon={X}
           size={'small'}

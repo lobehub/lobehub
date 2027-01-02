@@ -1,5 +1,8 @@
 import type { AgentShareToolGrant } from '@lobechat/types';
-import { LocalExecutionHeterogeneousAgentTypeSchema } from '@lobechat/types';
+import {
+  LocalExecutionHeterogeneousAgentTypeSchema,
+  normalizeBuiltinToolIdentifier,
+} from '@lobechat/types';
 
 /**
  * Default `AgentShareConfig.maxMessagesPerVisitor` applied when a share is
@@ -80,11 +83,10 @@ export const SHARE_VISITOR_MAX_FILE_SIZE = 32 * 1024 * 1024;
 export const AGENT_SHARE_DEFAULT_MAX_FILE_STORAGE = 512 * 1024 * 1024;
 
 /**
- * Message prefix of the `FORBIDDEN` error `shareChat.createUploadUrl` throws
- * when a visitor upload is refused for storage reasons — the share's
- * `maxFileStorage` cap or the creator's own account-level block. The client
- * matches the prefix only; the suffix is a visitor-safe cause, never the
- * creator's billing state.
+ * Message prefix of the `FORBIDDEN` error thrown when a visitor upload is
+ * refused for storage reasons — the share's `maxFileStorage` cap or the
+ * creator's own account-level block. The client matches the prefix only; the
+ * suffix is a visitor-safe cause, never the creator's billing state.
  */
 export const SHARE_UPLOAD_STORAGE_BLOCK_PREFIX = 'storage_block:';
 
@@ -92,9 +94,8 @@ export const SHARE_UPLOAD_STORAGE_BLOCK_PREFIX = 'storage_block:';
  * Validates `AgentShareConfig.slug`: lowercase alphanumerics and hyphens
  * only, 3-64 characters, no leading/trailing hyphen. Deliberately excludes
  * uppercase and underscores to keep share URLs visually unambiguous and
- * case-insensitive-safe. UUID-shaped slugs are additionally rejected in
- * `AgentShareModel.updateSlug` — `findBySlugOrId` resolves UUID-shaped input
- * as a share id first, so such a slug would be unreachable.
+ * case-insensitive-safe. UUID-shaped slugs are additionally rejected on
+ * write — a lookup resolves UUID-shaped input as a share id first, so such a slug would be unreachable.
  */
 export const AGENT_SHARE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/;
 
@@ -113,7 +114,7 @@ export const AGENT_SHARE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/;
  * sits *below* `@lobechat/builtin-agents` in the dependency graph. The copy is
  * kept honest by a test that diffs it against `BUILTIN_AGENT_SLUGS`.
  *
- * Checked by `AgentShareModel.updateSlug` before a custom slug is written.
+ * Checked before a custom slug is written.
  */
 export const RESERVED_AGENT_SHARE_SLUGS: string[] = [
   'admin',
@@ -164,8 +165,10 @@ export const resolveShareToolGrants = (
 ): Map<string, ShareToolGrant> => {
   const grants = new Map<string, ShareToolGrant>();
 
-  for (const { identifier, apis } of toolGrants ?? []) {
-    if (!identifier) continue;
+  for (const { identifier: storedIdentifier, apis } of toolGrants ?? []) {
+    if (!storedIdentifier) continue;
+    // A grant saved before its tool was renamed still names the legacy id.
+    const identifier = normalizeBuiltinToolIdentifier(storedIdentifier);
     if (grants.get(identifier) === 'all') continue;
 
     if (!apis) {

@@ -3,6 +3,7 @@ import type {
   HeteroSessionImportMessage,
   HeteroSessionImportPayload,
 } from '@lobechat/types';
+import { uniqueImportClientIds } from '@lobechat/utils/uniqueImportClientIds';
 
 import {
   parseJsonlRecords,
@@ -264,7 +265,8 @@ export const parseCodexSession = (content: string): ParsedCodexSession | null =>
 
   return {
     gitBranch: meta?.git?.branch,
-    messages: stripNulDeep(messages),
+    // call ids come from the provider and can repeat within one session
+    messages: uniqueImportClientIds(stripNulDeep(messages)),
     sessionId,
     sourceEndAt: transcriptEndAt(records, isResponseItem),
     title,

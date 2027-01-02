@@ -1,9 +1,13 @@
 import type { MessageTaskStatus } from '@lobechat/types';
-import { Block, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import type { LucideIcon } from 'lucide-react';
 import { Bell, CircleAlert, CircleCheck, CircleSlash } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { useDensity } from '@/styles/density';
+
+import StepStatusBox from '../../../components/StepStatusBox';
+import { STEP_TRIGGER_STYLES } from '../../../components/stepTriggerStyles';
 import { getToolDisplayName } from '../toolDisplayNames';
 import type { TaskCompletionSource } from '../utils/taskCompletionSource';
 
@@ -24,6 +28,7 @@ const STATUS_ICONS: Record<MessageTaskStatus | 'ended', { color: string; icon: L
  */
 const TaskCompletionNotice = ({ kind, status, summary, title, toolName }: TaskCompletionSource) => {
   const { t } = useTranslation('chat');
+  const { density } = useDensity();
   const state = status ?? 'ended';
   const { color, icon } = STATUS_ICONS[state];
   const subject =
@@ -31,19 +36,10 @@ const TaskCompletionNotice = ({ kind, status, summary, title, toolName }: TaskCo
   const statusText = t(`taskCompletion.status.${state}`);
 
   return (
-    <Flexbox horizontal align="center" gap={8} paddingBlock={4} paddingInline={4}>
-      <Block
-        horizontal
-        align="center"
-        flex="none"
-        height={24}
-        justify="center"
-        style={{ fontSize: 12 }}
-        variant="outlined"
-        width={24}
-      >
+    <Flexbox horizontal align="center" gap={6} style={STEP_TRIGGER_STYLES[density].trigger}>
+      <StepStatusBox>
         <Icon color={color} icon={icon} />
-      </Block>
+      </StepStatusBox>
       {/* The raw summary keeps details the notice drops, such as a failed command's exit code. */}
       <Text ellipsis as="span" title={summary} type="secondary">
         {title

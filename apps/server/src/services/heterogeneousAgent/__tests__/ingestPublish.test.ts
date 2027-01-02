@@ -166,6 +166,9 @@ describe('heteroIngest publishing', () => {
 });
 
 describe('heteroIngest gateway push drain', () => {
+  // No step begins or calls a tool here, so the drain is the only work a batch can schedule.
+  const midStep = batch.slice(1);
+
   beforeEach(() => {
     scheduled.length = 0;
   });
@@ -180,7 +183,7 @@ describe('heteroIngest gateway push drain', () => {
       publishStreamEvent: vi.fn(async () => 'id'),
     });
 
-    const ack = await ingestBatch();
+    const ack = await ingestBatch(midStep);
 
     expect(ack.accepted).toBe(true);
     expect(drainPushes).not.toHaveBeenCalled();
@@ -194,11 +197,11 @@ describe('heteroIngest gateway push drain', () => {
 
   it('schedules no drain when nothing was published or the manager has none', async () => {
     const withoutDrain = createService({ publishStreamEvent: vi.fn(async () => 'id') });
-    await withoutDrain.ingestBatch();
+    await withoutDrain.ingestBatch(midStep);
 
     const nothingNew = createService({ drainPushes: vi.fn(), publishStreamEvent: vi.fn() });
     nothingNew.persistenceHandler.filterUnpublishedEvents.mockReturnValue([]);
-    await nothingNew.ingestBatch();
+    await nothingNew.ingestBatch(midStep);
 
     expect(scheduled).toHaveLength(0);
   });

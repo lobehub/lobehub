@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fitDisplaySize } from '../display';
+import { atDensity, captureViewport, fitDisplaySize } from '../display';
 
 const SIX_K = { pixelHeight: 3240, pixelWidth: 5760 };
 
@@ -46,6 +46,39 @@ describe('fitDisplaySize', () => {
       height: 720,
       width: 1280,
     });
+  });
+
+  it('sends the full 4K over the LAN, whatever the viewer screen', () => {
+    const laptop = { height: 1664, width: 2560 };
+    expect(fitDisplaySize(SIX_K, captureViewport('lan', laptop))).toEqual({
+      height: 2160,
+      width: 3840,
+    });
+    // The resolution the viewer chose still applies on the LAN.
+    expect(fitDisplaySize(SIX_K, captureViewport('lan', laptop), 1080)).toEqual({
+      height: 1080,
+      width: 1920,
+    });
+  });
+
+  it("fits the viewer's screen off the LAN", () => {
+    const laptop = { height: 1664, width: 2560 };
+    expect(captureViewport('direct', laptop)).toBe(laptop);
+    expect(captureViewport('relay', laptop)).toBe(laptop);
+    expect(captureViewport(undefined, laptop)).toBe(laptop);
+  });
+
+  it('sends the full detail at 2x whatever the path, and fits the viewer at 1x', () => {
+    const laptop = { height: 1664, width: 2560 };
+    expect(captureViewport('relay', laptop, 2)).toBeUndefined();
+    expect(captureViewport('lan', laptop, 1)).toBe(laptop);
+  });
+
+  it('captures one pixel per point at 1x', () => {
+    const studio = { height: 1620, pixelHeight: 3240, pixelWidth: 5760, width: 2880 };
+    expect(fitDisplaySize(atDensity(studio, 1))).toEqual({ height: 1620, width: 2880 });
+    expect(fitDisplaySize(atDensity(studio, 2))).toEqual({ height: 2160, width: 3840 });
+    expect(fitDisplaySize(atDensity(studio, undefined))).toEqual({ height: 2160, width: 3840 });
   });
 
   it('keeps both sides even', () => {

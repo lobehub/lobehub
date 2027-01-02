@@ -1,8 +1,11 @@
 /**
  * @vitest-environment node
  */
+import { errors } from 'oidc-provider';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { defaultMcpEndpoint } from '@/libs/oidc-provider/mcpEndpoint';
+import { InteractionNotFoundError } from '@/server/services/oidc/types';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
 import { GET } from './route';
@@ -170,6 +173,22 @@ describe('GET /oidc/interaction/[uid]', () => {
     expect(body.clientId).toBe('lca_thirdparty');
   });
 
+  it('tells the consent page what a sign-in to the MCP endpoint can do, asked for or not', async () => {
+    mocks.getInteractionDetails.mockResolvedValue({
+      params: {
+        client_id: 'lca_app',
+        resource: defaultMcpEndpoint().url,
+        scope: 'openid offline_access',
+      },
+      prompt: { name: 'consent' },
+    });
+    mocks.getConsentClientMetadata.mockResolvedValue({ clientName: 'App' });
+
+    const response = await GET(createRequest('uid-3'), createProps('uid-3'));
+
+    expect((await response.json()).scopes).toEqual(['openid', 'offline_access', 'mcp']);
+  });
+
   it('returns interaction details for a login prompt', async () => {
     mocks.getInteractionDetails.mockResolvedValue({
       params: { client_id: 'lobehub-desktop' },
@@ -218,12 +237,22 @@ describe('GET /oidc/interaction/[uid]', () => {
   });
 
   it('returns 400 when the interaction session is not found', async () => {
-    mocks.getInteractionDetails.mockRejectedValue(new Error('interaction session not found'));
+    mocks.getInteractionDetails.mockRejectedValue(new InteractionNotFoundError());
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const response = await GET(createRequest('uid-5'), createProps('uid-5'));
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({ error: 'session_invalid' });
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it('keeps other errors of the provider a 500', async () => {
+    mocks.getInteractionDetails.mockRejectedValue(new errors.InvalidRequest('cookie parse'));
+
+    const response = await GET(createRequest('uid-5'), createProps('uid-5'));
+
+    expect(response.status).toBe(500);
   });
 
   it('returns 500 on unexpected errors', async () => {

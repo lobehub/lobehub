@@ -47,7 +47,7 @@ vi.mock('@/business/server/managedDevice', () => ({
   managedDeviceProvider: { isAvailable: async () => true },
 }));
 vi.mock('@/server/services/deviceGateway', () => ({
-  deviceGateway: { queryDeviceList: mock.online, runManagedCredentialCommand: mock.run },
+  deviceGateway: { readDeviceList: mock.online, runManagedCredentialCommand: mock.run },
 }));
 vi.mock('@/server/services/managedDeviceCredential/market', () => ({
   lookupManagedCredential: mock.lookup,
@@ -327,6 +327,44 @@ describe('managed credential command exchange', () => {
       success: true,
     });
     expect(mock.run).toHaveBeenCalledTimes(1);
+
+    // A failure without an exit code says why, in fixed words: the device's own text never passes.
+    for (const [reason, text] of [
+      ['isolation', 'retrying will not help'],
+      ['start', 'was not started'],
+      ['timeout', '20-second limit'],
+      ['output', '64 KB'],
+      ['offline', 'not connected right now'],
+      ['no_cli', 'restart this computer'],
+      ['outdated', 'CLI on this computer is too old'],
+      ['unmanaged', 'cannot use saved credentials'],
+      ['no_answer', 'did not answer in time'],
+      [undefined, 'no exit code or reason'],
+      ['device-text', 'no exit code or reason'],
+    ] as const) {
+      mock.run.mockResolvedValueOnce({ error: 'device-text', reason, success: false });
+      const failure = await shell.runCommand(args);
+      expect(failure).toMatchObject({
+        content: expect.stringContaining(text),
+        error: { message: expect.stringContaining(text), type: 'CommandFailed' },
+        success: false,
+      });
+      expect(JSON.stringify(failure)).not.toContain('device-text');
+    }
+    // The usual case of an offline computer: it is noticed before the command is sent.
+    mock.run.mockClear();
+    mock.online.mockResolvedValueOnce([{ deviceId, online: false }]);
+    expect(await shell.runCommand(args)).toMatchObject({
+      content: expect.stringContaining('not connected right now'),
+      success: false,
+    });
+    mock.online.mockResolvedValueOnce(null);
+    expect((await shell.runCommand(args)).content).not.toContain('not connected');
+    expect(mock.run).not.toHaveBeenCalled();
+    mock.run.mockResolvedValueOnce({ exitCode: 7, stderr: 'fixture stderr', success: false });
+    expect((await shell.runCommand(args)).content).toBe(
+      'Command failed with exit code 7\n\nStderr:\nfixture stderr',
+    );
     expect(
       (await checkDeviceCredential({ ...ctx, activeDeviceScope: 'personal' }, { key: 'fixture' }))
         .success,
@@ -397,10 +435,11 @@ describe('managed credential command exchange', () => {
       .set({ status: 'running' })
       .where(eq(agentOperations.id, input.operationId));
 
-    // Only a computer that really is not managed is called self-connected.
+    // Only a computer that really cannot receive credentials (another member's
+    // self-connected device) is called self-connected.
     await db
       .update(devices)
-      .set({ identitySource: 'machine-id' })
+      .set({ identitySource: 'machine-id', userId: enroller })
       .where(eq(devices.deviceId, deviceId));
     expect(await check()).toMatch(selfConnected);
     expect(mock.lookup).not.toHaveBeenCalled();
@@ -551,6 +590,115 @@ describe('managed credential command exchange', () => {
       .set({ parentOperationId: 'op-parent', trigger: 'channel' })
       .where(eq(agentOperations.id, input.operationId));
     expect((await authorize(headless)).success).toBe(false);
+  });
+
+  describe('private Channel credentials of a Go turn', () => {
+    const turn = { ...input, operationId: `op_1798459200000_agt_a_tpc_b_go_${'c'.repeat(32)}` };
+    const run = {
+      deviceId,
+      operationId: turn.operationId,
+      runWorkspaceId: workspaceId,
+      userId,
+      workspaceId,
+    };
+    const op = eq(agentOperations.id, turn.operationId);
+    const topic = eq(topics.id, turn.topicId);
+    const grants = {
+      ...channelRunMetadata({ requesterAuthored: true }),
+      attachedCredentials: ['GITHUB_TOKEN'],
+      managedCredentialApprovals: [approved],
+    };
+
+    beforeEach(async () => {
+      mock.lookup.mockResolvedValue({ id: 12, key: 'GITHUB_TOKEN', type: 'kv-env' });
+      await db.update(topics).set({ trigger: 'channel' }).where(topic);
+      await db
+        .update(agentOperations)
+        .set({ id: turn.operationId, metadata: grants, trigger: 'channel' })
+        .where(eq(agentOperations.id, input.operationId));
+    });
+
+    it('allows only the selected managed device', async () => {
+      const command = await issueManagedCredentialCommand(turn);
+      const ticket = await issueRunCredentialTicket(db, run);
+      expect(ticket).toBeDefined();
+      const foreign = await deviceToken(workspaceId, workspaceId, 'other-device');
+      expect((await post(foreign, { ticket: command })).status).toBe(403);
+      expect((await post(foreign, { ticket }, 'run-credentials')).status).toBe(403);
+      expect(mock.env).not.toHaveBeenCalled();
+      const current = await deviceToken();
+      expect((await post(current, { ticket: command })).status).toBe(200);
+      expect((await post(current, { ticket }, 'run-credentials')).status).toBe(200);
+      expect(mock.env).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      'steer',
+      'child',
+      'relay',
+      'different owner',
+      'different space',
+      'visitor',
+      'share',
+      'trashed',
+      'purged',
+    ])('rejects %s at redemption and does not issue a new ticket', async (reason) => {
+      const command = await issueManagedCredentialCommand(turn);
+      const ticket = await issueRunCredentialTicket(db, run);
+      expect(ticket).toBeDefined();
+      switch (reason) {
+        case 'steer': {
+          await db
+            .update(agentOperations)
+            .set({ metadata: { ...grants, ...channelRunMetadata({ requesterAuthored: false }) } })
+            .where(op);
+          break;
+        }
+        case 'child': {
+          await db.update(agentOperations).set({ parentOperationId: 'op-parent' }).where(op);
+          break;
+        }
+        case 'relay': {
+          await db.update(agentOperations).set({ trigger: 'webhook' }).where(op);
+          break;
+        }
+        case 'different owner': {
+          await db.update(topics).set({ userId: enroller }).where(topic);
+          break;
+        }
+        case 'different space': {
+          await db.update(topics).set({ workspaceId: null }).where(topic);
+          break;
+        }
+        case 'visitor': {
+          await db.update(topics).set({ senderId: enroller }).where(topic);
+          break;
+        }
+        case 'share': {
+          await db
+            .update(agentOperations)
+            .set({ metadata: { ...grants, turn: { agentShare: { visitorUserId: enroller } } } })
+            .where(op);
+          break;
+        }
+        case 'trashed': {
+          await db.update(topics).set({ isDeleted: true }).where(topic);
+          break;
+        }
+        case 'purged': {
+          await db.delete(topics).where(topic);
+          break;
+        }
+      }
+      const current = await deviceToken();
+      expect((await post(current, { ticket: command })).status).toBe(403);
+      expect((await post(current, { ticket }, 'run-credentials')).status).toBe(403);
+      await expect(issueManagedCredentialCommand(turn)).rejects.toThrow(
+        'Managed credential command unavailable',
+      );
+      expect(await issueRunCredentialTicket(db, run)).toBeUndefined();
+      expect(mock.env).not.toHaveBeenCalled();
+    });
   });
 
   it('redeems only once across concurrent requests with the bound device and pool', async () => {

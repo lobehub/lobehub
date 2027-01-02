@@ -5,6 +5,7 @@ import { useResolvedAgentRouteId } from '@/features/AgentRoute/useResolvedAgentR
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useInitAgentConfig } from '@/hooks/useInitAgentConfig';
 
+import { buildAgentSlugRedirectPath } from './buildAgentSlugRedirectPath';
 import { useAgentIdStoreSync } from './useAgentIdStoreSync';
 
 const AgentIdSync = () => {
@@ -20,14 +21,27 @@ const AgentIdSync = () => {
   // coordinators) without a config and renders an empty conversation.
   useInitAgentConfig(activeId);
 
-  // Redirect slug URL to real agent ID URL, preserving child path and query string
+  // Redirect slug URL to real agent ID URL, preserving child path, query string, and hash
   useEffect(() => {
     if (isSlugRoute && resolvedAgentId) {
-      const suffix = location.pathname.replace(`/agent/${params.aid}`, '');
-      const qs = searchParams.toString();
-      navigate(`/agent/${resolvedAgentId}${suffix}${qs ? `?${qs}` : ''}`, { replace: true });
+      const target = buildAgentSlugRedirectPath({
+        hash: location.hash,
+        pathname: location.pathname,
+        resolvedAgentId,
+        routeAid: params.aid,
+        search: searchParams.toString(),
+      });
+      navigate(target, { replace: true });
     }
-  }, [isSlugRoute, resolvedAgentId, navigate, searchParams, location.pathname, params.aid]);
+  }, [
+    isSlugRoute,
+    resolvedAgentId,
+    navigate,
+    searchParams,
+    location.pathname,
+    location.hash,
+    params.aid,
+  ]);
 
   useAgentIdStoreSync({
     activeId,

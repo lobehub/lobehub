@@ -16,6 +16,8 @@ import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory'
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
 import type { SerializedHook } from '@/server/services/agentRuntime/hooks/types';
+import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
+import { signalExternalRunSlot } from '@/server/services/agentRuntime/runSlotReport';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';
 
@@ -409,6 +411,17 @@ export const createAgentNotifyRouter = (
             } catch (err) {
               log('notify: failed to refresh lease for operationId=%s: %O', remoteOperationId, err);
             }
+            // Progress is also the only sign of life the run meter gets from here.
+            void signalRunMeter({
+              operationId: remoteOperationId,
+              state: 'working',
+              userId: ctx.userId,
+            });
+            void signalExternalRunSlot({
+              operationId: remoteOperationId,
+              userId: ctx.userId,
+              workspaceId: ctx.workspaceId,
+            });
             // Lightweight invalidation — frontend calls fetchAndReplaceMessages.
             await stream.publishStreamEvent(remoteOperationId, {
               data: { messageId: writtenMessageId },

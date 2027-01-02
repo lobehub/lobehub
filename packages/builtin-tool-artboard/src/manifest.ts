@@ -184,6 +184,17 @@ export const ArtboardManifest: BuiltinToolManifest = {
     },
     {
       description:
+        'Check whether the user can finalize an artboard: errors you must fix (the journey needs exactly one starting screen that reaches every other journey board, and an acceptance check on each screen), warnings, and what waits for the user (open rounds, your open questions). Run it after you lay out or change the journey and before you tell the user the artboard is ready; fix every error and check again.',
+      name: ArtboardApiName.checkArtboard,
+      parameters: {
+        additionalProperties: false,
+        properties: { id: idSchema },
+        required: ['id'],
+        type: 'object',
+      },
+    },
+    {
+      description:
         'Write, edit or delete files of an artboard without touching the layout; needs no revision. Use it to fill in the boards one per call after laying them out, and to fix a page after a comment. Each board showing a written file updates for the user as it lands.',
       name: ArtboardApiName.writeArtboardFiles,
       parameters: {
@@ -196,7 +207,8 @@ export const ArtboardManifest: BuiltinToolManifest = {
       serializeBy: 'id',
     },
     {
-      description: 'Read one file of an artboard, to edit it with exact text.',
+      description:
+        'Read one file of an artboard: the text of a page, stylesheet or SVG, to edit it with exact text; an image is shown to you, with a file id and a link to download it.',
       name: ArtboardApiName.readArtboardFile,
       parameters: {
         additionalProperties: false,
@@ -253,7 +265,7 @@ export const ArtboardManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Ask the user a question on the artboard as a new comment thread, attached to a board, a group or a page. The board cannot be finalized while the thread is unresolved.',
+        'Ask the user a question on the artboard as a new comment thread, attached to a board, a group or a page. The board cannot be finalized while the question is open; once the user has answered, your reply in the thread closes it.',
       name: ArtboardApiName.askArtboardQuestion,
       parameters: {
         additionalProperties: false,
@@ -276,7 +288,12 @@ export const ArtboardManifest: BuiltinToolManifest = {
     },
   ],
   identifier: ArtboardIdentifier,
-  meta: { avatar: '🎨', title: 'Artboard' },
+  meta: {
+    avatar: '🎨',
+    description:
+      'Default for showing rendered work: designs, screens and page flows, visual options to pick from, galleries, and reports, comparisons or dashboards laid out as pages. The user sees every page side by side, comments on it and picks between options. Prefer it over inline HTML or Artifacts for these',
+    title: 'Artboard',
+  },
   systemRole: systemPrompt,
   type: 'builtin',
 };

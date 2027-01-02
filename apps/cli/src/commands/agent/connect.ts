@@ -44,6 +44,7 @@ import { loadOrCreateConnectionId } from '../../settings';
 import { confirm, outputJson, printTable } from '../../utils/format';
 import { log } from '../../utils/logger';
 import { resolveAppUrlBuilder } from '../task/url';
+import { runCreator } from './runCreator';
 
 const VISIBILITIES = ['private', 'public'] as const;
 type Visibility = (typeof VISIBILITIES)[number];
@@ -483,6 +484,7 @@ Examples:
 
         try {
           const result = (await client.agent.createAgent.mutate({
+            ...runCreator(),
             config: { ...config, name: title },
             ...(visibility ? { visibility } : {}),
           } as any)) as { agentId?: string; id?: string };

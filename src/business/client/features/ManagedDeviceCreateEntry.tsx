@@ -35,7 +35,7 @@ export interface ManagedDeviceCreateEntryProps {
 
 /**
  * An entry for creating or unlocking a managed cloud device, rendered at the
- * slot given by `placement` while the `managed_cloud_device` flag is on.
+ * slot given by `placement`.
  *
  * Nothing in the open-source build: it has no managed device provider.
  * Downstream builds override this module through their own `@/business/...`

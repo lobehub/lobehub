@@ -412,7 +412,10 @@ const CommunityWorkspaceSettings = memo(() => {
 
       setAvatarUploading(true);
       try {
-        const result = await uploadWithProgress({ file });
+        const result = await uploadWithProgress({
+          file,
+          ref: { kind: 'workspace', type: 'avatar' },
+        });
         if (!result?.url) {
           setAvatarError(t('user.workspaceProfile.errors.uploadFailedRetry'));
           return;
@@ -440,7 +443,10 @@ const CommunityWorkspaceSettings = memo(() => {
 
       setBannerUploading(true);
       try {
-        const result = await uploadWithProgress({ file });
+        const result = await uploadWithProgress({
+          file,
+          ref: { kind: 'workspace', type: 'avatar' },
+        });
         if (!result?.url) {
           setBannerError(t('user.workspaceProfile.errors.uploadFailedRetry'));
           return;

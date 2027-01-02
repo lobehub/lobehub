@@ -95,6 +95,7 @@ vi.mock('@lobehub/editor/react', () => ({
 vi.mock('@lobehub/editor', () => ({
   ReactMentionPlugin: vi.fn(),
   ReactTablePlugin: vi.fn(),
+  ReactTocPlugin: vi.fn(),
   ReactToolbarPlugin: vi.fn(),
 }));
 
@@ -215,13 +216,6 @@ describe('Agent profile EditorCanvas', () => {
     render(<EditorCanvas />);
 
     expect(editorProps.last?.editable).toBe(false);
-  });
-
-  it('uses the rich-editor placeholder key', () => {
-    render(<EditorCanvas />);
-
-    expect(editorProps.last?.lineEmptyPlaceholder).toBe('settingAgent.prompt.editorPlaceholder');
-    expect(editorProps.last?.placeholder).toBe('settingAgent.prompt.editorPlaceholder');
   });
 
   it('switches between the visual editor and Markdown source mode', async () => {

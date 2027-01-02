@@ -1,6 +1,7 @@
 'use client';
 
 import { Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { type FC } from 'react';
 import { Outlet } from 'react-router';
 
@@ -15,7 +16,7 @@ const EvalHomeLayout: FC = () => {
   return (
     <>
       <Sidebar />
-      <Flexbox className={styles.mainContainer} flex={1} height={'100%'}>
+      <Flexbox className={stylex.props(styles.mainContainer).className} flex={1} height={'100%'}>
         {/* Spans the whole header band so the area switch can sit at its
             centre; the band itself lets clicks through to the page. */}
         <NavHeader

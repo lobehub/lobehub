@@ -186,6 +186,12 @@ export abstract class UnixContentSearch extends BaseContentSearch {
         stdin: 'ignore',
       });
 
+      // BusyBox's grep (Alpine) lacks options used here and prints its usage. That
+      // is not "no match", so let the next engine answer.
+      if (tool === 'grep' && !stdout && /unrecognized option|invalid option/.test(stderr)) {
+        throw new Error(stderr.split('\n')[0]);
+      }
+
       if (exitCode !== 0 && exitCode !== 1 && stderr) {
         logger.warn(`${logPrefix} Tool exited with code ${exitCode}: ${stderr}`);
       }

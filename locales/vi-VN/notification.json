@@ -165,7 +165,6 @@
   "subscription_one_time_expired_legacy_action": "Xem {{successor}}",
   "subscription_one_time_expired_legacy_title": "Gói {{plan}} của bạn đã kết thúc",
   "subscription_one_time_expired_title": "Gói {{plan}} của bạn đã kết thúc",
-  "subscription_one_time_expiring": "Khi gói {{plan}} dùng một lần của bạn kết thúc, tài khoản của bạn sẽ chuyển sang Gói Miễn phí, với giới hạn sử dụng thấp hơn và không có máy đám mây. Hãy gia hạn {{plan}} trên trang gói sau khi gói kết thúc để lấy lại các lợi ích này, bao gồm thời gian chạy máy đám mây hàng tháng của gói.",
   "subscription_one_time_expiring_action": "Xem các gói",
   "subscription_one_time_expiring_discontinued": "Khi gói {{plan}} dùng một lần của bạn kết thúc, tài khoản của bạn sẽ chuyển sang Gói Miễn phí, với giới hạn sử dụng thấp hơn. {{plan}} không còn được cung cấp; sau khi gói kết thúc, hãy xem trang gói để biết các gói đang bán, bao gồm thời gian chạy máy đám mây hàng tháng.",
   "subscription_one_time_expiring_final_action": "Xem các gói",

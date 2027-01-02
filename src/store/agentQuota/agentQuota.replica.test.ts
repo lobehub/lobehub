@@ -750,21 +750,46 @@ describe('agent quota replicas', () => {
   describe('readings', () => {
     const MINUTE = 60_000;
 
-    it('re-reads on the given interval, so an open view tracks teammates spending the account', async () => {
+    it('re-reads a live view on the fallback cadence while push is off', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const getLatestReadings = vi
         .spyOn(agentQuotaService, 'getLatestReadings')
         .mockResolvedValue([]);
 
-      renderHook(
-        () =>
-          useAgentQuotaStore.getState().useFetchQuotaReadings('a1', { refreshInterval: MINUTE }),
-        { wrapper },
-      );
+      renderHook(() => useAgentQuotaStore.getState().useFetchQuotaReadings('a1'), { wrapper });
       await waitFor(() => expect(getLatestReadings).toHaveBeenCalledTimes(1));
 
       await act(async () => {
         vi.advanceTimersByTime(MINUTE + 1);
+      });
+      await waitFor(() => expect(getLatestReadings).toHaveBeenCalledTimes(2));
+    });
+
+    it('re-reads a live view when its account stream reports a quota change', async () => {
+      const { resourceEvents } = await import('@/libs/realtime');
+      const subscribe = vi.spyOn(resourceEvents, 'subscribe').mockImplementation(() => () => {});
+      const getLatestReadings = vi
+        .spyOn(agentQuotaService, 'getLatestReadings')
+        .mockResolvedValue([]);
+
+      renderHook(() => useAgentQuotaStore.getState().useFetchQuotaReadings('a1'), { wrapper });
+      await waitFor(() => expect(getLatestReadings).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(subscribe.mock.calls.some(([topic]) => topic.kind === 'resource')).toBe(true),
+      );
+
+      const listening = subscribe.mock.calls.find(
+        ([topic]) =>
+          topic.kind === 'resource' && topic.type === 'quotaAccount' && topic.id === 'a1',
+      );
+      expect(listening).toBeDefined();
+      await act(async () => {
+        listening![1]({
+          event: 'quota.updated',
+          id: 'a1',
+          kind: 'resource',
+          type: 'quotaAccount',
+        });
       });
       await waitFor(() => expect(getLatestReadings).toHaveBeenCalledTimes(2));
     });
@@ -795,13 +820,15 @@ describe('agent quota replicas', () => {
       expect(getLatestReadings).toHaveBeenCalledTimes(2);
     });
 
-    it('reads once without an interval', async () => {
+    it('reads once for a passive caller', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const getLatestReadings = vi
         .spyOn(agentQuotaService, 'getLatestReadings')
         .mockResolvedValue([]);
 
-      renderHook(() => useAgentQuotaStore.getState().useFetchQuotaReadings('a1'), { wrapper });
+      renderHook(() => useAgentQuotaStore.getState().useFetchQuotaReadings('a1', { live: false }), {
+        wrapper,
+      });
       await waitFor(() => expect(getLatestReadings).toHaveBeenCalledTimes(1));
 
       await act(async () => {

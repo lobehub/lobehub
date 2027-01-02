@@ -2,7 +2,7 @@ import { type ChatStoreState } from '@/store/chat/initialState';
 import { messageMapKey, type MessageMapKeyInput } from '@/store/chat/utils/messageMapKey';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 
-import { type Operation, type OperationType } from './types';
+import type { ModelWaitNotice, Operation, OperationType } from './types';
 import {
   AI_RUNTIME_OPERATION_TYPES,
   INPUT_LOADING_OPERATION_TYPES,
@@ -357,6 +357,7 @@ const isQueueDrainedAtRunEnd =
     const hasQueuedMessages = getQueuedMessages(context)(s).length > 0;
     const isCliRun = (op: Operation) => {
       if (op.metadata.liveSteer) return false;
+      if (op.metadata.steerUnsupported) return true;
       if (op.type === 'execHeterogeneousAgent') return true;
       if (op.type !== 'execServerAgentRuntime') return false;
 
@@ -856,6 +857,23 @@ const getDeepestRunningOperationByMessage =
     });
   };
 
+/** What the server says about a model that keeps one of these messages waiting now. */
+const getModelWaitByMessages =
+  (messageIds: string[]) =>
+  (s: ChatStoreState): ModelWaitNotice | undefined => {
+    for (const id of messageIds)
+      for (const { metadata, status } of getOperationsByMessage(id)(s))
+        if (status === 'running' && metadata.modelWait?.messageId === id) return metadata.modelWait;
+  };
+
+/** Whether the run that writes this message shows such a notice, on this message or another one. */
+const isRunKeptWaitingByModel =
+  (messageId: string) =>
+  (s: ChatStoreState): boolean =>
+    getOperationsByMessage(messageId)(s).some(
+      ({ metadata, status }) => status === 'running' && !!metadata.modelWait,
+    );
+
 /**
  * Check if a specific message is being regenerated
  */
@@ -1091,6 +1109,9 @@ const isQueueDrainPending = (context: MessageMapKeyInput) => (s: ChatStoreState)
 // Send now keeps its item queued until the interrupt is confirmed; that wait is
 // part of the hand-off too, but its own send must not be re-queued.
 const isSteerHandoffPending = (context: MessageMapKeyInput) => (s: ChatStoreState) => {
+  // What it sends can leave the queue before the stop is confirmed.
+  if (context.agentId && s.sendingNow[messageMapKey(context)]?.length) return true;
+
   const host = getIdleQueueHost(context)(s);
   if (isDrainingQueueHost(host)) return true;
 
@@ -1110,6 +1131,7 @@ export const operationSelectors = {
   getCurrentOperationLabel,
   getCurrentOperationProgress,
   getDeepestRunningOperationByMessage,
+  getModelWaitByMessages,
   getVisibleAgentRuntimeStartTimeByContext,
   getOperationById,
   getOperationContextFromMessage,
@@ -1156,6 +1178,7 @@ export const operationSelectors = {
   isMessageInToolCalling,
   isMessageProcessing,
   isMessageRegenerating,
+  isRunKeptWaitingByModel,
   isRegenerating,
   isQueueDrainedAtRunEnd,
   isClaudeCodeServerRun,

@@ -6,12 +6,12 @@ import {
   Block,
   confirmModal,
   createModal,
-  createStaticStyles,
-  cssVar,
   DropdownMenu,
   Flexbox,
   Icon,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { t as translate } from 'i18next';
 import { DownloadIcon, Loader2, MoreHorizontalIcon, Plus, Trash2 } from 'lucide-react';
 import { lazy, memo, Suspense, useCallback, useState } from 'react';
@@ -21,7 +21,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { agentSkillService } from '@/services/skill';
 import { useToolStore } from '@/store/tool';
 import { agentSkillsSelectors } from '@/store/tool/selectors';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 import { type DiscoverSkillItem } from '@/types/discover';
 import { downloadFile } from '@/utils/client/downloadFile';
 
@@ -29,30 +29,30 @@ import { itemStyles } from '../style';
 
 const MarketSkillDetail = lazy(() => import('../MarketSkills/MarketSkillDetail'));
 
-const styles = createStaticStyles(({ css }) => ({
-  title: css`
-    cursor: pointer;
-
-    overflow: hidden;
-    align-self: flex-start;
-    max-width: 100%;
-    padding: 0;
-    border: 0;
-
-    font-family: inherit;
-    font-size: ${densityVars.fontSize};
-    font-weight: 500;
-    line-height: inherit;
-    color: ${cssVar.colorText};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    background: transparent;
-
-    &:hover {
-      color: ${cssVar.colorPrimary};
-    }
-  `,
-}));
+const styles = stylex.create({
+  title: {
+    cursor: 'pointer',
+    overflow: 'hidden',
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    padding: 0,
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
+    fontFamily: 'inherit',
+    fontSize: densityTokens['--lobe-density-font-size'],
+    fontWeight: 500,
+    lineHeight: 'inherit',
+    color: {
+      'default': cssVar.colorText,
+      ':hover': cssVar.colorPrimary,
+    },
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+  },
+});
 
 const openMarketSkillDetailModal = (identifier: string) =>
   createModal({
@@ -173,7 +173,7 @@ const MarketSkillItem = memo<DiscoverSkillItem>(({ name, icon, description, iden
   };
 
   return (
-    <Flexbox className={itemStyles.container} gap={0}>
+    <Flexbox className={stylex.props(itemStyles.container).className} gap={0}>
       <Block
         horizontal
         align={'center'}
@@ -185,13 +185,13 @@ const MarketSkillItem = memo<DiscoverSkillItem>(({ name, icon, description, iden
         <Avatar avatar={icon || name} shape={'square'} size={40} style={{ flex: 'none' }} />
         <Flexbox flex={1} gap={4} style={{ minWidth: 0, overflow: 'hidden' }}>
           <button
-            className={styles.title}
+            {...stylex.props(styles.title)}
             type="button"
             onClick={() => openMarketSkillDetailModal(identifier)}
           >
             {name}
           </button>
-          {description && <span className={itemStyles.description}>{description}</span>}
+          {description && <span {...stylex.props(itemStyles.description)}>{description}</span>}
         </Flexbox>
         {renderAction()}
       </Block>

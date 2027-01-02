@@ -2,7 +2,6 @@
 
 import {
   cssVar,
-  cx,
   DropdownMenuPopup,
   DropdownMenuPortal,
   DropdownMenuPositioner,
@@ -13,6 +12,7 @@ import {
   menuSharedStyles,
   Tag,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { LockIcon, LucideArrowRight } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { memo, useState } from 'react';
@@ -24,6 +24,7 @@ import { styles as modelSwitchPanelStyles } from '@/features/ModelSwitchPanel/st
 import type { ListItem } from '@/features/ModelSwitchPanel/types';
 import { menuKey, resolveModelDisabledReason } from '@/features/ModelSwitchPanel/utils';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { sx } from '@/styles/sx';
 import type { EnabledProviderWithModels } from '@/types/index';
 
 import { DisabledModelReason } from './DisabledModelReason';
@@ -76,7 +77,7 @@ const GenerationListItemRenderer = memo<GenerationListItemRendererProps>(
         return (
           <Flexbox
             horizontal
-            className={modelSwitchPanelStyles.menuItem}
+            className={stylex.props(modelSwitchPanelStyles.menuItem).className}
             gap={8}
             style={{ color: cssVar.colorTextTertiary }}
             onClick={() => {
@@ -110,11 +111,11 @@ const GenerationListItemRenderer = memo<GenerationListItemRendererProps>(
               <DropdownMenuSubmenuTrigger
                 aria-description={disabledReason}
                 aria-disabled={disabledReason ? true : undefined}
-                className={cx(
-                  menuSharedStyles.item,
+                {...sx(
                   modelSwitchPanelStyles.rowTrigger,
                   isActive && modelSwitchPanelStyles.menuItemActive,
-                  disabledReason && modelSwitchPanelStyles.rowDisabled,
+                  !!disabledReason && modelSwitchPanelStyles.rowDisabled,
+                  menuSharedStyles.item,
                 )}
                 onClick={(e) => {
                   e.preventDefault();
@@ -149,7 +150,9 @@ const GenerationListItemRenderer = memo<GenerationListItemRendererProps>(
               </DropdownMenuSubmenuTrigger>
               <DropdownMenuPortal>
                 <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={12}>
-                  <DropdownMenuPopup className={modelSwitchPanelStyles.detailPopup}>
+                  <DropdownMenuPopup
+                    className={stylex.props(modelSwitchPanelStyles.detailPopup).className}
+                  >
                     {disabledReason && <DisabledModelReason reason={disabledReason} />}
                     <ModelDetailPanel
                       enabledList={enabledList}

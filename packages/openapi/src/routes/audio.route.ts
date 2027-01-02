@@ -2,13 +2,14 @@ import { Hono } from 'hono';
 import type { DescribeRouteOptions } from 'hono-openapi';
 import { describeRoute, resolver } from 'hono-openapi';
 
+import { MAX_VOICE_CLONE_AUDIO_BYTES } from '@/server/services/tts';
 import { getAllScopePermissions } from '@/utils/rbac';
 
 import { errorResponse, routeDoc } from '../common/openapi';
 import { AudioController } from '../controllers/audio.controller';
 import { requireAuth } from '../middleware/auth';
 import { requireAnyPermissionWithApiKeyScope } from '../middleware/permission-check';
-import { SpeechRequestSchema } from '../types/audio.type';
+import { SpeechRequestSchema, VoiceCloneResponseSchema } from '../types/audio.type';
 import {
   MAX_TRANSCRIPTION_UPLOAD_BYTES,
   TRANSCRIPTION_FORMATS,
@@ -140,6 +141,52 @@ app.post(
   requireAuth,
   requireTranscriptionGeneration,
   async (c) => new AudioController().handleTranscription(c),
+);
+
+app.post(
+  '/voices/clone',
+  routeDoc({
+    data: VoiceCloneResponseSchema,
+    description:
+      'Clone a custom voice from a reference audio sample (`multipart/form-data`). ' +
+      `Upload the clean speech clip as \`file\` (up to ${MAX_VOICE_CLONE_AUDIO_BYTES / 1024 / 1024} MB) ` +
+      'with `name` and optional `provider` (`minimax`, `fishaudio`, `elevenlabs`), `model`, `text`, `description`, or `voice_id`. ' +
+      'Returns `{ voiceId, name, provider, model?, demoAudio? }`; pass `voiceId` as `voice` to `/api/v1/audio/speech`.',
+    envelope: false,
+    errors: [400, 413, 501],
+    operationId: 'audio.cloneVoice',
+    requestBody: {
+      content: {
+        'multipart/form-data': {
+          schema: {
+            properties: {
+              description: { description: 'Optional description of the voice.', type: 'string' },
+              file: { description: 'Reference audio clip (mp3, wav, m4a, ogg).', format: 'binary', type: 'string' },
+              model: { description: 'Optional target TTS model, e.g. `speech-2.8-turbo`.', type: 'string' },
+              name: { description: 'Display name for the cloned voice.', type: 'string' },
+              provider: { description: 'TTS provider id, e.g. `minimax`, `fishaudio`, `elevenlabs`.', type: 'string' },
+              text: { description: 'Optional transcript or preview text.', type: 'string' },
+              voice_id: { description: 'Optional custom voice id (for providers that accept one).', type: 'string' },
+            },
+            required: ['file', 'name'],
+            type: 'object',
+          },
+        },
+      },
+      required: true,
+    },
+    responseExample: {
+      model: 'speech-2.8-turbo',
+      name: 'Character Voice',
+      provider: 'minimax',
+      voiceId: 'lobe0_1a2b3c4d5e6f7a8b',
+    },
+    summary: 'Clone a voice from reference audio',
+    tags: ['audio'],
+  }),
+  requireAuth,
+  requireSpeechGeneration,
+  async (c) => new AudioController().handleVoiceClone(c),
 );
 
 export default app;

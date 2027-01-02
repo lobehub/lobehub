@@ -134,6 +134,8 @@ export class ViewerClipboardSync {
   private readonly copies: CopyTracker;
   /** This Mac's change count when the viewer last left the stream. */
   private countOnLeaving?: number;
+  /** Last local contents already delivered, or received from the streamed Mac. */
+  private localCount?: number;
   /** The earliest visit whose contents may still arrive; past `visit` when none may. */
   private oldestExpected = 1;
   private readonly reported = new Set<ClipboardSyncFailure>();
@@ -148,9 +150,43 @@ export class ViewerClipboardSync {
       };
       onFailed: (reason: ClipboardSyncFailure, message?: string) => void;
       pasteboard: SyncPasteboard;
+      /** An explicit paste also takes temporary contents used by dictation tools. */
+      readForPaste: () => ClipboardContent | undefined;
     },
   ) {
     this.copies = new CopyTracker(deps.pasteboard);
+  }
+
+  /** Snapshot at ⌘V, before a dictation tool restores the local clipboard. */
+  preparePaste(): (() => Promise<void>) | undefined {
+    if (!this.active) return undefined;
+    const count = this.deps.pasteboard.changeCount();
+    // Remote ⌘C→⌘V must use the remote clipboard even before its next sync poll reaches us.
+    if (count === this.localCount) return undefined;
+    try {
+      if (!this.deps.pasteboard.readsSilently()) {
+        throw new Error('macOS does not let LobeHub read the clipboard of this Mac.');
+      }
+      const content = this.deps.readForPaste();
+      if (!content) return undefined;
+      if (isTooLarge(content)) {
+        this.deps.onFailed('too-large');
+        return () => Promise.reject(new Error('Clipboard contents are too large to paste.'));
+      }
+      this.copies.skipCurrent();
+      this.localCount = count;
+      const { visit } = this;
+      return () =>
+        this.deps.client.put(content, { visit }).catch((error: Error) => {
+          this.copies.forget();
+          if (this.localCount === count) this.localCount = undefined;
+          this.deps.onFailed('failed', error.message);
+          throw error;
+        });
+    } catch (error) {
+      this.deps.onFailed('failed', (error as Error).message);
+      return () => Promise.reject(error);
+    }
   }
 
   /** Whether the viewer is in the stream, with sync switched on. */
@@ -186,6 +222,7 @@ export class ViewerClipboardSync {
     }
     try {
       this.copies.write(content);
+      this.localCount = this.deps.pasteboard.changeCount();
     } catch (error) {
       this.deps.onFailed('failed', (error as Error).message);
     }
@@ -207,10 +244,13 @@ export class ViewerClipboardSync {
       this.deps.onFailed('too-large');
       return;
     }
+    const count = this.deps.pasteboard.changeCount();
+    this.localCount = count;
     const delivery = this.deps.client
       .put(content, { visit: this.visit })
       .catch((error: Error) => {
         this.copies.forget();
+        if (this.localCount === count) this.localCount = undefined;
         this.reportOnce('failed', error.message);
       })
       .finally(() => {

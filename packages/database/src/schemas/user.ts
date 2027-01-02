@@ -18,6 +18,7 @@ export const users = pgTable(
     firstName: text('first_name'),
     lastName: text('last_name'),
     fullName: text('full_name'),
+    bio: text('bio'),
     interests: varchar('interests', { length: 64 }).array(),
 
     /** @deprecated */

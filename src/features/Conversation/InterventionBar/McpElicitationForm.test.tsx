@@ -69,6 +69,23 @@ beforeEach(() => {
   probes.resolve.mockResolvedValue({ state: 'resolved' });
 });
 afterEach(cleanup);
+it('uses the deadline line for delivery feedback and preserves form input on retry', () => {
+  const batch = pending({ input: form });
+  const view = render(<McpElicitationForm pending={batch} />);
+  const field = view.getByLabelText('empty *');
+  fireEvent.change(field, { target: { value: 'draft' } });
+  expect(view.getByText('mcpElicitation.deadline')).toBeTruthy();
+
+  view.rerender(<McpElicitationForm pending={{ ...batch, resolving: true }} />);
+  expect(view.getByRole('status').textContent).toBe('mcpElicitation.resolving');
+  expect(view.queryByText('mcpElicitation.deadline')).toBeNull();
+  expect(view.getByRole('button', { name: 'mcpElicitation.accept' })).toBeDisabled();
+
+  view.rerender(<McpElicitationForm pending={batch} />);
+  expect(view.getByText('mcpElicitation.deadline')).toBeTruthy();
+  expect(view.getByLabelText('empty *')).toHaveValue('draft');
+});
+
 it('submits false, zero, legal empty input and defaults without forcing a toggle; optional may stay absent or be explicitly omitted', async () => {
   const view = render(<McpElicitationForm pending={pending({ input: form })} />);
   fireEvent.change(view.getByLabelText('empty *'), { target: { value: 'temporary' } });

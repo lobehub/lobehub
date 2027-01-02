@@ -1403,10 +1403,10 @@ second message AND ends on a tool round, so the first turn renders as an
   (`agent-browser click` refuses; use `eval` `el.focus()` + `keyboard type` instead).
 
 **Works:** `updateAgentConfig({ model: 'gpt-5.6-luna', provider: 'openai' })` (any
-`enabledAiModels` entry with `functionCall: true`), `setPluginMode('lobe-calculator',
+`enabledAiModels` entry with `functionCall: true`), `setPluginMode('builtin-calculator',
 'pinned')`, `user().updateHumanIntervention({ approvalMode: 'auto-run' })`, and a stub
 that speaks Responses SSE: `response.output_item.added` (`type: 'function_call'`,
-`call_id`, `name: 'lobe-calculator____calculate'`) → `response.function_call_arguments.delta`
+`call_id`, `name: 'builtin-calculator____calculate'`) → `response.function_call_arguments.delta`
 → `response.output_item.done` → `response.completed`; on the next request the tool
 result arrives as a `function_call_output` input item, so stream the final text then.
 Detect the conversation turn by `payload.stream === true`, not by `payload.tools`.

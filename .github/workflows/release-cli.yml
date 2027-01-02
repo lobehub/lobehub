@@ -60,7 +60,12 @@ on:
       - '!apps/cli/**/*.mdx'
       - '.github/workflows/release-cli.yml'
       - '.github/scripts/cliRelease.mjs'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Publish even if the CLI artifacts match npm latest
+        type: boolean
+        default: false
 
 # Never interrupt a publish or let two runs publish the same version concurrently.
 concurrency:
@@ -82,6 +87,8 @@ jobs:
 
       - name: Prepare release version
         id: release
+        env:
+          CLI_FORCE_PUBLISH: ${{ inputs.force }}
         run: node .github/scripts/cliRelease.mjs prepare
 
       - name: Setup environment
@@ -124,29 +131,32 @@ jobs:
           test -s man/man1/lh.1
         working-directory: apps/cli
 
-      # Publish exactly the bundle checked above, without rebuilding in lifecycle hooks.
-      - name: Pack CLI
+      - name: Pack CLI and compare with npm latest
+        id: pack
         if: steps.release.outputs.publish == 'true'
-        run: npm pack --ignore-scripts
-        working-directory: apps/cli
+        env:
+          CLI_BASELINE: ${{ steps.release.outputs.baseline }}
+        run: node .github/scripts/cliRelease.mjs pack
 
       - name: Reserve version for retries
-        if: steps.release.outputs.publish == 'true'
+        if: steps.pack.outputs.publish == 'true'
         run: node .github/scripts/cliRelease.mjs reserve
 
       - name: Publish to npm
-        if: steps.release.outputs.publish == 'true'
-        run: npm publish ./lobehub-cli-*.tgz --provenance --access public --tag "$CLI_DIST_TAG"
+        if: steps.pack.outputs.publish == 'true'
+        env:
+          CLI_TARBALL: ${{ steps.pack.outputs.filename }}
+        run: npm publish "./$CLI_TARBALL" --provenance --access public --tag "$CLI_DIST_TAG"
         working-directory: apps/cli
 
       - name: Verify npm publication
-        if: steps.release.outputs.publish == 'true'
+        if: steps.pack.outputs.publish == 'true'
         run: node .github/scripts/cliRelease.mjs verify
 
       # LobeHub Desktop installs this same bundle over the air (the `cli` OTA component), so
       # its embedded `lh` follows npm instead of waiting for the next app release.
       - name: Build desktop CLI OTA release
-        if: steps.release.outputs.publish == 'true'
+        if: steps.pack.outputs.publish == 'true'
         id: cli_ota
         env:
           RENDERER_OTA_PRIVATE_KEY: ${{ secrets.RENDERER_OTA_PRIVATE_KEY }}
@@ -170,7 +180,7 @@ jobs:
           echo "skipped=false" >> "$GITHUB_OUTPUT"
 
       - name: Publish desktop CLI OTA release
-        if: steps.release.outputs.publish == 'true' && steps.cli_ota.outputs.skipped == 'false'
+        if: steps.pack.outputs.publish == 'true' && steps.cli_ota.outputs.skipped == 'false'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.UPDATE_AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.UPDATE_AWS_SECRET_ACCESS_KEY }}

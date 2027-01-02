@@ -250,6 +250,30 @@ describe('AuthCtr', () => {
         );
       });
 
+      it('signs in at the address that the server names, and collects the code from the server', async () => {
+        mockFetch.mockImplementation(async (url: string) => {
+          const { pathname } = new URL(url);
+          if (pathname.endsWith('/config.getGlobalConfig'))
+            return Response.json({
+              result: { data: { json: { serverConfig: { oidcPublicUrl: 'https://id.test' } } } },
+            });
+          return pathname === '/oidc/handoff' ? createAuthCodeResponse() : createTokenResponse();
+        });
+
+        await authCtr.requestAuthorization(createCloudAuthConfig());
+        await vi.advanceTimersByTimeAsync(3500);
+
+        const authUrl = new URL(vi.mocked(shell.openExternal).mock.calls[0][0]);
+        expect(authUrl.origin + authUrl.pathname).toBe('https://id.test/auth');
+        expect(authUrl.searchParams.get('redirect_uri')).toBe(
+          'https://lobehub-cloud.com/oidc/callback/desktop',
+        );
+        const asked = mockFetch.mock.calls.map(([url]) => (url as string).split('?')[0]);
+        expect(asked).toContain('https://lobehub-cloud.com/oidc/handoff');
+        expect(asked).toContain('https://id.test/token');
+        expect(asked).not.toContain('https://lobehub-cloud.com/oidc/token');
+      });
+
       it('should handle authorization request error gracefully', async () => {
         const config: DataSyncConfig = createCloudAuthConfig();
 
@@ -643,6 +667,61 @@ describe('AuthCtr', () => {
 
       // Exactly one active interval: one request per 3 seconds.
       expect(handoffCalls).toHaveLength(3);
+    });
+  });
+
+  describe('Local Network privacy (macOS)', () => {
+    const platform = process.platform;
+    const lanConfig: DataSyncConfig = {
+      active: false,
+      remoteServerUrl: 'http://10.0.0.85:3060',
+      storageMode: 'selfHost',
+    };
+
+    beforeEach(() => Object.defineProperty(process, 'platform', { value: 'darwin' }));
+    afterEach(() => Object.defineProperty(process, 'platform', { value: platform }));
+
+    it("stops before the browser when macOS keeps LobeHub off the server's network", async () => {
+      mockFetch.mockRejectedValue(new Error('net::ERR_ADDRESS_UNREACHABLE'));
+
+      const result = await authCtr.requestAuthorization(lanConfig);
+
+      expect(result).toEqual({ error: 'local_network_denied', success: false });
+      expect(shell.openExternal).not.toHaveBeenCalled();
+      expect(mockWindow.webContents.send).toHaveBeenCalledWith('authorizationFailed', {
+        error: 'local_network_denied',
+      });
+    });
+
+    it('stops waiting when macOS blocks the server during sign-in', async () => {
+      let blocked = false;
+      mockFetch.mockImplementation(async () => {
+        if (blocked) throw new Error('net::ERR_ADDRESS_UNREACHABLE');
+        return createMissingAuthResponse();
+      });
+
+      await authCtr.requestAuthorization(lanConfig);
+      expect(shell.openExternal).toHaveBeenCalled();
+      blocked = true;
+      await vi.advanceTimersByTimeAsync(3500);
+
+      expect(mockWindow.webContents.send).toHaveBeenCalledWith('authorizationFailed', {
+        error: 'local_network_denied',
+      });
+      const polls = mockFetch.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(9000);
+      expect(mockFetch.mock.calls.length).toBe(polls);
+    });
+
+    it('signs in to a public server as before', async () => {
+      mockFetch.mockResolvedValue(createMissingAuthResponse());
+
+      const result = await authCtr.requestAuthorization({
+        ...lanConfig,
+        remoteServerUrl: 'https://lobe.example.com',
+      });
+
+      expect(result).toEqual({ success: true });
     });
   });
 

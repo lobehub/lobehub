@@ -487,6 +487,7 @@ export const gitRouter = router({
       }
 
       const path = target?.path ?? input.path;
+      await assertDeviceOperable(ctx, deviceId, GIT_WRITE_ACTION);
       await assertWorkspaceRootApproved(ctx.deviceModel, deviceId, path, ctx.workspaceId);
       return deviceGateway.runGitPullRequestAction({
         action,

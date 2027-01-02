@@ -19,6 +19,7 @@ import { usePageLockedByOther } from './usePageLockedByOther';
 export const usePageEditable = (): boolean => {
   const { allowed: hasEditPermission } = usePermission('edit_own_content');
   const documentId = usePageEditorStore((s) => s.documentId);
+  const reading = usePageEditorStore((s) => s.reading);
   const isWorkspacePage = usePageEditorStore((s) => s.isWorkspacePage);
   const isLockedByOther = usePageLockedByOther();
   // Read-only until the lock resolves, so the user can't start typing on a page
@@ -47,10 +48,13 @@ export const usePageEditable = (): boolean => {
   if (collab) {
     // Editable once the room synced; offline edits merge when it reconnects.
     return (
+      !reading &&
       hasEditPermission &&
       canEditResource &&
       collab.access === 'edit' &&
       !collab.blocked &&
+      !collab.sizeBlocked &&
+      !collab.leavingRoom &&
       !isLockedByOther &&
       !isLockPending &&
       (collab.status === 'synced' || collab.status === 'offline')
@@ -58,6 +62,7 @@ export const usePageEditable = (): boolean => {
   }
 
   return (
+    !reading &&
     hasEditPermission &&
     canEditResource &&
     !isLockedByOther &&

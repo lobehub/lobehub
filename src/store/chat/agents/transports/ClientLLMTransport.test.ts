@@ -1,5 +1,5 @@
 import { ModelEmptyError } from '@lobechat/model-runtime';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { chatService } from '@/services/chat';
 
@@ -23,6 +23,8 @@ const grounding = { citations: ['https://example.com'] } as any;
 const usage = { cost: 5.980_015, totalOutputTokens: 25_220 } as any;
 
 let finishGrounding: unknown = grounding;
+let finishType = 'stop';
+let thinkingContent = '';
 
 vi.mock('@/services/chat', () => ({
   chatService: {
@@ -30,7 +32,7 @@ vi.mock('@/services/chat', () => ({
       await options.onFinish?.('', {
         grounding: finishGrounding,
         traceId: 'trace-1',
-        type: 'stop',
+        type: finishType,
         usage,
       });
     }),
@@ -56,7 +58,7 @@ vi.mock('../StreamingHandler', () => ({
       return '';
     }
     getThinkingContent() {
-      return '';
+      return thinkingContent;
     }
     getContentParts() {
       return [];
@@ -168,6 +170,35 @@ describe('ClientLLMTransport.runAttempt · empty-completion grounding guard', ()
       expect((result.error as ModelEmptyError).diagnostics).toMatchObject({ cost: 5.980_015 });
       expect(transport.retryPolicy.classifyError(result.error).kind).toBe('stop');
     }
+  });
+});
+
+describe('ClientLLMTransport.runAttempt · output limit used up by thinking', () => {
+  beforeEach(() => {
+    finishGrounding = null;
+    finishType = 'max_tokens';
+  });
+
+  afterEach(() => {
+    finishType = 'stop';
+    thinkingContent = '';
+  });
+
+  it.each([
+    ['hidden', ''],
+    ['visible', 'Long visible thinking'],
+  ])('fails without a retry when the thinking is %s', async (_visibility, thinking) => {
+    thinkingContent = thinking;
+    const { transport } = createTransport();
+    const result = await transport.runAttempt(input);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toMatchObject({
+      diagnostics: expect.objectContaining({ finishReason: 'max_tokens' }),
+      errorType: 'ModelOutputLimitReached',
+    });
+    expect(transport.retryPolicy.classifyError(result.error).kind).toBe('stop');
   });
 });
 

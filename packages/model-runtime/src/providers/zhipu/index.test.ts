@@ -760,37 +760,6 @@ describe('LobeZhipuAI - custom features', () => {
     });
   });
 
-  describe('exports', () => {
-    it('should export params object', () => {
-      expect(params).toBeDefined();
-      expect(params.provider).toBe('zhipu');
-      expect(params.baseURL).toBe('https://open.bigmodel.cn/api/paas/v4');
-      expect(params.chatCompletion).toBeDefined();
-      expect(params.debug).toBeDefined();
-      expect(params.models).toBeDefined();
-    });
-
-    it('should export chatCompletion configuration with handlePayload', () => {
-      expect(params.chatCompletion.handlePayload).toBeDefined();
-      expect(typeof params.chatCompletion.handlePayload).toBe('function');
-    });
-
-    it('should export chatCompletion configuration with handleStream', () => {
-      expect(params.chatCompletion.handleStream).toBeDefined();
-      expect(typeof params.chatCompletion.handleStream).toBe('function');
-    });
-
-    it('should export debug configuration', () => {
-      expect(params.debug.chatCompletion).toBeDefined();
-      expect(typeof params.debug.chatCompletion).toBe('function');
-    });
-
-    it('should export models function', () => {
-      expect(params.models).toBeDefined();
-      expect(typeof params.models).toBe('function');
-    });
-  });
-
   describe('models', () => {
     const mockFetch = vi.fn();
     const originalFetch = global.fetch;

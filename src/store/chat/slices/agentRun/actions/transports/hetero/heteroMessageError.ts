@@ -62,7 +62,7 @@ const toRawHeterogeneousAgentMessageError = (
     return {
       body: authRequiredError,
       message: authRequiredError.message,
-      type: AgentRuntimeErrorType.AgentRuntimeError,
+      type: AgentRuntimeErrorType.HeteroAgentRuntimeError,
     };
   }
 
@@ -76,7 +76,7 @@ const toRawHeterogeneousAgentMessageError = (
     return {
       body: error as HeterogeneousAgentSessionError,
       message: error.message,
-      type: AgentRuntimeErrorType.AgentRuntimeError,
+      type: AgentRuntimeErrorType.HeteroAgentRuntimeError,
     };
   }
 
@@ -112,7 +112,7 @@ const toRawHeterogeneousAgentMessageError = (
   return {
     body: cause === undefined || cause === null ? { message } : { cause, message },
     message,
-    type: AgentRuntimeErrorType.AgentRuntimeError,
+    type: AgentRuntimeErrorType.HeteroAgentRuntimeError,
   };
 };
 

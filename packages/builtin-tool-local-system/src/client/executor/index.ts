@@ -12,6 +12,7 @@ import type {
   RunCommandParams,
   WriteLocalFileParams,
 } from '@lobechat/electron-client-ipc';
+import type { ExecuteCodeParams } from '@lobechat/tool-runtime';
 import { LocalSystemExecutionRuntime, withShellBackgroundTask } from '@lobechat/tool-runtime';
 import type { BuiltinToolContext, BuiltinToolResult } from '@lobechat/types';
 import { BaseExecutor } from '@lobechat/types';
@@ -23,6 +24,7 @@ import { LocalSystemIdentifier } from '../../types';
 
 const LocalSystemApiEnum = {
   editFile: 'editFile' as const,
+  executeCode: 'executeCode' as const,
   getCommandOutput: 'getCommandOutput' as const,
   globFiles: 'globFiles' as const,
   grepContent: 'grepContent' as const,
@@ -66,7 +68,7 @@ class LocalSystemExecutor extends BaseExecutor<typeof LocalSystemApiEnum> {
       // mistaken for a server-injected one.
       const output = await this.runtime.executeToolCall(
         apiName,
-        apiName === 'runCommand'
+        apiName === 'runCommand' || apiName === 'executeCode'
           ? { ...params, topicId: ctx?.topicId ?? undefined, agentId: ctx?.agentId }
           : params,
         {
@@ -158,18 +160,28 @@ class LocalSystemExecutor extends BaseExecutor<typeof LocalSystemApiEnum> {
   // to. An unfenced command adds neither field and behaves as before. The
   // host-only `sandboxRoot` override is dropped for the same reason: a model
   // that guessed it could otherwise move its own fence.
-  runCommand = (params: RunCommandParams, ctx?: BuiltinToolContext) => {
-    const { sandboxRoot: _offContractSandboxRoot, ...modelParams } = params as RunCommandParams & {
-      sandboxRoot?: unknown;
-    };
+  private spawn = (
+    apiName: 'executeCode' | 'runCommand',
+    params: Record<string, any>,
+    ctx?: BuiltinToolContext,
+  ) => {
+    const { sandboxRoot: _offContractSandboxRoot, ...modelParams } = params;
     return this.execute(
-      'runCommand',
+      apiName,
       ctx?.localSandbox === true
         ? { ...modelParams, sandbox: true, sandboxNetwork: ctx?.localSandboxNetwork === true }
         : modelParams,
       ctx,
     );
   };
+
+  runCommand = (params: RunCommandParams, ctx?: BuiltinToolContext) =>
+    this.spawn('runCommand', params, ctx);
+
+  executeCode = (
+    params: Pick<ExecuteCodeParams, 'code' | 'description' | 'language' | 'timeout'>,
+    ctx?: BuiltinToolContext,
+  ) => this.spawn('executeCode', params, ctx);
 
   getCommandOutput = (params: GetCommandOutputParams, ctx?: BuiltinToolContext) =>
     this.execute('getCommandOutput', params, ctx);

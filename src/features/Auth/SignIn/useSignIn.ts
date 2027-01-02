@@ -1,6 +1,6 @@
 import { toast } from '@lobehub/ui';
 import { useForm } from '@lobehub/ui/form';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 
@@ -10,14 +10,11 @@ import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/tra
 import { requestPasswordReset, signIn } from '@/libs/better-auth/auth-client';
 import type { CheckUserResponseData } from '@/server/routeHandlers/api/auth/check-user/route';
 import type { ResolveUsernameResponseData } from '@/server/routeHandlers/api/auth/resolve-username/route';
-import {
-  buildOnboardingRedirectUrl,
-  sanitizeRedirectPath,
-  toAbsoluteAuthCallbackUrl,
-} from '@/utils/onboardingRedirect';
+import { buildOnboardingRedirectUrl, toAbsoluteAuthCallbackUrl } from '@/utils/onboardingRedirect';
 
 import { translateAuthError } from '../utils/translateAuthError';
 import { EMAIL_REGEX, USERNAME_REGEX } from './SignInEmailStep';
+import { PASSKEY_PROVIDER, usePasskeySignIn } from './usePasskeySignIn';
 import { useSocialSignIn } from './useSocialSignIn';
 
 // Better Auth returns FORBIDDEN for several sign-in rejections (banned user,
@@ -27,7 +24,7 @@ import { useSocialSignIn } from './useSocialSignIn';
 const isEmailNotVerifiedError = (error?: unknown) =>
   (error as { code?: string } | null | undefined)?.code === 'EMAIL_NOT_VERIFIED';
 
-type Step = 'email' | 'password' | 'emailSent';
+type Step = 'email' | 'password' | 'emailSent' | 'passkeyUpgrade';
 
 type SentEmailType = 'magicLink' | 'resetPassword';
 
@@ -72,6 +69,7 @@ export const useSignIn = () => {
     },
   });
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   // Locks the email-dispatch actions (magic link / password reset / resend) so a
   // slow network can't be double-clicked into multiple emails.
   const [sending, setSending] = useState(false);
@@ -92,10 +90,15 @@ export const useSignIn = () => {
     handleSocialSignIn,
     lastAuthProvider,
     oAuthSSOProviders,
+    rememberAuthProvider,
     serverConfigInit,
     socialErrorProvider,
     socialLoading,
   } = useSocialSignIn();
+  const passkeySignIn = usePasskeySignIn({
+    onLegacySignIn: () => setStep('passkeyUpgrade'),
+    onSignedIn: () => rememberAuthProvider(PASSKEY_PROVIDER),
+  });
 
   useEffect(() => {
     const emailParam = searchParams.get('email');
@@ -162,6 +165,9 @@ export const useSignIn = () => {
         headers: { 'Content-Type': 'application/json' },
         method: 'POST',
       });
+      if (!response.ok) {
+        throw new Error(`Failed to check user (${response.status})`);
+      }
       const data: CheckUserResponseData = await response.json();
       return { ...data, identifier: email, identifierType: 'email' };
     }
@@ -186,8 +192,10 @@ export const useSignIn = () => {
   };
 
   const handleCheckUser = async (values: Pick<SignInFormValues, 'email'>) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
-    await trackLoginOrSignupClicked({ spm: 'signin.email_step.submit' });
+    void trackLoginOrSignupClicked({ spm: 'signin.email_step.submit' });
 
     try {
       const result = await lookupIdentifier(values.email);
@@ -229,16 +237,20 @@ export const useSignIn = () => {
       console.error('Error checking user:', error);
       form.setErrors({ email: t('betterAuth.errors.requestFailed') });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleSignIn = async (values: Pick<SignInFormValues, 'password'>) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
-    await trackLoginOrSignupClicked({ spm: 'signin.password_step.submit' });
+    void trackLoginOrSignupClicked({ spm: 'signin.password_step.submit' });
 
     try {
       const callbackUrl = searchParams.get('callbackUrl') || '/';
+      // The client loads `callbackURL` itself, after the server has checked the address.
       const result = await signIn.email(
         {
           callbackURL: toAbsoluteAuthCallbackUrl(callbackUrl, window.location.origin),
@@ -253,10 +265,6 @@ export const useSignIn = () => {
                 `/verify-email?email=${encodeURIComponent(email)}&callbackUrl=${encodeURIComponent(callbackUrl)}`,
               );
             }
-          },
-          // callbackUrl targets the main app, outside this auth SPA — full page load required
-          onSuccess: () => {
-            window.location.href = sanitizeRedirectPath(callbackUrl);
           },
         },
       );
@@ -274,6 +282,7 @@ export const useSignIn = () => {
       console.error('Sign in error:', error);
       form.setErrors({ password: t('betterAuth.errors.requestFailed') });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -299,9 +308,8 @@ export const useSignIn = () => {
     if (utmSource) params.set('utm_source', utmSource);
     const referral = searchParams.get('referral');
     if (referral) params.set('referral', referral);
-    void trackLoginOrSignupClicked({ spm: 'signin.go_to_signup.click' }).finally(() => {
-      navigate(`/signup?${params.toString()}`);
-    });
+    void trackLoginOrSignupClicked({ spm: 'signin.go_to_signup.click' });
+    navigate(`/signup?${params.toString()}`);
   };
 
   // Fire the password-reset email. Returns true on success. Shared by the
@@ -376,6 +384,7 @@ export const useSignIn = () => {
     lastAuthProvider,
     loading,
     oAuthSSOProviders,
+    passkeySignIn,
     sendError,
     sending,
     sessionExpired,

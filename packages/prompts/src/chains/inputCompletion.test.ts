@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  chainInputCompletion,
-  INPUT_COMPLETION_PROMPT_VERSION,
-  INPUT_COMPLETION_SCHEMA_NAME,
-} from './inputCompletion';
+import { chainInputCompletion, INPUT_COMPLETION_SCHEMA_NAME } from './inputCompletion';
 
 describe('chainInputCompletion', () => {
   it('returns a system + user message pair with the draft and cursor marker', () => {
@@ -91,9 +87,5 @@ describe('chainInputCompletion', () => {
       { content: 'previous question', role: 'user' },
     ]);
     expect(a.messages[0].content).toBe(b.messages[0].content);
-  });
-
-  it('exports a version constant the call site can pin to metadata', () => {
-    expect(INPUT_COMPLETION_PROMPT_VERSION).toMatch(/^v\d+\.\d+$/);
   });
 });

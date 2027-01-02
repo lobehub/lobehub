@@ -1,4 +1,10 @@
 import type { DeviceControlDeps } from '@lobechat/device-control';
+import { redeemOwnCredentialCommand } from '@lobechat/device-control/run-credentials';
+import {
+  defaultVaultFilesRootDir,
+  executeOwnCredentialCommand,
+  sweepStaleVaultFiles,
+} from '@lobechat/device-control/vault-files';
 import { isManagedCredentialEnv } from '@lobechat/local-file-shell/managed-credential-env';
 import { runCredentialCommand } from '@lobechat/local-file-shell/shell';
 import { readBlobWithLimit } from '@lobechat/utils/readBlobWithLimit';
@@ -58,5 +64,64 @@ export function createManagedCommandDeps(
         busy = false;
       }
     },
+  };
+}
+
+export interface OwnCommandAuth {
+  serverUrl: string;
+  token: string;
+  tokenType?: 'apiKey' | 'oidc';
+}
+
+/**
+ * Credential command handler for a self-connected `lh connect` machine.
+ * Redeems only via the person's own OIDC login (never an API key) and runs
+ * env/file credentials with automatic vault-file cleanup.
+ */
+export function createOwnCommandDeps(
+  getAuth: () => OwnCommandAuth | undefined,
+  options: { vaultFilesRootDir?: string } = {},
+): Required<Pick<DeviceControlDeps, 'runManagedCredentialCommand'>> {
+  let busy = false;
+  return {
+    runManagedCredentialCommand: async (ticket) => {
+      const failure = { error: 'Managed credential command unavailable', success: false };
+      const auth = getAuth();
+      if (!auth || auth.tokenType === 'apiKey' || !auth.token || busy) return failure;
+      busy = true;
+      try {
+        const redeemed = await redeemOwnCredentialCommand({
+          fetch: cliFetch,
+          serverUrl: auth.serverUrl,
+          ticket,
+          token: auth.token,
+        });
+        if (!redeemed) return failure;
+        return await executeOwnCredentialCommand(redeemed, options);
+      } catch {
+        // Fetch/JSON/schema/spawn diagnostics may carry plaintext; never attach a cause or log.
+        return failure;
+      } finally {
+        busy = false;
+      }
+    },
+  };
+}
+
+/**
+ * Device-control credential command & protected vault-files wiring for `lh connect`.
+ * Sweeps stale staged vault files from prior crashes on startup.
+ */
+export function createConnectCredentialCommandDeps(
+  getAuth: () => OwnCommandAuth,
+  managedServerUrl?: string,
+): Pick<DeviceControlDeps, 'runManagedCredentialCommand' | 'vaultFilesRootDir'> {
+  const vaultFilesRootDir = defaultVaultFilesRootDir();
+  void sweepStaleVaultFiles(vaultFilesRootDir).catch(() => {});
+  return {
+    vaultFilesRootDir,
+    ...(managedServerUrl
+      ? createManagedCommandDeps(managedServerUrl, () => getAuth().token)
+      : createOwnCommandDeps(getAuth, { vaultFilesRootDir })),
   };
 }

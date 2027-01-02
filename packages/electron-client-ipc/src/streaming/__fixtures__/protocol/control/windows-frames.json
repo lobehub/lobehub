@@ -1,0 +1,23 @@
+{
+  "display": {
+    "height": 1117,
+    "width": 1728,
+    "x": 0,
+    "y": 0
+  },
+  "type": "windows",
+  "windows": [
+    {
+      "app": "Xcode",
+      "bundleId": "com.apple.dt.Xcode",
+      "frame": {
+        "height": 800,
+        "width": 1280,
+        "x": 120,
+        "y": 60
+      },
+      "id": 4242,
+      "title": "Package.swift"
+    }
+  ]
+}

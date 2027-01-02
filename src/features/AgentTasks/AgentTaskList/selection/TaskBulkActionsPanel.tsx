@@ -10,6 +10,7 @@ import {
   Tag,
   toast,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { Command } from 'cmdk';
 import {
   ArchiveIcon,
@@ -32,11 +33,12 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import AgentAvatar from '@/components/AgentAvatar';
 import { ICON_SIZE } from '@/const/iconSize';
 import { type SidebarAgentItem } from '@/database/repositories/home';
-import { styles } from '@/features/CommandMenu/styles';
+import { fallbackStyles, styles } from '@/features/CommandMenu/styles';
 import { usePermission } from '@/hooks/usePermission';
 import type { TaskListItem } from '@/store/task/slices/list/initialState';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { sx } from '@/styles/sx';
 
 import { pickRecentAssignees } from '../../features/assigneeAgentSections';
 import { PRIORITY_META } from '../../features/TaskPriorityTag';
@@ -77,10 +79,8 @@ const Item = ({
 }) => (
   <Command.Item disabled={disabled} value={value} onSelect={onSelect}>
     {icon}
-    <div className={styles.itemContent}>
-      <div className={styles.itemLabel} style={danger ? { color: cssVar.colorError } : undefined}>
-        {label}
-      </div>
+    <div {...stylex.props(styles.itemContent)}>
+      <div {...sx(styles.itemLabel, danger && { color: cssVar.colorError })}>{label}</div>
     </div>
   </Command.Item>
 );
@@ -240,11 +240,11 @@ const TaskBulkActionsPanel = memo<TaskBulkActionsPanelProps>(({ onClose, tasks }
     : t('taskList.bulk.search.placeholder');
 
   const panel = (
-    <div className={styles.overlay} onClick={onClose}>
+    <div {...stylex.props(styles.overlay)} onClick={onClose}>
       <div onClick={stopPropagation}>
         <Command
-          className={styles.commandRoot}
           data-testid={'task-bulk-actions-panel'}
+          {...sx(styles.commandRoot, fallbackStyles.commandRoot)}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               event.preventDefault();
@@ -258,19 +258,19 @@ const TaskBulkActionsPanel = memo<TaskBulkActionsPanelProps>(({ onClose, tasks }
             }
           }}
         >
-          <div className={styles.contextWrapper}>
+          <div {...stylex.props(styles.contextWrapper)}>
             {page && (
               <Tag
-                className={styles.backTag}
+                className={stylex.props(styles.backTag).className}
                 icon={<ArrowLeft size={ICON_SIZE.xs} />}
                 onClick={() => goTo()}
               />
             )}
-            <Tag className={styles.contextTag}>
+            <Tag className={stylex.props(styles.contextTag).className}>
               {t('taskList.bulk.count', { count: selectedIds.length })}
             </Tag>
           </div>
-          <div className={styles.inputWrapper}>
+          <div {...stylex.props(styles.inputWrapper)}>
             <Command.Input
               autoFocus
               placeholder={placeholder}
@@ -285,21 +285,25 @@ const TaskBulkActionsPanel = memo<TaskBulkActionsPanelProps>(({ onClose, tasks }
               <Command.Group>
                 <Item
                   disabled={disabled}
-                  icon={<Icon className={styles.icon} icon={CircleDashedIcon} />}
                   label={t('taskList.bulk.changeStatus')}
                   value={'change status'}
+                  icon={
+                    <Icon className={stylex.props(styles.icon).className} icon={CircleDashedIcon} />
+                  }
                   onSelect={() => goTo('status')}
                 />
                 <Item
                   disabled={disabled}
-                  icon={<Icon className={styles.icon} icon={BarChart3Icon} />}
                   label={t('taskList.bulk.setPriority')}
                   value={'set priority'}
+                  icon={
+                    <Icon className={stylex.props(styles.icon).className} icon={BarChart3Icon} />
+                  }
                   onSelect={() => goTo('priority')}
                 />
                 <Item
                   disabled={disabled}
-                  icon={<Icon className={styles.icon} icon={BotIcon} />}
+                  icon={<Icon className={stylex.props(styles.icon).className} icon={BotIcon} />}
                   label={t('taskList.bulk.assignAgent')}
                   value={'assign agent'}
                   onSelect={() => goTo('agent')}
@@ -308,16 +312,26 @@ const TaskBulkActionsPanel = memo<TaskBulkActionsPanelProps>(({ onClose, tasks }
                   <>
                     <Item
                       disabled={disabled}
-                      icon={<Icon className={styles.icon} icon={UserRoundCheckIcon} />}
                       label={t('taskList.bulk.assignToMe')}
                       value={'assign to me'}
+                      icon={
+                        <Icon
+                          className={stylex.props(styles.icon).className}
+                          icon={UserRoundCheckIcon}
+                        />
+                      }
                       onSelect={() => act({ kind: 'update', patch: { assigneeUserId: userId } })}
                     />
                     <Item
                       disabled={disabled}
-                      icon={<Icon className={styles.icon} icon={UserRoundXIcon} />}
                       label={t('taskList.bulk.unassignMember')}
                       value={'unassign member'}
+                      icon={
+                        <Icon
+                          className={stylex.props(styles.icon).className}
+                          icon={UserRoundXIcon}
+                        />
+                      }
                       onSelect={() => act({ kind: 'update', patch: { assigneeUserId: null } })}
                     />
                   </>
@@ -325,22 +339,29 @@ const TaskBulkActionsPanel = memo<TaskBulkActionsPanelProps>(({ onClose, tasks }
                 {allArchived ? (
                   <Item
                     disabled={disabled}
-                    icon={<Icon className={styles.icon} icon={ArchiveRestoreIcon} />}
                     label={t('taskList.bulk.unarchive')}
                     value={'unarchive restore'}
+                    icon={
+                      <Icon
+                        className={stylex.props(styles.icon).className}
+                        icon={ArchiveRestoreIcon}
+                      />
+                    }
                     onSelect={() => act({ archived: false, kind: 'archive' })}
                   />
                 ) : (
                   <Item
                     disabled={disabled || !anyArchivable}
-                    icon={<Icon className={styles.icon} icon={ArchiveIcon} />}
                     label={t('taskList.bulk.archive')}
                     value={'archive'}
+                    icon={
+                      <Icon className={stylex.props(styles.icon).className} icon={ArchiveIcon} />
+                    }
                     onSelect={() => act({ archived: true, kind: 'archive' })}
                   />
                 )}
                 <Item
-                  icon={<Icon className={styles.icon} icon={CopyIcon} />}
+                  icon={<Icon className={stylex.props(styles.icon).className} icon={CopyIcon} />}
                   label={t('taskList.bulk.copyIds')}
                   value={'copy ids identifiers'}
                   onSelect={copyIds}
@@ -351,7 +372,11 @@ const TaskBulkActionsPanel = memo<TaskBulkActionsPanelProps>(({ onClose, tasks }
                   label={t('taskList.bulk.delete')}
                   value={'delete remove'}
                   icon={
-                    <Icon className={styles.icon} color={cssVar.colorError} icon={Trash2Icon} />
+                    <Icon
+                      className={stylex.props(styles.icon).className}
+                      color={cssVar.colorError}
+                      icon={Trash2Icon}
+                    />
                   }
                   onSelect={confirmDelete}
                 />
@@ -365,10 +390,16 @@ const TaskBulkActionsPanel = memo<TaskBulkActionsPanelProps>(({ onClose, tasks }
                   return (
                     <Item
                       disabled={disabled}
-                      icon={<Icon className={styles.icon} color={meta.color} icon={meta.icon} />}
                       key={status}
                       label={statusLabel(status)}
                       value={`status ${status} ${statusLabel(status)}`}
+                      icon={
+                        <Icon
+                          className={stylex.props(styles.icon).className}
+                          color={meta.color}
+                          icon={meta.icon}
+                        />
+                      }
                       onSelect={() => act({ kind: 'status', status })}
                     />
                   );
@@ -404,9 +435,11 @@ const TaskBulkActionsPanel = memo<TaskBulkActionsPanelProps>(({ onClose, tasks }
                 <Command.Group>
                   <Item
                     disabled={disabled}
-                    icon={<Icon className={styles.icon} icon={UserRoundXIcon} />}
                     label={t('taskList.bulk.unassignAgent')}
                     value={'unassigned none'}
+                    icon={
+                      <Icon className={stylex.props(styles.icon).className} icon={UserRoundXIcon} />
+                    }
                     onSelect={() => act({ kind: 'update', patch: { assigneeAgentId: null } })}
                   />
                   {inboxAgent && renderAgent(inboxAgent, 'inbox')}

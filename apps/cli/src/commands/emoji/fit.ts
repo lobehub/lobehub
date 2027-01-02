@@ -28,7 +28,7 @@ export const EMOJI_MAX_SOURCE_BYTES = 20 * 1024 * 1024;
 const SHARP_PACKAGES = 'sharp @img/sharp-wasm32';
 const SHARP_INSTALL = `\`npm install -g ${SHARP_PACKAGES}\` (or \`bun add -g ${SHARP_PACKAGES}\`)`;
 
-export const SHARP_INSTALL_HINT = `Emojis are made small before upload with sharp, which lh does not ship. Install it once with ${SHARP_INSTALL}, then run the command again`;
+export const SHARP_INSTALL_HINT = `Emojis are made small before upload with sharp, an optional dependency of lh that is not installed here. Install it once with ${SHARP_INSTALL}, then run the command again`;
 
 /** sharp is there, but its native binary does not load in this runtime. */
 export const sharpUnloadableHint = (location: string) =>

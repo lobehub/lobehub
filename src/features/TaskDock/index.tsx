@@ -1,4 +1,6 @@
-import { ActionIcon, createStaticStyles, cssVar, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
+import { ActionIcon, cssVar, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
+import { cssVar as sxVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -11,7 +13,8 @@ import * as m from 'motion/react-m';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import Item from './Item';
 import {
@@ -29,49 +32,57 @@ const AUTO_DISMISS_DELAY = 3000;
 /** Lets a burst of dismissals finish before the dock changes shape. */
 const SHAPE_SETTLE_DELAY = 400;
 
-const styles = createStaticStyles(({ css }) => ({
-  container: css`
-    position: fixed;
-    z-index: 100;
-    inset-block-end: 24px;
-    inset-inline-end: 24px;
+const styles = stylex.create({
+  container: {
+    position: 'fixed',
+    zIndex: 100,
+    insetBlockEnd: '24px',
+    insetInlineEnd: '24px',
 
-    overflow: hidden;
+    overflow: 'hidden',
 
-    width: 340px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 12px;
+    width: '340px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: sxVar.colorBorderSecondary,
+    borderRadius: '12px',
 
-    background: ${cssVar.colorBgContainer};
-    box-shadow: ${cssVar.boxShadowSecondary};
-  `,
-  groupHead: css`
-    border-block-end: 1px solid ${cssVar.colorFillQuaternary};
+    backgroundColor: sxVar.colorBgContainer,
+    backgroundImage: 'none',
+    boxShadow: sxVar.boxShadowSecondary,
+  },
+  groupHead: {
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: sxVar.colorFillQuaternary,
 
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 11px;
-    color: ${cssVar.colorTextDescription};
+    fontFamily: sxVar.fontFamilyCode,
+    fontSize: '11px',
+    color: sxVar.colorTextDescription,
 
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  head: css`
-    cursor: pointer;
-    padding-block: 9px;
-    padding-inline: ${densityVars.contentGap};
-  `,
-  headDivider: css`
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  list: css`
-    overflow-y: auto;
-    max-height: 340px;
-  `,
-  row: css`
-    &:not(:first-child) {
-      border-block-start: 1px solid ${cssVar.colorFillQuaternary};
-    }
-  `,
-}));
+    backgroundColor: sxVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  head: {
+    cursor: 'pointer',
+    paddingBlock: '9px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+  },
+  headDivider: {
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: sxVar.colorBorderSecondary,
+  },
+  list: {
+    overflowY: 'auto',
+    maxHeight: '340px',
+  },
+  row: {
+    borderBlockStartWidth: { 'default': null, ':not(:first-child)': '1px' },
+    borderBlockStartStyle: { 'default': null, ':not(:first-child)': 'solid' },
+    borderBlockStartColor: { 'default': null, ':not(:first-child)': sxVar.colorFillQuaternary },
+  },
+});
 
 const useSettledShape = (count: number): 'solo' | 'panel' => {
   const [shape, setShape] = useState<'solo' | 'panel'>(count > 1 ? 'panel' : 'solo');
@@ -173,20 +184,19 @@ const TaskDock = memo(() => {
   // whatever it left behind.
   if (shape === 'solo') {
     return (
-      <Flexbox className={styles.container}>
+      <Flexbox className={stylex.props(styles.container).className}>
         <Item {...tasks[0]} solo />
       </Flexbox>
     );
   }
 
   return (
-    <Flexbox className={styles.container}>
+    <Flexbox className={stylex.props(styles.container).className}>
       <Flexbox
         horizontal
         align={'center'}
-        className={`${styles.head} ${expand ? styles.headDivider : ''}`}
         gap={10}
-        style={{ fontSize: 14 }}
+        {...sx(styles.head, expand && styles.headDivider, { fontSize: 14 })}
         onClick={() => setExpand(!expand)}
       >
         {icon}
@@ -238,18 +248,17 @@ const TaskDock = memo(() => {
             style={{ overflow: 'hidden' }}
             transition={{ duration: 0.22, ease: 'easeInOut' }}
           >
-            <Flexbox className={styles.list}>
+            <Flexbox className={stylex.props(styles.list).className}>
               {groups.map((group) => (
                 <Flexbox key={group.label}>
                   <Flexbox
                     horizontal
                     align={'center'}
-                    className={styles.groupHead}
                     justify={'space-between'}
                     paddingBlock={5}
                     // The count aligns with the rows' action glyphs, which sit
                     // 5px inside their own hit area — not with the row padding.
-                    style={{ paddingInlineEnd: 19, paddingInlineStart: 12 }}
+                    {...sx(styles.groupHead, { paddingInlineEnd: 19, paddingInlineStart: 12 })}
                   >
                     <span>{group.label}</span>
                     <span>
@@ -259,7 +268,7 @@ const TaskDock = memo(() => {
                     </span>
                   </Flexbox>
                   {group.tasks.map((task) => (
-                    <Flexbox className={styles.row} key={task.id}>
+                    <Flexbox className={stylex.props(styles.row).className} key={task.id}>
                       <Item {...task} />
                     </Flexbox>
                   ))}

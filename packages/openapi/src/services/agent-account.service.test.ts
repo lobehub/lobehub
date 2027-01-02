@@ -39,7 +39,7 @@ vi.mock('@/server/services/agentIdentity', () => ({
   AgentAccountService: vi.fn(function () {
     return identityService;
   }),
-  isAgentAccountError: () => false,
+  isAgentAccountError: (error: Error) => error.name === 'AgentAccountError',
 }));
 
 const { AgentAccountRestService } = await import('./agent-account.service');
@@ -58,6 +58,20 @@ beforeEach(() => {
 });
 
 describe('agent-account REST writes', () => {
+  it.each([
+    ['conflict', 'ConflictError'],
+    ['limit', 'ConflictError'],
+    ['invalid', 'ValidationError'],
+  ])('answers a %s refusal as %s', async (reason, name) => {
+    identityService.provision.mockRejectedValueOnce(
+      Object.assign(new Error('refused'), { name: 'AgentAccountError', reason }),
+    );
+
+    await expect(
+      service.createAccount('agt_1', { provider: 'agent-mail' } as any),
+    ).rejects.toMatchObject({ message: 'refused', name });
+  });
+
   it('authorizes the agent before mounting an account', async () => {
     await service.createAccount('agt_1', {
       capabilities: { receive: false, send: false },

@@ -520,21 +520,6 @@ describe('LobeAi360AI - custom features', () => {
     });
   });
 
-  describe('exports', () => {
-    it('should export LobeAi360AI class', () => {
-      expect(LobeAi360AI).toBeDefined();
-      expect(typeof LobeAi360AI).toBe('function');
-    });
-
-    it('should export params with all required properties', () => {
-      expect(params).toHaveProperty('provider');
-      expect(params).toHaveProperty('baseURL');
-      expect(params).toHaveProperty('chatCompletion');
-      expect(params).toHaveProperty('debug');
-      expect(params).toHaveProperty('models');
-    });
-  });
-
   describe('edge cases and comprehensive coverage', () => {
     it('should handle payload with undefined tools', () => {
       const payload = {

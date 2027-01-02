@@ -1,11 +1,14 @@
 'use client';
 
-import { createStaticStyles, cssVar, Flexbox, Text } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { useSize } from 'ahooks';
 import { type ReactNode, useRef } from 'react';
 
 import SkeletonBar from '@/components/Skeleton/Bar';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import { formatPercent, usageLevel, type UsageThresholds } from './format';
 import { USAGE_COLOR, usageTextColor } from './shared';
@@ -22,32 +25,32 @@ const SEGMENT_GAP = 1;
 export const segmentCount = (width: number) =>
   Math.max(0, Math.floor((width + SEGMENT_GAP) / (SEGMENT_WIDTH + SEGMENT_GAP)));
 
-const styles = createStaticStyles(({ css }) => ({
+const styles = stylex.create({
   // Fills its track's width — a grid cell in the card meter, a full-width row
   // in the detail stat card. No `flex: 1` — in a column flexbox that would
   // zero the explicit height.
-  bar: css`
-    display: flex;
-    flex: none;
-    gap: ${SEGMENT_GAP}px;
-
-    width: 100%;
-    min-width: 0;
-  `,
+  bar: {
+    display: 'flex',
+    flex: 'none',
+    gap: `${SEGMENT_GAP}px`,
+    width: '100%',
+    minWidth: 0,
+  },
   // Label / bar / value columns shared by every meter in the group, so labels
   // of different lengths (and locales) never wrap and the bars stay aligned.
-  group: css`
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr) 36px;
-    gap: ${densityVars.spaceSm} ${densityVars.spaceBase};
-    align-items: center;
-  `,
-  segment: css`
-    flex: none;
-    width: ${SEGMENT_WIDTH}px;
-    border-radius: 1px;
-  `,
-}));
+  group: {
+    display: 'grid',
+    gridTemplateColumns: 'max-content minmax(0, 1fr) 36px',
+    rowGap: densityTokens['--lobe-density-space-sm'],
+    columnGap: densityTokens['--lobe-density-space-base'],
+    alignItems: 'center',
+  },
+  segment: {
+    flex: 'none',
+    width: `${SEGMENT_WIDTH}px`,
+    borderRadius: '1px',
+  },
+});
 
 /** Lit ticks for a reading: any non-zero usage lights at least one, so a running machine never reads as empty. */
 export const litSegments = (value: number | null | undefined, segments: number) => {
@@ -76,12 +79,11 @@ export const UsageBar = ({ height = 12, thresholds, value }: UsageBarProps) => {
   const color = level ? USAGE_COLOR[level] : cssVar.colorFillSecondary;
 
   return (
-    <div aria-hidden className={styles.bar} ref={ref} style={{ height }}>
+    <div aria-hidden {...sx(styles.bar, { height })} ref={ref}>
       {Array.from({ length: segments }, (_, i) => (
         <span
-          className={styles.segment}
           key={i}
-          style={{ background: i < lit ? color : cssVar.colorFillSecondary }}
+          {...sx(styles.segment, { background: i < lit ? color : cssVar.colorFillSecondary })}
         />
       ))}
     </div>
@@ -101,7 +103,7 @@ export const UsageMeterGroup = ({
   children: ReactNode;
   loading?: boolean;
 }) => (
-  <div aria-busy={loading || undefined} className={styles.group}>
+  <div aria-busy={loading || undefined} {...stylex.props(styles.group)}>
     {children}
   </div>
 );

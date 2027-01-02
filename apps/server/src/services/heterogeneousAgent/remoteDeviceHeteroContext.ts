@@ -58,6 +58,12 @@ export function buildRemoteDeviceHeteroContext(params: {
    * of its own instead of on top of them.
    */
   uncommittedChanges?: UncommittedChanges;
+  /**
+   * Hand device workspace instructions and local/project skills injected for a
+   * Brain-Hand run (fresh sessions and resume fallback, or explicitly selected
+   * skills on a resumed turn).
+   */
+  workspaceContext?: string;
 }): string | undefined {
   const {
     activeWorktree,
@@ -66,6 +72,7 @@ export function buildRemoteDeviceHeteroContext(params: {
     expertiseContext,
     unansweredUserTurns,
     uncommittedChanges,
+    workspaceContext,
   } = params;
 
   const parts: string[] = [];
@@ -77,6 +84,9 @@ export function buildRemoteDeviceHeteroContext(params: {
 
   // --- Learned expertise (fresh sessions only) ---
   if (expertiseContext?.trim()) parts.push(expertiseContext.trim());
+
+  // --- Hand device workspace instructions & skills (Brain-Hand runs) ---
+  if (workspaceContext?.trim()) parts.push(workspaceContext.trim());
 
   const repos = params.repos?.flatMap((repo) => {
     const match = /^(?:https:\/\/github\.com\/)?([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(repo);

@@ -28,7 +28,9 @@ export const PageEditorProvider = memo<PageEditorProviderProps>(
     onDelete,
     onBack,
     onCollabReset,
+    onStartEditing,
     parentId,
+    reading,
     title,
     emoji,
   }) => {
@@ -49,8 +51,10 @@ export const PageEditorProvider = memo<PageEditorProviderProps>(
             onDocumentIdChange,
             onEmojiChange,
             onSave,
+            onStartEditing,
             onTitleChange,
             parentId,
+            reading,
             title,
           })
         }
@@ -61,6 +65,7 @@ export const PageEditorProvider = memo<PageEditorProviderProps>(
           metaReadOnly={metaReadOnly}
           pageId={pageId}
           parentId={parentId}
+          reading={reading}
           title={title}
           onBack={onBack}
           onCollabReset={onCollabReset}
@@ -68,6 +73,7 @@ export const PageEditorProvider = memo<PageEditorProviderProps>(
           onDocumentIdChange={onDocumentIdChange}
           onEmojiChange={onEmojiChange}
           onSave={onSave}
+          onStartEditing={onStartEditing}
           onTitleChange={onTitleChange}
         />
         {children}

@@ -8,10 +8,14 @@ import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
+import { sx } from '@/styles/sx';
 
 import AssigneeConfigPlaceholder from './AssigneeConfigPlaceholder';
 import { HeterogeneousTaskConfig } from './HeterogeneousTaskConfig';
-import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
+import {
+  taskDetailLayoutFallback,
+  taskDetailLayoutStyles as styles,
+} from './taskDetailLayoutStyles';
 import { useAssigneeConfigResolving } from './useActiveTaskDetail';
 
 const TaskModelConfig = memo(() => {
@@ -68,7 +72,7 @@ const TaskModelConfig = memo(() => {
   // do not describe their execution. Expose their runtime-aware configuration instead.
   if (runtimeConfig) {
     return (
-      <div className={styles.propertyControl}>
+      <div {...sx(styles.propertyControl, taskDetailLayoutFallback.propertyControl)}>
         <HeterogeneousTaskConfig fields={runtimeConfig} source={'task'} />
       </div>
     );
@@ -76,7 +80,7 @@ const TaskModelConfig = memo(() => {
 
   return (
     <Tooltip title={canEditTask ? undefined : reason}>
-      <div className={styles.propertyControl}>
+      <div {...sx(styles.propertyControl, taskDetailLayoutFallback.propertyControl)}>
         <ModelSelect
           disabled={!canEditTask}
           popupWidth={400}

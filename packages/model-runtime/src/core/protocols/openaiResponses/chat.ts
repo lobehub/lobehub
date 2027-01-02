@@ -21,6 +21,7 @@ import {
   resolveOpenAIResponseWithMetadata,
 } from '../../openaiCompatible/providerDiagnostics';
 import { resolveModelSamplingParameters } from '../../parameterResolver';
+import { withProviderEvents } from '../../providerEvents';
 import { readableFromAsyncIterable } from '../../streams/protocol';
 import type { OpenAIStreamOptions } from '../openaiChatCompletions/stream';
 import { convertOpenAIResponseInputs } from './inputs';
@@ -154,11 +155,16 @@ export const chatViaResponses = async (
     signal: options?.signal,
   });
   const responseWithMetadata = await resolveOpenAIResponseWithMetadata(responsePromise);
-  const response = responseWithMetadata.data;
   recordOpenAIResponseMetadata(providerResponseDiagnostics, {
     requestId: responseWithMetadata.request_id,
     response: responseWithMetadata.response,
   });
+  // After the diagnostics, which clone the body.
+  const response = withProviderEvents(
+    responseWithMetadata.data,
+    responseWithMetadata.response,
+    options?.onProviderEvent,
+  );
 
   const streamOptions: OpenAIStreamOptions = {
     bizErrorTypeTransformer: factory.chatCompletion?.handleStreamBizErrorType,

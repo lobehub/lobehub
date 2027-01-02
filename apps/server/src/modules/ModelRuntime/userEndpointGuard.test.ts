@@ -3,12 +3,13 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { SSRFBlockedError, validateSsrfAddress } from '@lobechat/ssrf-safe-fetch';
-import { AgentRuntimeErrorType } from '@lobechat/types';
+import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
 import { ModelProvider } from 'model-bank';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { initModelRuntimeWithUserPayload } from './index';
 import {
+  checkUserEndpoints,
   createProviderBaseURLBlockedError,
   createUserEndpointGuardedRuntime,
   resolveUserEndpointSsrfPolicy,
@@ -23,7 +24,9 @@ vi.mock('@lobechat/business-const', async (importOriginal) => ({
   },
 }));
 
-vi.mock('@/envs/llm', () => ({ getLLMConfig: vi.fn(() => ({ OPENAI_API_KEY: 'env-key' })) }));
+vi.mock('@/envs/llm', () => ({
+  getLLMConfig: vi.fn(() => ({ BFL_API_KEY: 'env-key', OPENAI_API_KEY: 'env-key' })),
+}));
 vi.mock('@/server/globalConfig', () => ({ getServerAiProviderConfig: vi.fn() }));
 
 /**
@@ -238,6 +241,180 @@ describe('initModelRuntimeWithUserPayload SSRF guard', () => {
   });
 });
 
+describe('the address that is checked is the one that is called', () => {
+  const NO_BREAK_SPACE = '\u00A0';
+
+  describe.each([
+    ['a no-break space', NO_BREAK_SPACE],
+    ['a space', ' '],
+    ['a tab', '\t'],
+    ['a line break', '\n'],
+  ])('with %s around it', (_name, space) => {
+    it.each([ModelProvider.OpenAI, ModelProvider.Anthropic, ModelProvider.NewAPI])(
+      'refuses a private endpoint of %s',
+      async (provider) => {
+        edition.cloud = true;
+
+        await expect(chat(provider, `${space}${baseURL}${space}`)).rejects.toMatchObject({
+          errorType: AgentRuntimeErrorType.ProviderBaseURLBlocked,
+        });
+        expect(hits).toEqual([]);
+      },
+    );
+
+    it('still reaches an endpoint the policy allows', async () => {
+      edition.cloud = true;
+      vi.stubEnv('SSRF_ALLOW_IP_ADDRESS_LIST', '127.0.0.1');
+
+      const response = await chat(ModelProvider.OpenAI, `${space}${baseURL}${space}`);
+
+      expect(await response.text()).toContain('hi from loopback');
+      expect(hits).toEqual(['POST /v1/chat/completions']);
+    });
+
+    it('still reaches a private endpoint of a self-hosted deployment', async () => {
+      const response = await chat(ModelProvider.OpenAI, `${space}${baseURL}${space}`);
+
+      expect(await response.text()).toContain('hi from loopback');
+    });
+  });
+
+  it.each([' ', '\n', 'user.test', 'ftp://user.test', 'https:/user.test', 'https:///user.test'])(
+    'refuses %j, which has no host to check',
+    (endpoint) => {
+      expect(() =>
+        initModelRuntimeWithUserPayload(ModelProvider.OpenAI, {
+          apiKey: 'user-key',
+          baseURL: endpoint,
+        }),
+      ).toThrow(expect.objectContaining({ errorType: ChatErrorType.BadRequest }));
+    },
+  );
+
+  it('covers a provider that wraps fetch itself', async () => {
+    edition.cloud = true;
+
+    await expect(chat(ModelProvider.SiliconCloud, baseURL)).rejects.toMatchObject({
+      errorType: AgentRuntimeErrorType.ProviderBaseURLBlocked,
+    });
+    expect(hits).toEqual([]);
+  });
+
+  describe('cloudflare, which takes an address or an account id', () => {
+    const cloudflare = (typed: string, model = '@cf/meta/llama-3-8b') =>
+      initModelRuntimeWithUserPayload(ModelProvider.Cloudflare, {
+        apiKey: 'user-key',
+        cloudflareBaseURLOrAccountID: typed,
+      }).chat({ messages: [{ content: 'hello', role: 'user' }], model, temperature: 0 });
+
+    it.each(['', ' ', NO_BREAK_SPACE])('refuses a private address after %j', async (space) => {
+      edition.cloud = true;
+
+      await expect(cloudflare(`${space}${baseURL}`)).rejects.toMatchObject({
+        errorType: AgentRuntimeErrorType.ProviderBaseURLBlocked,
+      });
+      expect(hits).toEqual([]);
+    });
+
+    it('calls an allowed address without the white space around it', async () => {
+      const response = await cloudflare(` ${baseURL} `);
+
+      expect(response.status).toBe(200);
+      expect(hits).toEqual(['POST /v1/@cf/meta/llama-3-8b']);
+    });
+
+    it.each([' ', 'https:///user.test', 'https://'])('refuses %j', (typed) => {
+      expect(() =>
+        initModelRuntimeWithUserPayload(ModelProvider.Cloudflare, {
+          apiKey: 'user-key',
+          cloudflareBaseURLOrAccountID: typed,
+        }),
+      ).toThrow(expect.objectContaining({ errorType: ChatErrorType.BadRequest }));
+    });
+  });
+});
+
+describe('an address that the response of a provider names', () => {
+  const asked: string[] = [];
+  const answer: http.RequestListener = (req, res) => {
+    asked.push(req.url!);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify(
+        req.url === '/poll'
+          ? { result: { sample: 'https://image.test/1.png' }, status: 'Ready' }
+          : { id: '1', polling_url: pollingURL },
+      ),
+    );
+  };
+  const servers = [http.createServer(answer), http.createServer(answer)];
+  let typedURL: string;
+  let pollingURL: string;
+
+  beforeAll(async () => {
+    const [first, second] = await Promise.all(
+      servers.map(async (one, index) => {
+        await new Promise<void>((resolve) => one.listen(0, ['127.0.0.1', '::1'][index], resolve));
+        return (one.address() as AddressInfo).port;
+      }),
+    );
+    typedURL = `http://127.0.0.1:${first}`;
+    pollingURL = `http://[::1]:${second}/poll`;
+  });
+
+  afterAll(() => {
+    for (const one of servers) one.close();
+  });
+
+  afterEach(() => {
+    asked.length = 0;
+  });
+
+  const createImage = (typed: string) =>
+    initModelRuntimeWithUserPayload(ModelProvider.Bfl, {
+      apiKey: 'user-key',
+      baseURL: typed,
+    }).createImage({ model: 'flux-pro-1.1', params: { prompt: 'a cat' } });
+
+  it('is checked like the typed address', async () => {
+    edition.cloud = true;
+    vi.stubEnv('SSRF_ALLOW_IP_ADDRESS_LIST', '127.0.0.1');
+
+    await expect(createImage(typedURL)).rejects.toMatchObject({
+      errorType: AgentRuntimeErrorType.ProviderBaseURLBlocked,
+    });
+    expect(asked).toEqual(['/v1/flux-pro-1.1']);
+  });
+
+  it('is called when the policy allows it, on another host too', async () => {
+    edition.cloud = true;
+    vi.stubEnv('SSRF_ALLOW_IP_ADDRESS_LIST', '127.0.0.1,::1');
+
+    await expect(createImage(typedURL)).resolves.toMatchObject({
+      imageUrl: 'https://image.test/1.png',
+    });
+    expect(asked).toEqual(['/v1/flux-pro-1.1', '/poll']);
+  });
+
+  it('may be private in a self-hosted deployment, like the typed address', async () => {
+    await expect(createImage(typedURL)).resolves.toMatchObject({
+      imageUrl: 'https://image.test/1.png',
+    });
+  });
+
+  it('is not checked for an address of the deployment', async () => {
+    edition.cloud = true;
+    vi.stubEnv('BFL_PROXY_URL', typedURL);
+
+    await expect(
+      initModelRuntimeWithUserPayload(ModelProvider.Bfl, {}).createImage({
+        model: 'flux-pro-1.1',
+        params: { prompt: 'a cat' },
+      }),
+    ).resolves.toMatchObject({ imageUrl: 'https://image.test/1.png' });
+  });
+});
+
 describe('createUserEndpointGuardedRuntime', () => {
   it('only guards hosts of the user endpoints; other requests made inside the call pass through', async () => {
     edition.cloud = true;
@@ -249,7 +426,7 @@ describe('createUserEndpointGuardedRuntime', () => {
         fetchOther: () => fetch(`${otherOrigin}/v1/models`).then((res) => res.json()),
         fetchUserEndpoint: () => fetch(`http://localhost:11434/v1/models`),
       }),
-      endpoints: ['http://localhost:11434/v1'],
+      userEndpoints: checkUserEndpoints({ baseURL: 'http://localhost:11434/v1' }),
       provider: 'openai',
     });
 
@@ -266,7 +443,11 @@ describe('createUserEndpointGuardedRuntime', () => {
     const bare = { chat: vi.fn() };
 
     expect(
-      createUserEndpointGuardedRuntime({ create: () => bare, endpoints: [], provider: 'openai' }),
+      createUserEndpointGuardedRuntime({
+        create: () => bare,
+        provider: 'openai',
+        userEndpoints: checkUserEndpoints({}),
+      }),
     ).toBe(bare);
   });
 
@@ -292,7 +473,7 @@ describe('createUserEndpointGuardedRuntime', () => {
       edition.cloud = true;
       const runtime = createUserEndpointGuardedRuntime({
         create: nodeTransport,
-        endpoints: [baseURL],
+        userEndpoints: checkUserEndpoints({ baseURL }),
         provider: 'azureai',
       });
 
@@ -305,7 +486,7 @@ describe('createUserEndpointGuardedRuntime', () => {
     it('still reaches a private endpoint over node:http when the policy allows private addresses', async () => {
       const runtime = createUserEndpointGuardedRuntime({
         create: nodeTransport,
-        endpoints: [baseURL],
+        userEndpoints: checkUserEndpoints({ baseURL }),
         provider: 'azureai',
       });
 

@@ -229,11 +229,17 @@ export const SettingsFormSkeleton = ({ groups }: { groups: SettingsFormSkeletonG
   const { controlHeight } = useDensityTokens();
   const items: FormGroupItem[] = groups.map((group) => ({
     children: group.items.map(({ control, desc, label, layout, ...rest }) => ({
-      children: isControlSize(control) ? (
-        <SkeletonBar height={control.height} radius={control.radius} width={control.width} />
-      ) : (
-        (control ?? <SkeletonBar height={controlHeight} />)
-      ),
+      children:
+        control === SWITCH_CONTROL ? (
+          // Marked so a phone lays the row out like the switch that replaces it (`global.css`).
+          <div data-switch-placeholder>
+            <SkeletonBar {...SWITCH_CONTROL} />
+          </div>
+        ) : isControlSize(control) ? (
+          <SkeletonBar height={control.height} radius={control.radius} width={control.width} />
+        ) : (
+          (control ?? <SkeletonBar height={controlHeight} />)
+        ),
       desc,
       label,
       layout,

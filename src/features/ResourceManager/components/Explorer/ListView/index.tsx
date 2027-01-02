@@ -1,6 +1,7 @@
 'use client';
 
 import { Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { useRef } from 'react';
 import type { VirtuosoHandle } from 'react-virtuoso';
 
@@ -27,29 +28,26 @@ const ListView = ({ isLoading, isValidating, queryParams }: ListViewProps) => {
     isValidating,
     queryParams,
   });
-  // Personal account has only one uploader (the user themselves), so hide the
-  // column entirely there — it only makes sense in a workspace with multiple members.
-  const activeWorkspaceId = useActiveWorkspaceId();
-  const showUploader = !!activeWorkspaceId && queryParams.visibility !== 'private';
+  const isWorkspace = Boolean(useActiveWorkspaceId());
 
   if (showSkeleton)
-    return <ListViewSkeleton columnWidths={columnWidths} showUploader={showUploader} />;
+    return <ListViewSkeleton columnWidths={columnWidths} isWorkspace={isWorkspace} />;
 
   return (
     <Flexbox height={'100%'}>
-      <div className={styles.scrollContainer}>
+      <div {...stylex.props(styles.scrollContainer)}>
         <ListViewHeader
           columnWidths={columnWidths}
           data={data}
           hasMore={hasMore}
-          showUploader={showUploader}
+          isWorkspace={isWorkspace}
         />
         <ListViewDropZone currentFolderId={currentFolderId} virtuosoRef={virtuosoRef}>
           <VirtualizedFileList
             columnWidths={columnWidths}
             data={data}
             hasMore={hasMore}
-            showUploader={showUploader}
+            isWorkspace={isWorkspace}
             virtuosoRef={virtuosoRef}
           />
         </ListViewDropZone>

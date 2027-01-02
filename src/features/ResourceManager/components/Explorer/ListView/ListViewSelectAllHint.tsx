@@ -1,4 +1,5 @@
 import { Button, Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { useTranslation } from 'react-i18next';
 
 import type { SelectAllState } from '@/features/ResourceManager/store/initialState';
@@ -8,11 +9,11 @@ import { styles } from './styles';
 
 interface ListViewSelectAllHintProps {
   dataLength: number;
+  isWorkspace?: boolean;
   onSelectAllResources: () => Promise<void>;
   selectAllState: SelectAllState;
   selectedCount: number;
   showSelectAllHint: boolean;
-  showUploader?: boolean;
   total?: number;
 }
 
@@ -21,7 +22,7 @@ const ListViewSelectAllHint = ({
   onSelectAllResources,
   selectedCount,
   selectAllState,
-  showUploader = true,
+  isWorkspace = false,
   showSelectAllHint,
   total,
 }: ListViewSelectAllHintProps) => {
@@ -34,9 +35,9 @@ const ListViewSelectAllHint = ({
     <Flexbox
       horizontal
       align={'center'}
-      className={styles.selectAllHint}
+      className={stylex.props(styles.selectAllHint).className}
       gap={6}
-      style={{ minWidth: getListViewMinWidth(showUploader) }}
+      style={{ minWidth: getListViewMinWidth(isWorkspace) }}
       wrap={'wrap'}
     >
       <span>

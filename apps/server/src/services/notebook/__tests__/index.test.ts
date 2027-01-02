@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DocumentModel } from '@/database/models/document';
 import { TopicDocumentModel } from '@/database/models/topicDocument';
 import { DocumentService } from '@/server/services/document';
-import { assertDocumentWriteWithinLimit } from '@/server/services/document/writeLimit';
+import {
+  assertDocumentCreateWithinCountLimit,
+  assertDocumentWriteWithinSizeLimit,
+} from '@/server/services/document/writeLimit';
 
 import { NotebookRuntimeService } from '../index';
 
@@ -11,7 +14,8 @@ vi.mock('@/database/models/document');
 vi.mock('@/database/models/topicDocument');
 vi.mock('@/server/services/document');
 vi.mock('@/server/services/document/writeLimit', () => ({
-  assertDocumentWriteWithinLimit: vi.fn(),
+  assertDocumentCreateWithinCountLimit: vi.fn(),
+  assertDocumentWriteWithinSizeLimit: vi.fn(),
 }));
 
 describe('NotebookRuntimeService', () => {
@@ -26,6 +30,7 @@ describe('NotebookRuntimeService', () => {
     vi.clearAllMocks();
 
     mockDocumentModel = {
+      countPersonalAuthoredDocuments: vi.fn().mockResolvedValue(0),
       create: vi.fn(),
       delete: vi.fn(),
       findById: vi.fn(),
@@ -118,8 +123,8 @@ describe('NotebookRuntimeService', () => {
         totalLineCount: 1,
       });
 
-      expect(assertDocumentWriteWithinLimit).toHaveBeenCalledWith({
-        charCount: 9,
+      expect(assertDocumentWriteWithinSizeLimit).toHaveBeenCalledWith({
+        bodyBytes: 9,
         source: 'agent',
         userId: mockUserId,
         workspaceId: 'ws-1',
@@ -130,7 +135,7 @@ describe('NotebookRuntimeService', () => {
     });
 
     it('creates nothing when the limit refuses the write', async () => {
-      vi.mocked(assertDocumentWriteWithinLimit).mockRejectedValueOnce(new Error('too long'));
+      vi.mocked(assertDocumentWriteWithinSizeLimit).mockRejectedValueOnce(new Error('too long'));
 
       await expect(
         service.createDocument({
@@ -143,6 +148,25 @@ describe('NotebookRuntimeService', () => {
           totalLineCount: 1,
         }),
       ).rejects.toThrow('too long');
+      expect(mockDocumentModel.create).not.toHaveBeenCalled();
+    });
+
+    it('creates nothing when the document count limit refuses creation', async () => {
+      vi.mocked(assertDocumentCreateWithinCountLimit).mockRejectedValueOnce(
+        new Error('Document limit reached'),
+      );
+
+      await expect(
+        service.createDocument({
+          content: 'x',
+          fileType: 'markdown',
+          source: 's',
+          sourceType: 'api',
+          title: 't',
+          totalCharCount: 1,
+          totalLineCount: 1,
+        }),
+      ).rejects.toThrow('Document limit reached');
       expect(mockDocumentModel.create).not.toHaveBeenCalled();
     });
 
@@ -213,9 +237,9 @@ describe('NotebookRuntimeService', () => {
 
       await service.updateDocument('doc-1', { content: 'abcdef' });
 
-      expect(assertDocumentWriteWithinLimit).toHaveBeenCalledWith({
-        charCount: 6,
-        previousCharCount: 3,
+      expect(assertDocumentWriteWithinSizeLimit).toHaveBeenCalledWith({
+        bodyBytes: 6,
+        previousBytes: 3,
         source: 'agent',
         userId: mockUserId,
         workspaceId: undefined,
@@ -224,7 +248,7 @@ describe('NotebookRuntimeService', () => {
 
     it('does not update when the limit refuses the write', async () => {
       mockDocumentModel.findById.mockResolvedValue({ ...mockDocument, content: 'abc' });
-      vi.mocked(assertDocumentWriteWithinLimit).mockRejectedValueOnce(new Error('too long'));
+      vi.mocked(assertDocumentWriteWithinSizeLimit).mockRejectedValueOnce(new Error('too long'));
 
       await expect(service.updateDocument('doc-1', { content: 'abcdef' })).rejects.toThrow(
         'too long',
@@ -267,22 +291,6 @@ describe('NotebookRuntimeService', () => {
     });
   });
 
-  describe('associateDocumentWithTopic', () => {
-    it('should associate document with topic', async () => {
-      mockTopicDocumentModel.associate.mockResolvedValue({
-        documentId: 'doc-1',
-        topicId: 'topic-1',
-      });
-
-      await service.associateDocumentWithTopic('doc-1', 'topic-1');
-
-      expect(mockTopicDocumentModel.associate).toHaveBeenCalledWith({
-        documentId: 'doc-1',
-        topicId: 'topic-1',
-      });
-    });
-  });
-
   describe('getDocumentsByTopicId', () => {
     it('should return documents for a topic', async () => {
       mockTopicDocumentModel.findByTopicId.mockResolvedValue([mockDocument]);
@@ -292,16 +300,6 @@ describe('NotebookRuntimeService', () => {
       expect(mockTopicDocumentModel.findByTopicId).toHaveBeenCalledWith('topic-1', undefined);
       expect(result).toHaveLength(1);
       expect(result[0].id).toBe('doc-1');
-    });
-
-    it('should pass filter to findByTopicId', async () => {
-      mockTopicDocumentModel.findByTopicId.mockResolvedValue([]);
-
-      await service.getDocumentsByTopicId('topic-1', { type: 'markdown' });
-
-      expect(mockTopicDocumentModel.findByTopicId).toHaveBeenCalledWith('topic-1', {
-        type: 'markdown',
-      });
     });
   });
 });

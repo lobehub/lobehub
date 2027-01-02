@@ -19,7 +19,10 @@ import {
   getInnerCssVariables,
   getOuterCssVariables,
 } from '@/features/DesktopLayoutContainer/cssVariables';
-import { styles as containerStyles } from '@/features/DesktopLayoutContainer/style';
+import {
+  outerContainerBackground,
+  styles as containerStyles,
+} from '@/features/DesktopLayoutContainer/style';
 import { electronStylish } from '@/styles/electron';
 import { sx } from '@/styles/sx';
 
@@ -164,14 +167,16 @@ const AppShellSkeleton = memo<AppShellSkeletonProps>(({ id }) => {
           />
         )}
         <Flexbox
-          className={containerStyles.outerContainer}
           height={'100%'}
           padding={8}
           style={getOuterCssVariables({ expand: showLeftPanel })}
           width={'100%'}
+          className={
+            stylex.props(containerStyles.outerContainer, outerContainerBackground).className
+          }
         >
           <Flexbox
-            className={containerStyles.innerContainer}
+            className={stylex.props(containerStyles.innerContainer).className}
             height={'100%'}
             style={getInnerCssVariables({ isDark })}
             width={'100%'}

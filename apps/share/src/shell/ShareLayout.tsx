@@ -86,6 +86,7 @@ const styles = stylex.create({
     },
   },
   lane: {
+    '--conversation-viewport-bg': cssVar.colorBgContainer,
     '--share-bar-height': `clamp(
       0px,
       calc((var(--share-float-min, 100000px) - 100cqw) * 1000),

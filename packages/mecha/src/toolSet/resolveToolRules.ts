@@ -1,3 +1,4 @@
+import { AgentDocumentsManifest } from '@lobechat/builtin-tool-agent-documents';
 import { AgentEmailManifest } from '@lobechat/builtin-tool-agent-email';
 import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
@@ -42,6 +43,25 @@ export const deviceToolWallParams = (request: ToolRuleRequest): DeviceToolWallPa
     : undefined;
 
 /**
+ * Whether a run gets one tool for documents and knowledge bases instead of two. Custom mode takes
+ * exactly the tools it declares, and an agent that turned one of the two off keeps the other as it is.
+ */
+export const areLibraryToolsMerged = ({
+  chatConfig,
+  disabledPluginIds = [],
+  enabled,
+}: {
+  chatConfig?: ToolRuleRequest['agent']['chatConfig'];
+  disabledPluginIds?: readonly string[];
+  /** The rollout is on for this user, and the run is not a share visitor's. */
+  enabled: boolean;
+}): boolean =>
+  enabled &&
+  resolveToolMode(chatConfig) === 'agent' &&
+  !disabledPluginIds.includes(AgentDocumentsManifest.identifier) &&
+  !disabledPluginIds.includes(KnowledgeBaseManifest.identifier);
+
+/**
  * Decide which tools a run may enable, which it gets by default, and which
  * must not exist in its manifest pool. The mode (chat / custom / agent) and
  * every per-tool rule live here for both hosts; hosts only assemble the facts
@@ -77,9 +97,19 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
   // Video generation follows the same opt-in contract as image generation.
   const videoGenerationEnabled =
     model.canUseFC && pinnedPluginIds.includes(VideoGenerationManifest.identifier);
-  // Local tools need a `local` target that can actually reach a machine.
+  // A computer the user picked gets the local tools from the first step, once it can be reached.
+  // "This computer" is stored as `device` when the machine is shared into the workspace. In `auto`
+  // nobody picked one, so the tools stay on demand there.
   const localToolsEnabled =
-    !request.disableLocalSystem && runtimeMode === 'local' && request.localExecutionReady;
+    !request.disableLocalSystem &&
+    request.localExecutionReady &&
+    (runtimeMode === 'local' || (executionTarget === 'device' && !!device));
+
+  // The browser of the run's own device. Another machine has to report one: a CLI may have none.
+  const deviceBrowserReady =
+    request.localExecutionReady &&
+    (runtimeMode === 'local' ||
+      (deviceCapable && !!device?.supportedTools?.includes(BrowserManifest.identifier)));
 
   // Custom mode: the tool set is EXACTLY the agent's declared plugins, for
   // focused builtin sub-agents that configure themselves precisely.
@@ -101,9 +131,10 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
       [VideoGenerationManifest.identifier]: videoGenerationEnabled,
     }),
     [KnowledgeBaseManifest.identifier]: kbEnabled,
+    // The merged tool is on whenever the knowledge-base tool would have been.
+    ...(request.libraryToolsMerged && kbEnabled && { [AgentDocumentsManifest.identifier]: true }),
     [LocalSystemManifest.identifier]: localToolsEnabled,
-    // The in-app browser drives the same machine as local-system.
-    [BrowserManifest.identifier]: runtimeMode === 'local' && request.localExecutionReady,
+    [BrowserManifest.identifier]: deviceBrowserReady || !!request.sandboxBrowserReady,
     [MemoryManifest.identifier]: memoryEnabled,
     ...(request.isBotConversation && { [MessageManifest.identifier]: true }),
     // The identity/inbox state is context, not a tool; this tool is the
@@ -125,6 +156,7 @@ export const resolveToolRules = (request: ToolRuleRequest): ResolvedToolRules =>
   // The flag and connector capability are authoritative, including explicit
   // activation and custom-mode pinning. Browser runtimes omit this server fact.
   if (!request.hasEventConnector) excludedIdentifiers.add(McpEventsManifest.identifier);
+  if (request.libraryToolsMerged) excludedIdentifiers.add(KnowledgeBaseManifest.identifier);
   if (device && !device.supportedTools?.includes(AuvManifest.identifier))
     excludedIdentifiers.add(AuvManifest.identifier);
   if (toolMode === 'agent') {

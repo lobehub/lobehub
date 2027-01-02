@@ -1,5 +1,7 @@
+import { showsBuiltinStreamingWhilePending } from '@lobechat/builtin-tools/displayControls';
 import { getBuiltinRender } from '@lobechat/builtin-tools/renders';
 import { getBuiltinStreaming } from '@lobechat/builtin-tools/streamings';
+import type { ToolIntervention } from '@lobechat/types';
 import { Accordion, Divider, Flexbox, Skeleton } from '@lobehub/ui';
 import { memo, useState } from 'react';
 
@@ -8,7 +10,6 @@ import { getMcpAppFromState } from '@/libs/mcp/mcpApp';
 import dynamic from '@/libs/next/dynamic';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useToolStore } from '@/store/tool';
 import { toolSelectors } from '@/store/tool/selectors';
 import { useUserStore } from '@/store/user';
@@ -16,7 +17,10 @@ import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 import { useDensity } from '@/styles/density';
 
 import { STEP_TRIGGER_STYLES } from '../../../components/stepTriggerStyles';
+import { useIsTimedOutUnanswered } from '../../../hooks/useDeadlineClock';
 import { dataSelectors, useConversationStore } from '../../../store';
+import LiveViewButton from '../components/LiveViewButton';
+import { resolveLiveView } from '../liveView';
 import { isImageReadTool, isViewTool } from '../toolRenderRules';
 import Actions from './Actions';
 import Detail from './Detail';
@@ -37,6 +41,9 @@ export interface GroupToolProps {
   id: string;
 }
 
+/** Shown at once for a call a stop cut off; its row is marked the same way later. */
+const CUT_OFF_INTERVENTION: ToolIntervention = { status: 'aborted' };
+
 const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) => {
   const { density } = useDensity();
   // Subscribe directly to this tool's data so a streaming chunk that only
@@ -54,7 +61,12 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   const apiName = tool?.apiName ?? '';
   const identifier = tool?.identifier ?? '';
   const requestArgs = tool?.arguments;
-  const intervention = tool?.intervention;
+  const isCutOff = useChatStore((s) =>
+    operationSelectors
+      .getOperationsByMessage(assistantMessageId)(s)
+      .some((op) => op.metadata.cutOffToolCallIds?.includes(id)),
+  );
+  const intervention = isCutOff ? CUT_OFF_INTERVENTION : tool?.intervention;
   const result = tool?.result;
   const type = tool?.type;
   const toolMessageId = tool?.result_msg_id;
@@ -66,9 +78,7 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
     toolSelectors.getRenderDisplayControl(identifier, apiName, result?.state, requestArgs),
   );
   // MCP Apps results open by default so their interactive view is visible
-  const isMcpApp = useServerConfigStore(
-    (s) => serverConfigSelectors.enableMcpApps(s) && !!getMcpAppFromState(result?.state),
-  );
+  const isMcpApp = !!getMcpAppFromState(result?.state);
   // With `showImageReadPreview` off, a call that only read an image stays
   // collapsed like any other call; the user can still click it open.
   const showImageReads = useUserStore(userGeneralSettingsSelectors.showImageReadPreview);
@@ -130,10 +140,27 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   // Only allow toggle when has custom render and not in pending/reject/abort state
   const canToggleCustomToolRender = hasCustomRender && !isPending && !isReject && !isAbort;
 
+  // A pending call is answered in the bar below the conversation, so unless it shows
+  // something of its own here, opening the row would only reveal an empty gap.
+  const timedOut = useIsTimedOutUnanswered(intervention, result?.state);
+  const waitsInBar =
+    isPending &&
+    !timedOut &&
+    !!toolMessageId &&
+    !disableEditing &&
+    !(showsBuiltinStreamingWhilePending(identifier, apiName, requestArgs) && hasStreamingRenderer);
+
   if (!tool) return null;
 
-  const isToolDetailExpand = forceShowStreamingRender || showToolRender || showDebug;
-  const mountActions = !disableEditing && (actionsArmed || isToolDetailExpand);
+  // The user may not open a private skill; the title already says which one was activated.
+  const isPrivateSkill =
+    result?.state?.contentPrivate === true ||
+    result?.state?.activatedSkills?.some((skill: any) => skill?.contentPrivate);
+  const isToolDetailExpand =
+    !isPrivateSkill && (forceShowStreamingRender || (showToolRender && !waitsInBar) || showDebug);
+  // Once the call is done, its result has its own way into the panel.
+  const canWatch = isAssistantMessageBusy && !hasFinishedResult && !!resolveLiveView(tool);
+  const mountActions = !disableEditing && !isPrivateSkill && (actionsArmed || isToolDetailExpand);
 
   const detail = (
     <SafeBoundary alertTitle={`${identifier} / ${apiName}`} variant="alert">
@@ -161,7 +188,6 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
         actions={
           !disableEditing && (
             <Actions
-              assistantMessageId={assistantMessageId}
               canToggleCustomToolRender={canToggleCustomToolRender}
               setShowCustomToolRender={setShowCustomToolRender}
               setShowDebug={setShowDebug}
@@ -191,22 +217,27 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   return (
     <div {...armProps}>
       <Accordion
-        hideIndicator={isAlwaysExpand}
+        hideIndicator={isAlwaysExpand || isPrivateSkill || waitsInBar}
         indicatorPlacement="inline"
         styles={STEP_TRIGGER_STYLES[density]}
         value={isToolDetailExpand ? [id] : []}
         items={[
           {
-            action: mountActions && (
-              <Actions
-                assistantMessageId={assistantMessageId}
-                canToggleCustomToolRender={canToggleCustomToolRender}
-                setShowCustomToolRender={setShowCustomToolRender}
-                setShowDebug={setShowDebug}
-                showCustomToolRender={showCustomToolRender}
-                showDebug={showDebug}
-              />
+            action: (canWatch || mountActions) && (
+              <>
+                {canWatch && <LiveViewButton messageId={assistantMessageId} tool={tool} />}
+                {mountActions && (
+                  <Actions
+                    canToggleCustomToolRender={canToggleCustomToolRender}
+                    setShowCustomToolRender={setShowCustomToolRender}
+                    setShowDebug={setShowDebug}
+                    showCustomToolRender={showCustomToolRender}
+                    showDebug={showDebug}
+                  />
+                )}
+              </>
             ),
+            alwaysShowAction: canWatch,
             children: (
               <Flexbox gap={8} paddingBlock={8}>
                 {showDebug && (

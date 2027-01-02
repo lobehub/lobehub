@@ -621,8 +621,7 @@ describe('ShellProcessManager', () => {
         const result = manager.kill('test-1');
 
         expect(result.success).toBe(true);
-        await waitUntil(() => killSpy.mock.calls.some(([pid]) => pid === 12_345));
-        expect(killSpy).toHaveBeenCalledWith(12_345, 'SIGKILL');
+        expect(killSpy).toHaveBeenCalledWith(-12_345, 'SIGKILL');
         expect(process.kill).not.toHaveBeenCalled();
       } finally {
         killSpy.mockRestore();
@@ -725,14 +724,3 @@ describe('ShellProcessManager default output root', () => {
     }
   });
 });
-
-const waitUntil = async (predicate: () => boolean, timeout = 2000): Promise<void> => {
-  const startedAt = Date.now();
-
-  while (Date.now() - startedAt < timeout) {
-    if (predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-
-  throw new Error('Timed out waiting for condition');
-};

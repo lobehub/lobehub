@@ -269,3 +269,25 @@ Enforcement: `icon-size/no-literal-size` (scripts/iconSizeToken) rejects numeric
 Where an agent's skills are listed (the conversation sidebar's Skills tab, the agent's Skills page), the agent's own skills (its registry skills and its document skills) share one list and one row style with the rest; ownership is chosen with a `Segmented` switch — All / This agent / Others (全部 / 本 Agent / 其他) — never a separate block or an "Agent only" tag on each row. "All" puts the agent's own first and adds no empty block for an agent without any; each other scope has its own empty state. The switch remembers the last choice per surface for the app session (`useSkillScope`).
 
 Enforcement: `AgentDocumentsGroup.test.tsx` (scope switch) and `SkillsEditor/index.test.tsx` cover each scope, its empty state and the remembered choice. Source: product owner correction on PR #24616, which first listed agent-owned skills as their own tagged block (2026-12-08).
+
+## LOBE-UX-039 — Important and blocking actions stay unmistakably button-shaped
+
+Reserve borderless and surface-free button variants (`variant="ghost"`, deprecated `type="text"`, `variant="text"`, and `variant="link"`) for low-emphasis secondary controls such as Cancel, Close, View history, or Show more. Never demote an important action — a blocking remediation or retry path, a quota or plan action, an authorization entry, or the sole CTA of a card or non-clickable row — to borderless text or an inline text link.
+
+Match button weight to urgency and keep action placement separate from labels: routine management actions in cards and headers use a visible button surface (`variant="outline"` or `variant="secondary"`); when a resource enters a full or blocking state and the button is the direct path out, promote it to `variant="primary"` unless a sibling primary button already owns the same action bar (in a multi-cell overview where independent resources can block simultaneously, each blocked cell may promote its own unblock CTA while non-blocking cells stay `outline` / `secondary`). Do not append an action button directly after a secondary field label (reserve that inline slot for lightweight metadata icons such as refresh or help); anchor cell and row actions consistently at the trailing edge of the header so identity and actions stay visually distinct across siblings.
+
+Enforcement (quota overview and billing slots are maintained outside this repository): `QuotaCell` separates inline `labelExtra` controls from the trailing `action` slot; regression tests on quota and seat-header cells verify `outline` defaults and `primary` promotion when capacity is exhausted or writes are refused. Source: user correction on the workspace Usage overview card where "Adjust seats" rendered as `type="text"` beside the label and "Expand storage" sat as an understated outlined button beneath a full-storage blocking alert (2026-12-24).
+
+## LOBE-UX-040 — Content that arrives late transitions in; it never pops in
+
+Anything that appears after the surface's first paint — a section or row whose data loads asynchronously, a group that shows once a condition becomes true (a task starts running, a device reports in, a port is detected), a warning chip, a count that changes — enters with a transition instead of appearing in one frame. Collapse and removal follow the same rule in reverse.
+
+- Animate height and opacity together (for example `grid-template-rows: 0fr → 1fr`, or motion's height `auto`), so content below slides instead of jumping. Inline additions (a chip, a device name) fade and scale in a slot whose space does not push existing text; append them after stable text rather than before it.
+- Content already present on the first paint (stale-first replica data, cached rows) renders without the animation, so opening a panel does not replay every section.
+- Use a spring with no bounce: motion `{ type: 'spring', bounce: 0, visualDuration: 0.25 }`, or for StyleX/CSS a `linear()` easing sampled from the same critically damped spring (about 250ms to 95%, settled by 500ms). Never let it overshoot: every row below a growing height would bounce with it.
+- `prefers-reduced-motion: reduce` shows the end state immediately.
+- Motion must not re-lay-out text on every frame. Do not interpolate a number inside a wrapping sentence; swap it once (a single roll) in a slot sized for the final value, or show the final value and fade it in.
+
+Applies on web and desktop; on mobile the same transitions apply to the full-screen drawers.
+
+Enforcement: rule only for now. The Overview working-sidebar reorganisation adds a shared reveal wrapper that sections opt into; new late-arriving sections should use it rather than mounting directly. Source: user correction while reviewing the conversation Overview card and the quota panel's pace countdown (2027-01-01).

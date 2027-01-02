@@ -10,8 +10,6 @@ import { type UserMemoryStoreState } from './initialState';
 import { initialState } from './initialState';
 import { type ActivityAction } from './slices/activity';
 import { createActivitySlice } from './slices/activity';
-import { type AgentMemoryAction } from './slices/agent';
-import { createAgentMemorySlice } from './slices/agent';
 import { type BaseAction } from './slices/base';
 import { createBaseSlice } from './slices/base';
 import { type ContextAction } from './slices/context';
@@ -27,7 +25,6 @@ import { createPreferenceSlice } from './slices/preference';
 
 export type UserMemoryStore = UserMemoryStoreState &
   ActivityAction &
-  AgentMemoryAction &
   BaseAction &
   ContextAction &
   ContextStoryAction &
@@ -37,7 +34,6 @@ export type UserMemoryStore = UserMemoryStoreState &
   ResetableStore;
 
 type UserMemoryStoreAction = ActivityAction &
-  AgentMemoryAction &
   BaseAction &
   ContextAction &
   ContextStoryAction &
@@ -58,7 +54,6 @@ const createStore: StateCreator<UserMemoryStore, [['zustand/devtools', never]]> 
   ...initialState,
   ...flattenActions<UserMemoryStoreAction>([
     createActivitySlice(set, get, store),
-    createAgentMemorySlice(set, get, store),
     createBaseSlice(set, get, store),
     createContextSlice(set, get, store),
     createContextStorySlice(set, get, store),

@@ -10,6 +10,8 @@ import {
 } from '../../core/usageConverters/tts';
 import type { ILobeAgentRuntimeErrorType } from '../../types/error';
 import type {
+  CloneVoiceOptions,
+  CloneVoicePayload,
   TextToSpeechOptions,
   TextToSpeechPayload,
   TextToSpeechResponse,
@@ -20,6 +22,7 @@ import { AgentRuntimeError } from '../../utils/createError';
 import { getModelPricing } from '../../utils/getModelPricing';
 import type { ModelIdMappingOptions } from '../../utils/modelIdMapping';
 import { resolveMappedModelId } from '../../utils/modelIdMapping';
+import { cloneMiniMaxVoice } from './cloneVoice';
 
 const log = createDebug('lobe-tts:minimax');
 
@@ -290,6 +293,16 @@ export class LobeMinimaxSpeechAI implements LobeRuntimeAI {
     this.baseURL = baseURL;
     this.id = id;
     this.modelIdMapping = modelIdMapping;
+  }
+
+  cloneVoice(payload: CloneVoicePayload, options?: CloneVoiceOptions) {
+    return cloneMiniMaxVoice(payload, {
+      ...options,
+      apiKey: this.apiKey,
+      baseURL: this.baseURL,
+      modelIdMapping: this.modelIdMapping,
+      provider: this.id,
+    });
   }
 
   textToSpeech(payload: TextToSpeechPayload, options?: TextToSpeechOptions) {

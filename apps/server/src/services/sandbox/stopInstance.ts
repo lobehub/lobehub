@@ -5,6 +5,8 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import type { EnvironmentInstanceModel } from '@/database/models/environmentInstance';
 import { TopicModel } from '@/database/models/topic';
 import { AgentRuntimeService } from '@/server/services/agentRuntime/AgentRuntimeService';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { stopOrEnd } from '@/server/services/goAgentRuntime/turn/stop';
 
 import type { SandboxStorageClient } from './storageFiles';
 
@@ -64,6 +66,10 @@ export const stopSandboxInstance = async (options: StopInstanceOptions) => {
       throw new TRPCError({ code: 'CONFLICT', message: 'Environment instance holder changed' });
     }
     for (const operation of operations) {
+      if (isTurn(operation.id)) {
+        await stopOrEnd(serverDB, operation.id, { actorId: operation.userId });
+        continue;
+      }
       // Shared topics may run as another member. Use the scoped operation row's
       // actor, never the execution plane's organization-level session identity.
       const runtime = new AgentRuntimeService(serverDB, operation.userId, { workspaceId });

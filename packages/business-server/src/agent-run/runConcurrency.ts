@@ -7,11 +7,18 @@ export interface AcquireAgentRunSlotParams {
   /** The run's operation id, or a provisional id later moved with {@link rebindAgentRunSlot}. */
   holderId: string;
   userId: string;
+  /** When the caller started waiting; earlier waiters take freed slots first. */
+  waitingSince?: Date;
 }
 
 export interface AcquireAgentRunSlotResult {
   /** `false` once the user's cap on concurrent runs is reached. */
   acquired: boolean;
+  /**
+   * When `acquired` is `false`, whether this caller is entitled to queue the
+   * run server-side until a slot opens rather than refusing the send.
+   */
+  queueable?: boolean;
 }
 
 /**

@@ -37,3 +37,21 @@ export const SpeechRequestSchema = z.object({
 });
 
 export type SpeechRequest = z.infer<typeof SpeechRequestSchema>;
+
+/** Fields of `POST /api/v1/audio/voices/clone` (`multipart/form-data` alongside `file`). */
+export const VoiceCloneFieldsSchema = z.object({
+  description: z.string().max(500).optional(),
+  model: z.string().min(1).optional(),
+  name: z.string().trim().min(1).max(100),
+  provider: z.string().min(1).optional(),
+  text: z.string().max(1000).optional(),
+  voice_id: z.string().min(1).max(256).optional(),
+});
+
+export const VoiceCloneResponseSchema = z.object({
+  demoAudio: z.string().optional(),
+  model: z.string().optional(),
+  name: z.string(),
+  provider: z.string(),
+  voiceId: z.string(),
+});

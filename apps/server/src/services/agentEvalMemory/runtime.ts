@@ -19,6 +19,9 @@ import type {
   AddPreferenceMemoryResult,
   AgentEvalMemoryItem,
   EvalMemoryReference,
+  ListMemoriesParams,
+  ListMemoriesResult,
+  ListMemoryItem,
   QueryTaxonomyOptionsParams,
   QueryTaxonomyOptionsResult,
   RemoveActivityMemoryResult,
@@ -32,6 +35,7 @@ import type {
   UpdateIdentityMemoryResult,
   UpdatePreferenceMemoryResult,
 } from '@lobechat/types';
+import { LayersEnum } from '@lobechat/types';
 import { and, asc, eq } from 'drizzle-orm';
 import type { z } from 'zod';
 
@@ -45,7 +49,7 @@ import {
 } from '@/server/services/memory/userMemory/searchParams';
 
 import type { EvalMemoryEmbedder } from './embedding';
-import { draftOf, type EvalMemoryDraft, semanticText } from './entries';
+import { draftOf, type EvalMemoryDraft, semanticText, tagsOf } from './entries';
 import { searchEvalMemory } from './search';
 import { attemptWhere } from './where';
 
@@ -131,6 +135,162 @@ export class EvalMemoryRuntimeService implements MemoryRuntimeService {
       reference: this.options.reference,
       userId: this.options.userId,
     });
+  };
+
+  listMemories = async (params: ListMemoriesParams): Promise<ListMemoriesResult> => {
+    const page = Math.max(1, params.page ?? 1);
+    const pageSize = Math.min(Math.max(params.pageSize ?? 20, 1), 50);
+    const order = params.order ?? 'desc';
+    const q = params.q?.trim().toLowerCase();
+    const categories = params.categories?.length ? new Set(params.categories) : undefined;
+    const statuses = params.status?.length ? new Set(params.status) : undefined;
+    const tags = params.tags?.length ? new Set(params.tags) : undefined;
+    const types = params.types?.length ? new Set(params.types) : undefined;
+
+    const toTimestamp = (value: unknown): number => {
+      if (!value) return 0;
+      const ms = value instanceof Date ? value.getTime() : Date.parse(String(value));
+      return Number.isNaN(ms) ? 0 : ms;
+    };
+
+    const toNumber = (value: unknown): number =>
+      typeof value === 'number' && !Number.isNaN(value) ? value : 0;
+
+    const matches = (await this.rows()).filter((row) => {
+      if (row.layer !== params.layer) return false;
+      const p = (row.payload ?? {}) as Payload;
+
+      if (categories && (!row.memoryCategory || !categories.has(row.memoryCategory))) return false;
+
+      if (statuses) {
+        const rowStatus = p.currentStatus ?? p.status;
+        if (typeof rowStatus !== 'string' || !statuses.has(rowStatus)) return false;
+      }
+
+      if (types) {
+        const rowType = p.type ?? row.memoryType;
+        if (typeof rowType !== 'string' || !types.has(rowType)) return false;
+      }
+
+      if (tags && !tagsOf(row).some((t) => tags.has(t))) return false;
+
+      if (q) {
+        const haystack = [
+          row.title,
+          row.summary,
+          row.details,
+          p.title,
+          p.description,
+          p.narrative,
+          p.notes,
+          p.feedback,
+          p.conclusionDirectives,
+          p.role,
+          p.currentStatus,
+        ]
+          .filter((v): v is string => typeof v === 'string')
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+
+      return true;
+    });
+
+    const sortKey = (row: AgentEvalMemoryItem): number => {
+      const p = (row.payload ?? {}) as Payload;
+      switch (params.sort) {
+        case 'scoreImpact': {
+          return toNumber(p.scoreImpact);
+        }
+        case 'scoreUrgency': {
+          return toNumber(p.scoreUrgency);
+        }
+        case 'scorePriority': {
+          return toNumber(p.scorePriority);
+        }
+        case 'startsAt': {
+          return toTimestamp(p.startsAt);
+        }
+        default: {
+          return toTimestamp(row.capturedAt ?? row.createdAt);
+        }
+      }
+    };
+
+    const dir = order === 'asc' ? 1 : -1;
+    matches.sort((a, b) => {
+      const diff = (sortKey(a) - sortKey(b)) * dir;
+      if (diff !== 0) return diff;
+      const updatedDiff = (toTimestamp(a.updatedAt) - toTimestamp(b.updatedAt)) * dir;
+      if (updatedDiff !== 0) return updatedDiff;
+      return (toTimestamp(a.createdAt) - toTimestamp(b.createdAt)) * dir;
+    });
+
+    const total = matches.length;
+    const offset = (page - 1) * pageSize;
+    const slice = matches.slice(offset, offset + pageSize);
+
+    const items: ListMemoryItem[] = slice.map((row) => {
+      const p = (row.payload ?? {}) as Payload;
+      const rowTags = tagsOf(row);
+      const base = {
+        capturedAt: row.capturedAt ?? row.createdAt,
+        id: row.id,
+        memoryCategory: row.memoryCategory,
+        memoryType: row.memoryType,
+        tags: rowTags.length > 0 ? rowTags : null,
+        title: (typeof p.title === 'string' && p.title) || row.title,
+        type: (typeof p.type === 'string' ? p.type : null) ?? row.memoryType,
+      };
+      switch (params.layer) {
+        case LayersEnum.Context: {
+          return {
+            ...base,
+            content: typeof p.description === 'string' ? p.description : null,
+            scoreImpact: typeof p.scoreImpact === 'number' ? p.scoreImpact : null,
+            scoreUrgency: typeof p.scoreUrgency === 'number' ? p.scoreUrgency : null,
+            status: typeof p.currentStatus === 'string' ? p.currentStatus : null,
+          };
+        }
+        case LayersEnum.Activity: {
+          return {
+            ...base,
+            content: typeof p.narrative === 'string' ? p.narrative : null,
+            endsAt: p.endsAt ?? null,
+            feedback: typeof p.feedback === 'string' ? p.feedback : null,
+            notes: typeof p.notes === 'string' ? p.notes : null,
+            startsAt: p.startsAt ?? null,
+            status: typeof p.status === 'string' ? p.status : null,
+            timezone: typeof p.timezone === 'string' ? p.timezone : null,
+          };
+        }
+        case LayersEnum.Identity: {
+          return {
+            ...base,
+            content: typeof p.description === 'string' ? p.description : null,
+            relationship: typeof p.relationship === 'string' ? p.relationship : null,
+            role: typeof p.role === 'string' ? p.role : null,
+          };
+        }
+        case LayersEnum.Preference: {
+          return {
+            ...base,
+            content: typeof p.conclusionDirectives === 'string' ? p.conclusionDirectives : null,
+            scorePriority: typeof p.scorePriority === 'number' ? p.scorePriority : null,
+          };
+        }
+      }
+    });
+
+    return {
+      hasMore: page * pageSize < total,
+      items,
+      layer: params.layer,
+      page,
+      pageSize,
+      total,
+    };
   };
 
   queryTaxonomyOptions = async (

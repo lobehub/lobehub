@@ -81,6 +81,18 @@ describe('resolveLlmExecutionSite', () => {
     });
   });
 
+  it.each([[['llm_relay@1']], [['llm_relay@1', 'go_llm_relay@1']]])(
+    'relays to a client with %j that listens on a run of the Go engine',
+    async (capabilities) => {
+      const inherited = executor(['ollama']);
+      Object.assign(inherited.host.llmExecutor, {
+        capabilities,
+        channelOperationId: 'op_1798459200000_agt_a_tpc_parent_go_0123456789abcdef',
+      });
+      expect(await resolve('ollama', inherited)).toMatchObject({ site: 'client' });
+    },
+  );
+
   it('reports unavailable when no client declared it can run the provider', async () => {
     expect(await resolve('ollama')).toEqual({ reason: 'no_executor', site: 'unavailable' });
     expect(await resolve('ollama', executor(['lmstudio']))).toEqual({

@@ -1,7 +1,24 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as RealtimeModule from '@/libs/realtime';
+
 import { type EditLockClient, type EditLockState, useEditLock } from './useEditLock';
+
+const push = vi.hoisted(() => ({
+  handler: undefined as (() => unknown) | undefined,
+  status: 'off' as 'connecting' | 'live' | 'off',
+  topics: [] as unknown[],
+}));
+
+vi.mock('@/libs/realtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof RealtimeModule>()),
+  useRealtimeTopics: (topics: unknown[], handler: () => unknown) => {
+    push.topics = topics;
+    push.handler = topics.length > 0 ? handler : undefined;
+  },
+  useRealtimeTopicsStatus: (topics: unknown[]) => (topics.length > 0 ? push.status : 'off'),
+}));
 
 const free: EditLockState = { holderId: null, lockedByOther: false };
 
@@ -201,5 +218,80 @@ describe('useEditLock — health state machine', () => {
     // Unmount cleanup should not double-release after pagehide already fired.
     unmount();
     expect(client.release).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useEditLock — lock stream', () => {
+  let client: EditLockClient;
+  const stream = { id: 'agt_1', type: 'agent' };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    push.status = 'live';
+    client = {
+      acquire: vi.fn(() => Promise.resolve(heldByMe())),
+      peek: vi.fn(() => Promise.resolve(free)),
+      release: vi.fn(() => Promise.resolve()),
+    };
+  });
+
+  afterEach(() => {
+    push.status = 'off';
+    vi.useRealTimers();
+  });
+
+  it("listens to the resource's lock.changed and re-peeks on a notice", async () => {
+    renderHook(() =>
+      useEditLock({ client, enabled: true, isDirty: false, resourceId: 'agt_1', stream }),
+    );
+    await flushMicrotasks();
+    expect(push.topics).toEqual([
+      { events: ['lock.changed'], id: 'agt_1', kind: 'resource', type: 'agent' },
+    ]);
+    expect(client.peek).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      push.handler?.();
+    });
+    expect(client.peek).toHaveBeenCalledTimes(2);
+  });
+
+  it('peeks a free lock only as a safety net while the stream is live', async () => {
+    renderHook(() =>
+      useEditLock({ client, enabled: true, isDirty: false, resourceId: 'agt_1', stream }),
+    );
+    await flushMicrotasks();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(59_000);
+    });
+    expect(client.peek).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(client.peek).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the fast peek while someone else holds the lock: its lease can lapse unannounced', async () => {
+    vi.mocked(client.peek).mockResolvedValue(heldByOther);
+    renderHook(() =>
+      useEditLock({ client, enabled: true, isDirty: false, resourceId: 'agt_1', stream }),
+    );
+    await flushMicrotasks();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(vi.mocked(client.peek).mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('keeps the fast peek without push', async () => {
+    push.status = 'connecting';
+    renderHook(() =>
+      useEditLock({ client, enabled: true, isDirty: false, resourceId: 'agt_1', stream }),
+    );
+    await flushMicrotasks();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(client.peek).toHaveBeenCalledTimes(2);
   });
 });

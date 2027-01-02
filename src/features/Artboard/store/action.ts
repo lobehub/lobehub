@@ -35,6 +35,7 @@ export class ArtboardActionImpl {
         outlineOpen: false,
         pageByBoard: this.#get().pageByBoard,
         pageId: this.#get().pageByBoard[boardId] ?? null,
+        requested: this.#get().requested,
         verifyOpen: !this.#narrow,
       },
       false,
@@ -77,6 +78,19 @@ export class ArtboardActionImpl {
     );
   };
 
+  /** Reopens an artboard on the page it was left on before a reload. */
+  restorePage = (boardId: string, pageId: string) => {
+    const bound = this.#get().boardId === boardId;
+    this.#set(
+      {
+        pageByBoard: { ...this.#get().pageByBoard, [boardId]: pageId },
+        ...(bound ? { pageId } : {}),
+      },
+      false,
+      n('restorePage'),
+    );
+  };
+
   forgetPage = (boardId: string) => {
     const { [boardId]: _, ...pageByBoard } = this.#get().pageByBoard;
     const bound = this.#get().boardId === boardId;
@@ -89,6 +103,11 @@ export class ArtboardActionImpl {
     if (target.kind === 'item') return this.focusItem(target.id);
     this.focus({ id: target.id, kind: 'group' });
   };
+
+  requestBoard = (artboardId: string, boardId: string) =>
+    this.#set({ requested: { artboardId, boardId } }, false, n('requestBoard'));
+
+  settleRequest = () => this.#set({ requested: null }, false, n('settleRequest'));
 
   setTool = (tool: BoardTool) =>
     this.#set({ draft: null, selected: null, tool }, false, n('setTool'));

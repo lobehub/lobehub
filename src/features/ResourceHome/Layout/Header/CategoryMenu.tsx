@@ -8,6 +8,7 @@ import {
   HouseIcon,
   LibraryBigIcon,
   type LucideIcon,
+  PaperclipIcon,
 } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,8 +25,9 @@ import { useActiveLocation } from '@/hooks/useActiveLocation';
 
 import {
   ARTBOARDS_PATH,
-  type DocsSection,
+  ATTACHMENTS_PATH,
   DRIVE_PATH,
+  isDocsPath,
   LIBRARY_INDEX_PATH,
   resolveDocsSection,
   RESOURCE_HOME_PATH,
@@ -34,7 +36,7 @@ import {
 
 interface SectionItem {
   icon: LucideIcon;
-  key: DocsSection;
+  key: string;
   title: string;
   url: string;
 }
@@ -52,12 +54,19 @@ const CategoryMenu = memo(() => {
   // The real href carries the workspace prefix too, so a middle-click or
   // "open in new tab" stays in the same workspace as a plain click.
   const workspaceSlug = useActiveWorkspaceSlug();
-  // Business Works types keep their own routes but belong to Works.
+  // Business categories keep their own routes. Each is a type of Works or a section of its own.
   const businessCategories = useBusinessResourceCategories();
   const activeSection = resolveDocsSection(
     location.pathname,
-    businessCategories.map((category) => category.url),
+    businessCategories.filter((category) => !category.section).map((category) => category.url),
   );
+  const businessSections = useMemo(
+    () => businessCategories.filter((category) => category.section),
+    [businessCategories],
+  );
+  const activeKey =
+    activeSection ??
+    businessSections.find((category) => isDocsPath(location.pathname, category.url))?.key;
   const { enabled: showArtboards } = useArtboardFeature();
 
   const items = useMemo<SectionItem[]>(
@@ -80,9 +89,22 @@ const CategoryMenu = memo(() => {
             },
           ]
         : []),
+      ...businessSections.map(({ icon, key, titleKey, url }) => ({
+        icon,
+        key,
+        // Business categories carry a `file` key typed as a plain string.
+        title: t(titleKey as never) as string,
+        url,
+      })),
       { icon: ClipboardListIcon, key: 'works', title: t('docs.section.works'), url: WORKS_PATH },
+      {
+        icon: PaperclipIcon,
+        key: 'attachments',
+        title: t('docs.section.attachments'),
+        url: ATTACHMENTS_PATH,
+      },
     ],
-    [showArtboards, t],
+    [businessSections, showArtboards, t],
   );
 
   return (
@@ -97,7 +119,7 @@ const CategoryMenu = memo(() => {
             navigate(item.url);
           }}
         >
-          <NavItem active={activeSection === item.key} icon={item.icon} title={item.title} />
+          <NavItem active={activeKey === item.key} icon={item.icon} title={item.title} />
         </Link>
       ))}
     </Flexbox>

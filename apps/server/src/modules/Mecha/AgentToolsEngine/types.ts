@@ -122,7 +122,7 @@ export interface ServerCreateAgentToolsEngineParams {
   globalMemoryEnabled?: boolean;
   /** Whether agent has enabled knowledge bases */
   hasEnabledKnowledgeBases?: boolean;
-  /** An available enabled HTTP connector supports events and the webhook flag is on. */
+  /** An available enabled HTTP connector supports events. */
   hasEventConnector?: boolean;
   /**
    * Whether the executing agent owns an identity account (e.g. a mail
@@ -156,6 +156,8 @@ export interface ServerCreateAgentToolsEngineParams {
   modelAbilities?: ModelAbilities;
   /** Provider name for function calling compatibility check */
   provider: string;
+  /** The run has no device and its browser calls run in the conversation's sandbox. */
+  sandboxBrowserReady?: boolean;
   /** Final search-routing decision resolved by the caller. */
   useApplicationBuiltinSearchTool?: boolean;
 }

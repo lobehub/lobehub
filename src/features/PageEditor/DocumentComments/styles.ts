@@ -222,6 +222,25 @@ export const styles = stylex.create({
   },
   /** The box beside the text: a quiet input, no focus ring — the card around it is the frame. */
   composerPlain: { minWidth: 0 },
+  /** Fixed at an edge, so it is lifted off what scrolls behind it. */
+  composerDock: {
+    minWidth: 0,
+    borderColor: {
+      'default': cssVar.colorFillSecondary,
+      ':hover': cssVar.colorFill,
+      ':focus-within': cssVar.colorFill,
+    },
+    borderRadius: '20px',
+    boxShadow: cssVar.boxShadowTertiary,
+  },
+  composerDockEditor: { overflowY: 'auto', flex: '1', minWidth: 0, maxHeight: '200px' },
+  /**
+   * One line is 40px high: the 32px menu and the 28px send button are centered in it, each as far
+   * from the box's side as from its top and bottom, and stay on the last line as the text grows.
+   */
+  composerDockMenu: { marginBlockEnd: '4px' },
+  composerDockSend: { marginBlockEnd: '6px' },
+  composerDockRow: { paddingInlineStart: '4px', paddingInlineEnd: '6px' },
   composerAvatar: { flex: 'none', alignSelf: 'flex-start' },
   deleted: { fontStyle: 'italic', color: cssVar.colorTextTertiary },
   /**
@@ -328,6 +347,11 @@ export const HIGHLIGHTED_CLASS_NAMES = (stylex.props(styles.highlighted).classNa
 /** Composer host classes, resolved once for components that take a plain `className`. */
 export const composerClassNames = {
   avatar: stylex.props(styles.composerAvatar).className,
+  dock: stylex.props(styles.composerDock).className,
+  dockEditor: stylex.props(styles.composerDockEditor).className,
+  dockMenu: stylex.props(styles.composerDockMenu).className,
+  dockRow: stylex.props(styles.composerDockRow).className,
+  dockSend: stylex.props(styles.composerDockSend).className,
   input: stylex.props(styles.composer).className,
   plain: stylex.props(styles.composerPlain).className,
 };

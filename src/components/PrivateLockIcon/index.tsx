@@ -8,14 +8,18 @@ import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
 
+interface PrivateLockIconProps {
+  title?: string;
+}
+
 /**
  * Marks a private row in a workspace list that shows private and shared rows
  * together: the sidebar's Agents section, and the device, subscription
  * account, environment and credential settings lists.
  */
-const PrivateLockIcon = memo(() => {
+const PrivateLockIcon = memo<PrivateLockIconProps>(({ title }) => {
   const { t } = useTranslation('common');
-  const label = t('navPanel.privateTooltip');
+  const label = title ?? t('navPanel.privateTooltip');
 
   return (
     <Tooltip title={label}>

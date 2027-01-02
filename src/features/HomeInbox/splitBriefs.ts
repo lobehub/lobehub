@@ -62,6 +62,8 @@ export const splitBriefs = (briefs: BriefItem[]): SplitBriefs => ({
  * - A brief promoted into "Needs you" leaves the digest, so it never shows twice;
  *   only promotions the feed actually carries are dropped — one missing from it
  *   (still loading, past its cap) stays visible here rather than nowhere.
+ * - Reports with nothing new stay out: their run is on the task page. The server leaves them out too;
+ *   this covers a day restored from an older cache.
  * - Within the day, urgent leads, then normal, then info; a stable sort keeps
  *   the server's newest-first order inside each level.
  */
@@ -69,6 +71,7 @@ export const arrangeDayNews = (dayNews: BriefItem[], feed: BriefItem[]): BriefIt
   const feedById = new Map(feed.map((brief) => [brief.id, brief]));
 
   return dayNews
+    .filter((brief) => !brief.metadata?.noChange)
     .map((brief) => {
       const fresh = feedById.get(brief.id);
       if (!fresh) return brief;
@@ -81,4 +84,35 @@ export const arrangeDayNews = (dayNews: BriefItem[], feed: BriefItem[]): BriefIt
     })
     .filter((brief) => !(feedById.has(brief.id) && isPromotedNews(brief)))
     .sort((a, b) => briefPriorityRank(a.priority) - briefPriorityRank(b.priority));
+};
+
+export interface NewsGroup {
+  /** The latest brief — what the row shows. */
+  brief: BriefItem;
+  /** The other briefs of the same task that day, newest first. */
+  earlier: BriefItem[];
+  key: string;
+}
+
+/**
+ * One row per task: a task that runs every hour reports all day, and its latest
+ * report is the one worth the row. A brief without a task keeps its own row.
+ *
+ * Expects one day as {@link arrangeDayNews} returns it. A group takes the place
+ * of its highest-ranked brief, so an urgent one is not pulled down by a later
+ * routine report.
+ */
+export const groupNewsByTask = (news: BriefItem[]): NewsGroup[] => {
+  const groups = new Map<string, BriefItem[]>();
+  for (const brief of news) {
+    const key = brief.taskId ?? brief.id;
+    groups.set(key, [...(groups.get(key) ?? []), brief]);
+  }
+
+  return [...groups].map(([key, briefs]) => {
+    const [brief, ...earlier] = briefs.sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
+    return { brief, earlier, key };
+  });
 };

@@ -1,12 +1,13 @@
 import { InferenceClient } from '@huggingface/inference';
 import { ModelProvider } from 'model-bank';
-import urlJoin from 'url-join';
 
 import { convertOpenAIMessagesToHFFormat } from '../../core/contextBuilders/huggingface';
 import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
+import { fetchWithProviderEvents } from '../../core/providerEvents';
 import { convertIterableToStream } from '../../core/streams';
 import { AgentRuntimeErrorType } from '../../types/error';
+import { joinBaseURL } from '../../utils/baseURL';
 import { processMultiProviderModelList } from '../../utils/modelParse';
 import type { HuggingFaceRouterResponse } from './type';
 
@@ -25,23 +26,33 @@ export const params = {
     },
   },
   customClient: {
-    createChatCompletionStream: (client: InferenceClient, payload, instance) => {
-      const hfRes = client.chatCompletionStream({
-        endpointUrl: instance.baseURL ? urlJoin(instance.baseURL, payload.model) : instance.baseURL,
-        max_tokens: payload.max_tokens,
-        messages: convertOpenAIMessagesToHFFormat(payload.messages),
-        model: payload.model,
-        stream: true,
-        temperature: payload.temperature,
-        //  `top_p` must be > 0.0 and < 1.0
-        top_p: payload?.top_p
-          ? payload?.top_p >= 1
-            ? 0.99
-            : payload?.top_p <= 0
-              ? 0.01
-              : payload?.top_p
-          : undefined,
-      });
+    createChatCompletionStream: (client: InferenceClient, payload, instance, options) => {
+      const hfRes = client.chatCompletionStream(
+        {
+          endpointUrl: instance.baseURL
+            ? joinBaseURL(instance.baseURL, payload.model)
+            : instance.baseURL,
+          max_tokens: payload.max_tokens,
+          messages: convertOpenAIMessagesToHFFormat(payload.messages),
+          model: payload.model,
+          stream: true,
+          temperature: payload.temperature,
+          //  `top_p` must be > 0.0 and < 1.0
+          top_p: payload?.top_p
+            ? payload?.top_p >= 1
+              ? 0.99
+              : payload?.top_p <= 0
+                ? 0.01
+                : payload?.top_p
+            : undefined,
+        },
+        {
+          ...(options?.onProviderEvent && {
+            fetch: fetchWithProviderEvents(options.onProviderEvent),
+          }),
+          signal: options?.signal,
+        },
+      );
 
       return convertIterableToStream(hfRes);
     },

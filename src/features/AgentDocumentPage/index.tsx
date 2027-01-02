@@ -8,17 +8,24 @@ import { useParams } from 'react-router';
 import AsyncError from '@/components/AsyncError';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { type ComposerTarget, createComposerTarget } from '@/features/Conversation/types';
+import SizeLimitBanner from '@/features/EditorCanvas/SizeLimitBanner';
 import { FileDocumentPreview } from '@/features/FileViewer/FileDocumentPreview';
 import FloatingChatPanel from '@/features/FloatingChatPanel';
 import { useDocumentChatTopic } from '@/features/FloatingChatPanel/useDocumentChatTopic';
 import { PageEditor } from '@/features/PageEditor';
+import { useReadingView } from '@/features/PageEditor/readingView';
+import SourceEditor from '@/features/Portal/Document/SourceEditor';
 import RightPanel from '@/features/RightPanel';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { useDocumentStore } from '@/store/document';
 import { getDocumentRenderMode } from '@/utils/documentRenderMode';
+import { readWrappedMarkdownFile } from '@/utils/wrappedMarkdownFile';
 
 import Header from './Header';
+import MarkdownFileReader from './MarkdownFileReader';
 import { buildAgentDocumentsPath } from './navigation';
+import { useAgentChatPath } from './useAgentChatPath';
 import { useAgentDocumentItem } from './useAgentDocumentItem';
 
 interface AgentDocumentPageProps {
@@ -82,9 +89,10 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
   const collapseTopicPanel = useCallback(() => setTopicPanelExpand(false), []);
   const hasTopicPanel = !!chatAgentId && !!docChatTopicId;
 
+  const chatPath = useAgentChatPath(agentId);
   const backToChat = useCallback(
-    () => navigate(agentId ? `/agent/${agentId}` : '/agent'),
-    [agentId, navigate],
+    () => navigate(agentId ? chatPath : '/agent'),
+    [agentId, chatPath, navigate],
   );
 
   // Deleting the open document lands on the docs index (empty-state guidance +
@@ -110,7 +118,22 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
     ? skillBundle.title || skillBundle.filename || item?.title || item?.filename
     : item?.title || item?.filename;
 
-  const isFile = !!item && getDocumentRenderMode(item).mode === 'file';
+  const renderMode = item && getDocumentRenderMode(item).mode;
+  const isFile = renderMode === 'file';
+  const isSource = renderMode === 'highlight';
+  const { reading, startEditing } = useReadingView();
+  // An original upload and an HTML page are only ever previewed.
+  const canStartEditing = reading && (renderMode === 'editor' || isSource);
+
+  // A Markdown file kept in one code block is read as its text; only editing shows the block.
+  const useFetchDocumentDetail = useDocumentStore((s) => s.useFetchDocumentDetail);
+  const { data: detail, isLoading: isDetailLoading } = useFetchDocumentDetail(
+    canStartEditing && !isSource ? documentId : undefined,
+  );
+  const isWrappedMarkdown = useMemo(
+    () => !isSkillIndex && !!detail && !!readWrappedMarkdownFile(detail),
+    [detail, isSkillIndex],
+  );
 
   const header = useMemo(
     () => (
@@ -120,11 +143,14 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
         documentId={documentId}
         fileBacked={isFile}
         itemError={itemError}
+        reading={reading}
+        sourceFile={isSource}
         title={title}
         topicPanelExpand={hasTopicPanel ? topicPanelExpand : undefined}
         updatedAt={item?.updatedAt}
         onBack={backToChat}
         onDeleted={backToDocs}
+        onStartEditing={canStartEditing ? startEditing : undefined}
         onToggleTopicPanel={toggleTopicPanel}
       />
     ),
@@ -137,6 +163,10 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
       item?.updatedAt,
       itemError,
       isFile,
+      isSource,
+      reading,
+      canStartEditing,
+      startEditing,
       title,
       hasTopicPanel,
       topicPanelExpand,
@@ -149,7 +179,8 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
   // a 404 for a doc that simply moved to the empty-state landing.
   if (isNotFound) return null;
 
-  if (isLoading) return <RouteLoading />;
+  // Mounted meanwhile, the page editor would take the linked comment out of the address.
+  if (isLoading || isDetailLoading) return <RouteLoading />;
   if (itemError && !item)
     return <AsyncError error={itemError} variant={'page'} onRetry={() => void mutate()} />;
 
@@ -167,6 +198,23 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
             {header}
             <FileDocumentPreview fileId={item?.fileId} />
           </EditorProvider>
+        ) : isSource ? (
+          <EditorProvider>
+            {header}
+            <Flexbox paddingInline={16}>
+              <SizeLimitBanner documentId={documentId} />
+            </Flexbox>
+            <Flexbox flex={1} style={{ minHeight: 0 }}>
+              <SourceEditor documentId={documentId} key={documentId} readOnly={reading} />
+            </Flexbox>
+          </EditorProvider>
+        ) : isWrappedMarkdown ? (
+          <MarkdownFileReader
+            agentDocumentId={item?.id}
+            documentId={documentId}
+            header={header}
+            key={documentId}
+          />
         ) : (
           <PageEditor
             fullWidthHeader
@@ -179,6 +227,7 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
             // bundle (and the bundle rename API rejects managed skill docs anyway).
             metaReadOnly={isSkillIndex}
             pageId={documentId}
+            reading={reading}
             rightPanel={false}
             syncPageAgentActiveState={false}
             title={title}

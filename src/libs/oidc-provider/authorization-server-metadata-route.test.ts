@@ -6,10 +6,8 @@ import { createRouteRequest, type RouteRequest } from '@/server/utils/routeReque
 const oidcHandler = vi.hoisted(() => vi.fn());
 
 vi.mock('@/server/routeHandlers/oidc/[...oidc]/route', () => ({ GET: oidcHandler }));
-const auth = vi.hoisted(() => ({ OIDC_ISSUER_ORIGIN: undefined as string | undefined }));
 
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.lobehub.com' } }));
-vi.mock('@/envs/auth', () => ({ authEnv: auth }));
 
 const { GET: getAuthorizationServerMetadata } =
   await import('@/server/routeHandlers/well-known/oauth-authorization-server/oidc/route');
@@ -34,21 +32,6 @@ describe('GET /.well-known/oauth-authorization-server/oidc', () => {
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
     const forwarded = oidcHandler.mock.calls[0]![0] as RouteRequest;
     expect(forwarded.url).toBe('https://app.lobehub.com/oidc/.well-known/openid-configuration');
-  });
-
-  it('asks the provider for the issuer on OIDC_ISSUER_ORIGIN', async () => {
-    oidcHandler.mockResolvedValue(Response.json(DISCOVERY));
-    auth.OIDC_ISSUER_ORIGIN = 'https://lobehub.com';
-    try {
-      await getAuthorizationServerMetadata(
-        createRouteRequest('https://lobehub.com/.well-known/oauth-authorization-server/oidc'),
-      );
-
-      const forwarded = oidcHandler.mock.calls[0]![0] as RouteRequest;
-      expect(forwarded.url).toBe('https://lobehub.com/oidc/.well-known/openid-configuration');
-    } finally {
-      auth.OIDC_ISSUER_ORIGIN = undefined;
-    }
   });
 
   it('answers 404 like the provider when OIDC is disabled', async () => {

@@ -9,7 +9,6 @@ import {
   Flexbox,
   Icon,
   Input,
-  Spin,
   Tag,
   Text,
   toast,
@@ -24,6 +23,7 @@ import { HistoryIcon, SearchIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import RowsSketch from '@/components/Skeleton/Sketch/Rows';
 import { useClientDataSWR } from '@/libs/swr';
 import { expertiseService, type IngestHistoryOptions } from '@/services/expertise';
 
@@ -274,9 +274,7 @@ const WarmupTopicPickerContent = ({
 
       <div {...stylex.props(styles.list)}>
         {loadingFirstPage ? (
-          <Center {...stylex.props(styles.stateBox)}>
-            <Spin />
-          </Center>
+          <RowsSketch rows={6} style={{ paddingInline: 12 }} />
         ) : firstPageError && items.length === 0 ? (
           <Center {...stylex.props(styles.stateBox)}>
             <Flexbox align={'center'} gap={8}>

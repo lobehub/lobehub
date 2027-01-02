@@ -1,5 +1,10 @@
 import { quotaConfirmedKey, type Store } from './action';
-import { hashQuotaSourceKey, QUOTA_ACCOUNTS_KEY, quotaDeviceAccountKey } from './projection';
+import {
+  CODEX_LOGIN_KEY,
+  hashQuotaSourceKey,
+  QUOTA_ACCOUNTS_KEY,
+  quotaDeviceAccountKey,
+} from './projection';
 
 const accounts = (s: Store) => s.quotaAccountsMap[QUOTA_ACCOUNTS_KEY];
 
@@ -10,6 +15,13 @@ const deviceAccount = (agentId?: string | null, deviceId?: string | null) => (s:
   agentId && deviceId
     ? s.quotaDeviceAccountMap[quotaDeviceAccountKey(agentId, deviceId)]
     : undefined;
+
+/** The Codex login LobeHub keeps for the person; `undefined` until read. */
+const codexLogin = (s: Store) => s.codexLoginMap[CODEX_LOGIN_KEY];
+
+/** Which login the person's run of an agent uses on one device; `undefined` until read. */
+const codexDeviceLogin = (agentId?: string | null, deviceId?: string | null) => (s: Store) =>
+  agentId && deviceId ? s.codexLoginMap[quotaDeviceAccountKey(agentId, deviceId)] : undefined;
 
 const readings = (accountId?: string | null) => (s: Store) =>
   accountId ? s.quotaReadingsMap[accountId] : undefined;
@@ -45,6 +57,8 @@ const isHistoryConfirmed = (scope: string, accountId?: string | null) => (s: Sto
   !!accountId && !!s.quotaConfirmed[quotaConfirmedKey(scope, 'history', accountId)];
 
 export const agentQuotaSelectors = {
+  codexDeviceLogin,
+  codexLogin,
   accounts,
   bindings,
   deviceAccount,

@@ -61,8 +61,11 @@ vi.mock('@/libs/better-auth/auth-client', () => ({
   signIn: {
     email: mockSignInEmail,
     magicLink: mockSignInMagicLink,
+    passkey: vi.fn(),
     social: mockSignInSocial,
   },
+  passkey: { addPasskey: vi.fn() },
+  signInWithLegacyPasskey: vi.fn(),
 }));
 
 vi.mock('@/libs/better-auth/utils/client', () => ({
@@ -172,6 +175,54 @@ describe('useSignIn', () => {
       expect(mockNavigate).toHaveBeenCalledWith(
         expect.stringContaining('/signup?email=new%40example.com'),
       );
+    });
+
+    it('should show requestFailed instead of redirecting to signup when check-user returns non-OK', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockFetch.mockResolvedValueOnce({
+        json: async () => ({ error: 'Too many requests', exists: false }),
+        ok: false,
+        status: 429,
+      });
+
+      const { result } = renderHook(() => useSignIn());
+
+      await act(async () => {
+        await result.current.handleCheckUser({ email: 'existing@example.com' });
+      });
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockForm.setErrors).toHaveBeenCalledWith({
+        email: 'betterAuth.errors.requestFailed',
+      });
+      expect(result.current.step).toBe('email');
+    });
+
+    it('should ignore duplicate check-user submissions while a request is in flight', async () => {
+      let resolveFetch!: (value: unknown) => void;
+      mockFetch.mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+      );
+
+      const { result } = renderHook(() => useSignIn());
+
+      let firstCall!: Promise<void>;
+      let secondCall!: Promise<void>;
+      act(() => {
+        firstCall = result.current.handleCheckUser({ email: 'user@example.com' });
+        secondCall = result.current.handleCheckUser({ email: 'user@example.com' });
+      });
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveFetch({ json: async () => ({ exists: true, hasPassword: true }), ok: true });
+        await Promise.all([firstCall, secondCall]);
+      });
+
+      expect(result.current.step).toBe('password');
     });
 
     it('should go to password step when user exists with password', async () => {
@@ -307,11 +358,25 @@ describe('useSignIn', () => {
   });
 
   describe('handleSignIn', () => {
-    it('should call signIn.email and redirect on success', async () => {
-      mockSignInEmail.mockImplementation(async (_data: any, opts: any) => {
-        opts.onSuccess();
-        return { error: null };
+    // The auth client goes to `callbackURL` by itself once the server has accepted the address.
+    const visited: string[] = [];
+    const signInAsClient = async (data: any, opts: any) => {
+      window.location.href = data.callbackURL;
+      opts.onSuccess?.({ data: { redirect: true, url: data.callbackURL } });
+      return { error: null };
+    };
+
+    beforeEach(() => {
+      visited.length = 0;
+      Object.defineProperty(window.location, 'href', {
+        configurable: true,
+        get: () => visited.at(-1) ?? '',
+        set: (url: string) => visited.push(url),
       });
+    });
+
+    it('should call signIn.email and redirect on success', async () => {
+      mockSignInEmail.mockImplementation(signInAsClient);
 
       mockFetch.mockResolvedValueOnce({
         json: async () => ({ exists: true, hasPassword: true }),
@@ -337,7 +402,8 @@ describe('useSignIn', () => {
         }),
         expect.any(Object),
       );
-      expect(window.location.href).toBe('/');
+      // Once: an address may answer an authorization, and the second visit would spoil the first.
+      expect(visited).toEqual([`${originalLocation.origin}/`]);
     });
 
     it.each(['/marketplace/mcp/github?install=1', '/agent/inbox?model=gpt-5&provider=openai'])(
@@ -348,10 +414,7 @@ describe('useSignIn', () => {
         mockSearchParamsGet.mockImplementation((key: string) =>
           key === 'callbackUrl' ? callbackUrl : null,
         );
-        mockSignInEmail.mockImplementation(async (_data: any, opts: any) => {
-          opts.onSuccess();
-          return { error: null };
-        });
+        mockSignInEmail.mockImplementation(signInAsClient);
         mockFetch.mockResolvedValueOnce({
           json: async () => ({ exists: true, hasPassword: true }),
           ok: true,
@@ -370,19 +433,18 @@ describe('useSignIn', () => {
           expect.objectContaining({ callbackURL: callbackUrl }),
           expect.any(Object),
         );
-        expect(window.location.href).toBe(deepLink);
+        expect(visited).toEqual([callbackUrl]);
       },
     );
 
     it.each(['javascript:alert(1)', 'https://evil.com', '//evil.com'])(
-      'should fall back to "/" instead of redirecting to hostile callbackUrl %s',
+      'should stay when the server refuses the hostile callbackUrl %s',
       async (hostileUrl) => {
         mockSearchParamsGet.mockImplementation((key: string) =>
           key === 'callbackUrl' ? hostileUrl : null,
         );
-        mockSignInEmail.mockImplementation(async (_data: any, opts: any) => {
-          opts.onSuccess();
-          return { error: null };
+        mockSignInEmail.mockResolvedValue({
+          error: { code: 'INVALID_CALLBACK_URL', message: 'Invalid callbackURL', status: 403 },
         });
         mockFetch.mockResolvedValueOnce({
           json: async () => ({ exists: true, hasPassword: true }),
@@ -399,7 +461,8 @@ describe('useSignIn', () => {
           await result.current.handleSignIn({ password: 'password123' });
         });
 
-        expect(window.location.href).toBe('/');
+        expect(visited).toEqual([]);
+        expect(mockForm.setErrors).toHaveBeenCalled();
       },
     );
 

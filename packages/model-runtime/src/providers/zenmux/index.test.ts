@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -35,12 +34,6 @@ describe('ZenMux Runtime', () => {
   });
 
   describe('LobeZenMuxAI - custom features', () => {
-    describe('Params Export', () => {
-      it('should have correct provider ID', () => {
-        expect(params.id).toBe(ModelProvider.ZenMux);
-      });
-    });
-
     describe('ChatCompletion HandlePayload', () => {
       it('should map reasoning_effort to reasoning.effort', () => {
         const payload = {

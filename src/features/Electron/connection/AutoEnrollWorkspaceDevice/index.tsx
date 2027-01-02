@@ -88,7 +88,7 @@ const AutoEnrollWorkspaceDevice = memo(() => {
             actions: [
               {
                 label: t('gateway.autoEnroll.limitReachedAction'),
-                onClick: () => navigate('/settings/devices'),
+                onClick: () => navigate('/settings/devices?connect=1'),
                 variant: 'primary',
               },
             ],

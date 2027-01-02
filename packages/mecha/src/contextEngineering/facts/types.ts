@@ -60,6 +60,8 @@ export interface TopicFacts {
   id: string;
   /** Who started the topic; share-visitor topics are keyed by this. */
   senderId?: string | null;
+  /** When `historySummary` was written; later messages are not in it. */
+  summarizedAt?: string | null;
   title?: string | null;
 }
 
@@ -190,6 +192,11 @@ export interface ContextFactProviders {
   listCustomPlugins?: () => Promise<AvailablePluginInfo[] | undefined>;
   /** Providers and models the user enabled, for the agent-management context. */
   listEnabledProviders?: () => Promise<AvailableProviderInfo[] | undefined>;
+  /**
+   * Builtin tools withheld from this user (feature flag or deployment gate): left out of the
+   * plugin catalog the agent-management context offers.
+   */
+  listGatedToolIds?: () => Promise<Iterable<string> | undefined>;
   /** Recently used agents, most recent first. */
   listRecentAgents?: (
     limit: number,
@@ -202,7 +209,7 @@ export interface ContextFactProviders {
   /** Messages of a referenced topic, oldest first. */
   listTopicMessages?: (
     topic: TopicFacts,
-  ) => Promise<{ content: string; role: string }[] | undefined>;
+  ) => Promise<{ content: string; createdAt?: Date | number | string; role: string }[] | undefined>;
   /** Builtin tool identifiers the user uninstalled in the current scope. */
   listUninstalledBuiltinIds?: () => Promise<Iterable<string> | undefined>;
   /**

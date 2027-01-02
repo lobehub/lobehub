@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { runCredentialCommand } from './credentialCommand';
+import { runCredentialCommand, runOwnCredentialCommand } from './credentialCommand';
 import { credentialSupervisor } from './credentialSupervisor';
 
 const hostSupportsLandlock =
@@ -53,6 +53,86 @@ afterEach(async () => {
 it.runIf(!hostSupportsJobs)('refuses to run without process containment', async () => {
   expect(await runCredentialCommand(job)).toMatchObject({ success: false });
 });
+
+describe('own self-connected device credential command', () => {
+  it('injects env vars, scrubs secrets from stdout/stderr, and omits ambient host secrets', async () => {
+    vi.stubEnv('LOBEHUB_JWT', 'ambient-never-forward');
+    const result = await runOwnCredentialCommand({
+      command:
+        process.platform === 'win32'
+          ? 'echo out:%EXAMPLE_TOKEN% & echo jwt:%LOBEHUB_JWT%'
+          : 'printf "out:%s|jwt:%s" "$EXAMPLE_TOKEN" "${LOBEHUB_JWT:-}"; printf "err:%s" "$EXAMPLE_TOKEN" >&2',
+      env: { EXAMPLE_TOKEN: 'fixture-token-999' },
+      sandbox: false,
+      sandboxNetwork: false,
+    });
+    expect(result).toMatchObject({
+      exitCode: 0,
+      success: true,
+    });
+    expect(result.stdout).toContain('[redacted]');
+    expect(result.stdout).not.toContain('fixture-token-999');
+    expect(result.stdout).not.toContain('ambient-never-forward');
+    if (process.platform !== 'win32') {
+      expect(result.stderr).toBe('err:[redacted]');
+    }
+  });
+
+  it('rejects reserved env names and non-absolute fileEnv paths', async () => {
+    expect(
+      await runOwnCredentialCommand({
+        command: 'echo hi',
+        env: { LD_PRELOAD: '/tmp/evil.so' },
+        sandbox: false,
+        sandboxNetwork: false,
+      }),
+    ).toMatchObject({ success: false });
+
+    expect(
+      await runOwnCredentialCommand({
+        command: 'echo hi',
+        env: {},
+        fileEnv: { VAULT_FILE_SA: 'relative/path.json' },
+        sandbox: false,
+        sandboxNetwork: false,
+      }),
+    ).toMatchObject({ success: false });
+  });
+
+  it('scrubs extra redactValues and reclaims background descendants on normal exit', async () => {
+    const dir = await directory();
+    const marker = path.join(dir, 'leaked-descendant');
+    const result = await runOwnCredentialCommand({
+      command:
+        process.platform === 'win32'
+          ? 'echo secret-file-line-xyz'
+          : `(sleep 0.3; touch ${JSON.stringify(marker)}) >/dev/null 2>&1 & printf 'line:secret-file-line-xyz'`,
+      env: { EXAMPLE_TOKEN: 'fixture-token-999' },
+      redactValues: ['secret-file-line-xyz'],
+      sandbox: false,
+      sandboxNetwork: false,
+    });
+    expect(result).toMatchObject({ exitCode: 0, success: true });
+    expect(result.stdout).toContain('[redacted]');
+    expect(result.stdout).not.toContain('secret-file-line-xyz');
+
+    if (process.platform !== 'win32') {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      expect(existsSync(marker)).toBe(false);
+    }
+  });
+});
+
+it.runIf(process.platform === 'linux' && !hostSupportsJobs)(
+  'names missing isolation as the reason',
+  async () => {
+    expect(await runCredentialCommand(job)).toEqual({
+      error: 'Managed command failed',
+      reason: 'isolation',
+      success: false,
+    });
+  },
+);
 
 describe.runIf(hostSupportsJobs)('contained managed command', () => {
   it('scrubs both streams after joining chunks, overlaps and interrupted suffixes', async () => {
@@ -117,7 +197,7 @@ describe.runIf(hostSupportsJobs)('contained managed command', () => {
       ...job,
       command: `head -c 65530 /dev/zero | tr '\\000' x; printf '%s' "$EXAMPLE_TOKEN"`,
     });
-    expect(result).toMatchObject({ success: false });
+    expect(result).toMatchObject({ reason: 'output', success: false });
     expect(result.stdout).toBeUndefined();
     expect(result.stderr).toBeUndefined();
   });
@@ -145,7 +225,7 @@ describe.runIf(hostSupportsJobs)('contained managed command', () => {
         cwd,
         command: `setsid sleep 60 >/dev/null 2>&1 & echo "$!" > child; echo "$$" > shell; sleep 60`,
       });
-      expect(result.success).toBe(false);
+      expect(result).toMatchObject({ reason: 'timeout', success: false });
       for (const file of ['child', 'shell']) {
         const pid = Number(await readFile(path.join(cwd, file), 'utf8'));
         expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
@@ -153,6 +233,14 @@ describe.runIf(hostSupportsJobs)('contained managed command', () => {
     },
     26_000,
   );
+
+  it('reports a missing working directory as a start failure', async () => {
+    const cwd = path.join(await directory(), 'missing');
+    expect(await runCredentialCommand({ ...job, cwd })).toMatchObject({
+      reason: 'start',
+      success: false,
+    });
+  });
 
   it('refuses a sandboxed command without an authorized fence root', async () => {
     expect(await runCredentialCommand({ ...job, sandbox: true })).toMatchObject({ success: false });
@@ -268,6 +356,31 @@ print(json.dumps({'res': res, 'calls': calls}))`,
       calls: [[['/bin/sh', '-c', 'true'], '/tmp', { A: '1' }]],
       res: 'pidns',
     });
+  },
+);
+
+it.runIf(existsSync('/usr/bin/python3'))(
+  'reports isolation when the kernel or a seccomp filter denies unshare',
+  async () => {
+    const supervisorDefs = credentialSupervisor.slice(
+      0,
+      credentialSupervisor.indexOf('\ntry: result = run()'),
+    );
+    const { stdout } = await promisify(execFile)('/usr/bin/python3', [
+      '-I',
+      '-S',
+      '-c',
+      `${supervisorDefs}
+class DeniedLibc:
+    def __getattr__(self, name):
+        fn = lambda *args: 0 if name == 'prctl' else -1
+        setattr(self, name, fn)
+        return fn
+ctypes.CDLL = lambda *args, **kwargs: DeniedLibc()
+try: spawn_in_pid_namespace(['/bin/sh', '-c', 'true'], None, {})
+except SpawnFailed as e: print(e.reason)`,
+    ]);
+    expect(stdout.trim()).toBe('isolation');
   },
 );
 

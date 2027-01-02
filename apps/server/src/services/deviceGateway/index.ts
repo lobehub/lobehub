@@ -10,18 +10,25 @@ import type { DeviceClient, DeviceMetricSample } from '@lobechat/types';
 import debug from 'debug';
 
 import { gatewayEnv } from '@/envs/gateway';
+import { goServesDevices } from '@/server/modules/GoAgentRuntime/configuration';
+import { patientFetch } from '@/server/modules/ModelRuntime/connectionLimits';
 import { redisService } from '@/server/services/redis';
+import { gatewayCallerHeaders } from '@/server/utils/gatewayHeaders';
 
 import * as agentCredentials from './agentCredentials';
 import * as agents from './agents';
 import { resolveDeviceClientKinds } from './clientKinds';
 import * as clientUpdate from './clientUpdate';
+import { classifyCredentialCommandFailure } from './credentialCommandFailure';
+import { EvalLocalSystemClient } from './evalLocalSystem';
 import * as gitRead from './gitRead';
 import * as gitWrite from './gitWrite';
+import { readGoDevices } from './goPresence';
 import * as projectFileMutations from './projectFileMutations';
 import * as projectFiles from './projectFiles';
 import * as terminal from './terminal';
 import type { DeviceClientGetter, DeviceRpcArgs } from './types';
+import * as visitorFence from './visitorFence';
 import * as workspace from './workspace';
 
 const log = debug('lobe-server:device-gateway');
@@ -90,12 +97,15 @@ export class DeviceGateway {
   }
 
   get isConfigured(): boolean {
-    return !!gatewayEnv.DEVICE_GATEWAY_URL;
+    return !!(gatewayEnv.DEVICE_GATEWAY_URL || gatewayEnv.EVAL_LOCAL_SYSTEM_URL);
   }
 
   async queryDeviceStatus(userId: string, workspaceId?: string): Promise<DeviceStatusResult> {
     const client = this.getClient();
-    if (!client) return { deviceCount: 0, online: false };
+    if (!client) {
+      const { length } = await this.queryDeviceList(userId, workspaceId);
+      return { deviceCount: length, online: length > 0 };
+    }
 
     return this.readDevices(
       'queryDeviceStatus',
@@ -108,19 +118,33 @@ export class DeviceGateway {
   async runManagedCredentialCommand(
     address: { deviceId: string; userId: string; workspaceId?: string },
     ticket: string,
-  ) {
+    options?: { computer?: 'managed' | 'own' },
+  ): Promise<ManagedCredentialCommandResult | undefined> {
     const response = await this.getClient()?.invokeRpc<ManagedCredentialCommandResult>(
-      { ...address, clientKinds: ['cli'], timeout: 55_000 },
+      {
+        ...address,
+        ...(options?.computer === 'own' ? {} : { clientKinds: ['cli'] }),
+        timeout: 55_000,
+      },
       { method: 'runManagedCredentialCommand', params: { ticket } },
     );
-    return response?.success ? response.data : undefined;
+    if (!response) return undefined;
+    if (response.success) return response.data;
+
+    // The device's own words stay here: only a fixed code goes on to the model and the log.
+    const reason = classifyCredentialCommandFailure(response);
+    console.warn('[DeviceGateway] managed credential command got no result', {
+      deviceId: address.deviceId,
+      reason,
+    });
+    return { reason, success: false };
   }
 
   // Pass a `workspaceId` to address a workspace-owned device pool (the gateway
   // routes to the `workspace:<id>` principal); omit it for the personal pool.
   async queryDeviceList(userId: string, workspaceId?: string): Promise<DeviceAttachment[]> {
     const client = this.getClient();
-    if (!client) return [];
+    if (!client) return (await this.queryGoDevices(userId, workspaceId)) ?? [];
 
     return this.readDevices(
       'queryDeviceList',
@@ -130,9 +154,28 @@ export class DeviceGateway {
     );
   }
 
+  /**
+   * Cut the stream a revoked grant allowed. False when the gateway could not be told; the grant is
+   * gone all the same, and the stream ends when its ticket is not renewed.
+   */
+  async revokeStreamGrant(ownerId: string, grantId: string): Promise<boolean> {
+    const client = this.getClient();
+    if (!client) return false;
+    try {
+      await client.revokeStreamGrant(ownerId, grantId);
+      return true;
+    } catch (error) {
+      console.error('[DeviceGateway] Failed to revoke a stream grant', {
+        error: error instanceof Error ? error.message : String(error),
+        grantId,
+      });
+      return false;
+    }
+  }
+
   async readDeviceList(userId: string, workspaceId?: string): Promise<DeviceAttachment[] | null> {
     const client = this.getClient();
-    if (!client) return null;
+    if (!client) return this.queryGoDevices(userId, workspaceId);
 
     return this.readDevices<DeviceAttachment[] | null>(
       'readDeviceList',
@@ -140,6 +183,21 @@ export class DeviceGateway {
       () => this.fetchDeviceList(client, userId, workspaceId),
       null,
     );
+  }
+
+  /** The devices connected to the Go gateway, or null when it does not serve any or cannot say. */
+  private async queryGoDevices(userId: string, workspaceId?: string) {
+    if (!goServesDevices()) return null;
+    try {
+      return await readGoDevices(userId, workspaceId);
+    } catch (error) {
+      console.warn('[DeviceGateway] Go device presence is unavailable', {
+        error: error instanceof Error ? error.message : String(error),
+        userId,
+        workspaceId,
+      });
+      return null;
+    }
   }
 
   private async fetchDeviceList(
@@ -295,6 +353,18 @@ export class DeviceGateway {
     return workspace.prepareSkillDirectory(this.clientGetter, ...args);
   }
 
+  listVisitorDirectories(...args: DeviceRpcArgs<typeof visitorFence.listVisitorDirectories>) {
+    return visitorFence.listVisitorDirectories(this.clientGetter, ...args);
+  }
+
+  endVisitorSessions(...args: DeviceRpcArgs<typeof visitorFence.endVisitorSessions>) {
+    return visitorFence.endVisitorSessions(this.clientGetter, ...args);
+  }
+
+  removeVisitorDirectory(...args: DeviceRpcArgs<typeof visitorFence.removeVisitorDirectory>) {
+    return visitorFence.removeVisitorDirectory(this.clientGetter, ...args);
+  }
+
   enrollWorkspace(...args: DeviceRpcArgs<typeof workspace.enrollWorkspace>) {
     return workspace.enrollWorkspace(this.clientGetter, ...args);
   }
@@ -353,6 +423,14 @@ export class DeviceGateway {
 
   listHeterogeneousAgentModels(...args: DeviceRpcArgs<typeof agents.listHeterogeneousAgentModels>) {
     return agents.listHeterogeneousAgentModels(this.clientGetter, ...args);
+  }
+
+  startAgentCliJob(...args: DeviceRpcArgs<typeof agents.startAgentCliJob>) {
+    return agents.startAgentCliJob(this.clientGetter, ...args);
+  }
+
+  getAgentCliJob(...args: DeviceRpcArgs<typeof agents.getAgentCliJob>) {
+    return agents.getAgentCliJob(this.clientGetter, ...args);
   }
 
   listGitBranches(...args: DeviceRpcArgs<typeof gitRead.listGitBranches>) {
@@ -587,14 +665,54 @@ export class DeviceGateway {
     return agentCredentials.checkAgentCredential(this.clientGetter, ...args);
   }
 
+  /**
+   * Nudge a connected managed cloud device's activity reporter while a person
+   * is actively reading, editing or typing against it. Best-effort: an offline
+   * device or unconfigured gateway resolves `false` without throwing.
+   */
+  async touchDeviceActivity(address: {
+    deviceId: string;
+    userId: string;
+    workspaceId?: string;
+  }): Promise<boolean> {
+    const client = this.getClient();
+    if (!client) return false;
+
+    try {
+      const response = await client.invokeRpc<{ ok: boolean }>(
+        { ...address, channel: 'cli', timeout: 5000 },
+        { method: 'touchActivity', params: {} },
+      );
+      if (!response?.success) {
+        log(
+          'touchDeviceActivity unsuccessful for deviceId=%s: %s',
+          address.deviceId,
+          response?.error ?? 'no response',
+        );
+        return false;
+      }
+      return true;
+    } catch (error) {
+      log('touchDeviceActivity failed for deviceId=%s: %O', address.deviceId, error);
+      return false;
+    }
+  }
+
   private getClient(): GatewayHttpClient | null {
+    if (gatewayEnv.EVAL_LOCAL_SYSTEM_URL) {
+      this.client ??= new EvalLocalSystemClient(gatewayEnv.EVAL_LOCAL_SYSTEM_URL);
+      return this.client;
+    }
+
     const url = gatewayEnv.DEVICE_GATEWAY_URL;
     const token = gatewayEnv.DEVICE_GATEWAY_SERVICE_TOKEN;
     if (!url || !token) return null;
 
     if (!this.client) {
       this.client = new GatewayHttpClient({
+        fetch: patientFetch,
         gatewayUrl: url,
+        headers: gatewayCallerHeaders(),
         resolveClientKinds: resolveDeviceClientKinds,
         serviceToken: token,
       });

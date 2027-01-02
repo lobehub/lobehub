@@ -8,8 +8,16 @@ import type { FileService } from '@/server/services/file';
 
 import { getTestDB } from '../../core/getTestDB';
 import type { GenerationWithAsyncTask } from '../../schemas';
-import { files, generationBatches, generations, generationTopics, users } from '../../schemas';
+import {
+  asyncTasks,
+  files,
+  generationBatches,
+  generations,
+  generationTopics,
+  users,
+} from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { FileModel } from '../file';
 import { GenerationModel } from '../generation';
 
 const serverDB: LobeChatDatabase = await getTestDB();
@@ -29,6 +37,7 @@ const createModel = (ownerId: string) => {
   model['fileService'] = {
     getFileAccessUrl: async ({ url }: { url: string }) => `https://cdn.test/${url}`,
     getFullFileUrl,
+    getVisitorFileAccessUrl: (id: string) => `https://app.test/f/${id}`,
   } as unknown as FileService;
   return model;
 };
@@ -102,61 +111,86 @@ describe('GenerationModel layers', () => {
     );
   });
 
-  it('stores a file for every layer and records its id on the layer', async () => {
-    await seed(userId, 'pending', { type: 'image', url: 'placeholder.png' });
-    await serverDB
-      .update(generations)
-      .set({ asset: null, fileId: null })
-      .where(eq(generations.id, 'gen-pending'));
+  it.each([false, true])(
+    'stores the composite and every layer with the task’s access policy (visitor: %s)',
+    async (visitor) => {
+      await seed(userId, 'pending', { type: 'image', url: 'placeholder.png' });
+      const [task] = await serverDB
+        .insert(asyncTasks)
+        .values({
+          metadata: visitor ? { spendOrigin: { visitorShare: { visitorUserId: userId } } } : {},
+          userId,
+        })
+        .returning();
+      await serverDB
+        .update(generations)
+        .set({ asset: null, asyncTaskId: task.id, fileId: null })
+        .where(eq(generations.id, 'gen-pending'));
 
-    const layerFile = (index: number, url: string) => ({
-      file: {
-        fileHash: `layer-hash-${index}`,
-        fileType: 'image/png',
-        metadata: { generationId: 'gen-pending', layerIndex: index },
-        name: `split_layer-${index}.png`,
-        size: 1,
-        url,
-      },
-      layer: { height: 4, thumbnailUrl: `${url}_thumb.webp`, url, width: 4 },
-    });
-    const result = await createModel(userId).createAssetAndFile(
-      'gen-pending',
-      { thumbnailUrl: 'composite_thumb.webp', type: 'image', url: 'composite.png' },
-      {
-        fileHash: 'composite-hash',
-        fileType: 'image/png',
-        name: 'split.png',
-        size: 1,
-        url: 'composite.png',
-      },
-      undefined,
-      [layerFile(0, 'layer-0.jpg'), layerFile(1, 'layer-1.png')],
-    );
+      const layerFile = (index: number, url: string) => ({
+        file: {
+          fileHash: `layer-hash-${index}`,
+          fileType: 'image/png',
+          metadata: { generationId: 'gen-pending', layerIndex: index },
+          name: `split_layer-${index}.png`,
+          size: 1,
+          url,
+        },
+        layer: { height: 4, thumbnailUrl: `${url}_thumb.webp`, url, width: 4 },
+      });
+      const result = await createModel(userId).createAssetAndFile(
+        'gen-pending',
+        { thumbnailUrl: 'composite_thumb.webp', type: 'image', url: 'composite.png' },
+        {
+          fileHash: 'composite-hash',
+          fileType: 'image/png',
+          name: 'split.png',
+          size: 1,
+          url: 'composite.png',
+        },
+        undefined,
+        [layerFile(0, 'layer-0.jpg'), layerFile(1, 'layer-1.png')],
+      );
 
-    const stored = await serverDB.query.generations.findFirst({
-      where: (table, { eq }) => eq(table.id, 'gen-pending'),
-    });
-    const layers = (stored?.asset as ImageGenerationAsset).layers!;
-    expect(stored?.fileId).toBe(result?.file.id);
-    expect(layers.map(({ url }) => url)).toEqual(['layer-0.jpg', 'layer-1.png']);
+      const stored = await serverDB.query.generations.findFirst({
+        where: (table, { eq }) => eq(table.id, 'gen-pending'),
+      });
+      const layers = (stored?.asset as ImageGenerationAsset).layers!;
+      expect(stored?.fileId).toBe(result?.file.id);
+      expect(layers.map(({ url }) => url)).toEqual(['layer-0.jpg', 'layer-1.png']);
+      for (const id of [result!.file.id, ...layers.map(({ fileId }) => fileId)]) {
+        const file = await FileModel.getFileForProxy(serverDB, id);
+        expect(file.visitorFileId).toBe(visitor ? id : null);
+        if (visitor) expect(file).toMatchObject({ fileHash: null, visibility: 'private' });
+      }
+      if (visitor) {
+        const transformed = await createModel(userId).transformGeneration({
+          ...stored!,
+          asyncTask: task,
+        });
+        expect(transformed.asset).toMatchObject({
+          layers: layers.map(({ fileId }) => ({ url: `https://app.test/f/${fileId}` })),
+          url: `https://app.test/f/${result!.file.id}`,
+        });
+      }
 
-    const layerRows = await serverDB.query.files.findMany({
-      where: (table, { inArray }) =>
-        inArray(
-          table.id,
-          layers.map(({ fileId }) => fileId),
-        ),
-    });
-    expect(
-      layerRows
-        .map(({ name, source, url }) => ({ name, source, url }))
-        .sort((a, b) => a.url.localeCompare(b.url)),
-    ).toEqual([
-      { name: 'split_layer-0.png', source: FileSource.ImageGeneration, url: 'layer-0.jpg' },
-      { name: 'split_layer-1.png', source: FileSource.ImageGeneration, url: 'layer-1.png' },
-    ]);
-  });
+      const layerRows = await serverDB.query.files.findMany({
+        where: (table, { inArray }) =>
+          inArray(
+            table.id,
+            layers.map(({ fileId }) => fileId),
+          ),
+      });
+      expect(
+        layerRows
+          .map(({ name, source, url }) => ({ name, source, url }))
+          .sort((a, b) => a.url.localeCompare(b.url)),
+      ).toEqual([
+        { name: 'split_layer-0.png', source: FileSource.ImageGeneration, url: 'layer-0.jpg' },
+        { name: 'split_layer-1.png', source: FileSource.ImageGeneration, url: 'layer-1.png' },
+      ]);
+    },
+  );
 
   it('detaches the deleted layer files from their generation and returns their thumbnails', async () => {
     await seed(userId, 'mine', layeredAsset);

@@ -1,5 +1,6 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import { oidcSessions } from '@lobechat/database/schemas';
+import { InteractionService } from '@lobechat/proto/oidc';
 import { eq } from 'drizzle-orm';
 
 import {
@@ -7,6 +8,7 @@ import {
   OIDC_SESSION_COOKIE_NAMES,
   verifyOIDCCookieSignature,
 } from './cookies';
+import { oidcServiceClient } from './service';
 
 export interface OIDCSessionCookieContext {
   getCookie: (name: string) => string | null;
@@ -43,6 +45,27 @@ const getOIDCSessionCookie = (context: OIDCSessionCookieContext): OIDCSessionCoo
   return { sessionId, status: 'valid' };
 };
 
+/** Leaves it to the OIDC service, which keeps the sessions and checks its own cookies. */
+const clearThroughService = async (
+  service: NonNullable<ReturnType<typeof oidcServiceClient<typeof InteractionService>>>,
+  context: OIDCSessionCookieContext,
+  unlessAccountId?: string,
+) => {
+  const value = context.getCookie(OIDC_SESSION_COOKIE_NAME);
+  if (!value) return { cleared: false, expireCookies: false };
+
+  const signature = context.getCookie(`${OIDC_SESSION_COOKIE_NAME}.sig`) ?? '';
+  const result = await service
+    .clearSession({ session: { signature, value }, unlessAccountId })
+    .catch((error) => {
+      // The session may outlive the outage. This browser must not go on with it.
+      expireOIDCSessionCookies(context);
+      throw error;
+    });
+  if (result.expireCookies) expireOIDCSessionCookies(context);
+  return result;
+};
+
 /**
  * Clears the signed OIDC session referenced by the current browser.
  */
@@ -50,6 +73,9 @@ export const clearCurrentOIDCSession = async (
   db: LobeChatDatabase,
   context: OIDCSessionCookieContext,
 ) => {
+  const service = oidcServiceClient(InteractionService);
+  if (service) return (await clearThroughService(service, context)).cleared;
+
   const cookie = getOIDCSessionCookie(context);
   if (cookie.status !== 'valid') return false;
 
@@ -74,6 +100,9 @@ export const clearMismatchedOIDCSession = async (
   context: OIDCSessionCookieContext | null,
 ) => {
   if (!context) return false;
+
+  const service = oidcServiceClient(InteractionService);
+  if (service) return (await clearThroughService(service, context, userId)).expireCookies;
 
   const cookie = getOIDCSessionCookie(context);
   if (cookie.status === 'missing') return false;

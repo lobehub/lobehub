@@ -11,9 +11,6 @@ import {
   type ShellFollowUpMessage,
 } from './shellTaskList';
 
-/** Finished tasks shown before "show all". */
-export const FINISHED_TASKS_PREVIEW = 5;
-
 const STATUSES = new Set<HeteroBackgroundTaskStatus>([
   'completed',
   'failed',
@@ -91,22 +88,26 @@ export const collectBackgroundTasks = (
 };
 
 export interface BackgroundTaskGroups {
-  /** Finished tasks currently shown. */
-  finished: BackgroundTaskItem[];
-  /** Finished tasks folded away behind "show all". */
-  hiddenCount: number;
+  /** Ended without finishing (failed, interrupted): kept in view until the topic moves on. */
+  attention: BackgroundTaskItem[];
   running: BackgroundTaskItem[];
+  /** Ended as asked (completed, stopped): folded behind a count. */
+  settled: BackgroundTaskItem[];
 }
 
-/** Every running task, and the most recent finished ones unless all are asked for. */
+const NEEDS_ATTENTION = new Set<HeteroBackgroundTaskStatus>(['failed', 'interrupted']);
+
+/** Splits tasks into what is running, what ended badly and what ended as asked. */
 export const groupBackgroundTasks = (
   items: readonly BackgroundTaskItem[],
-  showAllFinished: boolean,
 ): BackgroundTaskGroups => {
-  const running = items.filter((item) => item.status === 'running');
-  const allFinished = items.filter((item) => item.status !== 'running');
-  const finished = showAllFinished ? allFinished : allFinished.slice(0, FINISHED_TASKS_PREVIEW);
-  return { finished, hiddenCount: allFinished.length - finished.length, running };
+  const groups: BackgroundTaskGroups = { attention: [], running: [], settled: [] };
+  for (const item of items) {
+    if (item.status === 'running') groups.running.push(item);
+    else if (NEEDS_ATTENTION.has(item.status)) groups.attention.push(item);
+    else groups.settled.push(item);
+  }
+  return groups;
 };
 
 interface OperationLike {

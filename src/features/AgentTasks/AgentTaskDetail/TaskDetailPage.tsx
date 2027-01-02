@@ -18,6 +18,7 @@ import { taskDetailSelectors } from '@/store/task/selectors';
 import { useUserStore } from '@/store/user';
 import { settingsSelectors } from '@/store/user/selectors';
 import { useHeaderActionSize } from '@/styles/density';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import Breadcrumb from '../shared/Breadcrumb';
 import { useTaskListRootCrumb } from '../shared/taskListOrigin';
@@ -38,6 +39,7 @@ interface TaskDetailPageProps {
 const TaskDetailPage = memo<TaskDetailPageProps>(({ taskId, showTaskAgentPanelToggle = true }) => {
   const { t } = useTranslation('chat');
   const headerActionSmallSize = useHeaderActionSize(true);
+  const mobile = isMobileSurface();
   const saveStatus = useTaskStore(taskDetailSelectors.taskSaveStatus);
   const [showTaskAgentPanel, toggleTaskAgentPanel] = useGlobalStore((s) => [
     systemStatusSelectors.showTaskAgentPanel(s),
@@ -109,9 +111,11 @@ const TaskDetailPage = memo<TaskDetailPageProps>(({ taskId, showTaskAgentPanelTo
               tooltipProps={{ hotkey: findHotkey, placement: 'bottom' }}
               onClick={openFind}
             />
-            <TaskDetailCopyActions />
+            {/* The overflow menu lists both copies; a phone header keeps the room for the title. */}
+            {!mobile && <TaskDetailCopyActions />}
             <TaskDetailHeaderActions />
-            {showTaskAgentPanelToggle ? (
+            {/* Mobile mounts no task agent panel, so there is nothing to toggle. */}
+            {showTaskAgentPanelToggle && !mobile ? (
               <ToggleRightPanelButton
                 hideWhenExpanded
                 expand={showTaskAgentPanel}

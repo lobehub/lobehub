@@ -3,6 +3,15 @@ import { isAiModelVisible } from 'model-bank/aiModel';
 
 import type { EnabledImageProviderModels } from '@/utils/defaultImageModel';
 
+export const resolveMaxReferenceImages = (model: { parameters?: unknown }): number | undefined => {
+  const parameters = model.parameters as Record<string, unknown> | undefined;
+  if (!parameters) return undefined;
+
+  const imageUrls = parameters.imageUrls as { maxCount?: unknown } | undefined;
+  if (imageUrls) return typeof imageUrls.maxCount === 'number' ? imageUrls.maxCount : undefined;
+  return 'imageUrl' in parameters ? 1 : 0;
+};
+
 /**
  * Server counterpart of the client store's `enabledImageModelList`: enabled image providers with
  * their enabled, visible image models, in the same order the image page lists them. Expects a
@@ -17,6 +26,11 @@ export const buildEnabledImageProviderModels = (
         (model) =>
           model.providerId === provider.id && model.type === 'image' && isAiModelVisible(model),
       )
-      .map((model) => ({ id: model.id })),
+      .map((model) => {
+        const maxReferenceImages = resolveMaxReferenceImages(model);
+        return maxReferenceImages === undefined
+          ? { id: model.id }
+          : { id: model.id, maxReferenceImages };
+      }),
     id: provider.id,
   }));

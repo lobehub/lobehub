@@ -17,7 +17,7 @@ units of agent work with an identifier such as \`T-12\`.
 - \`lh project delete <id> [--yes]\` - Delete a project (its tasks are kept, without a project)
 
 ## Tasks
-See \`references/task\` for task commands and \`lh man task\` for the CLI manual.
+See \`references/task.md\` for task commands and \`lh man task\` for the CLI manual.
 
 `;
 

@@ -220,6 +220,12 @@ vi.mock('@/store/user/selectors', () => ({
 }));
 
 vi.mock('../hooks/useAgentId', () => ({ useAgentId: () => 'agent-id' }));
+vi.mock('../hooks/useNextMessageGhost', () => ({
+  useNextMessageGhost: () => ({
+    handleKeyDown: () => false,
+    text: undefined,
+  }),
+}));
 vi.mock('../hooks/useChatInputUpload', () => ({ useChatInputUploadKey: () => 'composer-key' }));
 vi.mock('../hooks/useLargeFileLocalPath', () => ({
   useLargeFileLocalPath: () => (files: File[]) => files,
@@ -241,7 +247,8 @@ vi.mock('../store', () => {
   };
 
   return {
-    useChatInputStore: <T,>(selector: StoreSelector<T>) => selector(state),
+    useChatInputStore: <T,>(selector: StoreSelector<T>) =>
+      selector({ ...state, inputCompletionError: mocks.chatInputState.inputCompletionError }),
     useStoreApi: () => ({
       getState: () => mocks.chatInputState,
       subscribe: vi.fn(() => vi.fn()),
@@ -378,6 +385,19 @@ describe('ChatInput InputEditor', () => {
     expect((await getEditorProps()).autoFocus).toBeUndefined();
     expect(focus).toHaveBeenCalledTimes(1);
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  // The phone keyboard opened over the chat as soon as a chat was opened.
+  it('does not focus the editor on mount on a phone', () => {
+    vi.stubGlobal('__MOBILE__', true);
+    const root = document.createElement('div');
+    const focus = vi.spyOn(root, 'focus');
+    mocks.rootElement = root;
+
+    render(<InputEditor />);
+
+    expect(focus).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('initializes the editor with content captured by a fallback input', () => {
@@ -548,5 +568,84 @@ describe('ChatInput InputEditor', () => {
 
     await expect(olderCompletion).resolves.toBeNull();
     expect(mocks.chatInputState.inputCompletionError?.message).toBe('InsufficientBudgetForModel');
+  });
+
+  describe('failures that may pass by themselves', () => {
+    const ask = async (props: AutoCompleteProps, signal = new AbortController().signal) =>
+      props.onAutoComplete({
+        abortSignal: signal,
+        afterText: '',
+        input: 'hello',
+        suggestionId: 'suggestion-1',
+      });
+
+    beforeEach(() => {
+      permission.allowed = true;
+      mocks.inputCompletionConfig.enabled = true;
+      mocks.generateJSON.mockReset();
+    });
+
+    it('stays quiet until three fail in a row, then pauses with a time to resume', async () => {
+      mocks.generateJSON.mockRejectedValue(new Error('Failed to fetch'));
+      render(<InputEditor />);
+      const props = await getAutoCompleteProps();
+
+      await ask(props);
+      await ask(props);
+      expect(mocks.chatInputState.pauseInputCompletion).not.toHaveBeenCalled();
+
+      await ask(props);
+      expect(mocks.chatInputState.pauseInputCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Failed to fetch', resumeAt: expect.any(Number) }),
+      );
+    });
+
+    it('starts counting again after a suggestion succeeds', async () => {
+      mocks.generateJSON.mockRejectedValue(new Error('Failed to fetch'));
+      render(<InputEditor />);
+      const props = await getAutoCompleteProps();
+
+      await ask(props);
+      await ask(props);
+      mocks.generateJSON.mockResolvedValueOnce({ data: { completion: ' world' } });
+      await ask(props);
+      await ask(props);
+      await ask(props);
+
+      expect(mocks.chatInputState.pauseInputCompletion).not.toHaveBeenCalled();
+    });
+
+    it('ignores the failure of a request the user already typed past', async () => {
+      const controller = new AbortController();
+      mocks.generateJSON.mockImplementation(async () => {
+        controller.abort();
+        throw new Error('InvalidProviderAPIKey');
+      });
+      render(<InputEditor />);
+
+      await ask(await getAutoCompleteProps(), controller.signal);
+
+      expect(mocks.chatInputState.pauseInputCompletion).not.toHaveBeenCalled();
+    });
+
+    it('resumes by itself once the pause is over', () => {
+      vi.useFakeTimers();
+      try {
+        mocks.chatInputState.inputCompletionError = {
+          message: 'Failed to fetch',
+          resumeAt: Date.now() + 1000,
+        } as { message: string };
+        render(<InputEditor />);
+        // Mounting itself clears once.
+        mocks.chatInputState.clearInputCompletionError.mockClear();
+
+        vi.advanceTimersByTime(999);
+        expect(mocks.chatInputState.clearInputCompletionError).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(mocks.chatInputState.clearInputCompletionError).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

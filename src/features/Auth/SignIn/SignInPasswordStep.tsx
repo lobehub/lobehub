@@ -7,6 +7,8 @@ import { useTranslation } from 'react-i18next';
 import InlineErrorText from '@/components/InlineErrorText';
 import AuthCard from '@/features/AuthCard';
 
+import { handleAuthInputMouseDown } from '../utils/handleAuthInputMouseDown';
+
 export interface SignInPasswordStepProps {
   email: string;
   forgotLoading: boolean;
@@ -57,27 +59,28 @@ export const SignInPasswordStep = ({
         </Text>
       }
     >
-      <Form form={form} gap={0} layout="vertical">
-        <Form.Field
-          name="password"
-          style={{ gap: 0, paddingBlock: '0 24px' }}
-          validate={(value: string) =>
-            value ? undefined : t('betterAuth.errors.passwordRequired')
-          }
-        >
-          <InputPassword
-            autoComplete="current-password"
-            placeholder={t('betterAuth.signin.passwordPlaceholder')}
-            prefix={<Icon icon={Lock} style={{ marginInline: 6 }} />}
-            ref={passwordInputRef}
-            size="large"
-            style={{ padding: 6 }}
-          />
-        </Form.Field>
-        <Button block htmlType="submit" loading={loading} size="large" variant="primary">
-          {t('betterAuth.signin.submit')}
-        </Button>
-      </Form>
+      <div onMouseDown={handleAuthInputMouseDown}>
+        <Form form={form} gap={0} layout="vertical">
+          <Form.Field
+            name="password"
+            style={{ gap: 0, paddingBlock: '0 24px' }}
+            validate={(value: string) =>
+              value ? undefined : t('betterAuth.errors.passwordRequired')
+            }
+          >
+            <InputPassword
+              autoComplete="current-password"
+              placeholder={t('betterAuth.signin.passwordPlaceholder')}
+              prefix={<Icon icon={Lock} style={{ marginInline: 6 }} />}
+              ref={passwordInputRef}
+              size="large"
+            />
+          </Form.Field>
+          <Button block htmlType="submit" loading={loading} size="large" variant="primary">
+            {t('betterAuth.signin.submit')}
+          </Button>
+        </Form>
+      </div>
       <Text align={'center'} fontSize={13} style={{ marginTop: 16 }} type={'secondary'}>
         <a
           aria-disabled={forgotLoading}

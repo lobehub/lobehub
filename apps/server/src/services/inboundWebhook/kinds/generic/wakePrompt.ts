@@ -4,10 +4,8 @@ import { genericWebhookIdentifierOf } from '@lobechat/types';
 
 import type { InboundWebhookViewOf } from '@/database/models/inboundWebhook';
 
+import { MAX_EVENTS_PER_PROMPT } from '../../limits';
 import { escapeXmlAttribute as attribute, escapeXmlText as escapeText } from '../xml';
-
-/** The most calls one wake-up message carries; a thread's further calls wait for its next run. */
-export const MAX_EVENTS_PER_PROMPT = 20;
 
 /**
  * The user message a generic webhook wakes its Agent with. It names the webhook by its fixed

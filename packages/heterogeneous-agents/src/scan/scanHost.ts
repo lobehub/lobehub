@@ -25,7 +25,7 @@ import {
 } from '../external/registry';
 import { invocationFromRegistration } from '../externalAgentInvocation';
 import { resolveCliSpawnPlan } from '../spawn/cliSpawn';
-import type { CliCommandStatus } from '../spawn/resolveCliCommand';
+import type { CliCommandStatus, HeterogeneousDetectOptions } from '../spawn/resolveCliCommand';
 import {
   detectHeterogeneousCliCommand,
   detectValidatedCommandCandidates,
@@ -39,6 +39,7 @@ import {
   parseWslCommand,
   WSL_NOTIFY_COMMAND,
 } from '../spawn/wsl';
+import { canInstallAgentCli, canSelfUpdateAgentCli } from './agentCliJob';
 import type { HeterogeneousAgentScanMap, HeterogeneousAgentScanStatus } from './types';
 
 // Hosts that run external agents (the desktop main process) import from this Node-only subpath
@@ -214,6 +215,7 @@ const findWslNotifyPath = async (
 const resolveExternalAgentPreset = async (
   type: string,
   baseEnv: NodeJS.ProcessEnv,
+  { wslScope }: HeterogeneousDetectOptions = {},
 ): Promise<ExternalAgentPresetResolution> => {
   const config = getExternalAgentPreset(type);
   if (!config) return { status: { available: false, error: `Unknown external agent: ${type}` } };
@@ -235,7 +237,7 @@ const resolveExternalAgentPreset = async (
   );
   if (await canPrepareExternalAgentPreset(native, baseEnv)) return { status: native };
 
-  const candidates = await findWslCommandCandidates(config.cli.command);
+  const candidates = await findWslCommandCandidates(config.cli.command, { scope: wslScope });
   let notifyCandidates: string[] | undefined;
   const notifyPaths = new Map<string, string | undefined>();
   let missingNotifyDistro: string | undefined;
@@ -248,7 +250,7 @@ const resolveExternalAgentPreset = async (
 
     let notifyPath: string | undefined;
     if (config.invocation.reply === 'notify') {
-      notifyCandidates ??= await findWslCommandCandidates(WSL_NOTIFY_COMMAND);
+      notifyCandidates ??= await findWslCommandCandidates(WSL_NOTIFY_COMMAND, { scope: wslScope });
       if (!notifyPaths.has(wsl.distro)) {
         notifyPaths.set(wsl.distro, await findWslNotifyPath(notifyCandidates, wsl.distro));
       }
@@ -274,8 +276,11 @@ const resolveExternalAgentPreset = async (
 };
 
 /** Detection and capability checks use the same launch validation as task execution. */
-export const resolveExternalAgentCommand = async (type: string): Promise<CliCommandStatus> =>
-  (await resolveExternalAgentPreset(type, process.env)).status;
+export const resolveExternalAgentCommand = async (
+  type: string,
+  options: HeterogeneousDetectOptions = {},
+): Promise<CliCommandStatus> =>
+  (await resolveExternalAgentPreset(type, process.env, options)).status;
 
 /** @deprecated Use `resolveExternalAgentCommand`. */
 export const resolveRemotePlatformCommand = resolveExternalAgentCommand;
@@ -499,6 +504,11 @@ export const scanHeterogeneousAgentsOnHost = async (): Promise<HeterogeneousAgen
         config.type,
         {
           available: status.available,
+          // Why a found install was rejected (timed out, wrong binary), so the
+          // scan can say it instead of a bare "not installed".
+          ...(!status.available && status.error && { reason: status.error }),
+          ...(canInstallAgentCli(config.type, status) && { installable: true }),
+          ...((await canSelfUpdateAgentCli(config.type, status)) && { updatable: true }),
           version: status.version,
         } satisfies HeterogeneousAgentScanStatus,
       ] as const;

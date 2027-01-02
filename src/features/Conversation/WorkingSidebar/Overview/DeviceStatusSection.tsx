@@ -5,11 +5,11 @@ import {
   type DeviceMetricSeries,
   isManagedCloudDevice,
 } from '@lobechat/types';
-import { ActionIcon, CopyButton, Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
+import { CopyButton, Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CloudIcon, SettingsIcon } from 'lucide-react';
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
@@ -30,26 +30,64 @@ import {
 } from '@/features/DeviceManager/managedDeviceStatus';
 import { useDeviceActivityText } from '@/features/DeviceManager/useDeviceActivityText';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { useDensityTokens } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
+import { motionTokens } from '@/styles/motion.stylex';
 import { sx } from '@/styles/sx';
 
 import { SidebarRowSkeleton } from '../DeferredSkeleton';
 import { overviewLayout } from './layout.stylex';
+import { pickUsageAlert } from './overviewData';
+import { ChevronRight, OverviewRow } from './OverviewRow';
 import { RemoteViewRow } from './RemoteViewRow';
-import { sectionProps } from './sectionStyles';
 import { useBoundDevice } from './useBoundDevice';
 
-/** Device tile: sized to the two-line name + status block beside it. */
-const TILE_SIZE = 36;
-const TILE_ICON_SIZE = ICON_SIZE.lg;
+const TILE_ICON_SIZE = ICON_SIZE.md;
+
+const USAGE_ALERT_KEYS = {
+  cpu: 'workingPanel.overview.device.usageAlert.cpu',
+  disk: 'workingPanel.overview.device.usageAlert.disk',
+  memory: 'workingPanel.overview.device.usageAlert.memory',
+} as const;
 
 const styles = stylex.create({
   body: { paddingBlock: '4px', paddingInline: overviewLayout.inline },
+  chip: {
+    flexShrink: 0,
+    paddingInline: '6px',
+    borderRadius: '4px',
+    fontSize: '11px',
+    fontWeight: 500,
+    lineHeight: '20px',
+    color: cssVar.colorWarningText,
+    backgroundColor: cssVar.colorWarningBg,
+    backgroundImage: 'none',
+  },
+  chipCritical: { color: cssVar.colorErrorText, backgroundColor: cssVar.colorErrorBg },
+  // The meters open under the row with the same spring as the rest of the Overview.
+  details: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    gridTemplateRows: '0fr',
+    opacity: 0,
+    transitionProperty: 'grid-template-rows, opacity',
+    transitionDuration: {
+      'default': `${motionTokens.springNoBounceDuration}, 220ms`,
+      '@media (prefers-reduced-motion: reduce)': '0s',
+    },
+    transitionTimingFunction: `${motionTokens.springNoBounce}, ease`,
+  },
+  detailsClip: { minWidth: 0, minHeight: 0, overflowY: 'clip' },
+  detailsOpen: { gridTemplateRows: '1fr', opacity: 1 },
+  subText: {
+    overflow: 'hidden',
+    maxWidth: '120px',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
   cloudBadge: {
     position: 'absolute',
-    insetInlineEnd: '-5px',
-    insetBlockEnd: '-5px',
+    insetInlineEnd: '-7px',
+    insetBlockEnd: '-7px',
     display: 'grid',
     placeItems: 'center',
     width: '16px',
@@ -73,46 +111,22 @@ const styles = stylex.create({
     fontSize: '12px',
     lineHeight: '20px',
   },
-  name: {
-    overflow: 'hidden',
-    fontSize: sidebarRow.textFontSize,
-    fontWeight: 600,
-    lineHeight: sidebarRow.textLineHeight,
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
+  name: { color: cssVar.colorText },
   presence: {
     position: 'absolute',
     insetInlineEnd: '-3px',
-    insetBlockStart: '-3px',
-    width: '8px',
-    height: '8px',
+    insetBlockStart: '-2px',
+    width: '7px',
+    height: '7px',
     borderRadius: '50%',
     boxShadow: `0 0 0 2px ${cssVar.colorBgContainer}`,
   },
   rowEnd: { display: 'flex', justifyContent: 'flex-end' },
-  sub: {
-    overflow: 'hidden',
-    fontSize: '12px',
-    lineHeight: '18px',
-    color: cssVar.colorTextTertiary,
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
   tile: {
     position: 'relative',
     display: 'grid',
-    flexShrink: 0,
     placeItems: 'center',
-    width: `${TILE_SIZE}px`,
-    height: `${TILE_SIZE}px`,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: sidebarRow.radius,
-    color: cssVar.colorText,
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
+    color: cssVar.colorTextSecondary,
   },
 });
 
@@ -145,7 +159,7 @@ const DeviceStatusSection = memo<DeviceStatusSectionProps>(({ active, deviceId }
 
   if (bound.status === 'loading')
     return (
-      <Flexbox {...sectionProps()}>
+      <Flexbox>
         <SidebarRowSkeleton rows={2} />
       </Flexbox>
     );
@@ -153,7 +167,7 @@ const DeviceStatusSection = memo<DeviceStatusSectionProps>(({ active, deviceId }
   // A failed read is not a removed device: say so and offer a retry.
   if (bound.status === 'error')
     return (
-      <Flexbox {...sectionProps()}>
+      <Flexbox>
         <AsyncError
           align={'start'}
           title={t('workingPanel.overview.deviceError')}
@@ -177,27 +191,32 @@ interface DeviceStatusContentProps {
   error?: unknown;
 }
 
+/**
+ * One row names the machine and says only what needs attention (a state change, a resource
+ * running out); the hostname, running topics and the CPU / memory / disk meters open under it.
+ */
 const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) => {
   const { t } = useTranslation('setting');
   const { t: tChat } = useTranslation('chat');
   const navigate = useWorkspaceAwareNavigate();
   const activityText = useDeviceActivityText(device);
-  const tokens = useDensityTokens();
+  const [expanded, setExpanded] = useState(false);
   const online = (device.channels ?? []).length > 0;
   const isManaged = isManagedCloudDevice(device);
   const managedStatus = getManagedDeviceStatus(device);
   const usage = latestUsageView({ data, error });
+  const alert = usage.loading ? undefined : pickUsageAlert(usage.latest, usage.reportsDisk);
   const platformLabel = getPlatformLabel(device.platform, device.architecture, device.metadata);
   const displayName = device.friendlyName || device.hostname || device.deviceId;
   const identityLabel = [isManaged && t('devices.managed.badge'), platformLabel]
     .filter(Boolean)
     .join(' · ');
 
-  // A connected, settled device needs no status words: the green dot says it.
-  // The line then names the machine (cloud / OS / arch) and only speaks up
-  // again while the device is starting, stopping, failed, offline or checking.
+  // A connected, settled device needs no status words: the green dot says it, and the
+  // tile's tooltip names the OS. The row speaks up only while the device is starting,
+  // stopping, failed, offline or checking, so the name keeps the room.
   const settled = online && !managedStatus && !device.onlineUnknown;
-  const subText = settled && identityLabel ? identityLabel : activityText;
+  const subText = settled ? undefined : activityText;
   const subColor = managedStatus ? statusTextColor[managedStatus] : undefined;
 
   // A cloud device that has not connected yet has not reported its OS.
@@ -209,9 +228,12 @@ const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) 
     );
 
   return (
-    <Flexbox {...sectionProps()} data-testid={'overview-device-status'}>
-      <Flexbox className={stylex.props(styles.body).className} gap={tokens.contentGap}>
-        <Flexbox horizontal align={'center'} gap={tokens.gap}>
+    <Flexbox data-testid={'overview-device-status'} gap={1}>
+      <OverviewRow
+        interactive
+        title={displayName}
+        value={<span {...stylex.props(styles.name)}>{displayName}</span>}
+        iconNode={
           <span
             {...stylex.props(styles.tile)}
             data-testid={'overview-device-tile'}
@@ -231,85 +253,109 @@ const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) 
               </Tooltip>
             )}
           </span>
-          <Flexbox flex={1} gap={1} style={{ minWidth: 0 }}>
-            <span {...stylex.props(styles.name)} title={displayName}>
-              {displayName}
-            </span>
-            <span
-              data-testid={'overview-device-sub'}
-              title={activityText}
-              {...sx(styles.sub, subColor ? { color: subColor } : undefined)}
-            >
-              {subText}
-            </span>
-          </Flexbox>
-          <ActionIcon
-            data-testid={'overview-device-detail'}
+        }
+        trailing={
+          <>
+            {alert && (
+              <span
+                data-testid={'overview-device-alert'}
+                {...stylex.props(styles.chip, alert.level === 'critical' && styles.chipCritical)}
+              >
+                {tChat(USAGE_ALERT_KEYS[alert.metric], { percent: alert.percent })}
+              </span>
+            )}
+            {subText && (
+              <span
+                data-testid={'overview-device-sub'}
+                title={activityText}
+                {...sx(styles.subText, subColor ? { color: subColor } : undefined)}
+              >
+                {subText}
+              </span>
+            )}
+            <ChevronRight rotated={expanded} />
+          </>
+        }
+        onClick={() => setExpanded((value) => !value)}
+      />
+
+      <div
+        {...stylex.props(styles.details, expanded && styles.detailsOpen)}
+        aria-hidden={!expanded}
+        inert={!expanded}
+      >
+        <div {...stylex.props(styles.detailsClip)}>
+          {/* Hostname and running topics share the meters' grid, so every label
+              sits in one column and every value starts on one line. */}
+          <div {...stylex.props(styles.body)}>
+            <div {...stylex.props(styles.meters)}>
+              <UsageMeterGroup loading={usage.loading}>
+                <Text fontSize={13} style={{ whiteSpace: 'nowrap' }} type={'secondary'}>
+                  {t('devices.card.hostname')}
+                </Text>
+                <span {...stylex.props(styles.host)} data-testid={'overview-device-hostname'}>
+                  {device.hostname ? (
+                    <TailMarquee anchor={'head'} edge={'blur'}>
+                      {device.hostname}
+                    </TailMarquee>
+                  ) : (
+                    '—'
+                  )}
+                </span>
+                <span {...stylex.props(styles.rowEnd)}>
+                  {device.hostname && (
+                    <CopyButton
+                      content={device.hostname}
+                      data-testid={'overview-device-hostname-copy'}
+                      size={'small'}
+                    />
+                  )}
+                </span>
+
+                <Text fontSize={13} style={{ whiteSpace: 'nowrap' }} type={'secondary'}>
+                  {t('devices.card.runningTopics')}
+                </Text>
+                <DeviceRunningSummaryValue
+                  deviceId={device.deviceId}
+                  online={online || Boolean(device.onlineUnknown)}
+                />
+                <span />
+
+                {usage.loading ? (
+                  <>
+                    <UsageMeterSkeleton />
+                    <UsageMeterSkeleton />
+                  </>
+                ) : (
+                  <>
+                    <UsageMeter
+                      label={t('devices.card.cpuUsage')}
+                      value={usage.latest?.cpuPercent}
+                    />
+                    <UsageMeter
+                      label={t('devices.card.memoryUsage')}
+                      value={usage.latest?.memoryPercent}
+                    />
+                    {usage.reportsDisk && (
+                      <UsageMeter
+                        label={t('devices.card.diskUsage')}
+                        value={usage.latest?.diskPercent}
+                      />
+                    )}
+                  </>
+                )}
+              </UsageMeterGroup>
+            </div>
+          </div>
+          <OverviewRow
             icon={SettingsIcon}
-            size={'small'}
-            title={tChat('workingPanel.overview.deviceDetail')}
+            testId={'overview-device-detail'}
+            trailing={<ChevronRight />}
+            value={tChat('workingPanel.overview.deviceDetail')}
             onClick={() => navigate(`/settings/devices/${encodeURIComponent(device.deviceId)}`)}
           />
-        </Flexbox>
-
-        {/* Hostname and running topics share the meters' grid, so every label
-            sits in one column and every value starts on one line. */}
-        <div {...stylex.props(styles.meters)}>
-          <UsageMeterGroup loading={usage.loading}>
-            <Text fontSize={13} style={{ whiteSpace: 'nowrap' }} type={'secondary'}>
-              {t('devices.card.hostname')}
-            </Text>
-            <span {...stylex.props(styles.host)} data-testid={'overview-device-hostname'}>
-              {device.hostname ? (
-                <TailMarquee anchor={'head'} edge={'blur'}>
-                  {device.hostname}
-                </TailMarquee>
-              ) : (
-                '—'
-              )}
-            </span>
-            <span {...stylex.props(styles.rowEnd)}>
-              {device.hostname && (
-                <CopyButton
-                  content={device.hostname}
-                  data-testid={'overview-device-hostname-copy'}
-                  size={'small'}
-                />
-              )}
-            </span>
-
-            <Text fontSize={13} style={{ whiteSpace: 'nowrap' }} type={'secondary'}>
-              {t('devices.card.runningTopics')}
-            </Text>
-            <DeviceRunningSummaryValue
-              deviceId={device.deviceId}
-              online={online || Boolean(device.onlineUnknown)}
-            />
-            <span />
-
-            {usage.loading ? (
-              <>
-                <UsageMeterSkeleton />
-                <UsageMeterSkeleton />
-              </>
-            ) : (
-              <>
-                <UsageMeter label={t('devices.card.cpuUsage')} value={usage.latest?.cpuPercent} />
-                <UsageMeter
-                  label={t('devices.card.memoryUsage')}
-                  value={usage.latest?.memoryPercent}
-                />
-                {usage.reportsDisk && (
-                  <UsageMeter
-                    label={t('devices.card.diskUsage')}
-                    value={usage.latest?.diskPercent}
-                  />
-                )}
-              </>
-            )}
-          </UsageMeterGroup>
         </div>
-      </Flexbox>
+      </div>
       <RemoteViewRow device={device} />
     </Flexbox>
   );

@@ -1,12 +1,14 @@
 import { and, count, desc, eq, ilike, inArray, isNull, not, or, sql } from 'drizzle-orm';
 
-import { AgentModel } from '@/database/models/agent';
+import { type AgentCreator, AgentModel } from '@/database/models/agent';
 import { ResourceTransferRequestModel } from '@/database/models/resourceTransferRequest';
 import type { FileItem, KnowledgeBaseItem, NewAgent } from '@/database/schemas';
 import { agents, agentsToSessions } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { getNewAgentPlugins } from '@/database/utils/agentConfig';
+import { keepStoredHarness } from '@/database/utils/agentEngine';
 import { idGenerator, randomSlug } from '@/database/utils/idGenerator';
+import { ensureAgentPluginMarketSkills } from '@/server/services/skill/ensure';
 import { TrashService } from '@/server/services/trash';
 import { isWorkspacePrimaryOwner } from '@/server/services/workspacePermission';
 
@@ -37,13 +39,15 @@ export class AgentService extends BaseService {
     super(db, userId, workspaceId);
   }
 
-  async duplicateAgent(id: string, title?: string) {
+  async duplicateAgent(id: string, title?: string, creator?: AgentCreator) {
     const permission = await this.resolveOperationPermission('AGENT_FORK', { targetAgentId: id });
     if (!permission.isPermitted)
       throw this.createAuthorizationError('No permission to duplicate agent');
     const result = await new AgentModel(this.db, this.userId, this.workspaceId).duplicate(
       id,
       title,
+      undefined,
+      creator,
     );
     if (!result) throw this.createNotFoundError('Agent not found');
 
@@ -86,7 +90,10 @@ export class AgentService extends BaseService {
       const personalCondition = sql`coalesce(${agents.metadata} -> 'personal' = 'true'::jsonb, false)`;
       const whereConditions = and(
         baseConditions,
-        keyword ? ilike(agents.title, `%${keyword}%`) : undefined,
+        // `name` is the label the product shows, `title` the fallback: match both.
+        keyword
+          ? or(ilike(agents.name, `%${keyword}%`), ilike(agents.title, `%${keyword}%`))
+          : undefined,
         personal === undefined ? undefined : personal ? personalCondition : not(personalCondition),
       );
 
@@ -114,13 +121,17 @@ export class AgentService extends BaseService {
   /**
    * Create an agent
    * @param request Create request parameters
+   * @param creator The agent whose run creates it; omitted when a person does
    * @returns Created Agent info
    */
-  async createAgent(request: CreateAgentRequest): ServiceResult<AgentDetailResponse> {
+  async createAgent(
+    request: CreateAgentRequest,
+    creator?: AgentCreator,
+  ): ServiceResult<AgentDetailResponse> {
     this.log('info', 'create agent', { title: request.title });
 
     try {
-      return await this.db.transaction(async (tx) => {
+      const created = await this.db.transaction(async (tx) => {
         // Prepare creation data
         const newAgentData: NewAgent = {
           accessedAt: new Date(),
@@ -128,6 +139,8 @@ export class AgentService extends BaseService {
           avatar: request.avatar || null,
           chatConfig: request.chatConfig || null,
           createdAt: new Date(),
+          createdByAgentId: creator?.agentId ?? null,
+          createdByOperationId: creator?.operationId ?? null,
           description: request.description || null,
           id: idGenerator('agents'),
           metadata: request.personal ? { personal: true } : null,
@@ -151,6 +164,17 @@ export class AgentService extends BaseService {
 
         return projectPublicAgent(createdAgent);
       });
+
+      if (this.userId && request.plugins?.length) {
+        await ensureAgentPluginMarketSkills({
+          db: this.db,
+          plugins: request.plugins,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        });
+      }
+
+      return created;
     } catch (error) {
       this.handleServiceError(error, 'create agent');
     }
@@ -228,10 +252,11 @@ export class AgentService extends BaseService {
           // Same reason as `agencyConfig` above: the schema exposes 13 of
           // `LobeAgentChatConfig`'s fields, so replacing the object would drop
           // the two dozen a caller has no way to send back.
-          updateData.chatConfig =
+          updateData.chatConfig = keepStoredHarness(
             request.chatConfig === null
               ? null
-              : mergeJsonPatch(existingAgent.chatConfig, request.chatConfig);
+              : mergeJsonPatch(existingAgent.chatConfig, request.chatConfig),
+          );
         }
         if (request.description !== undefined) updateData.description = request.description ?? null;
         if (request.plugins !== undefined) updateData.plugins = request.plugins;

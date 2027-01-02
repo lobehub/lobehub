@@ -15,10 +15,6 @@ vi.mock('@/services/aiAgent', () => ({
   aiAgentService: { execAgentTask: vi.fn(), interruptTask: vi.fn(), refreshGatewayToken: vi.fn() },
 }));
 
-vi.mock('@/services/shareChat', () => ({
-  shareChatService: { interruptTask: vi.fn(), refreshGatewayToken: vi.fn() },
-}));
-
 vi.mock('@/services/message', () => ({
   messageService: { getMessages: vi.fn().mockResolvedValue([]) },
 }));
@@ -114,7 +110,12 @@ describe('GatewayActionImpl.watchSubAgentRun', () => {
 
     (globalThis as any).window = {
       global_serverConfigStore: {
-        getState: () => ({ serverConfig: { agentGatewayUrl: 'https://gateway.test.com' } }),
+        getState: () => ({
+          serverConfig: {
+            agentGatewayUrl: 'https://gateway.test.com',
+            goAgentGatewayUrl: 'https://go.test.com',
+          },
+        }),
       },
     };
 
@@ -146,6 +147,40 @@ describe('GatewayActionImpl.watchSubAgentRun', () => {
         topicId: 'tpc-1',
       }),
     );
+  });
+
+  it('follows a run of the Go engine on its own gateway, in its own thread', () => {
+    const { action, connectToGateway } = createWatchTestAction();
+
+    action.watchSubAgentRun({
+      assistantMessageId: 'msg-child',
+      context: threadContext,
+      engine: 'go-v1',
+      operationId: 'op-child',
+    });
+
+    expect(connectToGateway).toHaveBeenCalledWith(
+      expect.objectContaining({
+        engine: 'go-v1',
+        executor: false,
+        gatewayUrl: 'https://go.test.com',
+        operationId: 'op-child',
+        threadId: 'thd-1',
+        topicId: 'tpc-1',
+      }),
+    );
+  });
+
+  it('cannot follow a run of the previous engine without its ticket', () => {
+    const { action, connectToGateway } = createWatchTestAction();
+
+    action.watchSubAgentRun({
+      assistantMessageId: 'msg-child',
+      context: threadContext,
+      operationId: 'op-child',
+    })();
+
+    expect(connectToGateway).not.toHaveBeenCalled();
   });
 
   it('settles only its own render operation when the stream ends, never the topic', () => {

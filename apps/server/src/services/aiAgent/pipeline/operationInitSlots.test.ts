@@ -57,14 +57,17 @@ describe('resolveOperationInitSlots — granted tools', () => {
       discovery: discovery({
         configuredPluginIds: ['lobe-web-browsing'],
         toolsResult: {
-          enabledToolIds: ['lobe-web-browsing', 'lobe-verify', 'lobe-self-feedback-intent'],
+          enabledToolIds: ['lobe-web-browsing', 'builtin-verify', 'builtin-self-feedback-intent'],
         },
       }),
       initialContext: undefined as any,
       prep,
     });
 
-    expect(slots.toolSet.grantedToolIds).toEqual(['lobe-verify', 'lobe-self-feedback-intent']);
+    expect(slots.toolSet.grantedToolIds).toEqual([
+      'builtin-verify',
+      'builtin-self-feedback-intent',
+    ]);
   });
 });
 
@@ -88,12 +91,12 @@ describe('resolveOperationInitSlots — configured connector rows', () => {
         toolManifestMap: {
           'github-3f9a1c2e': { connector: { identifier: 'github' }, identifier: 'github-3f9a1c2e' },
         },
-        toolsResult: { enabledToolIds: ['github-3f9a1c2e', 'lobe-verify'] },
+        toolsResult: { enabledToolIds: ['github-3f9a1c2e', 'builtin-verify'] },
       }),
       initialContext: undefined as any,
       prep,
     });
 
-    expect(slots.toolSet.grantedToolIds).toEqual(['lobe-verify']);
+    expect(slots.toolSet.grantedToolIds).toEqual(['builtin-verify']);
   });
 });

@@ -69,7 +69,6 @@ describe('AgentOperationModel', () => {
 
       const row = await model.findById(operationId);
       expect(row).toMatchObject({
-        appContext: { scope: 'chat', sourceMessageId: 'msg-1' },
         id: operationId,
         maxSteps: 20,
         model: 'gpt-4o',
@@ -79,6 +78,7 @@ describe('AgentOperationModel', () => {
         trigger: 'chat',
         userId,
       });
+      expect(row?.appContext).toEqual({ scope: 'chat', sourceMessageId: 'msg-1' });
       expect(row?.startedAt).toBeInstanceOf(Date);
       expect(row?.completedAt).toBeNull();
     });
@@ -655,7 +655,9 @@ describe('AgentOperationModel', () => {
       await model.settleRunning('op-live-done', 'done');
 
       expect(await model.settleLive('op-live-running', 'error')).toBe(true);
-      expect(await model.settleLive('op-live-human', 'error')).toBe(true);
+      const error = { message: 'dispatch failed', type: 'QueueDispatchError' };
+      expect(await model.settleLive('op-live-human', 'error', error)).toBe(true);
+      expect(await model.findById('op-live-human')).toMatchObject({ error, status: 'error' });
       expect(await model.settleLive('op-live-async', 'error')).toBe(true);
       expect(await model.settleLive('op-live-done', 'error')).toBe(false);
 
@@ -714,9 +716,11 @@ describe('AgentOperationModel', () => {
         'op-claim-async',
         'op-claim-client',
       ]) {
-        expect(await model.claimForAbandonment(id, 'inactivity_watchdog')).toBe(true);
+        const error = { message: 'stalled', type: 'OperationInactivityTimeout' };
+        expect(await model.claimForAbandonment(id, 'inactivity_watchdog', error)).toBe(true);
         expect(await model.findById(id)).toMatchObject({
           completionReason: 'error',
+          error,
           status: 'error',
         });
       }
@@ -818,130 +822,6 @@ describe('AgentOperationModel', () => {
           'op-wait-personal',
         ),
       ).toBe(false);
-    });
-  });
-
-  describe('claimStaleRedrive', () => {
-    const makeStale = async (operationId: string) =>
-      serverDB
-        .update(agentOperations)
-        .set({ updatedAt: new Date('2026-01-01T00:00:00.000Z') })
-        .where(eq(agentOperations.id, operationId));
-
-    const staleBefore = () => new Date(Date.now() - 60_000);
-
-    it('hands out increasing attempts and stops at the budget', async () => {
-      const model = new AgentOperationModel(serverDB, userId);
-      const operationId = 'op-redrive-budget';
-      await model.recordStart({ operationId });
-
-      await makeStale(operationId);
-      expect(await model.claimStaleRedrive(operationId, staleBefore(), 2)).toBe(1);
-      await makeStale(operationId);
-      expect(await model.claimStaleRedrive(operationId, staleBefore(), 2)).toBe(2);
-      await makeStale(operationId);
-      // Budget spent — the caller falls back to abandoning the operation.
-      expect(await model.claimStaleRedrive(operationId, staleBefore(), 2)).toBeNull();
-    });
-
-    it('re-arms the lease so the next sweep skips a recovering operation', async () => {
-      const model = new AgentOperationModel(serverDB, userId);
-      const operationId = 'op-redrive-rearm';
-      await model.recordStart({ operationId });
-      await makeStale(operationId);
-
-      expect(await model.claimStaleRedrive(operationId, staleBefore(), 3)).toBe(1);
-      // The claim itself bumped updatedAt, so the row is no longer a candidate.
-      expect(await model.claimStaleRedrive(operationId, staleBefore(), 3)).toBeNull();
-    });
-
-    it('loses to a heartbeat that landed after the candidate was selected', async () => {
-      const model = new AgentOperationModel(serverDB, userId);
-      const operationId = 'op-redrive-heartbeat-race';
-      await model.recordStart({ operationId });
-      await makeStale(operationId);
-
-      const selectedAt = staleBefore();
-      await model.touchRunning(operationId);
-
-      expect(await model.claimStaleRedrive(operationId, selectedAt, 3)).toBeNull();
-      expect((await model.findById(operationId))?.status).toBe('running');
-    });
-
-    it('never claims an operation that already reached a terminal state', async () => {
-      const model = new AgentOperationModel(serverDB, userId);
-      const operationId = 'op-redrive-terminal';
-      await model.recordStart({ operationId });
-      await model.recordCompletion(operationId, { completionReason: 'done', status: 'done' });
-      await makeStale(operationId);
-
-      expect(await model.claimStaleRedrive(operationId, staleBefore(), 3)).toBeNull();
-    });
-
-    it('preserves unrelated metadata keys', async () => {
-      const model = new AgentOperationModel(serverDB, userId);
-      const operationId = 'op-redrive-metadata';
-      await model.recordStart({ operationId, metadata: { keepMe: 'yes' } });
-      await makeStale(operationId);
-
-      await model.claimStaleRedrive(operationId, staleBefore(), 3);
-
-      const row = await model.findById(operationId);
-      expect(row?.metadata).toMatchObject({
-        keepMe: 'yes',
-        staleRedrive: { attempts: 1 },
-      });
-    });
-
-    it('gives an attempt back so a failed publish costs no budget', async () => {
-      const model = new AgentOperationModel(serverDB, userId);
-      const operationId = 'op-redrive-release';
-      await model.recordStart({ operationId });
-
-      await makeStale(operationId);
-      expect(await model.claimStaleRedrive(operationId, staleBefore(), 2)).toBe(1);
-      expect(await model.releaseStaleRedrive(operationId, 1)).toBe(true);
-
-      // Budget restored: the next claim hands out attempt 1 again.
-      await makeStale(operationId);
-      expect(await model.claimStaleRedrive(operationId, staleBefore(), 2)).toBe(1);
-    });
-
-    it('only ever undoes its own increment', async () => {
-      const model = new AgentOperationModel(serverDB, userId);
-      const operationId = 'op-redrive-release-race';
-      await model.recordStart({ operationId });
-
-      await makeStale(operationId);
-      await model.claimStaleRedrive(operationId, staleBefore(), 3);
-      await makeStale(operationId);
-      expect(await model.claimStaleRedrive(operationId, staleBefore(), 3)).toBe(2);
-
-      // A late release for attempt 1 must not walk the counter backwards past
-      // the attempt another sweep has since claimed.
-      expect(await model.releaseStaleRedrive(operationId, 1)).toBe(false);
-      const row = await model.findById(operationId);
-      expect(row?.metadata).toMatchObject({ staleRedrive: { attempts: 2 } });
-    });
-
-    it('scopes the release to the owning user', async () => {
-      const operationId = 'op-redrive-release-ownership';
-      const model = new AgentOperationModel(serverDB, userId);
-      await model.recordStart({ operationId });
-      await makeStale(operationId);
-      await model.claimStaleRedrive(operationId, staleBefore(), 3);
-
-      const intruder = new AgentOperationModel(serverDB, otherUserId);
-      expect(await intruder.releaseStaleRedrive(operationId, 1)).toBe(false);
-    });
-
-    it('is scoped to the owning user', async () => {
-      const operationId = 'op-redrive-ownership';
-      await new AgentOperationModel(serverDB, userId).recordStart({ operationId });
-      await makeStale(operationId);
-
-      const intruder = new AgentOperationModel(serverDB, otherUserId);
-      expect(await intruder.claimStaleRedrive(operationId, staleBefore(), 3)).toBeNull();
     });
   });
 
@@ -1145,7 +1025,6 @@ describe('AgentOperationModel', () => {
       await serverDB.insert(agentOperations).values([
         { id: 'op-own', status: 'done', topicId: 'own-tpc', userId },
         { id: 'op-own-visitor', status: 'done', topicId: 'own-tpc-visitor', userId },
-        { id: 'op-own-topicless', status: 'done', userId },
       ]);
     });
 
@@ -1162,6 +1041,7 @@ describe('AgentOperationModel', () => {
     it('returns the creator own operations, topic-bound or not', async () => {
       const model = new AgentOperationModel(serverDB, userId);
 
+      await model.recordStart({ operationId: 'op-own-topicless' });
       expect(await model.findOwnOperationById('op-own')).toMatchObject({ id: 'op-own' });
       expect(await model.findOwnOperationById('op-own-topicless')).toMatchObject({
         id: 'op-own-topicless',

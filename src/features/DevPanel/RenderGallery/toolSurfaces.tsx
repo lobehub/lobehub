@@ -1,11 +1,13 @@
 'use client';
 
 import type { UIChatMessage } from '@lobechat/types';
-import { Block, createStaticStyles, Flexbox, Text } from '@lobehub/ui';
+import { Block, Flexbox, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Component, memo, type ReactNode, useMemo } from 'react';
 
 import { type ConversationContext, ConversationProvider } from '@/features/Conversation';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { DEVTOOLS_AGENT_ID } from './fixtures';
 import {
@@ -16,17 +18,18 @@ import {
 } from './lifecycleMode';
 import type { ApiEntry } from './useDevtoolsEntries';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  missingShell: css`
-    padding-block: ${densityVars.contentGap};
-    padding-inline: ${densityVars.cardPadding};
-    border: 1px dashed ${cssVar.colorBorderSecondary};
-    border-radius: 12px;
-
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-}));
+const styles = stylex.create({
+  missingShell: {
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderWidth: '1px',
+    borderStyle: 'dashed',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: '12px',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
+});
 
 /** Catches a render/inspector crash so one bad fixture can't blank the page. */
 export class RenderBoundary extends Component<
@@ -61,7 +64,7 @@ export class RenderBoundary extends Component<
 }
 
 const Missing = ({ kind }: { kind: string }) => (
-  <div className={styles.missingShell}>No {kind} component registered for this API.</div>
+  <div {...stylex.props(styles.missingShell)}>No {kind} component registered for this API.</div>
 );
 
 const coerceInspectorContent = (value: unknown): string | null => {

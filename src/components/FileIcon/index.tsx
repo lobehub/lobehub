@@ -1,7 +1,9 @@
 import { FileTypeIcon, MaterialFileTypeIcon } from '@lobehub/ui';
 import React, { memo } from 'react';
 
-import { mimeTypeMap } from './config';
+import { resolveFileIcon } from './config';
+import SlidesFileIcon from './SlidesFileIcon';
+import { useIconLoadFallback } from './useIconLoadFallback';
 
 interface FileListProps {
   fileName: string;
@@ -12,6 +14,8 @@ interface FileListProps {
 }
 
 const FileIcon = memo<FileListProps>(({ fileName, size, variant = 'raw', isDirectory }) => {
+  const iconLoad = useIconLoadFallback(fileName);
+
   if (isDirectory)
     return (
       <MaterialFileTypeIcon
@@ -27,20 +31,36 @@ const FileIcon = memo<FileListProps>(({ fileName, size, variant = 'raw', isDirec
   if (!fileName)
     return <MaterialFileTypeIcon filename={''} size={size} type={'file'} variant={variant} />;
 
-  if (Object.keys(mimeTypeMap).some((key) => fileName?.toLowerCase().endsWith(`.${key}`))) {
-    const ext = fileName.split('.').pop()?.toLowerCase() as string;
+  const resolved = resolveFileIcon(fileName);
 
+  if (resolved.kind === 'slides') {
+    return <SlidesFileIcon size={size} />;
+  }
+
+  if (resolved.kind === 'badge') {
     return (
-      <FileTypeIcon
-        color={mimeTypeMap[ext]}
-        filetype={ext?.toUpperCase()}
-        size={size}
-        type={'file'}
-      />
+      <FileTypeIcon color={resolved.color} filetype={resolved.filetype} size={size} type={'file'} />
     );
   }
 
-  return <MaterialFileTypeIcon filename={fileName} size={size} type={'file'} variant={variant} />;
+  // The Material icons are SVGs fetched from a CDN. When that request fails the
+  // browser draws a broken image with the filename as alt text, so fall back to
+  // the locally drawn file-type icon instead.
+  if (iconLoad.failed) {
+    const ext = fileName.includes('.') ? fileName.split('.').pop()?.toLowerCase() : undefined;
+
+    return <FileTypeIcon filetype={ext?.toUpperCase()} size={size} type={'file'} />;
+  }
+
+  return (
+    <MaterialFileTypeIcon
+      filename={fileName}
+      size={size}
+      type={'file'}
+      variant={variant}
+      onError={iconLoad.onError}
+    />
+  );
 });
 
 export default FileIcon;

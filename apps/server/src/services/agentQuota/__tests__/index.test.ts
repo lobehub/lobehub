@@ -11,7 +11,7 @@ import {
   AgentQuotaUsageLedgerModel,
   AgentQuotaWindowModel,
 } from '@/database/models/agentQuota';
-import { agentOperations, agentQuotaUsageLedger, agents, users } from '@/database/schemas';
+import { agentOperations, agentQuotaUsageLedger, agents, devices, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { QuotaBindingRole } from '@/database/types/agentQuota';
 
@@ -391,7 +391,7 @@ describe('AgentQuotaService.listLatestReadings', () => {
         identity,
         provider: 'claude-code',
         readings: [
-          weeklyReading,
+          { ...weeklyReading, capturedAt: now - 6 * HOUR },
           {
             capturedAt: now - 6 * HOUR,
             limitType: 'session',
@@ -438,6 +438,44 @@ describe('AgentQuotaService.listLatestReadings', () => {
     const latest = await service.listLatestReadings(account.id);
 
     expect(latest.map((r) => r.limitType)).toEqual(['weekly_all']);
+  });
+
+  it('leaves sessionUtil and weeklyUtil undefined when an account has no readings', async () => {
+    const account = await service.ingestSnapshot({
+      identity,
+      provider: 'claude-code',
+      readings: [],
+    });
+
+    const [load] = await service.resolveAccountLoads([account!.id], now);
+
+    expect(load.sessionUtil).toBeUndefined();
+    expect(load.weeklyUtil).toBeUndefined();
+  });
+
+  it('persists per-device configDir in account metadata on ingestSnapshot', async () => {
+    const [device] = await serverDB
+      .insert(devices)
+      .values({
+        deviceId: 'gw-config-dir',
+        friendlyName: 'Dev Box',
+        identitySource: 'stable',
+        userId,
+      })
+      .returning();
+
+    const account = await service.ingestSnapshot({
+      configDir: '~/.claude-work',
+      deviceId: device.id,
+      identity,
+      provider: 'claude-code',
+      readings: [],
+    });
+
+    const stored = await new AgentProviderAccountModel(serverDB, userId).findById(account!.id);
+    expect(stored?.metadata).toMatchObject({
+      deviceConfigDirs: { [device.id]: '~/.claude-work' },
+    });
   });
 });
 

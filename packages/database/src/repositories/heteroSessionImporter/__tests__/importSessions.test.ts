@@ -1,8 +1,9 @@
 import type { HeteroSessionImportPayload } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
+import { TopicModel } from '../../../models/topic';
 import {
   agents,
   messagePlugins,
@@ -371,6 +372,111 @@ describe('HeteroSessionImporterRepo.importSessions', () => {
     expect((updated.metadata as any).heteroSessionId).toBe('s1');
   });
 
+  describe('topic metadata on re-import', () => {
+    const importOnce = async () => {
+      const [{ topicId }] = await new HeteroSessionImporterRepo(serverDB, userId).importSessions({
+        agentId,
+        sessions: [basePayload()],
+      });
+      return topicId;
+    };
+    const readMetadata = async (topicId: string) => {
+      const [topic] = await serverDB.select().from(topics).where(eq(topics.id, topicId));
+      return topic.metadata as Record<string, any>;
+    };
+    const reimport = () =>
+      new HeteroSessionImporterRepo(serverDB, userId).importSessions({
+        agentId,
+        sessions: [
+          {
+            ...basePayload(),
+            sourceEndAt: '2026-07-02T00:00:00.000Z',
+            workingDirectory: '/repo/next',
+          },
+        ],
+      });
+
+    /** Commits `write` after the next import has read the topic and before it updates the row. */
+    const writeDuringImport = (write: (db: LobeChatDatabase) => Promise<unknown>) => {
+      const transaction = serverDB.transaction.bind(serverDB);
+      vi.spyOn(serverDB, 'transaction').mockImplementationOnce((run: any) =>
+        transaction(async (tx: any) => {
+          vi.spyOn(tx, 'update').mockImplementationOnce((table: any) => ({
+            set: (values: any) => ({
+              where: async (condition: any) => {
+                // PGlite has a single connection, held by this transaction.
+                await write(process.env.TEST_SERVER_DB === '1' ? serverDB : tx);
+                return tx.update(table).set(values).where(condition);
+              },
+            }),
+          }));
+          return run(tx);
+        }),
+      );
+    };
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('keeps what a live run writes while the import is under way', async () => {
+      const topicId = await importOnce();
+      await new TopicModel(serverDB, userId).updateMetadata(topicId, {
+        runningOperation: { assistantMessageId: 'm1', operationId: 'op-1' } as any,
+      });
+
+      writeDuringImport(async (db) => {
+        const model = new TopicModel(db, userId);
+        await model.takeRunningOperation(topicId, 'op-1');
+        await model.updateMetadata(topicId, { heteroSessionId: 's1-resumed' });
+      });
+      await reimport();
+
+      expect(await readMetadata(topicId)).toMatchObject({
+        heteroSessionId: 's1-resumed',
+        heteroSourceEndAt: '2026-07-02T00:00:00.000Z',
+        // The run settled during the import; its marker must not come back.
+        runningOperation: null,
+        workingDirectory: '/repo/next',
+      });
+    });
+
+    it('changes only the keys of the source, at the top level', async () => {
+      const topicId = await importOnce();
+      const metadata = {
+        heteroSourceEndAt: '2026-07-01T00:00:02.000Z',
+        nested: { empty: null, list: [1, { a: 'b' }], workingDirectory: '/nested' },
+        runningOperation: null,
+        workingDirectory: '/repo',
+      };
+      await serverDB
+        .update(topics)
+        .set({ metadata: metadata as any })
+        .where(eq(topics.id, topicId));
+
+      await reimport();
+
+      // A key the topic no longer has (`importedFrom`) is not brought back.
+      expect(await readMetadata(topicId)).toEqual({
+        ...metadata,
+        heteroSourceEndAt: '2026-07-02T00:00:00.000Z',
+        workingDirectory: '/repo/next',
+      });
+    });
+
+    it('starts from an empty object when the topic has no metadata', async () => {
+      const topicId = await importOnce();
+      await serverDB.update(topics).set({ metadata: null }).where(eq(topics.id, topicId));
+
+      await reimport();
+
+      expect(await readMetadata(topicId)).toEqual({
+        heteroSourceEndAt: '2026-07-02T00:00:00.000Z',
+        workingDirectory: '/repo/next',
+      });
+    });
+  });
+
   it('scopes lookups to the active workspace and rejects cross-scope re-imports', async () => {
     await serverDB
       .insert(workspaces)
@@ -476,6 +582,79 @@ describe('HeteroSessionImporterRepo.importSessions', () => {
 
       expect(status.imported.map((i) => i.topicClientId)).toEqual(['claude-code-session-s1']);
       expect(status.linked).toEqual([]);
+    });
+  });
+
+  describe('repeated clientIds in one payload', () => {
+    // Kimi numbers the tool calls of every step from zero, and app versions
+    // before the parser fix derive the clientId from that number alone.
+    const step = (parentClientId: string, output: string) => {
+      const [, call, result] = basePayload().messages;
+      return [
+        { ...call, clientId: 'codex-s1-call-Bash:0', content: `run ${output}`, parentClientId },
+        {
+          ...result,
+          clientId: 'codex-s1-result-Bash:0',
+          content: output,
+          parentClientId: 'codex-s1-call-Bash:0',
+        },
+      ];
+    };
+    const repeatedPayload = (): HeteroSessionImportPayload => {
+      const payload = basePayload();
+      return {
+        ...payload,
+        messages: [
+          payload.messages[0],
+          ...step('cc-s1-u1', 'first'),
+          ...step('codex-s1-result-Bash:0', 'second'),
+        ],
+      };
+    };
+    const storedChain = async () => {
+      const rows = await serverDB
+        .select()
+        .from(messages)
+        .where(eq(messages.userId, userId))
+        .orderBy(messages.createdAt);
+      const contentOf = new Map(rows.map((row) => [row.id, row.content]));
+      return rows.map((row) => [row.content, row.parentId ? contentOf.get(row.parentId) : null]);
+    };
+    const expectedChain = [
+      ['hello', null],
+      ['run first', 'hello'],
+      ['first', 'run first'],
+      ['run second', 'first'],
+      ['second', 'run second'],
+    ];
+
+    it('imports every message as one linear chain', async () => {
+      const repo = new HeteroSessionImporterRepo(serverDB, userId);
+
+      const [result] = await repo.importSessions({ agentId, sessions: [repeatedPayload()] });
+
+      expect(result.insertedMessages).toBe(5);
+      expect(await storedChain()).toEqual(expectedChain);
+      expect(await serverDB.select().from(messagePlugins)).toHaveLength(2);
+    });
+
+    it('stays idempotent and only appends the new part of a grown session', async () => {
+      const repo = new HeteroSessionImporterRepo(serverDB, userId);
+      await repo.importSessions({ agentId, sessions: [repeatedPayload()] });
+
+      const [again] = await repo.importSessions({ agentId, sessions: [repeatedPayload()] });
+      expect(again).toMatchObject({ insertedMessages: 0, skippedMessages: 5 });
+
+      const grown = repeatedPayload();
+      grown.messages.push(...step('codex-s1-result-Bash:0', 'third'));
+      const [result] = await repo.importSessions({ agentId, sessions: [grown] });
+
+      expect(result).toMatchObject({ insertedMessages: 2, skippedMessages: 5 });
+      expect(await storedChain()).toEqual([
+        ...expectedChain,
+        ['run third', 'second'],
+        ['third', 'run third'],
+      ]);
     });
   });
 

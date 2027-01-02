@@ -223,12 +223,12 @@ describe('getMcpServerFingerprint outside a secure context', () => {
   });
 });
 
-describe('persisted compatibility visibility gate', () => {
-  it('does not retain legacy visibility behavior after the flag is disabled', () => {
+describe('persisted compatibility visibility', () => {
+  it('follows the visibility a tool declares through a vendor extension', () => {
     const row = {
       metadata: buildMcpToolMetadata(undefined, { visibility: ['app'], entrypoints: [] }),
     };
-    expect(isSyncedMcpToolVisibleTo(row, 'model', true)).toBe(false);
-    expect(isSyncedMcpToolVisibleTo(row, 'model', false)).toBe(true);
+    expect(isSyncedMcpToolVisibleTo(row, 'model')).toBe(false);
+    expect(isSyncedMcpToolVisibleTo(row, 'app')).toBe(true);
   });
 });

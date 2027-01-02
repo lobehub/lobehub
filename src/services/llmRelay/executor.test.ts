@@ -1,4 +1,7 @@
+import type * as Timers from 'node:timers';
+
 import type { LlmExecuteData, LlmRelayBatch } from '@lobechat/agent-gateway-client';
+import { LobeOpenAI } from '@lobechat/model-runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -337,6 +340,72 @@ describe('LlmRelayExecutor', () => {
   });
 });
 
+describe('LlmRelayExecutor with a provider that sends comments', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reports them with the next heartbeat, and only then', async () => {
+    vi.useFakeTimers();
+    let provider!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        provider = controller;
+      },
+    });
+    const request = vi.fn(
+      async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
+    );
+    vi.stubGlobal('fetch', request);
+    // The clock stands still for what the runtime loads and reads.
+    const { setImmediate: turn } = await vi.importActual<typeof Timers>('node:timers');
+    const until = async (done: () => boolean) => {
+      while (!done()) await new Promise((resolve) => turn(resolve));
+    };
+    const say = async (text: string) => {
+      provider.enqueue(new TextEncoder().encode(text));
+      await until(() => provider.desiredSize === 1);
+      for (let i = 0; i < 20; i++) await new Promise((resolve) => turn(resolve));
+    };
+    const server = createServer();
+    const alive = () =>
+      server.batches.filter((batch) => batch.chunks.length === 0).map((it) => it.providerAlive);
+    const executor = new LlmRelayExecutor({
+      clientId: () => 'tab-1',
+      createRuntime: async () =>
+        new LobeOpenAI({
+          apiKey: 'test',
+          baseURL: 'http://localhost:1234/v1',
+          dangerouslyAllowBrowser: true,
+        }) as RelayRuntime,
+      fetch: server.fetch,
+    });
+
+    const done = executor.execute(callData({ provider: 'openai', runtimeProvider: 'openai' }));
+    await until(() => request.mock.calls.length > 0);
+    await vi.advanceTimersByTimeAsync(LLM_RELAY_HEARTBEAT_MS);
+    expect(alive()).toEqual([undefined, undefined]);
+
+    await say(': keepalive\n\n');
+    await vi.advanceTimersByTimeAsync(LLM_RELAY_HEARTBEAT_MS);
+    expect(alive()).toEqual([undefined, undefined, true]);
+
+    await vi.advanceTimersByTimeAsync(LLM_RELAY_HEARTBEAT_MS);
+    expect(alive()).toEqual([undefined, undefined, true, undefined]);
+
+    await say('data: {"id":"c","choices":[{"index":0,"delta":{"content":"Hello"}}]}\n\n');
+    await say('data: [DONE]\n\n');
+    provider.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    await done;
+
+    // What has output, or ends the attempt, says enough.
+    const rest = server.batches.slice(4);
+    expect(rest.flatMap((batch) => batch.chunks)).toContainEqual(
+      expect.objectContaining({ data: 'Hello', type: 'text' }),
+    );
+    expect(rest.some((batch) => 'providerAlive' in batch)).toBe(false);
+  });
+});
+
 describe('LlmRelayExecutor non-chat methods (one-shot relay)', () => {
   const run = async (data: LlmExecuteData, runtime: RelayRuntime) => {
     const server = createServer();
@@ -499,6 +568,26 @@ describe('RelayBatchUploader', () => {
     await vi.advanceTimersByTimeAsync(LLM_RELAY_HEARTBEAT_MS + LLM_RELAY_HEARTBEAT_MS / 2);
     expect(server.batches.length).toBeGreaterThanOrEqual(2);
     expect(server.batches[1]).toEqual({ chunks: [], clientId: 'tab-1', seq: 2 });
+    uploader.dispose();
+  });
+
+  it('reports a provider that sends a lot without output once a heartbeat', async () => {
+    vi.useFakeTimers();
+    const server = createServer();
+    const uploader = new RelayBatchUploader(uploaderOptions(server.fetch, vi.fn()));
+
+    await uploader.claim();
+    for (let ms = 0; ms < LLM_RELAY_HEARTBEAT_MS * 3; ms += 100) {
+      for (let line = 0; line < 100; line++) uploader.heard();
+      await vi.advanceTimersByTimeAsync(100);
+    }
+
+    expect(server.batches.map((batch) => batch.providerAlive)).toEqual([
+      undefined,
+      true,
+      true,
+      true,
+    ]);
     uploader.dispose();
   });
 

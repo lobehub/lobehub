@@ -71,6 +71,11 @@ export interface RegisterDeviceParams {
 const mergeReportedMetadata = (metadata: RegisterDeviceParams['metadata']) =>
   metadata ? sql`coalesce(${devices.metadata}, '{}'::jsonb) || excluded.metadata` : undefined;
 
+const mergeMetadataJsonb = (metadata: RegisterDeviceParams['metadata']) =>
+  metadata
+    ? sql`coalesce(${devices.metadata}, '{}'::jsonb) || ${JSON.stringify(metadata)}::jsonb`
+    : undefined;
+
 /** Columns the user owns — never overwritten by an auto-register upsert. */
 export interface UpdateDeviceParams {
   defaultCwd?: string | null;
@@ -208,8 +213,10 @@ export class DeviceModel {
         deviceId: params.deviceId,
         hostname: params.hostname,
         identitySource: params.identitySource,
-        metadata: params.metadata,
         lastSeenAt: now,
+        metadata: params.metadata,
+        ownerId: this.userId,
+        ownerType: 'user',
         platform: params.platform,
         userId: this.userId,
       })
@@ -220,6 +227,7 @@ export class DeviceModel {
           identitySource: params.identitySource,
           lastSeenAt: now,
           metadata: mergeReportedMetadata(params.metadata),
+          ownerId: sql`coalesce(${devices.ownerId}, ${this.userId})`,
           platform: params.platform,
         },
         setWhere: notManagedRow,
@@ -232,7 +240,44 @@ export class DeviceModel {
     // managed cloud device.
     if (!result) throw new ManagedDeviceRegistrationConflictError(params.deviceId);
 
+    // Desktop only re-registers its personal row on startup/upgrade and never
+    // calls `registerWorkspaceDevice` for workspace share connections, so keep
+    // linked workspace twin rows (`sharedFromDeviceId`) in sync here.
+    await this.syncSharedWorkspaceDevices(params.deviceId, params, now);
+
     return result;
+  };
+
+  /**
+   * Propagate machine-reported fields from a personal device row to every
+   * workspace row shared from it (`sharedFromDeviceId`), merging `metadata` so
+   * existing workspace-only keys (such as a CLI `cliVersion`) are preserved.
+   */
+  private syncSharedWorkspaceDevices = async (
+    personalDeviceId: string,
+    params: Pick<RegisterDeviceParams, 'architecture' | 'hostname' | 'metadata' | 'platform'>,
+    now: Date,
+  ) => {
+    const mergedMetadata = mergeMetadataJsonb(params.metadata);
+    const patch = {
+      ...(params.architecture ? { architecture: params.architecture } : {}),
+      ...(params.hostname ? { hostname: params.hostname } : {}),
+      ...(mergedMetadata ? { metadata: mergedMetadata } : {}),
+      ...(params.platform ? { platform: params.platform } : {}),
+    };
+    if (Object.keys(patch).length === 0) return;
+
+    await this.db
+      .update(devices)
+      .set({ ...patch, updatedAt: now })
+      .where(
+        and(
+          eq(devices.userId, this.userId),
+          eq(devices.sharedFromDeviceId, personalDeviceId),
+          isNotNull(devices.workspaceId),
+          notManagedRow,
+        ),
+      );
   };
 
   /**
@@ -284,8 +329,12 @@ export class DeviceModel {
         deviceId: params.deviceId,
         hostname: params.hostname,
         identitySource: params.identitySource,
-        metadata: params.metadata,
         lastSeenAt: now,
+        metadata: params.metadata,
+        // Client-enrolled machines default to user-owned assets; workspace
+        // ownership is explicit (managed cloud devices or ownership transfer).
+        ownerId: this.userId,
+        ownerType: 'user',
         platform: params.platform,
         // Set for enrollments driven from the owner's personal device list —
         // links this workspace row back to its personal twin (see the schema
@@ -323,6 +372,7 @@ export class DeviceModel {
           identitySource: params.identitySource,
           lastSeenAt: now,
           metadata: mergeReportedMetadata(params.metadata),
+          ownerId: sql`coalesce(${devices.ownerId}, ${devices.userId})`,
           platform: params.platform,
           visibility: params.visibility === 'public' ? 'public' : sql`${devices.visibility}`,
         },
@@ -339,18 +389,20 @@ export class DeviceModel {
   };
 
   /**
-   * Own devices (managed cloud devices excluded) in the pool a registration of
-   * `deviceId` writes to: the caller's personal devices, or every device of
-   * `workspaceId` whoever enrolled it and whatever its visibility. `registered`
-   * tells whether `deviceId` already holds a row there, so a re-registration
-   * never needs a new slot.
+   * Own devices (managed cloud devices excluded) in the pool a registration or
+   * publish of `deviceId` writes to: the caller's personal devices, or the
+   * collaborative PUBLIC devices of `workspaceId` (private workspace devices do
+   * not count against the workspace cap). `registered` tells whether `deviceId`
+   * already holds a counted slot in that pool, so re-registering an existing
+   * personal or already-public workspace device never needs a new slot, while
+   * publishing a private workspace device checks room before taking one.
    */
   countOwnDevices = async (
     deviceId: string,
     workspaceId?: string,
   ): Promise<{ count: number; registered: boolean }> => {
     const pool = workspaceId
-      ? eq(devices.workspaceId, workspaceId)
+      ? and(eq(devices.workspaceId, workspaceId), eq(devices.visibility, 'public'))
       : and(eq(devices.userId, this.userId), isNull(devices.workspaceId));
     const [row] = await this.db
       .select({
@@ -511,9 +563,10 @@ export class DeviceModel {
     deviceId: string,
     value: Pick<RegisterDeviceParams, 'architecture' | 'hostname' | 'metadata' | 'platform'>,
   ) => {
+    const now = new Date();
     const [device] = await this.db
       .update(devices)
-      .set({ ...value, updatedAt: new Date() })
+      .set({ ...value, updatedAt: now })
       .where(
         and(
           eq(devices.userId, this.userId),
@@ -523,6 +576,9 @@ export class DeviceModel {
         ),
       )
       .returning();
+    if (device) {
+      await this.syncSharedWorkspaceDevices(deviceId, value, now);
+    }
     return device;
   };
 
@@ -679,14 +735,26 @@ export class DeviceModel {
    */
   overwriteSharedWorkspaceDevice = async (
     deviceId: string,
-    params: { sharedFromDeviceId: string; visibility: DeviceVisibility },
+    params: {
+      architecture?: string | null;
+      hostname?: string | null;
+      metadata?: Record<string, string> | null;
+      platform?: string | null;
+      sharedFromDeviceId: string;
+      visibility: DeviceVisibility;
+    },
   ) => {
     if (!this.workspaceId) return undefined;
     const now = new Date();
+    const mergedMetadata = mergeMetadataJsonb(params.metadata);
     const [row] = await this.db
       .update(devices)
       .set({
+        ...(params.architecture ? { architecture: params.architecture } : {}),
+        ...(params.hostname ? { hostname: params.hostname } : {}),
         lastSeenAt: now,
+        ...(mergedMetadata ? { metadata: mergedMetadata } : {}),
+        ...(params.platform ? { platform: params.platform } : {}),
         sharedFromDeviceId: params.sharedFromDeviceId,
         updatedAt: now,
         userId: this.userId,

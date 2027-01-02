@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, isNotNull, ne, notInArray, sql } from 'drizzle-
 import { DOCUMENT_FOLDER_TYPE, documents, files, knowledgeBaseFiles } from '../../../schemas';
 import { notAgentShareDocument } from '../../../utils/documentVisibility';
 import {
+  libraryOwnedFile,
   libraryVisibleFileSource,
   notAgentShareFileReference,
 } from '../../../utils/fileVisibility';
@@ -86,6 +87,7 @@ export async function searchFileContents(
         buildWorkspaceWhere(context.scope, files),
         ne(files.fileType, 'custom/document'),
         libraryVisibleFileSource(files.source),
+        libraryOwnedFile(files.refType),
         notAgentShareDocument(hits.metadata),
         notAgentShareFileReference(db, files.id),
         context.liftsExclusionFilter ? excludeKb(files.id) : undefined,

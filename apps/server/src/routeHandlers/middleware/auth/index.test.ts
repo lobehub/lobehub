@@ -14,14 +14,6 @@ vi.mock('@lobechat/model-runtime', () => ({
   },
 }));
 
-vi.mock('@lobechat/types', () => ({
-  ChatErrorType: {
-    Forbidden: 'Forbidden',
-    InternalServerError: 'InternalServerError',
-    Unauthorized: 'Unauthorized',
-  },
-}));
-
 const { authorizeCaller } = vi.hoisted(() => ({ authorizeCaller: vi.fn() }));
 
 vi.mock('@/server/services/heterogeneousAgent/callerToken', () => ({

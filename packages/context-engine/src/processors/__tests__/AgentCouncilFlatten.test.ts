@@ -449,6 +449,38 @@ describe('AgentCouncilFlattenProcessor', () => {
       expect(assistantMsg.topicId).toBe('topic-1');
     });
 
+    it('keeps the model of each step when a member chain spans a model switch', async () => {
+      const result = await new AgentCouncilFlattenProcessor().process(
+        createContext([
+          {
+            content: '',
+            id: 'agentCouncil-msg-1',
+            members: [
+              {
+                children: [
+                  { content: 'a', id: 'child-1', model: 'gpt-6.3-astra', provider: 'openai' },
+                  { content: 'b', id: 'child-2', model: 'claude-opus-5-6', provider: 'anthropic' },
+                  { content: 'c', id: 'child-3' },
+                ],
+                content: '',
+                id: 'msg-group-1',
+                model: 'gpt-6.3-astra',
+                provider: 'openai',
+                role: 'assistantGroup',
+              },
+            ],
+            role: 'agentCouncil',
+          },
+        ]),
+      );
+
+      expect(result.messages.map(({ id, model, provider }) => [id, model, provider])).toEqual([
+        ['child-1', 'gpt-6.3-astra', 'openai'],
+        ['child-2', 'claude-opus-5-6', 'anthropic'],
+        ['child-3', 'gpt-6.3-astra', 'openai'],
+      ]);
+    });
+
     it('should handle assistantGroup member with empty children', async () => {
       const processor = new AgentCouncilFlattenProcessor();
 
