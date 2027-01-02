@@ -20,7 +20,7 @@ const styles = stylex.create({
     lineHeight: '16px',
     color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorTextSecondary },
     textAlign: 'center',
-    overflowWrap: 'anywhere',
+    overflowWrap: 'break-word',
     backgroundColor: 'transparent',
     backgroundImage: 'none',
     transition: 'color 0.2s ease',
@@ -72,12 +72,13 @@ const DiscreteSlider = memo<DiscreteSliderProps>(
   }) => {
     const currentIndex = useMemo(() => findClosestOptionIndex(options, value), [options, value]);
     const currentOption = options[currentIndex];
+    // Keep the edge tracks half-sized unless a label like 64k needs more room.
     const gridTemplateColumns =
       options.length > 1
         ? [
-            'minmax(0, 0.5fr)',
+            'minmax(min-content, 0.5fr)',
             ...Array.from({ length: options.length - 2 }).fill('minmax(0, 1fr)'),
-            'minmax(0, 0.5fr)',
+            'minmax(min-content, 0.5fr)',
           ].join(' ')
         : 'minmax(0, 1fr)';
 
