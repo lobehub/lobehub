@@ -283,7 +283,26 @@ const latencyCriticalProcedures = new Set([
   // cold load. Batched, that wait grew to the slowest read beside it.
   'workspaceUserSettings.getPreference',
 ]);
+// The reads the home page and its sidebar send together on app start and on every
+// workspace switch. Each fills a section of its own; batched, every section waited
+// for the slowest one, so Recent kept spinning over old rows while the daily brief
+// was read. Add a new home read here. Reads sent once per row stay batched.
+const homeProcedures = new Set([
+  'agentLabel.getLabels',
+  'aiAgent.issueGatewayUserToken',
+  'config.getSupportAgentStatus',
+  'favorite.list',
+  'home.getDailyBrief',
+  'home.getSidebarAgentList',
+  'notification.unreadCount',
+  'project.list',
+  'recent.getAll',
+  'subscription.getSubscription',
+  'topUp.getPromotionEligibility',
+  'workspace.list',
+]);
 const SKIP_BATCH_PROCEDURES = new Set([
+  ...homeProcedures,
   ...initialLoadProcedures,
   ...slowProcedures,
   ...latencyCriticalProcedures,

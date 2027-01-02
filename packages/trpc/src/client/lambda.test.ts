@@ -257,6 +257,31 @@ describe('lambdaClient transport lanes', () => {
     expect(preferenceUrl).not.toContain('agent.getAgentConfigById');
   });
 
+  // The home page sends these together. Batched, every section of the sidebar
+  // waited for the slowest one: Recent spun over old rows during the daily brief.
+  it('answers each home read without waiting for a slower one', async () => {
+    const slowAnswer = Promise.withResolvers<void>();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).includes('home.getDailyBrief')) await slowAnswer.promise;
+      return respondByLane(input);
+    });
+
+    const slowRead = lambdaClient.home.getDailyBrief.query();
+    const otherReads = Promise.all([
+      lambdaClient.recent.getAll.query({ limit: 11, types: 'sidebar' }),
+      lambdaClient.home.getSidebarAgentList.query({ includeInbox: true }),
+      lambdaClient.favorite.list.query(),
+      lambdaClient.project.list.query({}),
+      lambdaClient.agentLabel.getLabels.query(),
+      lambdaClient.notification.unreadCount.query(),
+      lambdaClient.aiAgent.issueGatewayUserToken.query(),
+    ]);
+
+    await expect(otherReads).resolves.toHaveLength(7);
+    slowAnswer.resolve();
+    await slowRead;
+  });
+
   // A project topic asks for the project's topics beside its detail; batched,
   // the heavy detail held the topic list and the pane stayed blank.
   it('sends the project detail read as its own unbatched request', async () => {
