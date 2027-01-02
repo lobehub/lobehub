@@ -39,6 +39,7 @@ import { default as infiniai } from './infiniai';
 import { default as internlm } from './internlm';
 import { default as jina } from './jina';
 import { default as kimicodingplan } from './kimiCodingPlan';
+import { default as llmtr } from './llmtr';
 import { default as lmstudio } from './lmstudio';
 import { default as lobebase } from './lobebase';
 import { default as longcat } from './longcat';
@@ -157,6 +158,7 @@ const staticModelMap: ModelsMap = {
   internlm,
   jina,
   kimicodingplan,
+  llmtr,
   lmstudio,
   lobebase,
   longcat,
@@ -301,6 +303,7 @@ export { default as infiniai } from './infiniai';
 export { default as internlm } from './internlm';
 export { default as jina } from './jina';
 export { default as kimicodingplan } from './kimiCodingPlan';
+export { default as llmtr } from './llmtr';
 export { default as lmstudio } from './lmstudio';
 export { default as lobebase } from './lobebase';
 export { default as longcat } from './longcat';
