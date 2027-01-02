@@ -479,6 +479,42 @@ func (q *Queries) ReadReadableMemories(ctx context.Context, arg ReadReadableMemo
 	return items, nil
 }
 
+const readReadablePersonas = `-- name: ReadReadablePersonas :many
+SELECT p.id::text AS ref FROM user_memory_persona_documents p
+WHERE p.id = ANY($1::text[]) AND p.id <> '' AND p.user_id = $2
+UNION ALL
+SELECT h.hash::text AS ref FROM unnest($3::text[]) AS h (hash)
+WHERE EXISTS (SELECT FROM user_memory_persona_documents p WHERE p.user_id = $2 AND p.profile = 'default')
+`
+
+type ReadReadablePersonasParams struct {
+	Ids    []string
+	UserID *string
+	Hashes []string
+}
+
+// A persona keeps its id when its text changes. Snapshots from before it was named by that have the
+// SHA-256 of its text, which cannot be looked up: these may be read as long as the user has one.
+func (q *Queries) ReadReadablePersonas(ctx context.Context, arg ReadReadablePersonasParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, readReadablePersonas, arg.Ids, arg.UserID, arg.Hashes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		items = append(items, ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const readReadableProjects = `-- name: ReadReadableProjects :many
 SELECT p.id FROM projects p
 WHERE p.id = ANY($1::text[]) AND p.is_deleted IS NOT TRUE

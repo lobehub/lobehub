@@ -182,6 +182,15 @@ WHERE d.file_id = ANY(@files::text[]) AND b.agent_id = @agent_id
 -- A library in the trash still exists.
 SELECT id FROM knowledge_bases WHERE id = ANY(@ids::text[]);
 
+-- name: ReadReadablePersonas :many
+-- A persona keeps its id when its text changes. Snapshots from before it was named by that have the
+-- SHA-256 of its text, which cannot be looked up: these may be read as long as the user has one.
+SELECT p.id::text AS ref FROM user_memory_persona_documents p
+WHERE p.id = ANY(@ids::text[]) AND p.id <> '' AND p.user_id = @user_id
+UNION ALL
+SELECT h.hash::text AS ref FROM unnest(@hashes::text[]) AS h (hash)
+WHERE EXISTS (SELECT FROM user_memory_persona_documents p WHERE p.user_id = @user_id AND p.profile = 'default');
+
 -- name: ReadReadableMemories :many
 -- A memory belongs to a user and to no workspace. What it was taken from, its parent, must not be in
 -- the trash or turned down. Contexts can have a list of parents from before they had one: any will do.

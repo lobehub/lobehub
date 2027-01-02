@@ -100,6 +100,7 @@ export const COPIED = [
   'packages/database/src/models/userMemory/activity.ts',
   'packages/database/src/models/userMemory/context.ts',
   'packages/database/src/models/userMemory/identity.ts',
+  'packages/database/src/models/userMemory/persona.ts',
   'packages/database/src/models/userMemory/preference.ts',
   'packages/database/src/models/userMemory/where.ts',
   'packages/database/src/repositories/compression/',

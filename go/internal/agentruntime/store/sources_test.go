@@ -149,6 +149,7 @@ func TestAKindOfSourceThatCannotBeReadIsLeftToLobeHub(t *testing.T) {
 		{"tasks", []string{"task"}, ""},
 		{"user_memories", []string{"memory"}, ""},
 		{"user_memories_contexts", []string{"memory"}, ""},
+		{"user_memory_persona_documents", []string{"memory-persona"}, ""},
 		{"knowledge_bases", []string{"knowledgeBase"}, ""},
 		{"files", []string{"file"}, "document-read"},
 		{"workspace_members", nil, "document-read knowledgeBase topic"},
@@ -212,10 +213,10 @@ func TestSourcesOnlyLobeHubKnows(t *testing.T) {
 	s := open(t)
 	s.exec(t, `INSERT INTO users (id) VALUES ('me')`)
 	s.exec(t, `INSERT INTO files (id, user_id, file_type, name, size, url) VALUES ('f', 'me', 'x', 'x', 1, 'x')`)
-	ids := []string{"memory:contexts:1", "file:f", "memory:dreams:1", "memory-persona:abc", "file:gone", "unverified-memory:1", "channel:c", "filef", "skill:s", "", "memory:contexts:1"}
+	ids := []string{"memory:contexts:1", "file:f", "memory:dreams:1", "memory-persona:abc", "memory-persona:", "file:gone", "unverified-memory:1", "channel:c", "filef", "skill:s", "", "memory:contexts:1"}
 	got := s.JudgeSources(t.Context(), Reader{UserID: "me", AgentID: "a"}, ids)
-	sameSources(t, "lost", []string{"memory:contexts:1", "file:gone", "memory:contexts:1"}, got.Lost)
-	sameSources(t, "left to LobeHub Server", []string{"memory:dreams:1", "memory-persona:abc", "unverified-memory:1", "channel:c", "filef", ""}, got.Unknown)
+	sameSources(t, "lost", []string{"memory:contexts:1", "memory-persona:abc", "memory-persona:", "file:gone", "memory:contexts:1"}, got.Lost)
+	sameSources(t, "left to LobeHub Server", []string{"memory:dreams:1", "unverified-memory:1", "channel:c", "filef", ""}, got.Unknown)
 	if got.Failed {
 		t.Error("the database was not in the way")
 	}

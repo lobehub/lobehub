@@ -234,7 +234,7 @@ so for the whole turn, as `agentRuntimeSourceCheck` did when it was accepted:
   and logs where the two differ. This server is asked about such a source once
   more.
 - `ENGINE`: Go answers, and asks here only about the rest: kinds of sources it has
-  no rule for, like the persona of the user, and everything its account could
+  no rule for, and everything its account could
   not read. These calls stay as they are, with fewer `ids`.
 
 The rules are in `revokedContextSources`, `deletedContextSources` and

@@ -408,11 +408,11 @@ credentials. The query of an address is removed.
 Before each request a turn asks which sources of its context were closed or
 deleted since. `TurnContext.source_check` says who answers, for the whole turn:
 
-| `by`               | Who answers                                                                                                                                                                                                                                             |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| absent, or unknown | LobeHub Server                                                                                                                                                                                                                                          |
-| `BY_HOST_COMPARED` | LobeHub Server. The worker judges them too, from the database and without holding up the turn. What both see differently twice is logged and counted in `agent_runtime_worker_source_comparisons_total`                                                 |
-| `BY_ENGINE`        | The worker. It leaves to LobeHub Server what it cannot tell: kinds of sources it has no rule for, such as the persona of a user, and kinds whose tables did not answer. Nothing of that counts as readable or as lost before LobeHub Server has said so |
+| `by`               | Who answers                                                                                                                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| absent, or unknown | LobeHub Server                                                                                                                                                                                                           |
+| `BY_HOST_COMPARED` | LobeHub Server. The worker judges them too, from the database and without holding up the turn. What both see differently twice is logged and counted in `agent_runtime_worker_source_comparisons_total`                  |
+| `BY_ENGINE`        | The worker. It leaves to LobeHub Server what it cannot tell: kinds of sources it has no rule for, and kinds whose tables did not answer. Nothing of that counts as readable or as lost before LobeHub Server has said so |
 
 LobeHub Server always answers for the visitors of a shared agent. When the
 account of the worker lacks the right on a table, for example because its rights

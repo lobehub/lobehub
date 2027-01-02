@@ -188,6 +188,13 @@ func (j *judge) judge(ctx context.Context) {
 			return j.settle("memory", memories, may, true, err)
 		})
 	}
+	if all := j.ids["memory-persona"]; len(all) > 0 {
+		hashes, ids := partition(all, isTextHash)
+		read("memory-persona", func() error {
+			may, err := q.ReadReadablePersonas(ctx, db.ReadReadablePersonasParams{Ids: ids, Hashes: hashes, UserID: &j.by.UserID})
+			return j.settle("memory-persona", all, may, true, err)
+		})
+	}
 	if ids := j.ids["goal"]; len(ids) > 0 {
 		read("goal", func() error {
 			may, err := q.ReadReadableGoals(ctx, db.ReadReadableGoalsParams{Ids: ids, UserID: j.by.UserID, WorkspaceID: j.workspace})
@@ -517,6 +524,11 @@ func isUUID(id string) bool { return uuid.MatchString(id) }
 
 // partition returns the ids that pass and the others, never nil: the database
 // takes that for no list at all.
+// isTextHash tells the former name of a persona, the SHA-256 of its text.
+func isTextHash(id string) bool {
+	return len(id) == 64 && strings.Trim(id, "0123456789abcdef") == ""
+}
+
 func partition(ids []string, pass func(string) bool) (yes, no []string) {
 	yes, no = []string{}, []string{}
 	for _, id := range ids {

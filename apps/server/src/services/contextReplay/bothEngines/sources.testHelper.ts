@@ -535,8 +535,48 @@ export function buildSources() {
   // An id of another type, and types nobody knows.
   sources.push('memory:contexts:activities_me-alone', 'memory:activities:contexts_me-alone');
   left.push('memory:experiences:x', 'memory:Activities:activities_me-alone', 'memory::x');
+
+  // Nobody else in the workspace has a persona of the default profile: theirs was deleted, or they
+  // only have another one. Once it was named by the SHA-256 of its text.
+  const hash = '0123456789abcdef'.repeat(4);
+  const persona = (id: string, user_id: string, profile: string, more: Row = {}) => {
+    add('user_memory_persona_documents', {
+      id,
+      persona: 'x',
+      updated_at: '2026-01-01T00:00:00Z',
+      profile,
+      user_id,
+      version: 1,
+      ...more,
+    });
+    sources.push(`memory-persona:${id}`);
+  };
+  persona('persona_me', 'me', 'default');
+  persona('persona_me-changed', 'me', 'changed', {
+    updated_at: '2026-02-01T00:00:00Z',
+    version: 7,
+  });
+  persona('persona_me-without-text', 'me', 'bare', { persona: null });
+  persona('', 'me', 'empty');
+  persona(`${hash}0`, 'me', 'long');
+  persona('persona_peer', 'peer', 'work');
+  persona(hash.replaceAll('0', 'f'), 'peer', 'named-like-a-text');
+  persona('persona_outsider', 'outsider', 'default');
+  sources.push(
+    ...[
+      hash,
+      `${hash}\n`,
+      `${hash}1`,
+      hash.slice(1),
+      hash.toUpperCase(),
+      hash.replaceAll('0', 'g'),
+      'PERSONA_ME',
+      'persona_deleted',
+    ].map((id) => `memory-persona:${id}`),
+  );
+
   // These are only known by LobeHub Server.
-  left.push('memory-persona:0123', 'memory-persona:', 'video:x', ':x', 'memory');
+  left.push('video:x', ':x', 'memory');
   sources.push(...left.filter((source) => !source.startsWith('topic:')));
 
   const odd = [
@@ -621,6 +661,7 @@ const ORDER = [
   'user_memories_contexts',
   'user_memories_identities',
   'user_memories_preferences',
+  'user_memory_persona_documents',
 ];
 
 const inOrder = (tables: Record<string, Row[]>) =>
