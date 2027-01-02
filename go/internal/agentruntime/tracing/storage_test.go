@@ -187,6 +187,59 @@ func TestAnotherVersionWroteTheSameObject(t *testing.T) {
 	}
 }
 
+// A worker of another version died after it had stored the parts of a turn and before
+// latest.json named them. The next one writes the same parts, and the trace is whole.
+func TestAnotherVersionBeganATrace(t *testing.T) {
+	f := setup(t)
+	s := f.service()
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
+	p.ask("one")
+	p.use("found")
+	p.ask("two")
+	f.s3.Break(func(r s3test.Request) *s3test.Fault {
+		if r.Op == "Put" && strings.HasSuffix(r.Key, latestName) {
+			return &s3test.Fault{Status: 503, Code: "SlowDown"}
+		}
+		return nil
+	})
+	f.now(p.id, "upload")
+	if err := s.ship(f.ctx, p.id); err == nil {
+		t.Fatal("latest.json was written")
+	}
+	f.s3.Break(nil)
+	other, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedBestCompression))
+	f.ok(err)
+	theirs := map[string][]byte{}
+	for _, key := range f.s3.Keys("") {
+		plain, err := decompress(f.s3.Body(key))
+		f.ok(err)
+		theirs[key] = other.EncodeAll(plain, nil)
+		if bytes.Equal(theirs[key], f.s3.Body(key)) {
+			t.Fatal("both versions wrote the same bytes")
+		}
+		f.s3.Remove(key)
+		f.ok(s.recordings.Put(f.ctx, key, theirs[key]))
+	}
+	p.finish()
+	f.store(s, p.id)
+	again := 0
+	for key, body := range theirs {
+		if bytes.Equal(f.s3.Body(key), body) && f.s3.Count("Put", key) == 3 {
+			again++
+		}
+	}
+	if again == 0 {
+		t.Fatal("nothing was written a second time")
+	}
+	got := f.snapshot(p.id)
+	if got.Total != 4 || len(got.Steps) != 4 || got.Turn["state"] != "ready" || got.Turn["missingSteps"] != nil {
+		t.Fatalf("snapshot: %+v", got)
+	}
+	if got := got.messages(t, 2); got != "system:<Be> kind & brief|user:one|assistant:answer one|tool:found|user:two|" {
+		t.Fatalf("messages: %s", got)
+	}
+}
+
 func TestARecordingIsDeletedAsAWhole(t *testing.T) {
 	f := setup(t)
 	objects := f.service().recordings
