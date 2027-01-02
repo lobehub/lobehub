@@ -1,3 +1,4 @@
+import { ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
 import { isAgentOperationInFlight, isManagedCloudDevice } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -33,6 +34,13 @@ const notFound = () => new TRPCError({ code: 'NOT_FOUND', message: 'Stream reque
  */
 const streamProcedure = deviceProcedure.use(async (opts) => {
   const { ctx } = opts;
+  // Remote view is a LobeHub Cloud feature: a self-hosted server offers none.
+  if (!ENABLE_BUSINESS_FEATURES) {
+    throw new TRPCError({
+      code: 'NOT_FOUND',
+      message: 'Remote view is only available on LobeHub Cloud.',
+    });
+  }
   if (!ctx.workspaceId) {
     throw new TRPCError({
       code: 'BAD_REQUEST',

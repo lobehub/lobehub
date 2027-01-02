@@ -1,7 +1,7 @@
 import AppKit
 import StreamLink
 
-/// A scrolling column the Apps and Recent tabs fill.
+/// A scrolling column the Library pages (Recent, All Apps) fill.
 class HomeScrollPage: NSView {
   let stack = NSStackView()
 
@@ -38,6 +38,13 @@ class HomeScrollPage: NSView {
 
   func clear() { stack.arrangedSubviews.forEach { $0.removeFromSuperview() } }
 
+  /// The page's large title ("Recent", "All Apps").
+  func title(_ text: String) {
+    let title = HomeStyle.label(text, size: 22, weight: .bold)
+    stack.addArrangedSubview(title)
+    stack.setCustomSpacing(14, after: title)
+  }
+
   func fullWidth(_ view: NSView) {
     stack.addArrangedSubview(view)
     view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -64).isActive = true
@@ -51,6 +58,7 @@ final class HomeAppsPage: HomeScrollPage {
 
   func show(_ computers: [HomeComputer]) {
     clear()
+    title(T("streaming.home.allApps"))
     if computers.allSatisfy({ $0.apps.isEmpty }) {
       stack.addArrangedSubview(HomeStyle.label(T("streaming.home.noAppsYet"), color: .secondaryLabelColor, lines: 2))
       return
@@ -127,6 +135,7 @@ final class HomeRecentPage: HomeScrollPage {
 
   func show(_ sections: [RecentSection]) {
     clear()
+    title(T("streaming.home.recent"))
     if sections.isEmpty {
       stack.addArrangedSubview(HomeStyle.label(T("streaming.home.recentEmpty"), color: .secondaryLabelColor))
       return

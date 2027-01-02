@@ -1,6 +1,7 @@
 import { app, powerMonitor, safeStorage } from 'electron';
 
 import { ProxyUrlBuilder } from '@/modules/networkProxy/urlBuilder';
+import { streamingAvailable } from '@/modules/streaming/availability';
 import { openLoopbackViewer } from '@/modules/streaming/host/loopbackViewer';
 import {
   createNativeStreaming,
@@ -40,6 +41,7 @@ import { openLocalNetworkSettings } from '@/modules/streaming/sessions/localNetw
 import { fitViewerWindow } from '@/modules/streaming/sessions/viewerWindow';
 import { readFoldableModel } from '@/modules/streaming/sources/foldableModel';
 import GatewayConnectionService from '@/services/gatewayConnectionSrv';
+import { setStreamingOffered } from '@/services/gatewayDeviceRegistration';
 import { setStreamingServer } from '@/services/gatewayDeviceSessions';
 import { getIpcContext } from '@/utils/ipc';
 import { createLogger } from '@/utils/logger';
@@ -58,6 +60,7 @@ export default class StreamingCtr extends ControllerModule {
   private remoteControl?: WindowsRemoteControl;
   private remoteControlSetup?: RemoteControlSetup;
   private remoteControlHost?: RemoteControlHost;
+  private publishersStarted = false;
 
   private get streaming() {
     this.runtime ??= new StreamingRuntime(this.app);
@@ -69,19 +72,41 @@ export default class StreamingCtr extends ControllerModule {
    * viewer at startup, `LOBE_STREAM_PROBE=1` makes it tap repeatedly and log touch→picture latency.
    */
   afterAppReady() {
+    if (this.available) this.startPublishers();
+    // The device row claims streaming only for a server that offers it.
+    setStreamingOffered(() => this.available);
+    // Before GatewayConnectionCtr connects (afterFirstFrame), so the first auth declares streaming.
+    // Each personal connection is served for the server it signed in to: none on a self-hosted one,
+    // so its device neither declares streaming nor hands the helpers its sign-in.
+    setStreamingServer((client) => {
+      if (!this.available) return;
+      this.startPublishers();
+      this.streaming.serve(client, () =>
+        this.app.getService(GatewayConnectionService)?.getStatus(),
+      );
+    });
+
+    const udid = process.env.LOBE_STREAM_LOOPBACK_UDID;
+    if (app.isPackaged || !udid || !this.available) return;
+    void this.openLoopbackViewer({ probe: process.env.LOBE_STREAM_PROBE === '1', udid });
+  }
+
+  /** Whether the signed-in server offers remote view (LobeHub Cloud, not a self-hosted server). */
+  private get available() {
+    return streamingAvailable(this.app.storeManager.get('dataSyncConfig'));
+  }
+
+  private assertAvailable() {
+    if (!this.available) throw new Error('Remote view is only available on LobeHub Cloud');
+  }
+
+  /** The Mac helper and the Windows remote control service, once per run, for a Cloud sign-in. */
+  private startPublishers() {
+    if (this.publishersStarted) return;
+    this.publishersStarted = true;
     if (nativeStreamEnabled()) this.startNativeHelper();
     if (process.platform === 'win32' && remoteControlShipped(process.resourcesPath))
       this.startWindowsRemoteControl();
-    // Before GatewayConnectionCtr connects (afterFirstFrame), so the first auth declares streaming.
-    setStreamingServer((client) =>
-      this.streaming.serve(client, () =>
-        this.app.getService(GatewayConnectionService)?.getStatus(),
-      ),
-    );
-
-    const udid = process.env.LOBE_STREAM_LOOPBACK_UDID;
-    if (app.isPackaged || !udid) return;
-    void this.openLoopbackViewer({ probe: process.env.LOBE_STREAM_PROBE === '1', udid });
   }
 
   /**
@@ -284,6 +309,7 @@ export default class StreamingCtr extends ControllerModule {
     retrust?: boolean;
     udid?: string;
   }): Promise<{ sessionId: string }> {
+    this.assertAvailable();
     // Another Mac opens in its native viewer app, a Simulator of it too (shown first); while no
     // helper is there (it does not start on this Mac, or not yet), the Electron viewer does.
     if (this.native?.supervisor.isAttached) return this.native.openViewer(params);
@@ -299,6 +325,7 @@ export default class StreamingCtr extends ControllerModule {
     deviceId?: string;
     relayOnly?: boolean;
   }): Promise<{ sessionId: string }> {
+    this.assertAvailable();
     const sender = getIpcContext()?.sender;
     if (!sender) throw new Error('openStreamPortal needs a calling page');
     return this.streaming.openPortalViewer(sender, params.deviceId, params.relayOnly);
@@ -435,6 +462,7 @@ export default class StreamingCtr extends ControllerModule {
   /** M0 harness: stream a local Simulator to a viewer window over localhost. */
   @IpcMethod()
   async openLoopbackViewer(params: { probe?: boolean; udid: string }): Promise<void> {
+    this.assertAvailable();
     openLoopbackViewer({
       browsers: this.app.browserManager,
       keyboard: this.streaming.viewerKeyboard,

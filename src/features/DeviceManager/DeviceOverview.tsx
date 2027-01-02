@@ -28,6 +28,7 @@ import RemoteControlRow from '@/features/DeviceStreaming/RemoteControl/RemoteCon
 import { useRemoteControlStatus } from '@/features/DeviceStreaming/RemoteControl/useRemoteControlStatus';
 import { useGatewayKeepAwake } from '@/features/Electron/connection/useGatewayKeepAwake';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
+import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
 import { formatSize } from '@/utils/format';
@@ -63,6 +64,8 @@ const KeepAwakeCard = () => {
   // Windows remote control sits behind the Remote view lab, like viewing other devices; once
   // installed it stays here, so it can be turned off with the lab off too.
   const remoteView = useUserStore(labPreferSelectors.enableDeviceStreaming);
+  // Remote view is a LobeHub Cloud feature: a self-hosted server shows no remote control here.
+  const cloud = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
 
   return (
     <DetailCard icon={MonitorIcon} title={t('devices.thisComputer')}>
@@ -80,7 +83,7 @@ const KeepAwakeCard = () => {
             onChange={(checked) => void setKeepAwake(checked)}
           />
         </Flexbox>
-        <RemoteControlRow labEnabled={remoteView} />
+        {cloud && <RemoteControlRow labEnabled={remoteView} />}
       </Flexbox>
     </DetailCard>
   );
@@ -113,6 +116,7 @@ const DeviceOverview = ({
 }: DeviceOverviewProps) => {
   const { t } = useTranslation('setting');
   const { t: tDevice } = useTranslation('device');
+  const cloud = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
   const { data } = useDeviceMetricSeries(device.deviceId, device.scope);
 
   const hardware = [
@@ -188,8 +192,8 @@ const DeviceOverview = ({
 
       {isDesktop && isCurrent && <KeepAwakeCard />}
 
-      {/* This Mac's unattended access: paired devices view it without asking. */}
-      {isDesktop && isCurrent && isMacOS() && (
+      {/* This Mac's unattended access: paired devices view it without asking; Cloud only. */}
+      {cloud && isDesktop && isCurrent && isMacOS() && (
         <DetailCard
           extra={<HostPermissionsButton />}
           icon={ScreenShareIcon}
@@ -199,7 +203,7 @@ const DeviceOverview = ({
           <UnattendedAccess rowClassName={rowClassName} />
         </DetailCard>
       )}
-      {isDesktop && isCurrent && !isMacOS() && (
+      {cloud && isDesktop && isCurrent && !isMacOS() && (
         <WindowsUnattendedViewersCard rowClassName={rowClassName} />
       )}
 

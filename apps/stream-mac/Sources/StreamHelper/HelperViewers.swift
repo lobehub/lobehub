@@ -33,6 +33,8 @@ public final class HelperViewers: @unchecked Sendable {
 
   /// What LobeHub Remote's home pages subscribe to ("home"); nil serves none.
   public var home: HomeFeed?
+  /// The Vault a viewer reads and saves its Mac's login password in; nil answers none.
+  public var vault: UnlockVault?
   /// A home page asked to open a computer ("open-viewer"); `rdp`: straight into High Performance.
   public var onOpenViewer: (@Sendable (_ deviceId: String, _ name: String, _ rdp: Bool) -> Void)?
   /// A home page asked to pair this device with a computer ("pair"), or cancelled its pairing ("pair-cancel").
@@ -187,6 +189,20 @@ public final class HelperViewers: @unchecked Sendable {
         let at = message.x.flatMap { x in message.y.map { CGPoint(x: x, y: $0) } }
         popOut(PopOut(deviceId: session.peer, macName: message.name ?? session.peer, bundleId: bundleId,
                       appName: message.appName ?? bundleId, windowId: windowId, at: at), viewer: viewer)
+      // Only the Mac this link views: a viewer never reads another Mac's password.
+      case "unlock-vault-read":
+        let peer = session.peer
+        guard let vault else { return link.send(ViewerLinkMessage(type: "unlock-vault", deviceId: peer).frame()) }
+        vault.read(deviceId: peer) { [weak link] password in
+          link?.send(ViewerLinkMessage(type: "unlock-vault", deviceId: peer, password: password).frame())
+        }
+      case "unlock-vault-save":
+        let peer = session.peer
+        guard let password = message.password, !password.isEmpty else { return }
+        guard let vault else { return link.send(ViewerLinkMessage(type: "unlock-vault-saved", deviceId: peer, saved: false).frame()) }
+        vault.save(deviceId: peer, name: message.name ?? peer, password: password) { [weak link] saved in
+          link?.send(ViewerLinkMessage(type: "unlock-vault-saved", deviceId: peer, saved: saved).frame())
+        }
       case "close": finish(session, reason: "viewer_closed", notifyPeer: true)
       default: break
       }

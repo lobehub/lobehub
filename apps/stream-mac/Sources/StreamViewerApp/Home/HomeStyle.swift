@@ -27,20 +27,72 @@ enum HomeStyle {
 
   /// "Online · Last time: Local network · 1 ms", or "Offline · 2 hours ago".
   static func status(_ device: HomeDevice, connection: LastConnection? = nil, now: Date = Date()) -> String {
-    let line = baseStatus(device, connection: connection, now: now)
+    let line = device.online ? lastTime(connection).map { T("streaming.home.online") + " · " + $0 } ?? presence(device, now: now)
+      : presence(device, now: now)
     return device.paired == true ? line + " · " + T("streaming.home.unattended") : line
   }
 
-  private static func baseStatus(_ device: HomeDevice, connection: LastConnection?, now: Date) -> String {
-    if device.online {
-      guard let connection else { return T("streaming.home.online") }
-      let route = T("streaming.home.route.\(connection.route)")
-      let last = connection.rttMs.map { T("streaming.home.lastConnection", ["route": route, "ms": String(Int($0.rounded()))]) }
-        ?? T("streaming.home.lastConnectionRoute", ["route": route])
-      return T("streaming.home.online") + " · " + last
-    }
+  /// "Online", or "Offline · 2 hours ago".
+  static func presence(_ device: HomeDevice, now: Date = Date()) -> String {
+    if device.online { return T("streaming.home.online") }
     guard let seen = device.lastSeen else { return T("streaming.home.lastSeen", ["time": "—"]) }
     return T("streaming.home.lastSeen", ["time": relative(seen, now: now)])
+  }
+
+  /// The sidebar's line: how it was reached last ("Local network · 1 ms") while online, else `presence`.
+  static func brief(_ device: HomeDevice, connection: LastConnection? = nil, now: Date = Date()) -> String {
+    guard device.online, let route = route(connection) else { return presence(device, now: now) }
+    return route
+  }
+
+  /// "Local network · 1 ms", or "Relay" without a round trip.
+  static func route(_ connection: LastConnection?) -> String? {
+    guard let connection else { return nil }
+    let route = T("streaming.home.route.\(connection.route)")
+    return connection.rttMs.map { T("streaming.home.routeLatency", ["route": route, "ms": String(Int($0.rounded()))]) } ?? route
+  }
+
+  /// "Last time: Local network · 1 ms".
+  static func lastTime(_ connection: LastConnection?) -> String? {
+    guard let connection else { return nil }
+    let route = T("streaming.home.route.\(connection.route)")
+    return connection.rttMs.map { T("streaming.home.lastConnection", ["route": route, "ms": String(Int($0.rounded()))]) }
+      ?? T("streaming.home.lastConnectionRoute", ["route": route])
+  }
+
+  /// How long ago the last picture was kept ("12 min ago"); nil without one.
+  static func frameAge(_ thumbnail: URL?, now: Date = Date()) -> String? {
+    guard let thumbnail, let saved = (try? thumbnail.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+    else { return nil }
+    return relative(saved, now: now)
+  }
+
+  /// A small capsule of facts: a symbol and a short text, on a faint fill; `strong` for the one that matters most.
+  static func chip(_ text: String, symbol: String?, strong: Bool = false) -> NSView {
+    let row = NSStackView()
+    row.spacing = 4
+    row.alignment = .centerY
+    row.edgeInsets = NSEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
+    if let symbol, let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+      let icon = NSImageView(image: image)
+      icon.symbolConfiguration = .init(pointSize: 10, weight: .medium)
+      icon.contentTintColor = strong ? .labelColor : .secondaryLabelColor
+      row.addArrangedSubview(icon)
+    }
+    let caption = Self.label(text, size: 12, color: strong ? .labelColor : .secondaryLabelColor)
+    caption.font = .monospacedDigitSystemFont(ofSize: 12, weight: strong ? .medium : .regular)
+    row.addArrangedSubview(caption)
+    let capsule = ChipView()
+    capsule.strong = strong
+    capsule.addSubview(row)
+    row.translatesAutoresizingMaskIntoConstraints = false
+    capsule.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      row.leadingAnchor.constraint(equalTo: capsule.leadingAnchor), row.trailingAnchor.constraint(equalTo: capsule.trailingAnchor),
+      row.topAnchor.constraint(equalTo: capsule.topAnchor), row.bottomAnchor.constraint(equalTo: capsule.bottomAnchor),
+      capsule.heightAnchor.constraint(equalToConstant: 22),
+    ])
+    return capsule
   }
 
   static func relative(_ date: Date, now: Date = Date()) -> String {
@@ -130,6 +182,28 @@ enum HomeStyle {
 
   /// No picture yet: nothing (the picture view's quiet fill shows, with the computer's symbol on it).
   static func placeholder(platform: String?, name: String = "") -> NSImage? { nil }
+}
+
+/// A chip's capsule; its fill follows the appearance.
+final class ChipView: NSView {
+  var strong = false
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    wantsLayer = true
+    layer?.cornerRadius = 11
+    layer?.cornerCurve = .continuous
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func updateLayer() {
+    // The label colour at a low alpha: withAlphaComponent on quaternaryLabelColor replaces its own
+    // faint alpha, which made the quieter chip the darker one.
+    layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(strong ? 0.1 : 0.05).cgColor
+  }
+
+  override var wantsUpdateLayer: Bool { true }
 }
 
 /// A picture that fills its frame (cropped to its shape), with rounded corners.

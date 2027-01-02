@@ -179,13 +179,18 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
   /// identity (helper → app): `state` is verified, unsigned or changed; the six digits both screens
   /// show, once both ends signed.
   public var pairingCode: String?
+  /// unlock-vault (helper → app): the Mac's saved login password, absent when none; unlock-vault-save
+  /// (app → helper): the password to save under `name`.
+  public var password: String?
+  /// unlock-vault-saved (helper → app): whether the Vault took it.
+  public var saved: Bool?
 
   public init(type: String, deviceId: String? = nil, relayOnly: Bool? = nil, main: Bool? = nil, state: String? = nil,
               reason: String? = nil, link: String? = nil, message: JSONObject? = nil, windowId: Int? = nil,
               bundleId: String? = nil, appName: String? = nil, name: String? = nil, taken: Bool? = nil, pid: Int32? = nil,
               missing: String? = nil, x: Double? = nil, y: Double? = nil, rttMs: Double? = nil, sessionId: String? = nil,
               devices: [HomeDevice]? = nil, signedIn: Bool? = nil, rdp: Bool? = nil, retrust: Bool? = nil,
-              pairingCode: String? = nil, gestures: Bool? = nil) {
+              pairingCode: String? = nil, gestures: Bool? = nil, password: String? = nil, saved: Bool? = nil) {
     self.type = type; self.deviceId = deviceId; self.relayOnly = relayOnly; self.main = main; self.state = state
     self.reason = reason; self.link = link; self.message = message
     self.windowId = windowId; self.bundleId = bundleId; self.appName = appName; self.name = name
@@ -194,6 +199,7 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
     self.devices = devices; self.signedIn = signedIn; self.rdp = rdp
     self.retrust = retrust; self.pairingCode = pairingCode
     self.gestures = gestures
+    self.password = password; self.saved = saved
   }
 
   public func frame() -> ViewerLinkFrame { .message((try? JSONEncoder().encode(self)) ?? Data("{}".utf8)) }

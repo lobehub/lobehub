@@ -72,6 +72,10 @@ viewers.bindAddress = sessions.bindAddress
 gateway.onStreamSignal = { delivery in
   if viewers.owns(delivery.sessionId) { viewers.handle(delivery) } else { sessions.handle(delivery) }
 }
+// Back from sleep, or on a network again: the gateway socket may be dead without knowing it yet,
+// and a viewer's open sent on it would be lost until its heartbeats run out.
+let wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
+                                                                     queue: nil) { _ in gateway.gateway?.reconnectNow() }
 gateway.onDisconnected = {
   sessions.endAll(reason: "signed_out")
   viewers.endAll(reason: "signed_out")
@@ -184,7 +188,10 @@ runtime.onOpenViewer = { deviceId, name, relayOnly, udid, retrust in
 // LobeHub Remote's home page: the person's computers, read with the sign-in LobeHub hands over.
 let homeFeed = HomeFeed()
 viewers.home = homeFeed
-runtime.onGatewayConfig = { homeFeed.setConfig($0) }
+// The viewers' Mac login passwords, kept in the person's Vault with the same sign-in.
+let unlockVault = UnlockVault()
+viewers.vault = unlockVault
+runtime.onGatewayConfig = { homeFeed.setConfig($0); unlockVault.setConfig($0) }
 viewers.onOpenViewer = { deviceId, name, rdp in openViewer(deviceId, name: name, relayOnly: false, udid: nil, rdp: rdp) }
 // Pairing from LobeHub Remote runs in the app; the pages follow it and see which computers are paired.
 viewers.onPairStart = { runtime.startPair(deviceId: $0) }
