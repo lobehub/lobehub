@@ -557,6 +557,19 @@ describe('Gemini Helium cards', () => {
   });
 });
 
+describe('Gemini 4 Neon knowledge cutoff', () => {
+  it.each([
+    ['google', 'gemini-4-neon'],
+    ['vertexai', 'gemini-4-neon'],
+    ['openrouter', 'google/gemini-4-neon'],
+  ])('exposes the documented cutoff for %s/%s', (providerId, id) => {
+    const model = LOBE_DEFAULT_MODEL_LIST.find(
+      (entry) => entry.providerId === providerId && entry.id === id,
+    );
+    expect(model?.knowledgeCutoff).toBe('2026-03');
+  });
+});
+
 describe('Gemini 4 Neon pricing', () => {
   it('marks only the Gemini API card as the official price source', () => {
     const official = LOBE_DEFAULT_MODEL_LIST.filter(
