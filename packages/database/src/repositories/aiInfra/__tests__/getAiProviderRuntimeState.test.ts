@@ -1,5 +1,6 @@
 import type { AiProviderRuntimeConfig, EnabledProvider } from '@lobechat/types';
 import type { EnabledAiModel } from 'model-bank';
+import { isProviderFetchOnClient } from 'model-bank/modelProviders';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
@@ -98,6 +99,39 @@ describe('AiInfraRepos', () => {
           },
         },
       });
+    });
+
+    it("hands over the deployment's fetchOnClient for a provider the user never saved", async () => {
+      const deployment = new AiInfraRepos(serverDB, userId, {
+        magpie: { enabled: true, fetchOnClient: false },
+        ollama: { enabled: true, fetchOnClient: true },
+        openai: { enabled: true },
+      });
+
+      const { runtimeConfig } = await deployment.getAiProviderRuntimeState();
+
+      expect(runtimeConfig.magpie).toMatchObject({
+        config: {},
+        fetchOnClient: false,
+        keyVaults: {},
+        settings: { sdkType: 'openai' },
+      });
+      expect(isProviderFetchOnClient('magpie', runtimeConfig.magpie)).toBe(false);
+      expect(runtimeConfig.ollama).toBeUndefined();
+      expect(runtimeConfig.openai).toBeUndefined();
+    });
+
+    it("keeps the user's saved fetchOnClient over the deployment's", async () => {
+      const deployment = new AiInfraRepos(serverDB, userId, {
+        magpie: { enabled: true, fetchOnClient: false },
+      });
+      vi.spyOn(deployment.aiProviderModel, 'getAiProviderRuntimeConfig').mockResolvedValue({
+        magpie: { config: {}, fetchOnClient: true, keyVaults: {}, settings: {} },
+      });
+
+      const { runtimeConfig } = await deployment.getAiProviderRuntimeState();
+
+      expect(runtimeConfig.magpie.fetchOnClient).toBe(true);
     });
 
     it('should return provider runtime state with enabledImageAiProviders', async () => {

@@ -116,6 +116,9 @@ export const getLLMConfig = () => {
       ENABLED_UNSLOTH: z.boolean(),
       UNSLOTH_API_KEY: z.string().optional(),
 
+      ENABLED_MAGPIE: z.boolean(),
+      MAGPIE_API_KEY: z.string().optional(),
+
       ENABLED_QINIU: z.boolean(),
       QINIU_API_KEY: z.string().optional(),
 
@@ -397,6 +400,13 @@ export const getLLMConfig = () => {
 
       ENABLED_UNSLOTH: !!process.env.UNSLOTH_API_KEY,
       UNSLOTH_API_KEY: process.env.UNSLOTH_API_KEY,
+
+      // A key enables magpie; `ENABLED_MAGPIE` overrides that in either direction, so a
+      // deployment can offer it to users who bring their own gateway and key.
+      ENABLED_MAGPIE:
+        process.env.ENABLED_MAGPIE === '1' ||
+        (process.env.ENABLED_MAGPIE !== '0' && !!process.env.MAGPIE_API_KEY),
+      MAGPIE_API_KEY: process.env.MAGPIE_API_KEY,
 
       ENABLED_QINIU: !!process.env.QINIU_API_KEY,
       QINIU_API_KEY: process.env.QINIU_API_KEY,

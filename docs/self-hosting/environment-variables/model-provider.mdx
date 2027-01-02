@@ -1062,11 +1062,32 @@ Connect to your own Unsloth Studio instance. See [Using Unsloth in LobeHub](/doc
 
 ## magpie
 
+### `ENABLED_MAGPIE`
+
+- Type: Optional
+- Description: Overrides whether magpie is enabled by default. `1` enables it without a deployment key, and `0` disables it even when `MAGPIE_API_KEY` is set.
+- Default: Unset; enabled when `MAGPIE_API_KEY` has a value.
+- Example: `1`
+
+### `MAGPIE_API_KEY`
+
+- Type: Optional
+- Description: The magpie gateway key the server uses for its requests. A non-empty value also enables the provider. Set it together with `MAGPIE_PROXY_URL`: without that address the browser sends the requests, and the browser never receives this key. The server does not use this key for a user who sets their own gateway address.
+- Default: Unset
+- Example: `your-magpie-gateway-key`
+
 ### `MAGPIE_PROXY_URL`
 
 - Type: Optional
 - Description: The magpie gateway address the server sends requests to, and with it the switch that stops the browser from sending them. Leave it unset when magpie runs on the user's own machine: the browser reaches `127.0.0.1:3425`, which a hosted deployment's server cannot. Set it when magpie runs where the server can reach it: a container, another host, or behind a proxy. A browser cannot reach those directly, because magpie refuses a preflight that carries no gateway key and the browser never sends one.
 - Default: Unset; the browser sends the requests.
 - Example: `http://magpie.example.com:3425/v1`
+
+### `MAGPIE_MODEL_LIST`
+
+- Type: Optional
+- Description: Controls the model list with the shared [model-list syntax][model-list]. Use `+` to add, `-` to hide, and `model_id=Display Name` to rename; separate entries with commas. Use the model IDs your magpie gateway returns.
+- Default: Unset
+- Example: `-all,+your-model-id=Display Name`
 
 [model-list]: /docs/self-hosting/advanced/model-list

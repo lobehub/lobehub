@@ -235,6 +235,20 @@ export class AiInfraRepos {
     Object.entries(result).forEach(([key, value]) => {
       runtimeConfig[key] = merge(this.providerConfigs[key] || {}, value);
     });
+    // A provider the user never saved has no row, but the deployment can still send its requests
+    // from the server (`OLLAMA_PROXY_URL`, `MAGPIE_PROXY_URL`). Without an entry here the client
+    // falls back to the default for local providers and sends them from the browser.
+    for (const [key, { fetchOnClient }] of Object.entries(this.providerConfigs)) {
+      if (runtimeConfig[key] || fetchOnClient !== false) continue;
+
+      const builtin = getDefaultModelProviderList().find((provider) => provider.id === key);
+      runtimeConfig[key] = {
+        config: {},
+        fetchOnClient,
+        keyVaults: {},
+        settings: builtin?.settings ?? {},
+      };
+    }
     const enabledAiModels = allModels.filter((model) => model.enabled);
     const enabledChatAiProviders = enabledAiProviders.filter((provider) => {
       return allModels.some((model) => model.providerId === provider.id && model.type === 'chat');
