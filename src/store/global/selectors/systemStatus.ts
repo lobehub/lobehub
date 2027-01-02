@@ -731,7 +731,19 @@ const homeRecentsCount = (s: GlobalState): number =>
 const showRightPanel = (s: GlobalState) => s.status.showRightPanel;
 const showWorkingOverview = (s: GlobalState) =>
   s.status.showWorkingOverview ?? !s.status.showRightPanel;
-const showLeftPanel = (s: GlobalState) => s.status.showLeftPanel;
+const showLeftPanel = (s: GlobalState) => s.navPanelOverride ?? s.status.showLeftPanel;
+/**
+ * True while a side portal holds the left nav panel in temporary override mode
+ * (either folded or reopened as an overlay), so the panel stays in float mode
+ * across both open and close animations without squeezing the conversation.
+ */
+const isNavPanelFloating = (s: GlobalState) => s.navPanelOverride !== undefined;
+/**
+ * True when the left nav panel was auto-folded beside an open side portal and
+ * the user manually reopened it — in that state it floats as an overlay instead
+ * of squeezing the conversation column.
+ */
+const isNavPanelOverlay = (s: GlobalState) => s.navPanelOverride === true;
 const showPageAgentPanel = (s: GlobalState) => s.status.showPageAgentPanel;
 const showTaskAgentPanel = (s: GlobalState) => s.status.showTaskAgentPanel;
 const showTerminalPanel = (s: GlobalState) => s.status.showTerminalPanel;
@@ -909,6 +921,8 @@ export const systemStatusSelectors = {
   showHomeRail,
   showImagePanel,
   showImageTopicPanel,
+  isNavPanelFloating,
+  isNavPanelOverlay,
   showLeftPanel,
   showPageAgentPanel,
   showRightPanel,

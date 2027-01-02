@@ -36,7 +36,7 @@ const NAV_TOGGLE_ID = 'titlebar_toggle_left_panel_button';
 
 const navPanelSelector = (s: GlobalState) => {
   const showLeftPanel = systemStatusSelectors.showLeftPanel(s);
-  if (!showLeftPanel) return 0;
+  if (!showLeftPanel || systemStatusSelectors.isNavPanelOverlay(s)) return 0;
   return systemStatusSelectors.leftPanelWidth(s);
 };
 
