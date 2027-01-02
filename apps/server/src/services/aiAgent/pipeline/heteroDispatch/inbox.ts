@@ -30,13 +30,20 @@ export const queueToExternalInbox = async (
     /** The run answers a Channel message. */
     channel?: boolean;
     heteroType: string;
+    marker: ExternalInboxEntry['marker'];
     persistOperationMetadata: () => Promise<void>;
     prompt: string;
     topicStartOwnerOperationId?: string;
   },
 ): Promise<ExecAgentResult | undefined> => {
-  const { channel, heteroType, persistOperationMetadata, prompt, topicStartOwnerOperationId } =
-    params;
+  const {
+    channel,
+    heteroType,
+    marker,
+    persistOperationMetadata,
+    prompt,
+    topicStartOwnerOperationId,
+  } = params;
   const { agentId, assistantMessageId, operationId, topicId } = run;
 
   await persistOperationMetadata();
@@ -53,6 +60,7 @@ export const queueToExternalInbox = async (
 
   const entry: ExternalInboxEntry = {
     channel: !!channel,
+    marker,
     prompt,
     queuedAt: new Date().toISOString(),
     state: 'pending',
@@ -60,7 +68,10 @@ export const queueToExternalInbox = async (
   const queued = await new AgentOperationModel(deps.db, deps.userId, deps.workspaceId)
     .mergeMetadata(operationId, { [EXTERNAL_INBOX_METADATA_KEY]: entry })
     .catch((error) => {
-      log('execAgent: failed to queue the inbox run: %O', error);
+      // The marker's hooks may carry authorization headers, and a database error repeats
+      // its bound parameters: never log it then.
+      if (marker?.hooks?.length) log('execAgent: failed to queue the inbox run');
+      else log('execAgent: failed to queue the inbox run: %O', error);
       return false;
     });
   if (!queued) {

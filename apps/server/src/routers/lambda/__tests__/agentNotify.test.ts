@@ -698,4 +698,100 @@ describe('agentNotifyRouter.notify — an external agent run token', () => {
     expect(mockMessageCreate).not.toHaveBeenCalled();
     expect(mockMessageUpdate).not.toHaveBeenCalled();
   });
+
+  describe('when the topic marker does not carry the run (hosted agent inbox)', () => {
+    const openRun = {
+      agentId: 'agent-1',
+      completedAt: null,
+      metadata: {
+        externalInbox: {
+          marker: { assistantMessageId: FINAL_MSG_ID, operationId: OP },
+        },
+      },
+      topicId: TOPIC,
+    };
+
+    beforeEach(() => {
+      mockOpFindById.mockResolvedValue(openRun);
+      mockTopicSettleRunningOperation.mockResolvedValue({ status: 'stale' });
+    });
+
+    it.each([
+      // A direct @mention has no server-side parent, so no marker is ever written.
+      ['was never written', {}],
+      // The user keeps chatting while the agent takes minutes to answer.
+      ['was replaced by a later turn', { runningOperation: { operationId: 'op-later' } }],
+    ])('posts the reply and ends the run when the marker %s', async (_case, metadata) => {
+      mockTopicFindById.mockResolvedValue({ agentId: 'agent-1', metadata });
+
+      const written = await scopedCaller().notify({
+        content: 'late reply',
+        role: 'assistant',
+        topicId: TOPIC,
+      });
+      await scopedCaller().notify({ content: '', done: true, role: 'assistant', topicId: TOPIC });
+
+      expect(written.messageId).toBe(FINAL_MSG_ID);
+      expect(mockMessageUpdate).toHaveBeenCalledWith(FINAL_MSG_ID, { content: 'late reply' });
+      expect(mockPublishAgentRuntimeEnd).toHaveBeenCalledWith(
+        expect.objectContaining({ operationId: OP, reason: 'success' }),
+      );
+    });
+
+    it("does not let a recovered run overwrite a later turn's reply", async () => {
+      mockOpFindById.mockResolvedValue({ ...openRun, createdAt: new Date('2026-12-03T10:00:00Z') });
+      mockTopicFindById.mockResolvedValue({
+        agentId: 'agent-1',
+        metadata: { runningOperation: { operationId: 'op-later' } },
+      });
+      // Same agent, written after this run started: only the placeholder binding stops it.
+      mockMessageFindById.mockResolvedValue({
+        agentId: 'agent-1',
+        createdAt: new Date('2026-12-03T10:05:00Z'),
+        role: 'assistant',
+        topicId: TOPIC,
+      });
+
+      await expect(
+        scopedCaller().notify({
+          content: 'overwrite',
+          messageId: 'msg-later',
+          role: 'assistant',
+          topicId: TOPIC,
+        }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      expect(mockMessageUpdate).not.toHaveBeenCalled();
+    });
+
+    it('ignores progress for a run that completed while the call was in flight', async () => {
+      // First read authorizes the token; by the time of the fallback the final reply landed.
+      mockOpFindById
+        .mockResolvedValueOnce(openRun)
+        .mockResolvedValue({ ...openRun, completedAt: new Date() });
+      mockTopicFindById.mockResolvedValue({ agentId: 'agent-1', metadata: {} });
+
+      const written = await scopedCaller().notify({
+        content: 'delayed progress',
+        role: 'assistant',
+        topicId: TOPIC,
+      });
+
+      expect(written.messageId).toBeUndefined();
+      expect(mockMessageUpdate).not.toHaveBeenCalled();
+    });
+
+    it('still ignores a reply for a run that already completed', async () => {
+      mockOpFindById.mockResolvedValue({ ...openRun, completedAt: new Date() });
+      mockTopicFindById.mockResolvedValue({ agentId: 'agent-1', metadata: {} });
+
+      const written = await scopedCaller().notify({
+        content: 'too late',
+        role: 'assistant',
+        topicId: TOPIC,
+      });
+
+      expect(written.messageId).toBeUndefined();
+      expect(mockMessageUpdate).not.toHaveBeenCalled();
+    });
+  });
 });

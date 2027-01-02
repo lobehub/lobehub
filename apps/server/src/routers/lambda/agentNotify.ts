@@ -14,6 +14,7 @@ import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import { EXTERNAL_INBOX_METADATA_KEY } from '@/server/services/agentInbox/entry';
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
 import type { SerializedHook } from '@/server/services/agentRuntime/hooks/types';
 import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
@@ -246,6 +247,24 @@ export const createAgentNotifyRouter = (
         workspaceId: ctx.workspaceId,
       });
 
+      // A hosted agent's open run carries its own marker on its operation row, so its
+      // reply does not depend on the topic still pointing at it.
+      let markerFromInbox = false;
+      if (!activeOperation && operationScope) {
+        // Read the row again: the run may have completed during the lookups above.
+        const operation = await new AgentOperationModel(
+          ctx.serverDB,
+          ctx.userId,
+          ctx.workspaceId ?? undefined,
+        ).findById(operationScope);
+        if (operation && !operation.completedAt) {
+          activeOperation = (operation.metadata as Record<string, any> | null)?.[
+            EXTERNAL_INBOX_METADATA_KEY
+          ]?.marker;
+          markerFromInbox = !!activeOperation;
+        }
+      }
+
       // Reject late callbacks after their exact operation marker has been removed.
       // This applies to progress as well as terminal delivery: a delayed update must
       // not overwrite a completed member's final message.
@@ -372,7 +391,9 @@ export const createAgentNotifyRouter = (
                 remoteOperationId,
                 completionReason === 'done' ? 'unread' : 'active',
               );
-              if (settled.status !== 'settled') return;
+              // With no topic marker to claim there is nothing to settle, but the
+              // waiting clients still need the end event.
+              if (settled.status !== 'settled' && !markerFromInbox) return;
             }
 
             const streamReason = completionReason === 'done' ? 'success' : completionReason;
@@ -459,6 +480,14 @@ export const createAgentNotifyRouter = (
               throw new TRPCError({
                 code: 'FORBIDDEN',
                 message: 'Message does not belong to this topic',
+              });
+            }
+            // A recovered run may no longer be the latest one in the topic, so "created since
+            // the run started" would reach a later turn's reply: it keeps to its placeholder.
+            if (markerFromInbox && resolvedMessageId !== placeholderMessageId) {
+              throw new TRPCError({
+                code: 'FORBIDDEN',
+                message: "This token only edits its own run's reply",
               });
             }
             // A run's own token rewrites only the reply that run is writing: its placeholder,
