@@ -14,6 +14,14 @@ const OUTPUT_PARAM_FIELDS = {
 } as const;
 
 const GIF_ONLY_FIELDS = ['frame_count', 'frame_duration_ms'] as const;
+const GPT_IMAGE_26_MODELS = new Set(['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst']);
+
+const GPT_IMAGE_BACKGROUND_MODELS = new Set([
+  'gpt-image-2',
+  'gpt-image-2.5-flare',
+  'gpt-image-2.5-sunburst',
+  ...GPT_IMAGE_26_MODELS,
+]);
 
 const OUTPUT_FORMAT_MIME_TYPES: Record<string, string> = {
   gif: 'image/gif',
@@ -32,7 +40,11 @@ export const GIF_EDIT_UNSUPPORTED_MESSAGE =
  */
 export const applyImageOutputParams = (
   userInput: Record<string, any>,
-  { isImageEdit }: { isImageEdit: boolean },
+  {
+    isImageEdit,
+    model,
+    requestModel = model,
+  }: { isImageEdit: boolean; model: string; requestModel?: string },
 ): void => {
   for (const [paramName, field] of Object.entries(OUTPUT_PARAM_FIELDS)) {
     if (!(paramName in userInput)) continue;
@@ -45,9 +57,19 @@ export const applyImageOutputParams = (
     // Frames share one sheet within the pixel budget, so every listed size (1024px and up) is
     // rejected for a GIF ("No supported sheet fits 2 GIF frames"); the API picks one that fits.
     delete userInput.size;
+    // A deployment name or an alias can hide the GPT Image model on either side of the mapping.
+    if (GPT_IMAGE_26_MODELS.has(model) || GPT_IMAGE_26_MODELS.has(requestModel)) {
+      delete userInput.background;
+    }
     return;
   }
 
+  if (
+    userInput.background === 'auto' &&
+    (GPT_IMAGE_BACKGROUND_MODELS.has(model) || GPT_IMAGE_BACKGROUND_MODELS.has(requestModel))
+  ) {
+    delete userInput.background;
+  }
   for (const field of GIF_ONLY_FIELDS) delete userInput[field];
 };
 

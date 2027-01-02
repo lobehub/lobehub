@@ -13,14 +13,14 @@ describe('normalizeImageGenerationParams', () => {
   });
 
   it('preserves passthrough GIF sizes for other models', () => {
-    const params = { outputFormat: 'gif', size: '768x768' };
+    const params = { background: 'opaque', outputFormat: 'gif', size: '768x768' };
     expect(normalizeImageGenerationParams(params, 'custom-gif-model')).toBe(params);
   });
 
   it('matches the runtime output-format alias precedence for passthrough callers', () => {
     expect(
       normalizeImageGenerationParams(
-        { output_format: 'gif', size: '1024x1024' },
+        { background: 'transparent', output_format: 'gif', size: '1024x1024' },
         'gpt-image-2.6-flare',
       ),
     ).toEqual({
