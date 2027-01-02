@@ -1,7 +1,7 @@
 /**
  * @vitest-environment happy-dom
  */
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useDropdownMenu } from './useDropdownMenu';
@@ -22,7 +22,10 @@ const favoriteMenuItemFor = vi.hoisted(
 
 const useFavoriteMenuItemMock = vi.hoisted(() => vi.fn(favoriteMenuItemFor));
 
+const uiMock = vi.hoisted(() => ({ copyToClipboard: vi.fn(), toastSuccess: vi.fn() }));
+
 const storeMock = vi.hoisted(() => ({
+  activeWorkspaceSlug: undefined as string | undefined,
   activeWorkspaceId: undefined as string | undefined,
   document: undefined as
     | {
@@ -37,6 +40,16 @@ const storeMock = vi.hoisted(() => ({
 
 vi.mock('@/features/Favorites', () => ({
   useFavoriteMenuItem: useFavoriteMenuItemMock,
+}));
+
+vi.mock('@lobehub/ui', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  copyToClipboard: uiMock.copyToClipboard,
+  toast: { error: vi.fn(), success: uiMock.toastSuccess },
+}));
+
+vi.mock('@/hooks/useAppOrigin', () => ({
+  useAppOrigin: () => 'https://app.example.com',
 }));
 
 vi.mock('antd', async (importOriginal) => ({
@@ -110,7 +123,7 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
 }));
 
 vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
-  useActiveWorkspaceSlug: () => undefined,
+  useActiveWorkspaceSlug: () => storeMock.activeWorkspaceSlug,
 }));
 
 vi.mock('@/business/client/hooks/useDocumentTransferMenuItem', () => ({
@@ -139,6 +152,7 @@ describe('Page list item dropdown menu', () => {
     permissionMock.create_content = true;
     permissionMock.edit_own_content = true;
     storeMock.activeWorkspaceId = undefined;
+    storeMock.activeWorkspaceSlug = undefined;
     storeMock.document = undefined;
     useFavoriteMenuItemMock.mockImplementation(favoriteMenuItemFor);
   });
@@ -190,6 +204,37 @@ describe('Page list item dropdown menu', () => {
 
     expect(domEvent.stopPropagation).toHaveBeenCalledTimes(1);
     expect(transfer).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [undefined, 'https://app.example.com/resource/page/abc'],
+    ['acme', 'https://app.example.com/acme/resource/page/abc'],
+  ])('copies the page link in the %s workspace', async (slug, url) => {
+    // Viewers can copy it too: the link grants nothing by itself.
+    permissionMock.create_content = false;
+    permissionMock.edit_own_content = false;
+    storeMock.activeWorkspaceSlug = slug;
+
+    const { result } = renderHook(() =>
+      useDropdownMenu({ pageId: 'docs_abc', toggleEditing: vi.fn() }),
+    );
+    const item = getMenuItem(result.current(), 'copyLink');
+    const domEvent = { stopPropagation: vi.fn() };
+
+    expect(item).not.toMatchObject({ disabled: true });
+    clickMenuItem(item, domEvent);
+
+    expect(domEvent.stopPropagation).toHaveBeenCalledTimes(1);
+    expect(uiMock.copyToClipboard).toHaveBeenCalledWith(url);
+    await waitFor(() => expect(uiMock.toastSuccess).toHaveBeenCalledWith('pageEditor.linkCopied'));
+  });
+
+  it('has no copy link entry for a page that is still being created', () => {
+    const { result } = renderHook(() =>
+      useDropdownMenu({ pageId: 'temp-page-1', toggleEditing: vi.fn() }),
+    );
+
+    expect(getMenuItem(result.current(), 'copyLink')).toBeUndefined();
   });
 
   it('disables page management actions for workspace viewers', () => {
