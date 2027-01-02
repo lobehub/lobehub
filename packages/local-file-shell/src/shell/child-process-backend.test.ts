@@ -1,8 +1,9 @@
 import type { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { closeSync, openSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,6 +18,15 @@ vi.mock('tree-kill', () => ({
 }));
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+
+const isPidAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+};
 
 afterEach(() => {
   Object.defineProperty(process, 'platform', platform);
@@ -38,7 +48,7 @@ describe('physical shell termination', () => {
     });
     const backend = new ChildProcessBackend(vi.fn(() => child) as unknown as typeof spawn);
     backend.spawn(
-      { cmd: 'command', args: [] },
+      { args: [], cmd: 'command' },
       {
         env: {},
         outputFiles: { stderr: { fd: 2, path: '' }, stdout: { fd: 1, path: '' } },
@@ -63,7 +73,7 @@ describe('ChildProcessBackend.kill', () => {
     });
     const backend = new ChildProcessBackend(vi.fn(() => child) as unknown as typeof spawn);
     backend.spawn(
-      { cmd: 'command', args: [] },
+      { args: [], cmd: 'command' },
       {
         env: {},
         outputFiles: { stderr: { fd: 2, path: '' }, stdout: { fd: 1, path: '' } },
@@ -155,6 +165,83 @@ describe('ChildProcessBackend.kill', () => {
         backend.release('real-posix');
         closeSync(outFd);
         closeSync(errFd);
+        rmSync(outPath, { force: true });
+        rmSync(errPath, { force: true });
+      }
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'terminates descendants started in a new session (detached / setsid) on macOS and Linux',
+    async () => {
+      const outPath = path.join(tmpdir(), `lobe-kill-session-out-${Date.now()}.log`);
+      const errPath = path.join(tmpdir(), `lobe-kill-session-err-${Date.now()}.log`);
+      const outFd = openSync(outPath, 'w');
+      const errFd = openSync(errPath, 'w');
+      const backend = new ChildProcessBackend();
+      let grandchildPid: number | undefined;
+      try {
+        const script = [
+          'const { spawn } = require("node:child_process");',
+          'const gc = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { detached: true, stdio: "ignore" });',
+          'console.log(String(gc.pid));',
+          'setTimeout(() => {}, 30000);',
+        ].join(' ');
+        const handle = backend.spawn(
+          { args: ['-e', script], cmd: process.execPath },
+          {
+            env: { PATH: process.env.PATH },
+            outputFiles: {
+              stderr: { fd: errFd, path: errPath },
+              stdout: { fd: outFd, path: outPath },
+            },
+            shellId: 'real-detached-session',
+          },
+        );
+        const closed = new Promise<void>((resolve) => handle.once('close', () => resolve()));
+
+        const startDeadline = Date.now() + 5000;
+        while (Date.now() < startDeadline) {
+          const text = readFileSync(outPath, 'utf8').trim();
+          if (/^\d+$/.test(text)) {
+            grandchildPid = Number(text);
+            break;
+          }
+          await delay(25);
+        }
+
+        expect(grandchildPid).toBeDefined();
+        expect(grandchildPid).not.toBe(handle.pid);
+        expect(isPidAlive(grandchildPid!)).toBe(true);
+
+        const prevPath = process.env.PATH;
+        process.env.PATH = '';
+        try {
+          backend.kill('real-detached-session');
+        } finally {
+          process.env.PATH = prevPath;
+        }
+        await closed;
+
+        const exitDeadline = Date.now() + 3000;
+        while (isPidAlive(grandchildPid!) && Date.now() < exitDeadline) {
+          await delay(25);
+        }
+        expect(isPidAlive(grandchildPid!)).toBe(false);
+        expect(treeKillMock).not.toHaveBeenCalled();
+      } finally {
+        if (grandchildPid && isPidAlive(grandchildPid)) {
+          try {
+            process.kill(grandchildPid, 'SIGKILL');
+          } catch {
+            // Already exited
+          }
+        }
+        backend.release('real-detached-session');
+        closeSync(outFd);
+        closeSync(errFd);
+        rmSync(outPath, { force: true });
+        rmSync(errPath, { force: true });
       }
     },
   );
