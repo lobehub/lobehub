@@ -21,11 +21,13 @@ import { DingTalkFormatConverter } from './format-converter';
 import { DingTalkStreamConnection } from './gateway';
 import type {
   DingTalkAdapterConfig,
+  DingTalkCardActionContent,
+  DingTalkCardCallback,
   DingTalkOutboundMessage,
   DingTalkRawMessage,
   DingTalkThreadId,
 } from './types';
-import { DINGTALK_CONVERSATION_TYPE } from './types';
+import { DINGTALK_CARD_SPACE_TYPES, DINGTALK_CONVERSATION_TYPE } from './types';
 
 /** Treat a sessionWebhook as expired this long before its stated expiry. */
 const SESSION_WEBHOOK_EXPIRY_MARGIN_MS = 30_000;
@@ -83,9 +85,10 @@ export class DingTalkAdapter implements Adapter<DingTalkThreadId, DingTalkRawMes
   // ------------------------------------------------------------------
 
   /**
-   * Handle a robot message callback: either forwarded by the Stream gateway or
-   * delivered by DingTalk's HTTP callback mode. Both carry `timestamp` + `sign`
-   * headers signed with the Client Secret.
+   * Handle a robot message callback or an interactive card callback: either
+   * forwarded by the Stream gateway or delivered by DingTalk's HTTP callback
+   * mode. Both carry `timestamp` + `sign` headers signed with the Client
+   * Secret.
    */
   async handleWebhook(request: Request, options?: WebhookOptions): Promise<Response> {
     const bodyText = await request.text();
@@ -100,33 +103,129 @@ export class DingTalkAdapter implements Adapter<DingTalkThreadId, DingTalkRawMes
       return new Response('Invalid signature', { status: 401 });
     }
 
-    let payload: DingTalkRawMessage;
+    let payload: DingTalkRawMessage | DingTalkCardCallback;
     try {
       payload = JSON.parse(bodyText);
     } catch {
       return new Response('Invalid JSON', { status: 400 });
     }
 
-    if (!payload?.msgId || !payload.conversationId || !payload.senderId) {
+    if (isCardCallback(payload)) {
+      return this.handleCardCallback(payload, options);
+    }
+
+    const message = payload as DingTalkRawMessage;
+    if (!message?.msgId || !message.conversationId || !message.senderId) {
       return Response.json({ ok: true });
     }
 
-    if (payload.chatbotUserId) this._botUserId = payload.chatbotUserId;
-    if (payload.chatbotUserId && payload.senderId === payload.chatbotUserId) {
+    if (message.chatbotUserId) this._botUserId = message.chatbotUserId;
+    if (message.chatbotUserId && message.senderId === message.chatbotUserId) {
       return Response.json({ ok: true });
     }
 
-    const threadId = this.threadIdFromRaw(payload);
-    this.rememberSessionWebhook(threadId, payload);
+    const threadId = this.threadIdFromRaw(message);
+    this.rememberSessionWebhook(threadId, message);
 
-    const message = this.parseMessage(payload);
-    if (!message.text.trim() && message.attachments.length === 0) {
+    const parsed = this.parseMessage(message);
+    if (!parsed.text.trim() && parsed.attachments.length === 0) {
       return Response.json({ ok: true });
     }
+
+    this.chat.processMessage(this, threadId, () => Promise.resolve(parsed), options);
+
+    return Response.json({ ok: true });
+  }
+
+  // ------------------------------------------------------------------
+  // Card interaction callbacks
+  // ------------------------------------------------------------------
+
+  /**
+   * A card callback means a member clicked a button (or submitted a form) on
+   * an interactive card. DingTalk reads the card update from the ACK, so the
+   * answer is `{ response: null }` — nothing is updated in place; the action
+   * is delivered to the agent as a message in the card's conversation, and
+   * the agent's answer arrives as a normal new message.
+   */
+  private handleCardCallback(payload: DingTalkCardCallback, options?: WebhookOptions): Response {
+    const threadId = this.threadIdFromCardCallback(payload);
+    const message = this.parseCardCallback(payload);
 
     this.chat.processMessage(this, threadId, () => Promise.resolve(message), options);
 
-    return Response.json({ ok: true });
+    return Response.json({ response: null });
+  }
+
+  /** The conversation a card lives in: `spaceId` is an openConversationId (group) or staffId (single). */
+  threadIdFromCardCallback(raw: DingTalkCardCallback): string {
+    return this.encodeThreadId({
+      id: raw.spaceId,
+      type: raw.spaceType === DINGTALK_CARD_SPACE_TYPES.GROUP ? 'group' : 'single',
+    });
+  }
+
+  /** Turn a card action into a user message so the agent can react to it. */
+  parseCardCallback(raw: DingTalkCardCallback): Message<DingTalkRawMessage> {
+    const threadId = this.threadIdFromCardCallback(raw);
+    const isGroup = raw.spaceType === DINGTALK_CARD_SPACE_TYPES.GROUP;
+    const text = this.formatCardAction(raw);
+    const createAt = Date.now();
+    const msgId = `card:${raw.outTrackId}:${createAt}`;
+
+    // Shaped like a robot message so the rest of the pipeline (raw inspection,
+    // attachment extraction, thread encoding) treats it the same way.
+    const synthetic: DingTalkRawMessage = {
+      conversationId: raw.spaceId,
+      conversationType: isGroup
+        ? DINGTALK_CONVERSATION_TYPE.GROUP
+        : DINGTALK_CONVERSATION_TYPE.SINGLE,
+      createAt,
+      msgId,
+      msgtype: 'text',
+      senderId: raw.userId,
+      senderStaffId: raw.userId,
+      text: { content: text },
+    };
+
+    return new Message({
+      attachments: [],
+      author: {
+        fullName: raw.userId,
+        isBot: false,
+        isMe: false,
+        userId: raw.userId,
+        userName: raw.userId,
+      },
+      formatted: this.formatConverter.toAst(text),
+      id: msgId,
+      // Clicking a button on the bot's card is addressed to the bot.
+      isMention: true,
+      metadata: { dateSent: new Date(createAt), edited: false },
+      raw: synthetic,
+      text,
+      threadId,
+    });
+  }
+
+  /** `[Card action] action=accept | actionIds: 1` — the params and components that fired. */
+  private formatCardAction(raw: DingTalkCardCallback): string {
+    const { actionIds, params } = parseCardActionContent(raw);
+    const entries = Object.entries(params);
+    const parts: string[] = [];
+
+    if (entries.length > 0) {
+      parts.push(
+        entries
+          .map(
+            ([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`,
+          )
+          .join(', '),
+      );
+    }
+    if (actionIds.length > 0) parts.push(`actionIds: ${actionIds.join(', ')}`);
+
+    return parts.length > 0 ? `[Card action] ${parts.join(' | ')}` : '[Card action]';
   }
 
   // ------------------------------------------------------------------
@@ -448,4 +547,35 @@ export function createDingTalkAdapter(
   config: DingTalkAdapterConfig & { userName?: string },
 ): DingTalkAdapter {
   return new DingTalkAdapter(config);
+}
+
+/** Card callbacks carry `outTrackId` + `spaceId` + `userId`; robot messages never do. */
+function isCardCallback(payload: any): payload is DingTalkCardCallback {
+  return (
+    !!payload &&
+    typeof payload === 'object' &&
+    typeof payload.outTrackId === 'string' &&
+    typeof payload.spaceId === 'string' &&
+    typeof payload.spaceType === 'string' &&
+    typeof payload.userId === 'string'
+  );
+}
+
+/** `content` of a card callback is a JSON string; tolerate a missing or malformed one. */
+function parseCardActionContent(raw: DingTalkCardCallback): {
+  actionIds: string[];
+  params: Record<string, unknown>;
+} {
+  if (!raw.content) return { actionIds: [], params: {} };
+
+  try {
+    const content = JSON.parse(raw.content) as DingTalkCardActionContent;
+    const data = content?.cardPrivateData;
+    return {
+      actionIds: Array.isArray(data?.actionIds) ? data.actionIds.map(String) : [],
+      params: data?.params && typeof data.params === 'object' ? data.params : {},
+    };
+  } catch {
+    return { actionIds: [], params: {} };
+  }
 }
