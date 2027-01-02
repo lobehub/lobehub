@@ -1,0 +1,22 @@
+{
+  "error.invalidFormat.desc": "Du kan fortfarande läsa den. Layouten kan skilja sig från originalet.",
+  "error.invalidFormat.ownerHint": "Spara den igen i editorn för att återställa den ursprungliga layouten.",
+  "error.invalidFormat.title": "Den här sidan kunde inte visas i sitt ursprungliga format",
+  "popover.copyLink": "Kopiera länk",
+  "popover.copyLinkSuccess": "Länken har kopierats",
+  "popover.linkHint": "Alla som har länken kan se den här sidan",
+  "popover.permissionLink": "Alla som har länken",
+  "popover.permissionPrivate": "Privat",
+  "popover.permissionWorkspace": "Vem som helst på arbetsplatsen",
+  "popover.privateHint": "Endast du kan komma åt den här sidan",
+  "popover.sectionViews_one": "{{count}} vy",
+  "popover.sectionViews_other": "{{count}} visningar",
+  "popover.title": "Dela sida",
+  "popover.updateError": "Det gick inte att uppdatera delningsinställningarna",
+  "popover.visibility": "Synlighet",
+  "popover.visibilityUpdated": "Synlighet uppdaterad",
+  "popover.workspaceHint": "Alla i den här arbetsytan kan se den här sidan",
+  "shareButton.label": "Dela",
+  "shell.sharedBy": "Delas av {{name}}",
+  "shell.updatedAt": "Uppdaterad {{relative}}"
+}

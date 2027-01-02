@@ -24,6 +24,7 @@ module.exports = defineConfig({
     'pl-PL',
     'vi-VN',
     'fa-IR',
+    'sv-SE',
   ],
   reference: [
     'These are UI strings for LobeHub, an AI agent platform.',

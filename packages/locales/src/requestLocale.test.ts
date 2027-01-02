@@ -15,6 +15,11 @@ const request = ({
 };
 
 describe('resolveRequestLocale', () => {
+  it('resolves Swedish from the browser and locale cookie', () => {
+    expect(resolveRequestLocale(request({ language: 'sv-SE, en-US;q=0.8' }))).toBe('sv-SE');
+    expect(resolveRequestLocale(request({ cookie: 'LOBE_LOCALE=sv-SE' }))).toBe('sv-SE');
+  });
+
   it('prefers the hl query over the cookie and the browser', () => {
     expect(
       resolveRequestLocale(

@@ -1,0 +1,19 @@
+{
+  "action.connect.button": "Anslut {{provider}}",
+  "action.connect.error": "Anslutningen misslyckades, försök igen.",
+  "action.connect.popupBlocked": "Anslutningspopup blockerad. Tillåt popup-fönster i din webbläsare för att fortsätta.",
+  "action.connect.short": "Anslut",
+  "action.connecting": "Väntar på auktorisering...",
+  "action.create.error": "Det gick inte att skapa uppgiften. Försök igen.",
+  "action.create.success": "Schemalagd uppgift har lagts till. Hitta den i Lobe AI.",
+  "action.createButton": "Lägg till uppgift",
+  "action.creating": "Skapar...",
+  "action.dismiss.error": "Det gick inte att avvisa. Försök igen.",
+  "action.dismiss.tooltip": "Inte intresserad",
+  "action.refresh.button": "Uppdatera",
+  "card.templateTag": "Mall",
+  "schedule.daily": "Varje dag på {{time}}",
+  "schedule.editableAfterCreateTooltip": "Du kan justera schemat efter att du har skapat uppgiften.",
+  "schedule.weekly": "Varje {{weekday}} på {{time}}",
+  "section.title": "Prova dessa schemalagda uppgifter"
+}

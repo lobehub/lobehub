@@ -3,6 +3,7 @@
 // loader logic in `SPAGlobalProvider/Locale.tsx` so reads and writes stay in sync.
 const DAYJS_LOCALE_ALIASES: Record<string, string> = {
   'en-us': 'en',
+  'sv-se': 'sv',
   'zh': 'zh-cn',
   'zh-cn': 'zh-cn',
   'zh-tw': 'zh-tw',

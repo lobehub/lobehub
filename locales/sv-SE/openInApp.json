@@ -1,0 +1,8 @@
+{
+  "dropdownLabel": "Öppna arbetskatalogen i",
+  "errors.appNotInstalled": "{{appName}} är inte installerad",
+  "errors.launchFailed": "Det gick inte att öppna i {{appName}}: {{error}}",
+  "errors.pathNotFound": "Sökväg hittades inte: {{path}}",
+  "errors.unknown": "okänt fel",
+  "tooltip": "Öppna i {{appName}}"
+}

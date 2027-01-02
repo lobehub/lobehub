@@ -1,0 +1,23 @@
+{
+  "dbV1.action.clearDB": "Rensa lokal data",
+  "dbV1.action.downloadBackup": "Ladda ner säkerhetskopiering av data",
+  "dbV1.action.reUpgrade": "Uppgradera igen",
+  "dbV1.action.start": "Kom igång",
+  "dbV1.action.upgrade": "Uppgradera",
+  "dbV1.clear.confirm": "Du håller på att rensa lokal data (globala inställningar kommer inte att påverkas). Bekräfta att du har laddat ner en säkerhetskopia.",
+  "dbV1.description": "I den nya versionen har datalagringen av {{appName}} gjort betydande framsteg. Därför måste vi uppgradera den gamla data för att ge dig en bättre användarupplevelse.",
+  "dbV1.features.capability.desc": "Baserat på IndexedDB-teknik, kapabel att lagra chattmeddelanden för hela livet.",
+  "dbV1.features.capability.title": "Stor kapacitet",
+  "dbV1.features.performance.desc": "Indexerar automatiskt miljontals meddelanden, med hämtningsfrågor som svarar på millisekunder.",
+  "dbV1.features.performance.title": "Hög prestanda",
+  "dbV1.features.use.desc": "Stöder sökning efter titel, beskrivning, taggar, meddelandeinnehåll och till och med översatt text, vilket avsevärt förbättrar den dagliga sökeffektiviteten.",
+  "dbV1.features.use.title": "Mer användarvänlig",
+  "dbV1.title": "{{appName}} datautveckling",
+  "dbV1.upgrade.error.subTitle": "Vi ber om ursäkt, ett fel inträffade under uppgraderingsprocessen för databasen. Försök med följande lösningar: A. Rensa lokala data och återimportera säkerhetskopierade data; B. Klicka på knappen 'Försök uppgradera igen'.<br><br>Om problemet kvarstår, vänligen <1>skicka in en problemrapport</1>, så hjälper vi dig så snart som möjligt.",
+  "dbV1.upgrade.error.title": "Databasuppgraderingen misslyckades",
+  "dbV1.upgrade.success.subTitle": "Databasen har uppgraderats till den senaste versionen. Du kan fortsätta nu.",
+  "dbV1.upgrade.success.title": "Databasuppgraderingen lyckades",
+  "dbV1.upgradeTip": "Uppgraderingen tar cirka 10 till 20 sekunder. Stäng inte {{appName}} under uppgraderingsprocessen.",
+  "migrateError.missVersion": "Importerad data saknar ett versionsnummer. Kontrollera filen och försök igen.",
+  "migrateError.noMigration": "Ingen migreringslösning hittades för den aktuella versionen. Kontrollera versionsnumret och försök igen. Om problemet kvarstår, skicka en begäran om feedback."
+}

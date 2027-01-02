@@ -1,0 +1,15 @@
+{
+  "popover.copyLink": "Kopiera länk",
+  "popover.copyLinkSuccess": "Länken har kopierats",
+  "popover.linkHint": "Alla med länken kan visa och ladda ner den här filen",
+  "popover.permissionLink": "Alla som har länken",
+  "popover.permissionPrivate": "Privat",
+  "popover.privateHint": "Det är bara du som kan öppna den här filen",
+  "popover.sectionViews_one": "{{count}} vy",
+  "popover.sectionViews_other": "{{count}} visningar",
+  "popover.title": "Dela fil",
+  "popover.updateError": "Det gick inte att uppdatera delningsinställningarna",
+  "popover.visibility": "Synlighet",
+  "popover.visibilityUpdated": "Synlighet uppdaterad",
+  "shareButton.label": "Dela"
+}
