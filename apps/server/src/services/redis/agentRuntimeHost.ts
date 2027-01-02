@@ -140,34 +140,6 @@ export function memoryStore(): HostStore {
   };
 }
 
-/** `metadata.turn.hostStore` of a turn whose keys are in the Redis at `AGENT_RUNTIME_REDIS_URL`. */
-export const ENGINE_REDIS = 'agent-runtime';
-
-/**
- * The stores of this server, while the keys move from `REDIS_URL` to the Redis of the agent engine.
- * Each turn says in its row where its keys are, and keeps to it until it ends: with half of them in
- * each, a tool could run twice. Every new turn has them in the Redis of the engine, if there is one.
- * One without a mark began before that, and still ends in the main store.
- */
-export interface HostStores {
-  /**
-   * All in use, for what may be in either, and for what both have to agree on during a deployment:
-   * the main one first, which servers of the last version use, and then `shared`.
-   */
-  all: HostStore[];
-  /** The one at `REDIS_URL`, or process memory without it. */
-  main: HostStore;
-  /** For keys that belong to no turn: the Redis of the agent engine, or the main store without it. */
-  shared: HostStore;
-  /**
-   * Where the keys of a turn are. Those about its children are with it as well, not with them.
-   *
-   * It never falls back to another store. One that this server cannot reach fails with
-   * `Unavailable`, upon which the engine tries again.
-   */
-  storeOf: (turn: { metadata?: unknown }) => HostStore;
-}
-
 const unavailable = (cause?: unknown) =>
   new ConnectError(
     'The execution service is temporarily unavailable.',
@@ -203,35 +175,27 @@ export const engineStore = (redis: Redis, deploymentId: string) =>
     }
   });
 
-const marked = (turn: { metadata?: unknown }) =>
-  (turn.metadata as { turn?: { hostStore?: unknown } } | null | undefined)?.turn?.hostStore;
+let memory: HostStore | undefined;
 
-export function hostStores(main: HostStore, engine?: HostStore): HostStores {
-  const missing = overEach(main, async () => {
-    throw unavailable();
-  });
-  return {
-    all: engine ? [main, engine] : [main],
-    main,
-    shared: engine ?? main,
-    storeOf: (turn) => {
-      const mark = marked(turn);
-      if (mark === undefined) return main;
-      return (mark === ENGINE_REDIS && engine) || missing;
-    },
-  };
-}
-
-let shared: HostStore | undefined;
-
-export function createHostStores(deploymentId: string): HostStores {
-  const redis = getAgentRuntimeRedisClient();
+/**
+ * Where this server keeps what it knows about running turns: the Redis of the agent engine at
+ * `AGENT_RUNTIME_REDIS_URL`, or the one at `REDIS_URL` without it. It never falls back from the
+ * first to another one, where a tool could run twice: while it cannot be reached, a command fails
+ * with `Unavailable`, upon which the engine tries again.
+ */
+export function createHostStore(deploymentId: string): HostStore {
   const engine = isRedisDisabledByEnv() ? null : getEngineHostRedisClient();
-  return hostStores(
-    redis ? redisStore(redis, deploymentId) : (shared ??= memoryStore()),
-    engine ? engineStore(engine, deploymentId) : undefined,
-  );
+  if (engine) return engineStore(engine, deploymentId);
+  const redis = getAgentRuntimeRedisClient();
+  return redis ? redisStore(redis, deploymentId) : (memory ??= memoryStore());
 }
 
-/** Whether this server has a Redis of the agent engine, which a new turn is marked with then. */
+/**
+ * `metadata.turn.hostStore` of a turn whose keys are in the Redis of the agent engine. Nothing here
+ * reads it. Servers of the last version do, and look in `REDIS_URL` for a turn without it, so it
+ * can only go once none of them is left.
+ */
+export const ENGINE_REDIS = 'agent-runtime';
+
+/** Whether a new turn needs that mark. */
 export const hasEngineRedis = () => !isRedisDisabledByEnv() && !!getEngineRedisUrl();

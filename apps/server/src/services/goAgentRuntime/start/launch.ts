@@ -60,9 +60,7 @@ export interface AcceptedTurn extends TurnTrace {
   generation: number;
   historyRev: number;
   /**
-   * `agent-runtime` when what this server keeps about the turn is in the Redis of the engine.
-   * Absent when it is in `REDIS_URL`. Never changes, and a child has the one of its parent: see
-   * `HostStores`.
+   * For servers of the last version alone: see `ENGINE_REDIS`.
    */
   hostStore?: typeof ENGINE_REDIS;
   parentDispatchId?: string;
@@ -215,7 +213,6 @@ async function send(
   client: Client,
   request: StartRequest,
   collected: WorkTimings,
-  hostStore: AcceptedTurn['hostStore'],
 ): Promise<boolean> {
   const startedAt = performance.now();
   const byteLength = measure(request);
@@ -229,8 +226,6 @@ async function send(
         // Who builds the first model request.
         firstRequestBy: request.context?.fresh ? 'engine' : 'host',
         handOverMs: Math.round(performance.now() - startedAt),
-        // Which Redis has what this server keeps about it.
-        hostStore: hostStore ?? 'main',
         operationId: turnId,
         parts: collected.parts,
         // Who judges what the turn may still read.
@@ -295,7 +290,7 @@ async function handOver(
   // Somebody may have stopped it meanwhile. The engine would find out as well.
   const operation = await readTurn(db, turnId);
   if (!waitsForGo(operation)) return;
-  await send(client, request, collected, acceptedTurn(operation)?.hostStore);
+  await send(client, request, collected);
 }
 
 /** Starts a turn right after it was accepted, with all its process knows. */

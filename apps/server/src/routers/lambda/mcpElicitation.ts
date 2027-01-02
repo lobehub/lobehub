@@ -8,7 +8,6 @@ import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { requireWorkspaceRoleWhenScoped } from '@/business/server/trpc-middlewares/workspaceAuth';
-import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { aiAgentBaseProcedure } from '@/server/routers/lambda/aiAgent/procedures';
@@ -17,7 +16,6 @@ import {
   askFromDevice,
   claimDeviceCall,
 } from '@/server/services/goAgentRuntime/host/deviceQuestion';
-import { findTurn } from '@/server/services/goAgentRuntime/turn/access';
 import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import {
   answerQuestion,
@@ -38,7 +36,6 @@ import {
   scheduleMcpElicitationResume,
 } from '@/server/services/mcp/elicitation/queue';
 import { redisService } from '@/server/services/redis';
-import type { HostStore } from '@/server/services/redis/agentRuntimeHost';
 
 const procedure = aiAgentBaseProcedure.use(async ({ ctx, next }) =>
   next({
@@ -75,11 +72,6 @@ const identitySchema = z.object({
 /** The Go engine waits for its own calls. A view makes one without the turn. */
 const isCallOfTurn = ({ operationId, sourceToolCallId }: z.infer<typeof identitySchema>) =>
   isTurn(operationId) && !sourceToolCallId;
-/** The device only has the names of the call. The turn says where its keys are. */
-const storeOfCall = async (
-  db: LobeChatDatabase,
-  { operationId }: z.infer<typeof identitySchema>,
-): Promise<HostStore> => turnServices(db).stores.storeOf(await findTurn(db, operationId));
 const itemIdSchema = z.union([z.string().uuid(), z.string().max(1024).refine(isTurnQuestion)]);
 const responseSchema = z
   .object({
@@ -172,7 +164,7 @@ export const mcpElicitationRouter = router({
       if (isCallOfTurn(input.identity))
         return {
           claimed: await claimDeviceCall(
-            await storeOfCall(ctx.serverDB, input.identity),
+            turnServices(ctx.serverDB).store,
             { ...input, userId, workspaceId: ctx.workspaceId ?? undefined },
             input.producerId,
             input.fingerprint,
@@ -342,7 +334,7 @@ export const mcpElicitationRouter = router({
       const waiting = signal ?? AbortSignal.timeout(Math.max(1, deadline - Date.now()));
       if (isCallOfTurn(input.identity))
         return askFromDevice(
-          await storeOfCall(ctx.serverDB, input.identity),
+          turnServices(ctx.serverDB).store,
           {
             deadline,
             identity: input.identity,

@@ -9,7 +9,7 @@ import type { QueuedFollowUp } from '../../aiAgent/steerQueue';
 import { confirmJoined, unwrittenFollowUps } from '../../aiAgent/steerQueue/written';
 import type { HostOperation } from './operation';
 
-export const steerKeptMs = 7 * 24 * 60 * 60_000;
+const steerKeptMs = 7 * 24 * 60 * 60_000;
 
 /** Clients name their messages, so a name is only one message in one conversation of one user. */
 type Conversation = Pick<HostOperation, 'topicId' | 'userId'> & { threadId?: string | null };

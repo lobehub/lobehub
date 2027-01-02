@@ -370,7 +370,7 @@ describe('decisions claimed in the review ledger', () => {
     const services = recorder();
     if (approval)
       await keepApproval(
-        services.stores.main,
+        services.store,
         turn,
         create(ApprovalSchema, { blacklistJson: '[]', ...approval } as never),
       );

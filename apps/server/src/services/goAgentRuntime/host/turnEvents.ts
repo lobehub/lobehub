@@ -23,7 +23,7 @@ import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { acquireAgentRunSlot } from '@/server/services/agentRuntime/runSlots';
 import { announceRunChange } from '@/server/services/realtime/runNotices';
 import { redisService } from '@/server/services/redis';
-import type { HostKey, HostStore } from '@/server/services/redis/agentRuntimeHost';
+import type { HostKey } from '@/server/services/redis/agentRuntimeHost';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { instantiateVerifyPlanOnStart } from '@/server/services/verify';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
@@ -146,18 +146,11 @@ export class TurnEvents {
   }
 
   private async handleOnce(event: TurnEvent) {
-    const { db, stores } = this.services;
+    const { db, store } = this.services;
     const key: HostKey = `turn:event:${event.eventId}`;
-    let operation: HostOperation;
-    try {
-      operation = await loadOperation(db, event.turnId, event.scope);
-    } catch (error) {
-      // The row of a turn that was handled may be gone by the time its event is repeated.
-      if (error instanceof ConnectError && (await this.wasHandled(key))) return;
-      throw error;
-    }
-    const store = stores.storeOf(operation);
+    // First: the row of a turn that was handled may be gone by the time its event is repeated.
     if (await store.get(key)) return;
+    const operation = await loadOperation(db, event.turnId, event.scope);
 
     // Another replica may still work on it after Go gave up waiting.
     const lease: HostKey = `${key}:lease`;
@@ -174,7 +167,7 @@ export class TurnEvents {
         await store.set(done, '1', keepMs);
       };
       await runWithScheduledWorkScope(async () => {
-        await this.perform(event, operation, store, step);
+        await this.perform(event, operation, step);
         await flushScheduledWork({ timeoutMs: settleMs });
       });
       await store.set(key, '1', keepMs);
@@ -184,18 +177,12 @@ export class TurnEvents {
     }
   }
 
-  /** Without its row, nothing says in which store a turn had its keys. */
-  private async wasHandled(key: HostKey) {
-    const found = await Promise.allSettled(this.services.stores.all.map((store) => store.get(key)));
-    return found.some((result) => result.status === 'fulfilled' && result.value !== null);
-  }
-
   private async perform(
     { eventId, kind, occurredAtMs, scope }: TurnEvent,
     op: HostOperation,
-    store: HostStore,
     step: Step,
   ) {
+    const { store } = this.services;
     switch (kind.case) {
       case 'approvalRequested': {
         await step('hook', () => announceHeldCalls(this.services.db, op, kind.value));
@@ -220,7 +207,7 @@ export class TurnEvents {
         // Go stores the end first, also when the conversation was deleted.
         if (!isEnded(op)) throw new ConnectError('The turn has not ended', Code.Unavailable);
         await store.set(endedKey(op.id), '1', keepMs);
-        return this.finish(op, scope!, kind.value, eventId, store, step);
+        return this.finish(op, scope!, kind.value, eventId, step);
       }
     }
   }
@@ -287,10 +274,9 @@ export class TurnEvents {
     scope: TurnScope,
     { elapsedMs, finalMessageId, reason: endedBy, steers, waited }: Finished,
     eventId: string,
-    store: HostStore,
     step: Step,
   ) {
-    const { attachTrace, db, followUps } = this.services;
+    const { attachTrace, db, followUps, store } = this.services;
     const { id, parentOperationId, taskId, threadId, topicId, userId } = operation;
     const workspaceId = operation.workspaceId ?? undefined;
     const reason = completionReason(operation);

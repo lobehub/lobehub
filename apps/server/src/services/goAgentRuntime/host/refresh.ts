@@ -3,7 +3,7 @@ import type { SkillMeta } from '@lobechat/context-engine';
 import type { ExecuteToolRequest } from '@lobechat/proto/agent-runtime/host';
 
 import type { GoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
-import type { HostKey, HostStores } from '@/server/services/redis/agentRuntimeHost';
+import type { HostKey, HostStore } from '@/server/services/redis/agentRuntimeHost';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import type { HostOperation } from './operation';
@@ -75,8 +75,7 @@ export type LookAgain = (
 export interface RefreshServices {
   deployment: GoAgentRuntimeDeployment;
   refreshMaterials?: RefreshMaterials;
-  /** Each turn has its keys in one of them. */
-  stores: HostStores;
+  store: HostStore;
 }
 
 /** A failure is no reason to lose the result of the tool. */
@@ -97,8 +96,7 @@ const startKey = (dispatchId: string): HostKey => `child:parent:${dispatchId}`;
 
 /** Before a call starts a child: whoever hands in its answer has only the child. */
 export async function keepParentCall(
-  { refreshMaterials, stores }: RefreshServices,
-  parent: HostOperation,
+  { refreshMaterials, store }: RefreshServices,
   {
     apiName,
     argumentsJson,
@@ -112,9 +110,7 @@ export async function keepParentCall(
   if (!refreshMaterials) return;
   const request: CallRequest = { apiName, argumentsJson, identifier, source, toolCallId };
   // The facts of the run stay sealed.
-  await stores
-    .storeOf(parent)
-    .set(startKey(dispatchId), JSON.stringify({ request, runtimeJson }), keepMs);
+  await store.set(startKey(dispatchId), JSON.stringify({ request, runtimeJson }), keepMs);
 }
 
 /** What the answer of a child changes in the materials of its parent. */
@@ -124,7 +120,7 @@ export async function materialsAfterChild(
   dispatchId: string,
   result: ToolRunResult,
 ) {
-  const stored = await services.stores.storeOf(parent).get(startKey(dispatchId));
+  const stored = await services.store.get(startKey(dispatchId));
   if (!stored) return;
   const { request, runtimeJson } = JSON.parse(stored);
   return materialsAfter(services, async () => {

@@ -28,7 +28,7 @@ import { isTurn } from './identity';
 import type { TurnServices } from './services';
 
 type ClaimedResolution = Extract<ResolveAgentInterventionResult, { state: 'claimed' }>;
-type Services = Pick<TurnServices, 'db' | 'renew' | 'report' | 'signal' | 'stores'>;
+type Services = Pick<TurnServices, 'db' | 'renew' | 'report' | 'signal' | 'store'>;
 
 async function readOperation(
   { db }: Services,
