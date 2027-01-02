@@ -395,9 +395,9 @@ describe('UserMemoryEntityModel', () => {
     });
 
     // Two distinct entities sharing the same alias "rc" -> ambiguous.
-    await model.create({
+    const spaced = await model.create({
       glossary: { enabled: true, shortDefinition: 'Remote cloud dev box' },
-      name: 'Remote Code',
+      name: 'Remote  Code',
       names: [{ kind: 'alias', name: 'rc' }],
       type: 'product',
       visibility: 'public',
@@ -411,14 +411,20 @@ describe('UserMemoryEntityModel', () => {
     });
 
     const resolved = await model.resolveNames({
-      names: ['LH', 'rc', 'Lobe Hub Space', 'UnknownTerm'],
+      names: ['LH', 'rc', 'Lobe Hub Space', 'UnknownTerm', 'Remote Code', 'Remote   Code'],
     });
+    expect(resolved[4]).toMatchObject({ status: 'resolved' });
+    expect(resolved[4].entities[0].id).toBe(spaced.id);
+    expect(resolved[5]).toMatchObject({ status: 'resolved' });
+    expect(resolved[5].entities[0].id).toBe(spaced.id);
 
     expect(resolved.map((r) => [r.input, r.status])).toEqual([
       ['LH', 'resolved'],
       ['rc', 'ambiguous'],
       ['Lobe Hub Space', 'wrong_name'],
       ['UnknownTerm', 'not_found'],
+      ['Remote Code', 'resolved'],
+      ['Remote   Code', 'resolved'],
     ]);
     expect(resolved[0].entities[0].id).toBe(lobehub.id);
     expect(resolved[1].entities).toHaveLength(2);

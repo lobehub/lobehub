@@ -260,4 +260,18 @@ describe('metadataSnapshot & message persistence', () => {
     expect(result.current.isLoading).toBe(false);
     expect(result.current.match?.entities[0].name).toBe('OpenSandbox v2');
   });
+
+  it('splits lookup buckets exceeding 200 terms into separate resolveNames requests', async () => {
+    mockResolveNames.mockResolvedValue([]);
+
+    for (let i = 0; i < 205; i += 1) {
+      enqueueGlossaryLookup('ws_1', `Term ${i}`, false);
+    }
+
+    await vi.advanceTimersByTimeAsync(20);
+
+    expect(mockResolveNames).toHaveBeenCalledTimes(2);
+    expect(mockResolveNames.mock.calls[0][0].names).toHaveLength(200);
+    expect(mockResolveNames.mock.calls[1][0].names).toHaveLength(5);
+  });
 });

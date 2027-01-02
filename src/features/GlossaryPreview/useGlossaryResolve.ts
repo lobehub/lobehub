@@ -12,6 +12,8 @@ import {
   toMessageGlossaryRef,
 } from './metadataSnapshot';
 
+export const MAX_RESOLVE_BATCH_SIZE = 200;
+
 export const normalizeGlossaryKey = (term: string) =>
   term.trim().replaceAll(/\s+/g, ' ').toLowerCase();
 
@@ -93,21 +95,24 @@ const flushBucket = async (bucketKey: string, scope: string) => {
   const entries = [...bucket.names.entries()];
   if (entries.length === 0) return;
 
-  try {
-    const results = await memoryEntityService.resolveNames({
-      names: entries.map(([, raw]) => raw),
-      publicOnly: bucket.publicOnly || undefined,
-    });
+  for (let i = 0; i < entries.length; i += MAX_RESOLVE_BATCH_SIZE) {
+    const chunk = entries.slice(i, i + MAX_RESOLVE_BATCH_SIZE);
+    try {
+      const results = await memoryEntityService.resolveNames({
+        names: chunk.map(([, raw]) => raw),
+        publicOnly: bucket.publicOnly || undefined,
+      });
 
-    if (requestVersion !== cacheVersion) return;
+      if (requestVersion !== cacheVersion) return;
 
-    for (const match of results) {
-      const key = cacheKeyOf(scope, bucket.publicOnly, match.normalized);
-      cache.set(key, match);
-      notifyKey(key);
+      for (const match of results) {
+        const key = cacheKeyOf(scope, bucket.publicOnly, match.normalized);
+        cache.set(key, match);
+        notifyKey(key);
+      }
+    } catch {
+      // Keep silent on transient lookup errors; chips remain readable as plain text.
     }
-  } catch {
-    // Keep silent on transient lookup errors; chips remain readable as plain text.
   }
 };
 

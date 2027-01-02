@@ -229,7 +229,8 @@ export const resolveEntityNames = async (
     .where(inArray(userMemoriesEntityNames.normalized, uniqueNormalized));
 
   const aliasEntityIds = [...new Set(aliasRows.map((r) => r.entityId))];
-  const normalizedCanonicalExpr = sql<string>`lower(regexp_replace(btrim(${userMemoriesEntities.name}), '\\s+', ' ', 'g'))`;
+  const whitespacePattern = String.raw`\s+`;
+  const normalizedCanonicalExpr = sql<string>`lower(regexp_replace(btrim(${userMemoriesEntities.name}), ${whitespacePattern}, ' ', 'g'))`;
   const matchClause =
     aliasEntityIds.length > 0
       ? (or(
