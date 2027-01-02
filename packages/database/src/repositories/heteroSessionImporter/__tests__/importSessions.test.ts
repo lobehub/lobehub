@@ -477,7 +477,7 @@ describe('HeteroSessionImporterRepo.importSessions', () => {
     });
   });
 
-  it('scopes lookups to the active workspace and rejects cross-scope re-imports', async () => {
+  it('scopes lookups to the active workspace and skips a session imported in another scope', async () => {
     await serverDB
       .insert(workspaces)
       .values({ id: 'ws-1', name: 'Team', primaryOwnerId: userId, slug: 'team-ws' });
@@ -487,11 +487,27 @@ describe('HeteroSessionImporterRepo.importSessions', () => {
     const [personal] = await personalRepo.importSessions({ agentId, sessions: [basePayload()] });
 
     // (clientId, userId) is globally unique: importing the same session from a
-    // workspace must NOT silently append to the personal topic — it rejects
-    // with the owning scope instead
-    await expect(
-      workspaceRepo.importSessions({ agentId, sessions: [basePayload()] }),
-    ).rejects.toThrow('personal space');
+    // workspace must NOT silently append to the personal topic, and must not
+    // fail the batch either: the session after it still gets imported
+    const other = basePayload();
+    other.sessionId = 's3';
+    other.topicClientId = 'claude-code-session-s3';
+    other.messages = other.messages.map((m) => ({
+      ...m,
+      clientId: `other-${m.clientId}`,
+      ...(m.parentClientId && { parentClientId: `other-${m.parentClientId}` }),
+    }));
+    const [skipped, imported] = await workspaceRepo.importSessions({
+      agentId,
+      sessions: [basePayload(), other],
+    });
+    expect(skipped).toMatchObject({
+      created: false,
+      insertedMessages: 0,
+      skippedReason: 'other_scope',
+      topicId: personal.topicId,
+    });
+    expect(imported).toMatchObject({ created: true, insertedMessages: 3 });
     const personalRows = await serverDB
       .select()
       .from(messages)
@@ -514,7 +530,9 @@ describe('HeteroSessionImporterRepo.importSessions', () => {
     const personalStatus = await personalRepo.getImportStatus();
     const teamStatus = await workspaceRepo.getImportStatus();
     expect(personalStatus.imported.map((i) => i.topicId)).toEqual([personal.topicId]);
-    expect(teamStatus.imported.map((i) => i.topicId)).toEqual([team.topicId]);
+    expect(teamStatus.imported.map((i) => i.topicId).sort()).toEqual(
+      [imported.topicId, team.topicId].sort(),
+    );
   });
 
   it('seeds incremental timestamps past the already-imported tail', async () => {

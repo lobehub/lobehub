@@ -2,12 +2,16 @@ import type {
   HeteroSessionDigest,
   HeteroSessionImportSource,
   HeteroSessionImportStatus,
+  HeteroSessionSkippedReason,
 } from '@lobechat/types';
 
 export type SessionStatus = 'imported' | 'linked' | 'new' | 'syncable';
 
 export type ImportRowState =
-  { inserted: number; ok: true; skipped?: boolean } | { ok: false } | 'pending' | 'running';
+  | { inserted: number; ok: true; skipped?: HeteroSessionSkippedReason }
+  | { ok: false }
+  | 'pending'
+  | 'running';
 
 export const dirKeyOf = (source: HeteroSessionImportSource, workingDirectory: string) =>
   `${source}::${workingDirectory}`;
