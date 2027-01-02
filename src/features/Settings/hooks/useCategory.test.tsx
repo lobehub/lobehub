@@ -30,14 +30,20 @@ vi.hoisted(() => {
   });
 });
 
-const createWrapper = (showProvider: boolean, enableBusinessFeatures = false) => {
+const createWrapper = (
+  showProvider: boolean,
+  enableBusinessFeatures = false,
+  advancedSecurity = false,
+) => {
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <Provider
       createStore={() =>
         initServerConfigStore({
           serverConfig: { aiProvider: {}, enableBusinessFeatures, telemetry: {} },
+          serverConfigInit: true,
           featureFlags: {
             ...mapFeatureFlagsEnvToState({
+              advanced_security: advancedSecurity,
               provider_settings: true,
             }),
             showProvider,
@@ -178,6 +184,18 @@ describe('settings useCategory', () => {
       SettingsTabs.SubscriptionAccounts,
       SettingsTabs.Environments,
     ]);
+  });
+
+  it('lists Advanced security with the account only while its flag is on', () => {
+    const accountKeys = (advancedSecurity: boolean) =>
+      renderHook(() => useCategory(), {
+        wrapper: createWrapper(true, true, advancedSecurity),
+      })
+        .result.current.find((group) => group.key === SettingsGroupKey.Account)
+        ?.items.map((item) => item.key);
+
+    expect(accountKeys(false)).not.toContain(SettingsTabs.AdvancedSecurity);
+    expect(accountKeys(true)?.at(-1)).toBe(SettingsTabs.AdvancedSecurity);
   });
 
   it('keeps Provider and hides Messenger and OAuth Apps by default', () => {

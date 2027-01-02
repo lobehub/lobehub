@@ -102,6 +102,8 @@ export type IFeatureFlagsState = {
    * `AGENT_RUNTIME_SLIM_STATE` (`0` / `1`) overrides it.
    */
   enableSlimAgentState: boolean | undefined;
+  /** The Advanced security settings page (`advanced_security`). Off by default. */
+  enableAdvancedSecurity: boolean | undefined;
   /** Hover previews of a topic's final answer (`topic_preview`). */
   enableTopicPreview: boolean | undefined;
   /**

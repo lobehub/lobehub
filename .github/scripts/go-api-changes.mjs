@@ -19,8 +19,8 @@ import { changedFiles, isCode, isIn, isSkipped, readReason } from './go-engine-c
 const { GO_API_FIELD } = createRequire(import.meta.url)('./pr-admission-check.cjs');
 
 /**
- * What answers the same, in both languages. One entry for each service of `proto/lobehub/api`, and
- * one for who sent a request; the skill has the same places by method, in
+ * What answers the same, in both languages. One entry for each service of `proto/lobehub/api` that
+ * tRPC answers too, and one for who sent a request; the skill has the same places by method, in
  * `.agents/skills/go-api/references/map.md`.
  */
 export const PAIRS = [

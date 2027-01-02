@@ -8,6 +8,16 @@
 | `message.getHeatmaps`      | `StatsService/GetMessageHeatmap` | same file, `getHeatmaps`                                     | same files, `CountMessagesByDay`                                               | same                                                                       |
 | `message.getTokenHeatmaps` | `StatsService/GetTokenHeatmap`   | same file, `getTokenHeatmaps`                                | same files, `SumTokensByDay`                                                   | same                                                                       |
 
+## Only in Go
+
+`DeviceKeyService`, the keys of devices for advanced security, has no procedure. Changing it needs no change of tRPC, but these belong together:
+
+| Behavior             | TypeScript                                                                                              | Go                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| What a device signs  | `packages/device-key/src/protocol.ts`, cases in `packages/device-key/src/bothLanguages/signatures.json` | `go/pkg/api/devicekey/signature.go` |
+| Where the keys are   | none: Redis, for as long as the feature is tried out                                                    | `go/pkg/api/devicekey/store.go`     |
+| The calls of the app | `src/services/deviceKey.ts`, with `packages/trpc/src/goApi/client.ts`                                   | `go/pkg/api/devicekey/devicekey.go` |
+
 ## Which rows a query sees
 
 Written out in each SQL query in Go.

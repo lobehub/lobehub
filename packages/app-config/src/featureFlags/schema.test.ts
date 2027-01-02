@@ -410,6 +410,16 @@ describe('mapFeatureFlagsEnvToState', () => {
     ).toBe(false);
   });
 
+  it('should keep advanced security off by default and enable it for listed users', () => {
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableAdvancedSecurity).toBe(
+      false,
+    );
+
+    const config = { advanced_security: ['user-123'] };
+    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableAdvancedSecurity).toBe(true);
+    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableAdvancedSecurity).toBe(false);
+  });
+
   it('should keep topic previews off by default and enable them for listed users', () => {
     expect(DEFAULT_FEATURE_FLAGS.topic_preview).toBe(false);
     expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableTopicPreview).toBe(

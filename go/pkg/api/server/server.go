@@ -12,8 +12,11 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+	"github.com/redis/go-redis/v9/maintnotifications"
 
 	"github.com/lobehub/lobehub/go/gen/lobehub/api/v1/apiv1connect"
+	"github.com/lobehub/lobehub/go/pkg/api/devicekey"
 	"github.com/lobehub/lobehub/go/pkg/api/identity"
 	"github.com/lobehub/lobehub/go/pkg/api/stats"
 	"github.com/lobehub/lobehub/go/pkg/shutdown"
@@ -25,6 +28,9 @@ import (
 const Prefix = "/rpc"
 
 const maxMessageBytes = 1 << 20
+
+// redisTimeout is for a connection, and for each command.
+const redisTimeout = 3 * time.Second
 
 type timeouts struct {
 	// read bounds a whole request, so a client cannot hold a connection by never
@@ -66,6 +72,13 @@ func run(stop *shutdown.Stop) error {
 	}
 	defer closePool(pool)
 
+	// Not among what the process needs to be ready: without it only the device
+	// keys fail.
+	devices := openRedis(config.Redis)
+	if devices != nil {
+		defer func() { _ = devices.Close() }()
+	}
+
 	measured := newMetrics(pool)
 	transport := shutdown.Transport()
 	who := identity.New(&http.Client{Transport: transport, Timeout: 10 * time.Second}, config.OIDCURL, config.OIDCToken, config.Website, pool)
@@ -99,21 +112,39 @@ func run(stop *shutdown.Stop) error {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", health)
 	mux.Handle("GET /readyz", health)
-	mux.Handle("/", New(pool, who, measured, time.Now))
+	mux.Handle("/", New(pool, devices, who, measured, time.Now))
 	stop.Serve(listener, newServer(mux, limits))
 	slog.Info("listening", "addr", listener.Addr().String())
 	<-stop.Closing().Done()
 	return errors.Join(stop.Err(), stop.Close(limits.grace))
 }
 
-// New answers the services, below Prefix and without it.
-func New(pool *pgxpool.Pool, who *identity.Interceptor, measured *Metrics, now func() time.Time) http.Handler {
+// openRedis connects with the first command, and returns nil without options.
+func openRedis(options *redis.Options) *redis.Client {
+	if options == nil {
+		return nil
+	}
+	options.DialTimeout = redisTimeout
+	options.ReadTimeout = redisTimeout
+	options.WriteTimeout = redisTimeout
+	options.PoolTimeout = redisTimeout
+	options.ContextTimeoutEnabled = true
+	// A command that is repeated after its answer was lost finds the challenge used.
+	options.MaxRetries = -1
+	options.MaintNotificationsConfig = &maintnotifications.Config{Mode: maintnotifications.ModeDisabled}
+	return redis.NewClient(options)
+}
+
+// New answers the services, below Prefix and without it. Without devices,
+// DeviceKeyService is not offered.
+func New(pool *pgxpool.Pool, devices *redis.Client, who *identity.Interceptor, measured *Metrics, now func() time.Time) http.Handler {
 	options := []connect.HandlerOption{
 		connect.WithReadMaxBytes(maxMessageBytes),
 		// The first one is outermost, and so also counts who is refused.
 		connect.WithInterceptors(measured, hideErrors(), who),
 	}
 	services := http.NewServeMux()
+	services.Handle(apiv1connect.NewDeviceKeyServiceHandler(devicekey.New(devices, now), options...))
 	services.Handle(apiv1connect.NewStatsServiceHandler(stats.New(pool, now), options...))
 
 	mux := http.NewServeMux()

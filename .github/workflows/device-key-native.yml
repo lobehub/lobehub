@@ -1,0 +1,66 @@
+name: Device Key Native CI
+
+# Compiles the addon that holds device keys, and tries the key stores of each
+# system. The Secure Enclave needs a signed app, so macOS only shows that an
+# unsigned one is refused.
+on:
+  push:
+    branches: [main, canary]
+    paths: &paths
+      - '.github/workflows/device-key-native.yml'
+      - 'packages/device-key/**'
+      - 'packages/electron-device-key/**'
+      - 'packages/napi-loader/**'
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  native:
+    name: Native Key Stores (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest, windows-11-arm]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup environment
+        uses: ./.github/actions/setup-env
+
+      - name: Install the package alone
+        run: pnpm install --no-frozen-lockfile --ignore-scripts --filter '@lobechat/electron-device-key...' --filter '@lobechat/device-key...'
+
+      - name: Build
+        working-directory: packages/electron-device-key
+        run: pnpm build:native
+
+      - name: Is there a TPM
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Get-Tpm | Format-List TpmPresent, TpmReady, ManufacturerIdTxt, ManufacturerVersion
+
+      - name: Try the key stores
+        if: runner.os != 'Linux'
+        working-directory: packages/electron-device-key
+        run: pnpm smoke
+
+      - name: Try the keyring
+        if: runner.os == 'Linux'
+        working-directory: packages/electron-device-key
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes gnome-keyring libsecret-1-0 dbus-daemon
+          dbus-run-session -- bash -c 'echo -n test | gnome-keyring-daemon --unlock --components=secrets && pnpm smoke'

@@ -22,6 +22,7 @@ on:
       - 'packages/const/src/**'
       - 'packages/database/migrations/**'
       - 'packages/database/src/models/__tests__/messages/bothLanguages/**'
+      - 'packages/device-key/src/bothLanguages/**'
       - 'src/libs/better-auth/bothLanguages/**'
       - 'packages/database/src/repositories/ftsSearchSyncOutbox/captureInfrastructure.ts'
       - 'packages/database/src/schemas/**'
