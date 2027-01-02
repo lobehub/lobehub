@@ -211,6 +211,45 @@ describe('useSignUp', () => {
       expect(mockSignUpEmail).toHaveBeenCalledWith(expect.objectContaining({ name: 'john.doe' }));
     });
 
+    it('should trim whitespace from email before submitting sign up', async () => {
+      mockSignUpEmail.mockResolvedValue({ error: null });
+
+      const { result } = renderHook(() => useSignUp());
+
+      await act(async () => {
+        await result.current.onSubmit({ ...validValues, email: '  trimmed@example.com  ' });
+      });
+
+      expect(mockSignUpEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ email: 'trimmed@example.com', name: 'trimmed' }),
+      );
+    });
+
+    it('should ignore duplicate submissions while sign up is in flight', async () => {
+      let resolveSignUp!: (value: unknown) => void;
+      mockSignUpEmail.mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveSignUp = resolve;
+        }),
+      );
+
+      const { result } = renderHook(() => useSignUp());
+
+      let firstCall!: Promise<void>;
+      let secondCall!: Promise<void>;
+      act(() => {
+        firstCall = result.current.onSubmit(validValues);
+        secondCall = result.current.onSubmit(validValues);
+      });
+
+      await act(async () => {
+        resolveSignUp({ error: null });
+        await Promise.all([firstCall, secondCall]);
+      });
+
+      expect(mockSignUpEmail).toHaveBeenCalledTimes(1);
+    });
+
     it('should show error for duplicate email', async () => {
       mockSignUpEmail.mockResolvedValue({
         error: {
