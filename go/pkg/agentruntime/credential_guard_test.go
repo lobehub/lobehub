@@ -87,4 +87,86 @@ func TestCredentialInjectionGuard(t *testing.T) {
 	if got := UpdateFailedCredentialInjections(nil, injectCall, unreachable); got != nil {
 		t.Fatalf("expected SandboxUnreachable not to record a block, got %v", got)
 	}
+
+	// notFound-only and notFound + partial success must never lock the run.
+	notFoundOnlyCall := js.Obj(
+		"apiName", "injectCredsToSandbox",
+		"arguments", `{"keys":["GITHUB_TOKEN"]}`,
+		"id", "call-3",
+		"identifier", "lobe-creds",
+	)
+	notFoundLegacyFailure := js.Obj(
+		"content", "Not found: GITHUB_TOKEN. Please configure them in Settings > Credentials.",
+		"error", js.Obj("message", "Not found: GITHUB_TOKEN. Please configure them in Settings > Credentials.", "type", "InjectCredentialsFailed"),
+		"state", js.Obj(
+			"errorType", "InjectCredentialsFailed",
+			"failedKeys", []any{"GITHUB_TOKEN"},
+			"injected", []any{},
+			"notFound", []any{"GITHUB_TOKEN"},
+			"success", false,
+		),
+		"success", false,
+	)
+	if got := UpdateFailedCredentialInjections(nil, notFoundOnlyCall, notFoundLegacyFailure); got != nil {
+		t.Fatalf("expected notFound-only not to record a block, got %v", got)
+	}
+
+	partialNotFoundCall := js.Obj(
+		"apiName", "injectCredsToSandbox",
+		"arguments", `{"keys":["GITHUB_TOKEN","SHEAF_TOKEN"]}`,
+		"id", "call-4",
+		"identifier", "lobe-creds",
+	)
+	partialNotFoundOutcome := js.Obj(
+		"content", "Credentials injected successfully: SHEAF_TOKEN.\nNot found: GITHUB_TOKEN. Please configure them in Settings > Credentials.",
+		"state", js.Obj(
+			"failedKeys", []any{},
+			"injected", []any{"SHEAF_TOKEN"},
+			"notFound", []any{"GITHUB_TOKEN"},
+			"success", false,
+		),
+		"success", true,
+	)
+	if got := UpdateFailedCredentialInjections(nil, partialNotFoundCall, partialNotFoundOutcome); got != nil {
+		t.Fatalf("expected partial notFound not to record a block, got %v", got)
+	}
+
+	// unsupportedInSandbox must not record a block either.
+	unsupportedCall := js.Obj(
+		"apiName", "injectCredsToSandbox",
+		"arguments", `{"keys":["HEADER_AUTH"]}`,
+		"id", "call-5",
+		"identifier", "lobe-creds",
+	)
+	unsupportedOutcome := js.Obj(
+		"content", "Not supported in sandbox: HEADER_AUTH.",
+		"error", js.Obj("message", "Not supported in sandbox: HEADER_AUTH.", "type", "InjectCredentialsFailed"),
+		"state", js.Obj(
+			"failedKeys", []any{"HEADER_AUTH"},
+			"injected", []any{},
+			"unsupportedInSandbox", []any{"HEADER_AUTH"},
+			"success", false,
+		),
+		"success", false,
+	)
+	if got := UpdateFailedCredentialInjections(nil, unsupportedCall, unsupportedOutcome); got != nil {
+		t.Fatalf("expected unsupportedInSandbox not to record a block, got %v", got)
+	}
+
+	// Persisted notFound message should not advise retrying injectCredsToSandbox.
+	legacyNotFoundLedger := js.Obj(
+		"GITHUB_TOKEN", js.Obj(
+			"errorType", "InjectCredentialsFailed",
+			"message", "Not found: GITHUB_TOKEN. Please configure them in Settings > Credentials.",
+		),
+	)
+	runCmd := js.Obj("apiName", "runCommand", "arguments", `{"command":"gh status"}`, "identifier", "lobe-cloud-sandbox")
+	legacyBlock := CredentialInjectionBlock(legacyNotFoundLedger, runCmd)
+	if legacyBlock == nil {
+		t.Fatalf("expected persisted ledger entry to produce a block")
+	}
+	legacyContent := js.String(legacyBlock.Get("content"))
+	if !strings.Contains(legacyContent, "not configured") || strings.Contains(legacyContent, "Retry injectCredsToSandbox") {
+		t.Fatalf("expected not-found guidance without retry hint, got %q", legacyContent)
+	}
 }

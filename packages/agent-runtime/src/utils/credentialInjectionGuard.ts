@@ -6,6 +6,9 @@ import type { AgentState, FailedCredentialInjection } from '../types';
 const CREDS_IDENTIFIER = 'lobe-creds';
 const INJECT_CREDS_API_NAME = 'injectCredsToSandbox';
 const SANDBOX_UNREACHABLE_ERROR_TYPE = 'SandboxUnreachable';
+const CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE = 'CredentialEnvironmentPermissionError';
+
+const NOT_FOUND_MESSAGE_PATTERN = /\b(?:not found|not configured|not supported in sandbox)\b/i;
 
 /**
  * Execution tools whose commands/scripts could read stale credentials from the
@@ -126,11 +129,19 @@ export const updateFailedCredentialInjections = (
           })
         : undefined;
     const injectedKeys = toNonEmptyStringArray(stateObj?.injected);
+    const notFoundKeys = toNonEmptyStringArray(stateObj?.notFound);
+    const unsupportedKeys = toNonEmptyStringArray(stateObj?.unsupportedInSandbox);
+    const nonBlockingKeys = new Set([...notFoundKeys, ...unsupportedKeys]);
 
     if (outcome.success) {
       if (!current && !next) continue;
       const map = ensureNext();
-      const cleared = injectedKeys.length > 0 ? injectedKeys : requestedKeys;
+      const cleared =
+        injectedKeys.length > 0
+          ? injectedKeys
+          : Array.isArray(stateObj?.injected)
+            ? []
+            : requestedKeys.filter((key) => !nonBlockingKeys.has(key));
       for (const key of cleared) map.delete(key);
       if (cleared.length > 0) map.delete('*');
       continue;
@@ -139,19 +150,30 @@ export const updateFailedCredentialInjections = (
     const { errorType, message } = extractErrorInfo(outcome);
     if (errorType === SANDBOX_UNREACHABLE_ERROR_TYPE) continue;
 
+    if (injectedKeys.length > 0 && (current || next)) {
+      const map = ensureNext();
+      for (const key of injectedKeys) map.delete(key);
+    }
+
+    const explicitFailed = toNonEmptyStringArray(stateObj?.failedKeys).filter(
+      (key) => !nonBlockingKeys.has(key),
+    );
+    const remainingRequested = requestedKeys.filter(
+      (key) => !injectedKeys.includes(key) && !nonBlockingKeys.has(key),
+    );
+    const inferredFailed = explicitFailed.length > 0 ? explicitFailed : remainingRequested;
+
+    // `notFound` and `unsupportedInSandbox` are missing/unsupported key lookups,
+    // not injection-environment failures. Never lock the run over them.
+    if (
+      inferredFailed.length === 0 &&
+      nonBlockingKeys.size > 0 &&
+      errorType !== CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE
+    ) {
+      continue;
+    }
+
     const map = ensureNext();
-    for (const key of injectedKeys) map.delete(key);
-
-    const explicitFailed = toNonEmptyStringArray(stateObj?.failedKeys);
-    const fallbackNotFound = toNonEmptyStringArray(stateObj?.notFound);
-    const fallbackUnsupported = toNonEmptyStringArray(stateObj?.unsupportedInSandbox);
-    const inferredFailed =
-      explicitFailed.length > 0
-        ? explicitFailed
-        : fallbackNotFound.length > 0 || fallbackUnsupported.length > 0
-          ? [...new Set([...fallbackNotFound, ...fallbackUnsupported])]
-          : requestedKeys.filter((key) => !injectedKeys.includes(key));
-
     const failedKeys = inferredFailed.length > 0 ? inferredFailed : ['*'];
     for (const key of failedKeys) {
       map.set(key, { errorType, message });
@@ -224,11 +246,14 @@ export const getCredentialInjectionBlock = (
   const displayKeys = failedKeys.filter((key) => key !== '*');
   const keysLabel = displayKeys.length > 0 ? displayKeys.join(', ') : 'requested credentials';
   const primary = failedEntries[0][1];
+  const guidance = NOT_FOUND_MESSAGE_PATTERN.test(primary.message)
+    ? 'The requested credential key is not configured or does not match an available key. Check the available credential keys, use the correct key name, or ask the user to configure it in Settings > Credentials.'
+    : 'Retry injectCredsToSandbox with the correct key, or ask the user to re-authorize or configure the credential before running commands.';
   const content =
     `Blocked before execution: credential injection failed in this run for ${keysLabel} ` +
     `(${primary.errorType}: ${primary.message}). ` +
     `Automatically reading or reusing local, cached, or previously injected tokens is blocked. ` +
-    `Retry injectCredsToSandbox or ask the user to re-authorize before running commands.`;
+    guidance;
 
   return {
     attempts: 0,

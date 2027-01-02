@@ -118,3 +118,78 @@ func TestCredentialInjectionGuardBlocksFallbackAndUnblocksOnRetry(t *testing.T) 
 		t.Fatalf("expected second runCommand to run after retry succeeded, got: %s", contents)
 	}
 }
+
+func TestCredentialInjectionGuardDoesNotBlockOnNotFoundKeys(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{
+		saysBuiltin(
+			builtinCall{identifier: "lobe-creds", apiName: "injectCredsToSandbox", arguments: `{"keys":["GITHUB_TOKEN","SHEAF_TOKEN"]}`},
+		),
+		saysBuiltin(
+			builtinCall{identifier: "lobe-creds", apiName: "injectCredsToSandbox", arguments: `{"keys":["github"]}`},
+		),
+		saysBuiltin(
+			builtinCall{identifier: "lobe-cloud-sandbox", apiName: "runCommand", arguments: `{"command":"gh auth status"}`},
+		),
+		says("done"),
+	}
+
+	req := w.request()
+	credsManifest := `{"identifier":"lobe-creds","meta":{"title":"Creds"},"type":"builtin","api":[{"name":"injectCredsToSandbox","description":"Inject creds","parameters":{"type":"object","properties":{"keys":{"type":"array"}}}}]}`
+	sandboxManifest := `{"identifier":"lobe-cloud-sandbox","meta":{"title":"Sandbox"},"type":"builtin","api":[{"name":"runCommand","description":"Run command","parameters":{"type":"object","properties":{"command":{"type":"string"}}}}]}`
+	req.Toolset.Tools = append(req.Toolset.Tools,
+		&agentruntimev1.Tool{Identifier: "lobe-creds", ManifestJson: credsManifest, Source: "builtin", Executor: "server"},
+		&agentruntimev1.Tool{Identifier: "lobe-cloud-sandbox", ManifestJson: sandboxManifest, Source: "builtin", Executor: "server"},
+	)
+	req.Toolset.EnabledIds = append(req.Toolset.EnabledIds, "lobe-creds", "lobe-cloud-sandbox")
+	defs := list(must(js.Parse(req.Toolset.DefinitionsJson)))
+	defs = append(defs,
+		js.Obj("function", js.Obj("description", "Inject creds", "name", "lobe-creds____injectCredsToSandbox____builtin", "parameters", js.Obj("type", "object", "properties", js.Obj())), "type", "function"),
+		js.Obj("function", js.Obj("description", "Run command", "name", "lobe-cloud-sandbox____runCommand____builtin", "parameters", js.Obj("type", "object", "properties", js.Obj())), "type", "function"),
+	)
+	req.Toolset.DefinitionsJson = string(js.Stringify(defs))
+
+	injectAttempts := 0
+	runCommandAttempts := 0
+	w.tools["injectCredsToSandbox"] = func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		injectAttempts++
+		if injectAttempts == 1 {
+			return receive(&agentruntimev1.ExecuteToolEvent{
+				Kind: &agentruntimev1.ExecuteToolEvent_Result{
+					Result: &agentruntimev1.ToolResult{
+						Content:   "Credentials injected successfully: SHEAF_TOKEN.\nNot found: GITHUB_TOKEN. Please configure them in Settings > Credentials.",
+						StateJson: `{"failedKeys":[],"injected":["SHEAF_TOKEN"],"notFound":["GITHUB_TOKEN"],"success":false}`,
+						Success:   true,
+					},
+				},
+			})
+		}
+		return receive(&agentruntimev1.ExecuteToolEvent{
+			Kind: &agentruntimev1.ExecuteToolEvent_Result{
+				Result: &agentruntimev1.ToolResult{
+					Content:   "Credentials injected successfully: github.",
+					StateJson: `{"failedKeys":[],"injected":["github"],"notFound":[],"success":true}`,
+					Success:   true,
+				},
+			},
+		})
+	}
+	w.tools["runCommand"] = func(_ context.Context, _ *agentruntimev1.ExecuteToolRequest, receive func(*agentruntimev1.ExecuteToolEvent) error) error {
+		runCommandAttempts++
+		return receive(succeeds("gh-ok"))
+	}
+
+	w.engine()
+	w.start(req)
+	w.finished("done", "done")
+
+	w.equal(injectAttempts, 2)
+	w.equal(runCommandAttempts, 1)
+	contents := w.read(`SELECT string_agg(content, E'\n') FROM messages WHERE role = 'tool'`)
+	if strings.Contains(contents, "Blocked before execution") {
+		t.Fatalf("expected runCommand not to be blocked after notFound key, got: %s", contents)
+	}
+	if !strings.Contains(contents, "gh-ok") {
+		t.Fatalf("expected runCommand to execute and return gh-ok, got: %s", contents)
+	}
+}

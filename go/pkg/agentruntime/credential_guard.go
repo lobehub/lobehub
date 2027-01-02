@@ -8,9 +8,14 @@ import (
 )
 
 const (
-	credsIdentifier             = "lobe-creds"
-	injectCredsAPIName          = "injectCredsToSandbox"
-	sandboxUnreachableErrorType = "SandboxUnreachable"
+	credsIdentifier                        = "lobe-creds"
+	injectCredsAPIName                     = "injectCredsToSandbox"
+	sandboxUnreachableErrorType            = "SandboxUnreachable"
+	credentialEnvironmentPermissionErrType = "CredentialEnvironmentPermissionError"
+)
+
+var notFoundMessagePattern = regexp.MustCompile(
+	`(?i)\b(?:not found|not configured|not supported in sandbox)\b`,
 )
 
 var commandExecutionAPIs = map[string]map[string]bool{
@@ -95,6 +100,15 @@ func UpdateFailedCredentialInjections(current, call, outcome *js.Object) *js.Obj
 	requestedKeys := extractRequestedCredentialKeys(call)
 	stateObj := js.AsObject(outcome.Get("state"))
 	injectedKeys := toNonEmptyStrings(stateObj.Get("injected"))
+	notFoundKeys := toNonEmptyStrings(stateObj.Get("notFound"))
+	unsupportedKeys := toNonEmptyStrings(stateObj.Get("unsupportedInSandbox"))
+	nonBlockingSet := map[string]bool{}
+	for _, key := range notFoundKeys {
+		nonBlockingSet[key] = true
+	}
+	for _, key := range unsupportedKeys {
+		nonBlockingSet[key] = true
+	}
 
 	if js.Truthy(outcome.Get("success")) {
 		if current == nil || current.Len() == 0 {
@@ -103,7 +117,13 @@ func UpdateFailedCredentialInjections(current, call, outcome *js.Object) *js.Obj
 		next := current.Clone()
 		cleared := injectedKeys
 		if len(cleared) == 0 {
-			cleared = requestedKeys
+			if _, hasInjectedArray := stateObj.Get("injected").([]any); !hasInjectedArray {
+				for _, key := range requestedKeys {
+					if !nonBlockingSet[key] {
+						cleared = append(cleared, key)
+					}
+				}
+			}
 		}
 		for _, key := range cleared {
 			next = next.Without(key)
@@ -122,48 +142,69 @@ func UpdateFailedCredentialInjections(current, call, outcome *js.Object) *js.Obj
 		return current
 	}
 
-	next := js.Obj()
-	if current != nil {
-		next = current.Clone()
+	var next *js.Object
+	ensureNext := func() *js.Object {
+		if next == nil {
+			if current != nil {
+				next = current.Clone()
+			} else {
+				next = js.Obj()
+			}
+		}
+		return next
 	}
+
 	injectedSet := map[string]bool{}
 	for _, key := range injectedKeys {
 		injectedSet[key] = true
-		next = next.Without(key)
-	}
-
-	failedKeys := toNonEmptyStrings(stateObj.Get("failedKeys"))
-	if len(failedKeys) == 0 {
-		notFound := toNonEmptyStrings(stateObj.Get("notFound"))
-		unsupported := toNonEmptyStrings(stateObj.Get("unsupportedInSandbox"))
-		if len(notFound) > 0 || len(unsupported) > 0 {
-			seen := map[string]bool{}
-			for _, key := range append(notFound, unsupported...) {
-				if !seen[key] {
-					seen[key] = true
-					failedKeys = append(failedKeys, key)
-				}
-			}
-		} else {
-			for _, key := range requestedKeys {
-				if !injectedSet[key] {
-					failedKeys = append(failedKeys, key)
-				}
-			}
+		if current != nil || next != nil {
+			next = ensureNext().Without(key)
 		}
 	}
+
+	var explicitFailed []string
+	for _, key := range toNonEmptyStrings(stateObj.Get("failedKeys")) {
+		if !nonBlockingSet[key] {
+			explicitFailed = append(explicitFailed, key)
+		}
+	}
+	var remainingRequested []string
+	for _, key := range requestedKeys {
+		if !injectedSet[key] && !nonBlockingSet[key] {
+			remainingRequested = append(remainingRequested, key)
+		}
+	}
+	inferredFailed := explicitFailed
+	if len(inferredFailed) == 0 {
+		inferredFailed = remainingRequested
+	}
+
+	// `notFound` and `unsupportedInSandbox` are missing/unsupported key lookups,
+	// not injection-environment failures. Never lock the run over them.
+	if len(inferredFailed) == 0 && len(nonBlockingSet) > 0 && errorType != credentialEnvironmentPermissionErrType {
+		if next == nil {
+			return current
+		}
+		if next.Len() == 0 {
+			return nil
+		}
+		return next
+	}
+
+	failedKeys := inferredFailed
 	if len(failedKeys) == 0 {
 		failedKeys = []string{"*"}
 	}
 
 	entry := js.Obj("errorType", errorType, "message", message)
+	target := ensureNext()
 	for _, key := range failedKeys {
-		next.Set(key, entry)
+		target.Set(key, entry)
 	}
-	if next.Len() == 0 {
+	if target.Len() == 0 {
 		return nil
 	}
-	return next
+	return target
 }
 
 func collectArgumentStrings(value any, out *[]string) {
@@ -253,10 +294,15 @@ func CredentialInjectionBlock(failed, call *js.Object) *js.Object {
 	errorType := js.String(primary.Get("errorType"))
 	message := js.String(primary.Get("message"))
 
+	guidance := "Retry injectCredsToSandbox with the correct key, or ask the user to re-authorize or configure the credential before running commands."
+	if notFoundMessagePattern.MatchString(message) {
+		guidance = "The requested credential key is not configured or does not match an available key. Check the available credential keys, use the correct key name, or ask the user to configure it in Settings > Credentials."
+	}
+
 	content := "Blocked before execution: credential injection failed in this run for " + keysLabel +
 		" (" + errorType + ": " + message + "). " +
 		"Automatically reading or reusing local, cached, or previously injected tokens is blocked. " +
-		"Retry injectCredsToSandbox or ask the user to re-authorize before running commands."
+		guidance
 
 	return js.Obj(
 		"content", content,

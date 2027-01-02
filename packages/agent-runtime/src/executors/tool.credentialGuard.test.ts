@@ -311,4 +311,182 @@ describe('credential injection failure execution guard', () => {
     expect(runTool).toHaveBeenCalledTimes(1);
     expect(createToolMessage.mock.calls.at(-1)?.[0].content).toContain('Blocked before execution');
   });
+
+  it('does not block commands when injectCredsToSandbox reports notFound-only keys', async () => {
+    runTool
+      .mockResolvedValueOnce({
+        attempts: 1,
+        result: {
+          content: 'Not found: GITHUB_TOKEN. Please configure them in Settings > Credentials.',
+          state: {
+            failedKeys: [],
+            injected: [],
+            notFound: ['GITHUB_TOKEN'],
+            success: false,
+            unsupportedInSandbox: [],
+          },
+          success: true,
+        },
+      })
+      .mockResolvedValueOnce({
+        attempts: 1,
+        result: {
+          content: 'Not found: GITHUB_TOKEN. Please configure them in Settings > Credentials.',
+          error: {
+            message: 'Not found: GITHUB_TOKEN. Please configure them in Settings > Credentials.',
+            type: 'InjectCredentialsFailed',
+          },
+          state: {
+            errorType: 'InjectCredentialsFailed',
+            failedKeys: ['GITHUB_TOKEN'],
+            injected: [],
+            notFound: ['GITHUB_TOKEN'],
+            success: false,
+            unsupportedInSandbox: [],
+          },
+          success: false,
+        },
+      })
+      .mockResolvedValueOnce({
+        attempts: 1,
+        result: { content: 'sandbox ok', state: {}, success: true },
+      });
+
+    const first = await runSingle(
+      createState(),
+      makeCall('lobe-creds', 'injectCredsToSandbox', { keys: ['GITHUB_TOKEN'] }),
+    );
+    expect(first.newState.failedCredentialInjections).toBeUndefined();
+
+    // Even if a caller/legacy outcome still marks a notFound-only result as success:false,
+    // the guard must not lock the run.
+    const legacy = await runSingle(
+      first.newState,
+      makeCall('lobe-creds', 'injectCredsToSandbox', { keys: ['GITHUB_TOKEN'] }),
+    );
+    expect(legacy.newState.failedCredentialInjections).toBeUndefined();
+
+    const cmd = await runSingle(
+      legacy.newState,
+      makeCall('lobe-cloud-sandbox', 'runCommand', { command: 'gh pr status' }),
+    );
+    expect(runTool).toHaveBeenCalledTimes(3);
+    expect(cmd.newState.messages.at(-1)?.content).toBe('sandbox ok');
+  });
+
+  it('does not block commands when one key is notFound and another key succeeds (followed by injecting the right key)', async () => {
+    runTool
+      .mockResolvedValueOnce({
+        attempts: 1,
+        result: {
+          content: [
+            'Credentials injected successfully: SHEAF_TOKEN.',
+            'Not found: GITHUB_TOKEN. Please configure them in Settings > Credentials.',
+          ].join('\n'),
+          state: {
+            failedKeys: [],
+            injected: ['SHEAF_TOKEN'],
+            notFound: ['GITHUB_TOKEN'],
+            success: false,
+            unsupportedInSandbox: [],
+          },
+          success: true,
+        },
+      })
+      .mockResolvedValueOnce({
+        attempts: 1,
+        result: {
+          content: 'Credentials injected successfully: github.',
+          state: {
+            failedKeys: [],
+            injected: ['github'],
+            notFound: [],
+            success: true,
+            unsupportedInSandbox: [],
+          },
+          success: true,
+        },
+      })
+      .mockResolvedValueOnce({
+        attempts: 1,
+        result: { content: 'gh ok', state: {}, success: true },
+      });
+
+    const partial = await runSingle(
+      createState(),
+      makeCall('lobe-creds', 'injectCredsToSandbox', { keys: ['GITHUB_TOKEN', 'SHEAF_TOKEN'] }),
+    );
+    expect(partial.newState.failedCredentialInjections).toBeUndefined();
+
+    const resolvedGithub = await runSingle(
+      partial.newState,
+      makeCall('lobe-creds', 'injectCredsToSandbox', { keys: ['github'] }),
+    );
+    expect(resolvedGithub.newState.failedCredentialInjections).toBeUndefined();
+
+    const cmd = await runSingle(
+      resolvedGithub.newState,
+      makeCall('lobe-cloud-sandbox', 'runCommand', { command: 'gh auth status' }),
+    );
+    expect(runTool).toHaveBeenCalledTimes(3);
+    expect(cmd.newState.messages.at(-1)?.content).toBe('gh ok');
+  });
+
+  it('does not block commands when injectCredsToSandbox reports unsupportedInSandbox keys', async () => {
+    runTool
+      .mockResolvedValueOnce({
+        attempts: 1,
+        result: {
+          content: 'Not supported in sandbox: HEADER_AUTH.',
+          error: {
+            message: 'Not supported in sandbox: HEADER_AUTH.',
+            type: 'InjectCredentialsFailed',
+          },
+          state: {
+            errorType: 'InjectCredentialsFailed',
+            failedKeys: ['HEADER_AUTH'],
+            injected: [],
+            notFound: [],
+            success: false,
+            unsupportedInSandbox: ['HEADER_AUTH'],
+          },
+          success: false,
+        },
+      })
+      .mockResolvedValueOnce({
+        attempts: 1,
+        result: { content: 'ran ok', state: {}, success: true },
+      });
+
+    const first = await runSingle(
+      createState(),
+      makeCall('lobe-creds', 'injectCredsToSandbox', { keys: ['HEADER_AUTH'] }),
+    );
+    expect(first.newState.failedCredentialInjections).toBeUndefined();
+
+    const cmd = await runSingle(
+      first.newState,
+      makeCall('lobe-cloud-sandbox', 'runCommand', { command: 'echo hi' }),
+    );
+    expect(runTool).toHaveBeenCalledTimes(2);
+    expect(cmd.newState.messages.at(-1)?.content).toBe('ran ok');
+  });
+
+  it('tells the model the key is unconfigured rather than to retry when a persisted ledger entry is a not-found error', async () => {
+    const state = createState({
+      failedCredentialInjections: {
+        GITHUB_TOKEN: {
+          errorType: 'InjectCredentialsFailed',
+          message: 'Not found: GITHUB_TOKEN. Please configure them in Settings > Credentials.',
+        },
+      },
+    });
+
+    await runSingle(state, makeCall('lobe-cloud-sandbox', 'runCommand', { command: 'gh status' }));
+    const blockedText = createToolMessage.mock.calls.at(-1)?.[0].content as string;
+    expect(blockedText).toContain('Blocked before execution');
+    expect(blockedText).toContain('not configured');
+    expect(blockedText).toContain('correct key name');
+    expect(blockedText).not.toContain('Retry injectCredsToSandbox');
+  });
 });
