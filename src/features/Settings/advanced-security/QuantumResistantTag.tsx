@@ -27,7 +27,7 @@ const styles = stylex.create({
     whiteSpace: 'nowrap',
     backgroundColor: `color-mix(in srgb, ${cssVar.geekblue} 30%, black)`,
     // A gloss along the top, and a glow in two corners.
-    backgroundImage: `linear-gradient(180deg, rgb(255 255 255 / 0.22), transparent 45%), radial-gradient(ellipse 45% 130% at 0% 100%, color-mix(in srgb, ${cssVar.cyan} 60%, transparent), transparent), radial-gradient(ellipse 55% 130% at 100% 0%, color-mix(in srgb, ${cssVar.magenta} 55%, transparent), transparent)`,
+    backgroundImage: `linear-gradient(180deg, color-mix(in srgb, white 22%, transparent), transparent 45%), radial-gradient(ellipse 45% 130% at 0% 100%, color-mix(in srgb, ${cssVar.cyan} 60%, transparent), transparent), radial-gradient(ellipse 55% 130% at 100% 0%, color-mix(in srgb, ${cssVar.magenta} 55%, transparent), transparent)`,
   },
   atom: {
     display: 'inline-flex',
