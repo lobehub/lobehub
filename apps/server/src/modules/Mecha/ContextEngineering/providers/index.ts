@@ -89,6 +89,14 @@ const getAppUrl = (): string | undefined => {
  */
 export interface ServerContextFactProviders extends ContextFactProviders {
   readRunTopic?: () => Promise<TopicItem | undefined>;
+  /**
+   * The documents a prompt always shows, without those it only lists. `rows` is
+   * what they are made from, and making them can take long.
+   */
+  readShownDocuments?: (agentId: string) => Promise<{
+    documents: () => Promise<AgentContextDocument[]>;
+    rows: Awaited<ReturnType<AgentDocumentsService['findAgentContextRows']>>;
+  }>;
 }
 
 /**
@@ -132,6 +140,9 @@ export const createServerContextFactProviders = ({
     topicId: runTopicId,
   });
 
+  const contextDocuments = () =>
+    new AgentDocumentsService(db, userId, workspaceId, undefined, documentAccessScope);
+
   // `listAgentDocuments` and `listAgentDocumentChanges` must render from the
   // same snapshot, and resolving one may write it, so resolve once per agent.
   const agentDocumentIndexes = new Map<
@@ -152,13 +163,9 @@ export const createServerContextFactProviders = ({
             })
           : undefined;
         const docs = toAgentContextDocuments(
-          await new AgentDocumentsService(
-            db,
-            userId,
-            workspaceId,
-            undefined,
-            documentAccessScope,
-          ).getAgentContextDocuments(agentId, { excludeProgressive: !!pinned }),
+          await contextDocuments().getAgentContextDocuments(agentId, {
+            excludeProgressive: !!pinned,
+          }),
         );
         if (pinned) return { docs, snapshot: pinned };
         if (!documentIndexTurn) return { docs };
@@ -339,6 +346,15 @@ export const createServerContextFactProviders = ({
       // deleted since do not rewrite the prompt prefix behind it; the change
       // notes (`listAgentDocumentChanges`) tell the model about them.
       return snapshot ? agentDocumentsFromSnapshot(docs, snapshot) : docs;
+    },
+
+    readShownDocuments: async (agentId) => {
+      const service = contextDocuments();
+      const rows = await service.findAgentContextRows(agentId, { excludeProgressive: true });
+      return {
+        documents: async () => toAgentContextDocuments(await service.projectContextRows(rows)),
+        rows,
+      };
     },
 
     // Connected = ACTIVE Composio connections across BOTH the legacy plugin

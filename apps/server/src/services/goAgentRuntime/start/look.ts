@@ -13,11 +13,11 @@ import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineeri
 import { timeFunctions, timePart } from '@/server/utils/workTimings';
 
 import type { LookAgain } from '../host/refresh';
-import { sealToolRun } from '../host/runtime';
+import { type LiveFacts, sealToolRun } from '../host/runtime';
 import { toolState } from '../host/toolRun';
 import { logWhenSlow, slowReadMs } from '../slowWork';
 import { type Materials, sandboxMaterials, summaryOf } from './materials';
-import { digest, promptContext, shownFacts } from './refresh';
+import { digestOf, promptContext, shownFacts } from './refresh';
 
 /** A list this turn already used, which no later request may start from. */
 const outdated = {} as never;
@@ -109,13 +109,18 @@ const lookUp =
       sandbox.finish(),
     );
     const found = plain(sandboxMaterials(facts.variables, { changes, snapshot, tail }));
-    const sealed = (sent: Record<string, string>) =>
-      sealToolRun(deployment, operation.id, { ...run, live: { ...run.live!, sent } });
+    const sealed = (live: Partial<LiveFacts>) =>
+      sealToolRun(deployment, operation.id, { ...run, live: { ...run.live!, ...live } });
     const patch: Partial<Pick<Materials, 'lookup' | 'sandbox'>> = {
       ...(told && snapshot && !isEqual(found, before) && { sandbox: found }),
     };
     if (!relist) {
-      if (shown) return { ...patch, input: shown.input, toolRun: await sealed(shown.sent) };
+      if (shown)
+        return {
+          ...patch,
+          ...(Object.keys(shown.input).length > 0 && { input: shown.input }),
+          toolRun: await sealed(shown.live),
+        };
       return Object.keys(patch).length > 0 ? patch : undefined;
     }
 
@@ -146,8 +151,12 @@ const lookUp =
       lookup: { compressionId: summaryOf(messages) },
       ...(run.live && {
         toolRun: await sealed({
-          ...(shown?.sent ?? run.live.sent),
-          agentDocuments: digest(agentDocuments),
+          sent: {
+            ...(shown?.live.sent ?? run.live.sent),
+            agentDocuments: digestOf('agentDocuments', agentDocuments),
+          },
+          // These may be made from others than the ones before.
+          shownDocuments: undefined,
         }),
       }),
     };
