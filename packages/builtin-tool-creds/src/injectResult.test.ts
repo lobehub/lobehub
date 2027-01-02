@@ -199,7 +199,7 @@ describe('buildInjectCredsFailure and buildInjectCredsOutcome', () => {
     expect(retry.state.injected).toEqual(['DC_CLI_TOKEN', 'SHEAF_TOKEN']);
   });
 
-  it('fails closed on partial injection or success:false without notFound', () => {
+  it('treats notFound and unsupportedInSandbox as non-blocking outcomes while failing closed on real injection errors', () => {
     const keys = ['DC_CLI_TOKEN', 'SHEAF_TOKEN'];
 
     const nonThrowingFailure = buildInjectCredsOutcome(keys, {
@@ -215,18 +215,46 @@ describe('buildInjectCredsFailure and buildInjectCredsOutcome', () => {
       notFound: ['DC_CLI_TOKEN'],
       success: true,
     });
-    expect(partialNotFound.success).toBe(false);
+    expect(partialNotFound.success).toBe(true);
+    expect(partialNotFound.error).toBeUndefined();
+    expect(partialNotFound.state.success).toBe(false);
     expect(partialNotFound.state.injected).toEqual(['SHEAF_TOKEN']);
-    expect(partialNotFound.state.failedKeys).toEqual(['DC_CLI_TOKEN']);
-    expect(partialNotFound.content).toContain('Do not read, search for, or reuse any local');
+    expect(partialNotFound.state.notFound).toEqual(['DC_CLI_TOKEN']);
+    expect(partialNotFound.state.failedKeys).toEqual([]);
+    expect(partialNotFound.content).toContain('Not found: DC_CLI_TOKEN.');
+    expect(partialNotFound.content).not.toContain('Do not read, search for, or reuse any local');
 
     const unsupported = buildInjectCredsOutcome(keys, {
       credentials: { env: { DC_CLI_TOKEN: 'dc******01' } },
       success: true,
       unsupportedInSandbox: ['SHEAF_TOKEN'],
     });
-    expect(unsupported.success).toBe(false);
+    expect(unsupported.success).toBe(true);
+    expect(unsupported.error).toBeUndefined();
+    expect(unsupported.state.success).toBe(false);
     expect(unsupported.state.injected).toEqual(['DC_CLI_TOKEN']);
-    expect(unsupported.state.failedKeys).toEqual(['SHEAF_TOKEN']);
+    expect(unsupported.state.unsupportedInSandbox).toEqual(['SHEAF_TOKEN']);
+    expect(unsupported.state.failedKeys).toEqual([]);
+
+    const allNotFoundWithSuccessFalse = buildInjectCredsOutcome(['MISSING_KEY'], {
+      notFound: ['MISSING_KEY'],
+      success: false,
+    });
+    expect(allNotFoundWithSuccessFalse.success).toBe(true);
+    expect(allNotFoundWithSuccessFalse.error).toBeUndefined();
+    expect(allNotFoundWithSuccessFalse.state.failedKeys).toEqual([]);
+    expect(allNotFoundWithSuccessFalse.state.notFound).toEqual(['MISSING_KEY']);
+
+    const mixedFailureAndNotFound = buildInjectCredsOutcome(['DC_CLI_TOKEN', 'MISSING_KEY'], {
+      error: 'Failed to prepare credential environment permissions',
+      notFound: ['MISSING_KEY'],
+      success: false,
+    });
+    expect(mixedFailureAndNotFound.success).toBe(false);
+    expect(mixedFailureAndNotFound.error?.type).toBe(CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE);
+    expect(mixedFailureAndNotFound.state.failedKeys).toEqual(['DC_CLI_TOKEN']);
+    expect(mixedFailureAndNotFound.state.notFound).toEqual(['MISSING_KEY']);
+    expect(mixedFailureAndNotFound.state.injected).toEqual([]);
+    expect(mixedFailureAndNotFound.content).toContain('Not found: MISSING_KEY.');
   });
 });

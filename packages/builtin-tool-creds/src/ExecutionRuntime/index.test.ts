@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE,
-  INJECT_CREDENTIALS_FAILED_ERROR_TYPE,
-} from '../injectResult';
+import { CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE } from '../injectResult';
 import { CredsExecutionRuntime, type ICredsService } from './index';
 
 const createCredsService = (overrides: Partial<ICredsService> = {}): ICredsService => ({
@@ -85,7 +82,7 @@ describe('CredsExecutionRuntime.injectCredsToSandbox', () => {
     expect(output.state?.failedKeys).toEqual(['DC_CLI_TOKEN']);
   });
 
-  it('marks partial notFound results as failed so callers know injection did not complete', async () => {
+  it('does not treat notFound-only results as injection environment failures', async () => {
     const injectCreds = vi.fn().mockResolvedValue({
       credentials: { env: {} },
       notFound: ['DC_CLI_TOKEN'],
@@ -99,10 +96,12 @@ describe('CredsExecutionRuntime.injectCredsToSandbox', () => {
     });
 
     const output = await runtime.injectCredsToSandbox({ keys: ['DC_CLI_TOKEN'] });
-    expect(output.success).toBe(false);
-    expect(output.error?.type).toBe(INJECT_CREDENTIALS_FAILED_ERROR_TYPE);
+    expect(output.success).toBe(true);
+    expect(output.error).toBeUndefined();
+    expect(output.content).toContain('Not found: DC_CLI_TOKEN.');
+    expect(output.content).not.toContain('Do not read, search for, or reuse any local');
     expect(output.state).toMatchObject({
-      failedKeys: ['DC_CLI_TOKEN'],
+      failedKeys: [],
       injected: [],
       notFound: ['DC_CLI_TOKEN'],
       success: false,
