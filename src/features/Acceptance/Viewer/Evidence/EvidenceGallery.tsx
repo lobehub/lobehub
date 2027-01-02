@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionIcon } from '@lobehub/ui';
+import { ActionIcon, Image, PreviewGroup } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -107,6 +107,12 @@ const styles = stylex.create({
     textAlign: 'center',
     whiteSpace: 'normal',
   },
+  // Hidden peer <Image> elements keep every screenshot in the case registered
+  // in DOM order inside PreviewGroup so opening the fullscreen lightbox shows
+  // previous/next buttons, counter and arrow-key navigation across the whole case.
+  previewPeers: {
+    display: 'none',
+  },
 });
 
 interface EvidenceGalleryProps {
@@ -198,16 +204,38 @@ export const EvidenceGallery = memo<EvidenceGalleryProps>(({ action, items, over
         hoveredRef.current = false;
       }}
     >
-      <EvidenceImageStage
-        action={action?.(active)}
-        alt={altOf(active)}
-        annotations={overlays?.get(active.id)}
-        fileHeight={active.fileHeight}
-        fileWidth={active.fileWidth}
-        key={active.id}
-        size={size}
-        src={active.fileUrl}
-      />
+      <PreviewGroup enable={several}>
+        {several && (
+          <div aria-hidden {...stylex.props(styles.previewPeers)}>
+            {items
+              .slice(0, activeIndex)
+              .map(
+                (item) =>
+                  item.fileUrl && <Image alt={altOf(item)} key={item.id} src={item.fileUrl} />,
+              )}
+          </div>
+        )}
+        <EvidenceImageStage
+          action={action?.(active)}
+          alt={altOf(active)}
+          annotations={overlays?.get(active.id)}
+          fileHeight={active.fileHeight}
+          fileWidth={active.fileWidth}
+          key={active.id}
+          size={size}
+          src={active.fileUrl}
+        />
+        {several && (
+          <div aria-hidden {...stylex.props(styles.previewPeers)}>
+            {items
+              .slice(activeIndex + 1)
+              .map(
+                (item) =>
+                  item.fileUrl && <Image alt={altOf(item)} key={item.id} src={item.fileUrl} />,
+              )}
+          </div>
+        )}
+      </PreviewGroup>
       {several && (
         <div {...stylex.props(styles.strip)}>
           <ActionIcon
