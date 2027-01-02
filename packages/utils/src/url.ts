@@ -41,8 +41,11 @@ export const pathString = (
   // Add search parameters if provided
   if (search) url.search = search;
 
-  // Return the formatted URL without the temporary base
-  return url.toString().replace(tempBase, '');
+  // Strip only the origin this function prepended. `replace` would also rewrite a later
+  // occurrence — `pathString('https://other.com/?u=https://a.com')` returned
+  // `https://other.com/?u=` because the query value matched too.
+  const formatted = url.toString();
+  return formatted.startsWith(tempBase) ? formatted.slice(tempBase.length) : formatted;
 };
 
 /**
