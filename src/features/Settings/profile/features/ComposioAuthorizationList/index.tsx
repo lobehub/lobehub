@@ -3,6 +3,7 @@ import { Avatar, confirmModal, Flexbox, Tag } from '@lobehub/ui';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDisconnectAccountsNote } from '@/features/Settings/skill/features/useDisconnectAccountsNote';
 import { useToolStore } from '@/store/tool';
 import { type ComposioServer } from '@/store/tool/slices/composioStore';
 
@@ -13,8 +14,17 @@ interface ComposioAuthItemProps {
 const ComposioAuthItem = memo<ComposioAuthItemProps>(({ server }) => {
   const { t } = useTranslation('auth');
   const [isRevoking, setIsRevoking] = useState(false);
+  // The tag hides itself when its close button is clicked, which only asks to
+  // confirm here: a new one takes its place until the connection is gone
+  const [closeClicks, setCloseClicks] = useState(0);
 
   const removeComposioConnection = useToolStore((s) => s.removeComposioConnection);
+
+  // How many accounts go is read from the connectors, which nothing else on this
+  // page loads: ask to confirm only once that is known
+  const { error } = useToolStore((s) => s.useFetchConnectors)(true);
+  const canRevoke = useToolStore((s) => s.isConnectorsInit) || !!error;
+  const accountsNote = useDisconnectAccountsNote(server.identifier);
 
   // Get server type configuration (icons, etc.)
   const serverType = COMPOSIO_APP_TYPES.find((item) => item.identifier === server.identifier);
@@ -22,7 +32,9 @@ const ComposioAuthItem = memo<ComposioAuthItemProps>(({ server }) => {
   // Handle deauthorization
   const handleRevoke = useCallback(() => {
     confirmModal({
-      content: t('profile.authorizations.revoke.description'),
+      content: [accountsNote, t('profile.authorizations.revoke.description')]
+        .filter(Boolean)
+        .join(' '),
       okButtonProps: { danger: true },
       onOk: async () => {
         setIsRevoking(true);
@@ -36,7 +48,14 @@ const ComposioAuthItem = memo<ComposioAuthItemProps>(({ server }) => {
         name: serverType?.label || server.label,
       }),
     });
-  }, [removeComposioConnection, server.identifier, server.label, serverType?.label, t]);
+  }, [
+    accountsNote,
+    removeComposioConnection,
+    server.identifier,
+    server.label,
+    serverType?.label,
+    t,
+  ]);
 
   // Render icon
   const renderIcon = () => {
@@ -51,7 +70,14 @@ const ComposioAuthItem = memo<ComposioAuthItemProps>(({ server }) => {
   };
 
   return (
-    <Tag closable onClose={handleRevoke}>
+    <Tag
+      closable={canRevoke}
+      key={closeClicks}
+      onClose={() => {
+        setCloseClicks((count) => count + 1);
+        handleRevoke();
+      }}
+    >
       <Flexbox horizontal align="center" gap={4} style={{ opacity: isRevoking ? 0.5 : 1 }}>
         {renderIcon()}
         {serverType?.label || server.label}

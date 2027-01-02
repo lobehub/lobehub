@@ -1,17 +1,9 @@
 'use client';
 
 import type { EnvironmentVisibility } from '@lobechat/types';
-import {
-  ActionIcon,
-  Button,
-  Center,
-  createStaticStyles,
-  cssVar,
-  Empty,
-  Flexbox,
-  Icon,
-  Text,
-} from '@lobehub/ui';
+import { ActionIcon, Button, Center, Empty, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ContainerIcon, PlusIcon, RefreshCwIcon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,23 +19,18 @@ import EnvironmentItem from './EnvironmentItem';
 import { EnvironmentListSkeleton } from './Skeleton';
 import { type CreatedEnvironment, useEnvironments } from './useEnvironmentData';
 
-const styles = createStaticStyles(({ css }) => ({
-  /**
-   * One frame around the list, on the page's own surface. A settings group
-   * would nest a card inside a card and inset every row by its own padding,
-   * which left each row's hover and selection background floating in a gutter
-   * instead of filling the panel.
-   */
-  listCol: css`
-    overflow: hidden;
-
-    min-width: 0;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    background: ${cssVar.colorBgContainer};
-  `,
-}));
+const styles = stylex.create({
+  listCol: {
+    overflow: 'hidden',
+    minWidth: '0',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+});
 
 /** What the list occupies before it knows its length — the skeleton's own rows. */
 const LIST_MIN_HEIGHT = 4 * 72;
@@ -174,7 +161,7 @@ const EnvironmentManager = memo<EnvironmentManagerProps>(
           // Inside the same frame the rows land in, sized to the skeleton's
           // rows: loading, empty and loaded are one surface whose contents
           // change, not three surfaces of three different heights.
-          <Flexbox className={styles.listCol}>
+          <Flexbox className={stylex.props(styles.listCol).className}>
             <Center style={{ minHeight: LIST_MIN_HEIGHT }} width={'100%'}>
               <Empty
                 description={t('environments.desc')}
@@ -198,7 +185,7 @@ const EnvironmentManager = memo<EnvironmentManagerProps>(
         }
         onRetry={refresh}
       >
-        <Flexbox className={styles.listCol} gap={2} padding={4}>
+        <Flexbox className={stylex.props(styles.listCol).className} gap={2} padding={4}>
           {visibleList.length === 0 && (
             <Center style={{ minHeight: LIST_MIN_HEIGHT }} width={'100%'}>
               <Empty description={t('visibilityFilter.empty', { ns: 'common' })} />

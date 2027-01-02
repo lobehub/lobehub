@@ -61,7 +61,7 @@ const FeatureNav = memo(() => {
         horizontal
         className={stylex.props(styles.row).className}
         orientation={'horizontal'}
-        size={24}
+        size={10}
       >
         {items.map((item) => (
           <WorkspaceLink

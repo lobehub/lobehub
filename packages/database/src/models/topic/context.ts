@@ -6,6 +6,7 @@ import { messages, topics } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { idGenerator } from '../../utils/idGenerator';
 import { notShareVisitorTopic } from '../../utils/shareVisitor';
+import { topicParentsVisibleTo } from '../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import type { TopicKeywordScope } from './types';
 
@@ -37,6 +38,8 @@ export interface TopicModelContext {
   ownership: () => SQL | undefined;
   trashScope: () => SQL | undefined;
   userId: string;
+  /** Every list, count or search across conversations must AND this in. */
+  visibleParents: () => SQL | undefined;
   workspaceId?: string;
   workspaceScope: () => SQL | undefined;
 }
@@ -113,6 +116,14 @@ export const createTopicModelContext = ({
      * it — and use {@link mine} (which skips this helper).
      */
     notShareVisitor: () => (ctx.includeShareVisitor ? undefined : notShareVisitorTopic()),
+
+    /**
+     * In a workspace {@link ownership} matches every member's topics, which is not permission to
+     * read them: this leaves out the ones under another member's private agent or group. Not part
+     * of `ownership()`, because the runtime and by-id paths check access on the row themselves.
+     */
+    visibleParents: () =>
+      topicParentsVisibleTo({ userId: ctx.userId, workspaceId: ctx.workspaceId }),
 
     genId: () => idGenerator('topics'),
 

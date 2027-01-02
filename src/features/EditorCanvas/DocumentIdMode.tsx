@@ -10,6 +10,7 @@ import NotFound from '@/components/404';
 import AsyncError from '@/components/AsyncError';
 import { ArticleSkeleton } from '@/components/Skeleton';
 import { useSaveDocumentHotkey } from '@/hooks/useHotkeys';
+import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 import { useDocumentStore } from '@/store/document';
 import { editorSelectors } from '@/store/document/slices/editor';
 import { isTrpcErrorCode } from '@/utils/trpcError';
@@ -49,8 +50,10 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
     documentId,
     autoSave = true,
     collab = false,
+    loading = <EditorSkeleton />,
     pendingBody,
     sourceType = 'page',
+    suspendSave = false,
     topicId,
     onContentChange,
     onInit,
@@ -82,9 +85,10 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
     ]);
 
     const handleManualSave = useCallback(async () => {
+      if (suspendSave) return;
       handleContentChangeStore();
       await saveVersion(documentId);
-    }, [documentId, handleContentChangeStore, saveVersion]);
+    }, [documentId, handleContentChangeStore, saveVersion, suspendSave]);
 
     useSaveDocumentHotkey(handleManualSave);
 
@@ -134,6 +138,7 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
     // Every keystroke: the store only notes that the editor is ahead and reads
     // the body later (see `markEditorChanged`).
     const handleChange = () => {
+      if (suspendSave) return;
       markEditorChanged();
       onContentChange?.();
     };
@@ -258,6 +263,12 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
       [collab, documentId, hydrate, isAwaitingBody, onInit, remoteDocumentVersion],
     );
 
+    // A room fills the editor with its own body, so the stored body loaded before
+    // the page joined is gone: once the page leaves the room, it is loaded again.
+    useEffect(() => {
+      if (collab) initializedDocIdRef.current = null;
+    }, [collab]);
+
     // Critical fix: if the editor is already initialized, we need to manually call onEditorInit
     // because the onInit callback only fires on the first editor initialization
     useEffect(() => {
@@ -354,17 +365,22 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
       return (
         <>
           {unsavedGuardNode}
-          <EditorSkeleton />
+          {loading}
         </>
       );
     }
 
     if (!editor) return unsavedGuardNode;
 
+    // The page is on screen: a background refresh that failed (offline, a server
+    // blip) leaves it as it was and refreshes again on reconnect or focus. Only a
+    // failure retrying cannot fix, such as lost access, is worth a line above it.
+    const refreshBlocked = !!error && !normalizeAsyncError(error).retryable;
+
     return (
       <>
         {unsavedGuardNode}
-        {error && (
+        {refreshBlocked && (
           <AsyncError
             error={error}
             variant={'inline'}
@@ -374,7 +390,7 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
           />
         )}
         {pendingBody}
-        {isAwaitingBody && <EditorSkeleton />}
+        {isAwaitingBody && loading}
         {/* A room binds to the mounted editor, so it stays mounted behind the pending body;
             a long body loads into the hidden editor after the switch paints. */}
         <div style={{ display: pendingBody || isAwaitingBody ? 'none' : 'contents' }}>

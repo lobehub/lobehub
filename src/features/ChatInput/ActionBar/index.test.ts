@@ -22,13 +22,17 @@ vi.mock('./components/ActionPopover', () => ({
     createElement('div', {}, children, content),
 }));
 
-vi.mock('./Token/TokenProgress', () => ({
-  default: ({ data }: { data: { id: string; value: number }[] }) =>
+// The details reuse the rows of the `/context` panel; check what they are given.
+vi.mock('@/features/Conversation/ChatInput/ContextBudget', () => ({
+  Composition: ({ value }: { value: { sections: { id: string; tokens: number }[] } }) =>
     createElement(
       'div',
-      { 'data-testid': `token-progress-${data[0].id}` },
-      data.map(({ id, value }) => `${id}:${value}`).join(','),
+      { 'data-testid': 'composition' },
+      value.sections.map(({ id, tokens }) => `${id}:${tokens}`).join(','),
     ),
+  number: (n: number) => String(n),
+  WindowBar: ({ value }: { value: { window: number } }) =>
+    createElement('div', { 'data-testid': 'window-bar' }, value.window),
 }));
 
 vi.mock('./Token/useTokenBreakdown', () => ({
@@ -65,9 +69,11 @@ describe('Context window token', () => {
     tokenMocks.useTokenBreakdown
       .mockReturnValueOnce({
         chatsToken: 3000,
-        historySummaryToken: 500,
+        fileContextToken: 0,
         maxTokens: 8000,
-        systemRoleToken: 1500,
+        reasoningToken: 0,
+        systemToken: 1500,
+        toolCallsToken: 500,
         toolsToken: 1000,
         totalToken: 6000,
       })
@@ -84,9 +90,12 @@ describe('Context window token', () => {
 
     expect(tokenMocks.useTokenBreakdown).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('token-tag')).toHaveTextContent('6000');
-    expect(screen.getByTestId('token-progress-used')).toHaveTextContent('used:6000,rest:2000');
-    // The per-source breakdown is shown to every user, not only Advanced Tools.
-    expect(screen.getByTestId('token-progress-system')).toBeInTheDocument();
+    expect(screen.getByTestId('window-bar')).toHaveTextContent('8000');
+    // The per-source breakdown is shown to every user, not only Advanced Tools,
+    // under the names the `/context` panel uses.
+    expect(screen.getByTestId('composition')).toHaveTextContent(
+      'system:1500,tools:1000,history:3000,files:0,calls:500,reasoning:0',
+    );
   });
 
   it('stays out of the composer until half the context window is used', () => {

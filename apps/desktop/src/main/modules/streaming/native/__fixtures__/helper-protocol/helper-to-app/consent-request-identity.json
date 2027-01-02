@@ -1,0 +1,12 @@
+{
+  "credential": "cred",
+  "identity": {
+    "pairingCode": "503091",
+    "peerKey": "PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw",
+    "status": "verified"
+  },
+  "requestId": 7,
+  "type": "consent-request",
+  "viewerDeviceId": "air",
+  "viewerName": "MacBook Air"
+}

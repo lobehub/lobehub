@@ -7,14 +7,8 @@ import { initialState, useMcpAppStore } from '@/store/mcpApp/store';
 import { useMcpAppPresentation } from './useMcpAppPresentation';
 
 const control = vi.hoisted(() => ({
-  enabled: true,
   open: vi.fn(),
   resource: { isLoading: false, data: undefined as unknown },
-}));
-vi.mock('@/store/serverConfig', () => ({
-  getServerConfigStoreState: () => ({}),
-  serverConfigSelectors: { enableMcpApps: () => control.enabled },
-  useServerConfigStore: () => control.enabled,
 }));
 vi.mock('@/store/global', () => ({
   useGlobalStore: { getState: () => ({ openWorkingSidebar: control.open }) },
@@ -45,7 +39,6 @@ const decide = () => act(() => vi.runAllTimers());
 
 beforeEach(() => {
   vi.useFakeTimers();
-  control.enabled = true;
   control.open.mockReset();
   control.resource = { data: resourceDeclaring(), isLoading: false };
   useMcpAppStore.setState(initialState);
@@ -186,16 +179,6 @@ describe('MCP App placement from declarations', () => {
     act(() => result.current.presentation.onInitialized([], 'inline'));
     expect(result.current.supported).toBe(false);
     expect(result.current.presentation.retireOnRemove()).toBe(false);
-  });
-
-  it('does not register or place a view with the flag off', () => {
-    control.enabled = false;
-    const { result } = renderHook(() =>
-      useMcpAppPresentation({ ...options, preferred: 'fullscreen' }),
-    );
-    decide();
-    expect(result.current.enabled).toBe(false);
-    expect(useMcpAppStore.getState().views).toEqual({});
   });
 
   it('forgets unfinished calls when leaving the conversation', () => {

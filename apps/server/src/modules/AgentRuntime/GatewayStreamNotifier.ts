@@ -8,6 +8,8 @@ import debug from 'debug';
 import urlJoin from 'url-join';
 
 import { sanitizeVisitorError } from '@/database/models/message';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { gatewayRequestHeaders } from '@/server/utils/gatewayHeaders';
 
 import { shouldRecordGatewayError } from './gatewayErrorRecord';
 import { projectGatewayEventData, toMirroredEvent } from './gatewayEventProjection';
@@ -35,6 +37,9 @@ const log = debug('lobe-server:agent-runtime:gateway-notifier');
 const POST_TIMEOUT = 5000; // 5s per request
 const MAX_INFLIGHT = 20; // bounded concurrency
 const MAX_WAITERS = 500; // bounded wait queue for stored-event pushes
+
+/** The events of the Go engine's runs do not pass here, so there is no other way for them. */
+const goRelayMissing = () => new Error('The gateway cannot relay for runs of the Go engine');
 
 /**
  * Extra tries for the run's terminal push. Every other event has a later one or
@@ -291,12 +296,11 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     // skipped for a caller that drains before its invocation ends.
     const barrier = event.type === 'stream_end' || event.type === 'message_patch';
     // `stream_start` names the assistant message the events after it render
-    // into, so none of them may reach the gateway first. A heterogeneous run
-    // publishes it in the same batch as the step's first output, and a chunk
-    // that overtook it was shown on the previous message (replaced only by a
-    // later refetch). Ordering is all it needs: the push stays unawaited, as
-    // it always was, so a step does not wait a gateway round trip for it.
-    const ordered = barrier || event.type === 'stream_start';
+    // into, and `stream_retry` resets partial streamed state before the
+    // replacement attempt begins, so neither may be overtaken by chunks from
+    // the adjacent attempt. Ordering is all they need: the push stays
+    // unawaited, as it always was, so a step does not wait a gateway round trip.
+    const ordered = barrier || event.type === 'stream_start' || event.type === 'stream_retry';
     // A heterogeneous run ends through this path (`heteroFinish` publishes its
     // `agent_runtime_end` as a stored event), not `publishAgentRuntimeEnd`, so
     // its terminal needs the same treatment: nothing else covers for a lost one
@@ -565,13 +569,15 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     if (!this.llmRelayRoutesMissing) {
       const res = await this.httpPostResponse('/api/operations/llm-execute', { data, operationId });
       if (res.ok) {
-        let delivered: number | undefined;
+        let answer: { delivered?: number; engine?: string } = {};
         try {
-          delivered = (JSON.parse(res.body) as { delivered?: number }).delivered;
+          answer = JSON.parse(res.body);
         } catch {
           // An older body shape; delivery is only diagnostics.
         }
-        return { delivered, routed: true };
+        // A gateway from before this answers as well, but reaches nobody.
+        if (isTurn(operationId) && answer.engine !== 'go-v1') throw goRelayMissing();
+        return { delivered: answer.delivered, routed: true };
       }
       if (res.status !== 404) {
         throw new Error(`Gateway /api/operations/llm-execute returned ${res.status}: ${res.body}`);
@@ -579,6 +585,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
       this.llmRelayRoutesMissing = true;
     }
 
+    if (isTurn(operationId)) throw goRelayMissing();
     await this.publishStreamEvent(operationId, {
       data,
       stepIndex: data.stepIndex,
@@ -603,6 +610,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
       this.llmRelayRoutesMissing = true;
     }
 
+    if (isTurn(operationId)) return;
     await this.publishStreamEvent(operationId, { data: cancel, stepIndex, type: 'llm_cancel' });
   }
 
@@ -960,7 +968,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
       const res = await fetch(urlJoin(this.gatewayUrl, path), {
         body: JSON.stringify(body),
         headers: {
-          'Authorization': `Bearer ${this.serviceToken}`,
+          ...gatewayRequestHeaders(this.serviceToken),
           'Content-Type': 'application/json',
         },
         method: 'POST',
@@ -1022,7 +1030,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
       const res = await fetch(urlJoin(this.gatewayUrl, path), {
         body: JSON.stringify(body),
         headers: {
-          'Authorization': `Bearer ${this.serviceToken}`,
+          ...gatewayRequestHeaders(this.serviceToken),
           'Content-Type': 'application/json',
         },
         method: 'POST',

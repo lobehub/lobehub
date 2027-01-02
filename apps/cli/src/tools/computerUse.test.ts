@@ -2,7 +2,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveCliDirName } from '../constants/identity';
 import { executeComputerUseCall, resolveComputerUseDevice } from './computerUse';
@@ -11,6 +11,7 @@ import { executeComputerUseCall, resolveComputerUseDevice } from './computerUse'
 // JSON envelope on stdout for the `fail.now` command.
 const FAKE_AUV = `#!/bin/sh
 if [ "$2" = "fail.now" ]; then printf '{"error":"window_not_found"}'; echo 'no window' >&2; exit 4; fi
+if [ "$2" = "window.capture" ]; then printf '{"artifacts":[{"content_type":"image/png","file_path":"%s/a.png"}]}' "$(dirname "$0")"; exit 0; fi
 printf '{"args":"%s"}' "$*"
 `;
 
@@ -66,6 +67,30 @@ describe.skipIf(process.platform === 'win32')('Computer Use on lh connect', () =
         exitCode: 0,
         output: { args: `invoke display.capture --json --store-root ${device.storeRoot}` },
       });
+    });
+
+    it('uploads the picture of a capture, or says why there is none', async () => {
+      const device = { binaryPath: binary, storeRoot: path.join(dir, 'runs') };
+      const file = path.join(dir, 'a.png');
+      await writeFile(file, 'png');
+      const uploadImage = vi.fn().mockResolvedValue({ id: 'file-1', url: 'https://app/f/1' });
+      const args = JSON.stringify({ argv: ['invoke', 'window.capture'] });
+
+      const result = await executeComputerUseCall(
+        device,
+        'runCommand',
+        args,
+        undefined,
+        uploadImage,
+      );
+      expect(uploadImage).toHaveBeenCalledWith(file);
+      expect(result.state?.images).toEqual([
+        { fileId: 'file-1', mediaType: 'image/png', url: 'https://app/f/1' },
+      ]);
+
+      const managed = await executeComputerUseCall(device, 'runCommand', args);
+      expect(managed.success).toBe(true);
+      expect(managed.state?.imageError).toContain('cannot upload image previews');
     });
 
     it('returns a failed command with its structured output', async () => {

@@ -6,13 +6,17 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 import {
+  attachCapturedImages,
   type AuvRunCommandParams,
+  createSharpCaptureEncoder,
   normalizeAuvArgv,
   runAuvCommand,
   toAuvToolOutput,
 } from '@lobechat/device-control/computer-use';
 
+import { loadSharp } from '../commands/emoji/fit';
 import { resolveCliDirName } from '../constants/identity';
+import { type ImageUploader, readLocalFile } from './file';
 
 const execFileAsync = promisify(execFile);
 
@@ -58,14 +62,20 @@ export const resolveComputerUseDevice = async (
 };
 
 /**
- * Runs one `lobe-computer-use` tool call with the device's `auv` binary and
- * returns the same tool result the desktop app does.
+ * Runs one Computer Use tool call with the device's `auv` binary and
+ * returns the same tool result the desktop app does, a capture with its
+ * picture uploaded through `uploadImage`.
+ *
+ * The picture is shrunk to a lossy WebP first when a sharp install is found
+ * (an optional dependency of `lh`; see `loadSharp`); without it the lossless original
+ * is uploaded, still with the coordinate mapping for its own size.
  */
 export const executeComputerUseCall = async (
   device: ComputerUseDevice | undefined,
   apiName: string,
   argsStr: string,
   timeout?: number,
+  uploadImage?: ImageUploader,
 ) => {
   try {
     if (!device) {
@@ -87,7 +97,11 @@ export const executeComputerUseCall = async (
         windowsHide: true,
       }),
     );
-    return toAuvToolOutput(result);
+    return toAuvToolOutput(
+      await attachCapturedImages(result, (path) => readLocalFile({ path }, uploadImage), {
+        encode: createSharpCaptureEncoder(loadSharp),
+      }),
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { content: '', error: message, state: undefined, success: false };

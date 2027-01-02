@@ -222,39 +222,47 @@ export const useSend = () => {
 
             await ensureAgentConfigLoaded(selectedAgentId);
 
-            sendMessage({
-              context: {
-                agentId: selectedAgentId,
-                isolatedTopic: true,
-                ...(activeWorkspaceSlug ? { workspaceSlug: activeWorkspaceSlug } : {}),
-              },
-              contextSelections,
-              contexts: contextList,
-              editorData,
-              files: fileList,
-              message,
-              onPreflightFailure: () => {
-                restoreChatContextSelections(contextSelectionKey, contextList);
-                restoreRefusedSendToConversation({
+            // The conversation is created by the server, a round trip away: list it now.
+            const recentTopic = useHomeStore
+              .getState()
+              .startRecentTopic({ agentId: selectedAgentId, message });
+
+            void Promise.resolve(
+              sendMessage({
+                context: {
                   agentId: selectedAgentId,
-                  editorData,
-                  homeEditor: mainInputEditor,
-                });
-              },
-              onTopicCreated: (topicId) => {
-                // Same route as the draft, so the conversation stays mounted. The agent
-                // rides along until the topic detail loads and can name it itself.
-                // Synchronous: right after this the send empties the blank conversation
-                // into the new topic, and a transition would paint that empty draft
-                // (the agent's welcome) for a few frames between Home and the messages.
-                router.replace(TOPIC_URL(topicId), {
-                  flushSync: true,
-                  query: { [TOPIC_AGENT_QUERY]: selectedAgentId },
-                  replace: true,
-                });
-              },
-              pageSelections,
-            });
+                  isolatedTopic: true,
+                  ...(activeWorkspaceSlug ? { workspaceSlug: activeWorkspaceSlug } : {}),
+                },
+                contextSelections,
+                contexts: contextList,
+                editorData,
+                files: fileList,
+                message,
+                onPreflightFailure: () => {
+                  restoreChatContextSelections(contextSelectionKey, contextList);
+                  restoreRefusedSendToConversation({
+                    agentId: selectedAgentId,
+                    editorData,
+                    homeEditor: mainInputEditor,
+                  });
+                },
+                onTopicCreated: (topicId) => {
+                  recentTopic.confirm(topicId);
+                  // Same route as the draft, so the conversation stays mounted. The agent
+                  // rides along until the topic detail loads and can name it itself.
+                  // Synchronous: right after this the send empties the blank conversation
+                  // into the new topic, and a transition would paint that empty draft
+                  // (the agent's welcome) for a few frames between Home and the messages.
+                  router.replace(TOPIC_URL(topicId), {
+                    flushSync: true,
+                    query: { [TOPIC_AGENT_QUERY]: selectedAgentId },
+                    replace: true,
+                  });
+                },
+                pageSelections,
+              }),
+            ).finally(recentTopic.discard);
 
             submitted = true;
             // Open the conversation in place, beside the Home sidebar, rather than

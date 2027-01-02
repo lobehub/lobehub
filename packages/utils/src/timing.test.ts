@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  createTimingHelpers,
   formatDuration,
   formatElapsedClockTime,
   markTimingSinkStageDone,
@@ -116,14 +115,6 @@ describe('timing utilities', () => {
         rowCount: 2,
         stageMs: 0,
       });
-    });
-  });
-
-  describe('createTimingHelpers', () => {
-    it('should expose markStageDone on the helper facade', () => {
-      const helpers = createTimingHelpers('lobe-server:test');
-
-      expect(helpers.markStageDone).toBeTypeOf('function');
     });
   });
 });

@@ -1,4 +1,9 @@
-export { MemoryIdentifier, MemoryManifest } from './manifest';
+export {
+  isMemoryIdentifier,
+  LegacyMemoryIdentifier,
+  MemoryIdentifier,
+  MemoryManifest,
+} from './manifest';
 export { memoryReadOnlySystemPrompt } from './readOnlySystemRole';
 export { resolveMemoryRestrictedManifest } from './resolveRestrictedManifest';
 export { systemPrompt } from './systemRole';

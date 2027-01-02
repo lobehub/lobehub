@@ -197,7 +197,7 @@ export async function dispatchAcceptanceFeedbackRepair(
     if (!updated) throw new Error('The repair handoff is no longer available');
     notifyAcceptance(acceptance.id, 'session');
   };
-  const retireFailedStart = async () => {
+  const retireFailedStart = async (message: string) => {
     if (!request.operationId) return;
     // A failed enqueue keeps resumable state; retire it before allowing a replacement.
     const userId = request.executionUserId ?? ctx.userId;
@@ -205,7 +205,7 @@ export async function dispatchAcceptanceFeedbackRepair(
       ctx.serverDB,
       userId,
       acceptance.workspaceId ?? undefined,
-    ).settleLive(request.operationId, 'error');
+    ).settleLive(request.operationId, 'error', { message, type: 'QueueDispatchError' });
     if (retired) await endRunMeter({ operationId: request.operationId, reason: 'error', userId });
   };
   try {
@@ -233,8 +233,9 @@ export async function dispatchAcceptanceFeedbackRepair(
           state: 'running',
         });
       } else {
-        await retireFailedStart();
-        await patch({ error: result.error ?? result.reason, state: 'failed' });
+        const message = result.error ?? result.reason;
+        await retireFailedStart(message);
+        await patch({ error: message, state: 'failed' });
       }
       return result;
     }
@@ -348,8 +349,8 @@ export async function dispatchAcceptanceFeedbackRepair(
     console.error('[acceptance:repair]', error);
     // Once execution exists, a failed progress write must never make a retry start it twice.
     if (started) return started;
-    await retireFailedStart();
     const message = error instanceof Error ? error.message : String(error);
+    await retireFailedStart(message);
     await patch({ ...request, error: message, state: 'failed' });
     return {
       dispatched: false,

@@ -1,4 +1,5 @@
 import { Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { type ComponentType, type FC, type ReactNode } from 'react';
 import { useMemo } from 'react';
 import { Rnd } from 'react-rnd';
@@ -93,7 +94,7 @@ export const PanelContent: FC<PanelContentProps> = ({
         onModelChange={onModelChangeProp}
         onOpenChange={onOpenChange}
       />
-      {footer && <div className={styles.footer}>{footer}</div>}
+      {footer && <div {...stylex.props(styles.footer)}>{footer}</div>}
     </>
   );
 

@@ -192,6 +192,25 @@ describe("saved keys on the requester's own computer", () => {
     expect(mock.env).not.toHaveBeenCalled();
   });
 
+  it("gives a Task tick its allowed keys only when they are the computer owner's own", async () => {
+    const tick = (taskCredentialOwner: string) => ({
+      attachedCredentials: ['DEEPSEEK_API_KEY'],
+      taskCredentialOwner,
+      taskCredentialRun: true,
+      taskRun: { taskId: 'task_1', trigger: 'schedule' },
+    });
+
+    // The Task's creator, whom the tick runs as, is also its responsible person.
+    await record(tick(userId));
+    expect(await redeemed(await issue())).toEqual(fixtureEnv);
+
+    // A teammate is responsible: their keys never reach the creator's own computer.
+    mock.env.mockClear();
+    await record(tick(teammate));
+    expect(await redeemed(await issue())).toBeNull();
+    expect(mock.env).not.toHaveBeenCalled();
+  });
+
   it("answers only the person's own login, never an API key or a run's token", async () => {
     const caller = (ctx: Record<string, unknown>) =>
       deviceRouter.createCaller({ serverDB: db, userId, ...ctx } as never);

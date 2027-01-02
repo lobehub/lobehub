@@ -1,6 +1,6 @@
 'use client';
 
-import { cssVar, Flexbox, Icon, Tabs } from '@lobehub/ui';
+import { cssVar, Flexbox, Icon } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import {
   AudioLines,
@@ -17,6 +17,7 @@ import { memo, Suspense, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import ScrollableTabs from '@/components/ScrollableTabs';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 
@@ -155,12 +156,12 @@ const Content = memo<ContentProps>(({ id }) => {
     <EmptyModels provider={id} />
   ) : (
     <Flexbox>
-      <Tabs
+      <ScrollableTabs
         activeKey={currentActiveTab}
         items={tabs}
         size="small"
-        style={{ marginBottom: 12, marginLeft: -6 }}
         variant="square"
+        wrapperStyle={{ marginBottom: 12, marginLeft: -6 }}
         onChange={setActiveTab}
       />
       <EnabledModelList activeTab={currentActiveTab} />

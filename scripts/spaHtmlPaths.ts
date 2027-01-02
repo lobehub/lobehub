@@ -1,6 +1,20 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
+/**
+ * There is no fallback: the page names hashed files, so a template from any other
+ * build points at files this deployment does not have and phones get a blank page.
+ */
+export const requireMobileHtmlPath = (root: string) => {
+  const candidates = ['dist/mobile/index.mobile.html', 'dist/mobile/index.html'];
+  const resolved = candidates.map((file) => path.resolve(root, file)).find(existsSync);
+  if (resolved) return resolved;
+
+  throw new Error(
+    `Mobile SPA build is required: missing ${candidates.join(' and ')}. Run build:spa:mobile first.`,
+  );
+};
+
 export const resolveWorkbenchHtmlPath = (root: string) => {
   const preferred = path.resolve(root, 'dist/workbench/index.workbench.html');
   if (existsSync(preferred)) return preferred;

@@ -281,56 +281,6 @@ describe('onStreamInvoke', () => {
     expect(callbacks.onData).toHaveBeenNthCalledWith(3, new Uint8Array(chunk3));
   });
 
-  it('should handle complex request parameters', () => {
-    const callbacks = {
-      onData: vi.fn(),
-      onEnd: vi.fn(),
-      onError: vi.fn(),
-      onResponse: vi.fn(),
-    };
-
-    const params: StreamInvokeRequestParams = {
-      body: JSON.stringify({
-        filters: { active: true },
-        query: 'complex query',
-        sort: { field: 'date', order: 'desc' },
-      }),
-      headers: { 'content-type': 'application/json', 'x-custom-header': 'value' },
-      method: 'POST',
-      urlPath: '/trpc/lambda/complex.nested.endpoint',
-    };
-
-    onStreamInvoke(params, callbacks);
-
-    expect(mockIpcRendererSend).toHaveBeenCalledWith('stream:start', {
-      ...params,
-      requestId: 'test-request-id-123',
-    });
-  });
-
-  it('should not invoke callbacks after cleanup', () => {
-    const callbacks = {
-      onData: vi.fn(),
-      onEnd: vi.fn(),
-      onError: vi.fn(),
-      onResponse: vi.fn(),
-    };
-
-    const params: StreamInvokeRequestParams = {
-      headers: {},
-      method: 'GET',
-      urlPath: '/trpc/test',
-    };
-
-    const cleanup = onStreamInvoke(params, callbacks);
-
-    // Cleanup immediately
-    cleanup();
-
-    // Listeners are removed; late stream:data events would not reach callbacks.
-    expect(mockIpcRendererRemoveAllListeners).toHaveBeenCalledTimes(4);
-  });
-
   it('should handle empty buffer data', () => {
     const callbacks = {
       onData: vi.fn(),

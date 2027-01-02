@@ -1,5 +1,6 @@
 import type { DeviceAttachment } from '@lobechat/builtin-tool-remote-device';
 import type { DeviceUnavailableErrorData } from '@lobechat/device-gateway-client';
+import { normalizeBuiltinToolIdentifiers } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
@@ -97,7 +98,15 @@ export const resolveDevicePlan = async (
     requestedDeviceId,
     requireDevice,
   } = input;
-  const { boundDeviceId, gatewayConfigured, onlineDevices, soleOwnDeviceId } = devices;
+  const { boundDeviceId, gatewayConfigured, soleOwnDeviceId } = devices;
+  // A share visitor's run sees only the devices its grant names: the one cloud machine they have a
+  // fence on, or else the creator's own computers. Dispatch refuses any other (`resolveVisitorDeviceRoute`).
+  const visitorFence = shareGate?.visitorFence;
+  const onlineDevices = shareGate
+    ? devices.onlineDevices.filter((device) =>
+        visitorFence ? device.deviceId === visitorFence.deviceId : !device.managed,
+      )
+    : devices.onlineDevices;
   const onlineDeviceIds = onlineDevices.map((device) => device.deviceId);
 
   // A bound managed cloud device that is offline is woken instead of leaving
@@ -106,7 +115,9 @@ export const resolveDevicePlan = async (
     gatewayConfigured && canUseDevice
       ? await findWakeableManagedDevices(
           { db: deps.db, userId: deps.userId, workspaceId: deps.workspaceId },
-          [requestedDeviceId, agentConfig.agencyConfig?.boundDeviceId, localDeviceId],
+          shareGate
+            ? [visitorFence?.deviceId]
+            : [requestedDeviceId, agentConfig.agencyConfig?.boundDeviceId, localDeviceId],
           onlineDeviceIds,
         )
       : [];
@@ -252,13 +263,15 @@ export const resolveDevicePlan = async (
   // Opt-in capability from the existing system-info RPC. Older desktop and CLI
   // clients omit it, so they must never receive the new Computer Use manifest.
   const systemInfoDeviceId = canUseDevice && !disableLocalSystem ? activeDeviceId : undefined;
-  const supportedDeviceTools = systemInfoDeviceId
-    ? (
-        await traceDiscoveryStage('device_system_info', () =>
-          ctx.runFacts.deviceSystemInfo(systemInfoDeviceId, activeDeviceScope),
-        )
-      )?.supportedTools
+  const deviceSystemInfo = systemInfoDeviceId
+    ? await traceDiscoveryStage('device_system_info', () =>
+        ctx.runFacts.deviceSystemInfo(systemInfoDeviceId, activeDeviceScope),
+      )
     : undefined;
+  // A device reports the names of its own protocol; the tool rules compare current tool ids.
+  const supportedDeviceTools =
+    deviceSystemInfo?.supportedTools &&
+    normalizeBuiltinToolIdentifiers(deviceSystemInfo.supportedTools);
 
   return {
     activeDeviceId,

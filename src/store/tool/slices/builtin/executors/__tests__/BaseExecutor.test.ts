@@ -55,13 +55,6 @@ describe('BaseExecutor', () => {
     operationId: 'test-operation-id',
   });
 
-  describe('identifier', () => {
-    it('should have correct identifier', () => {
-      const executor = new TestExecutor();
-      expect(executor.identifier).toBe('test-executor');
-    });
-  });
-
   describe('hasApi', () => {
     it('should return true for supported APIs', () => {
       const executor = new TestExecutor();

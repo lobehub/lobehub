@@ -1,6 +1,7 @@
 import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { type FavoriteModel, favoriteModelKey } from '@lobechat/types';
 import { Center, cssVar, Flexbox, Icon, toast } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { StarIcon } from 'lucide-react';
 import {
   type ComponentType,
@@ -282,7 +283,7 @@ export const List: FC<ListProps> = ({
       <Flexbox flex={1} style={{ minHeight: 0, minWidth: 0 }}>
         <Toolbar searchKeyword={searchKeyword} onSearchKeywordChange={setSearchKeyword} />
         <Flexbox
-          className={styles.list}
+          className={stylex.props(styles.list).className}
           flex={1}
           id={listId}
           ref={listRef}

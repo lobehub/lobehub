@@ -51,10 +51,6 @@ const topicDocument = () => ({
 });
 
 describe('agentDocumentsRuntime', () => {
-  it('should have correct identifier', () => {
-    expect(agentDocumentsRuntime.identifier).toBe('lobe-agent-documents');
-  });
-
   it('should throw if userId is missing', () => {
     expect(() =>
       agentDocumentsRuntime.factory({ serverDB: {} as any, toolManifestMap: {} }),

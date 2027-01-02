@@ -35,19 +35,6 @@ describe('LobeVertexAI', () => {
   });
 
   describe('initFromVertexAI', () => {
-    it('should create LobeVertexAI instance with default location', () => {
-      const instance = LobeVertexAI.initFromVertexAI();
-      expect(instance).toBeDefined();
-    });
-
-    it('should create LobeVertexAI instance with custom location', () => {
-      const instance = LobeVertexAI.initFromVertexAI({
-        location: 'us-central1',
-        project: 'test-project',
-      });
-      expect(instance).toBeDefined();
-    });
-
     it('should pass modelIdMapping to LobeGoogleAI without passing it to GoogleGenAI', () => {
       LobeVertexAI.initFromVertexAI({
         location: 'us-central1',

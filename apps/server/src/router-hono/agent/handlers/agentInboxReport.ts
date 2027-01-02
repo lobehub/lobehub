@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { reportRunToOwnerChannel } from '@/business/server/channel/ownerReport';
 import { getServerDB } from '@/database/core/db-adaptor';
+import { clearDeliveredRunUnread } from '@/server/services/inboundWebhook/deliveredRun';
 
 const payloadSchema = z.object({
   accountId: z.string().uuid(),
@@ -19,7 +20,9 @@ export async function agentInboxReport(c: Context): Promise<Response> {
   if (!body.success) return c.json({ error: 'Invalid inbox report' }, 400);
 
   try {
-    const result = await reportRunToOwnerChannel(await getServerDB(), body.data);
+    const db = await getServerDB();
+    const result = await reportRunToOwnerChannel(db, body.data);
+    await clearDeliveredRunUnread(db, body.data.operationId, result);
 
     return c.json({ result, success: true });
   } catch (error) {

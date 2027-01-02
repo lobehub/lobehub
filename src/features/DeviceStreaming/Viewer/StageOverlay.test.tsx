@@ -54,6 +54,49 @@ describe('StageOverlay', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it('says it waits for the person at the PC while remote control is being turned on', () => {
+    render(
+      <StageOverlay
+        closeLabel={'Close'}
+        deviceName={'PC'}
+        snapshot={
+          {
+            connection: 'connecting',
+            hasPicture: false,
+            waiting: 'remote_control_asking',
+          } as ViewerSnapshot
+        }
+        onClose={vi.fn()}
+        onReopenSource={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('streaming.status.remoteControlAsking')).toBeTruthy();
+  });
+
+  it('shows the code a session ended with, also one it has no words for', () => {
+    const { rerender } = render(
+      <StageOverlay
+        closeLabel={'Close'}
+        deviceName={'PC'}
+        snapshot={{ ...endedBy('remote_control_off'), endCode: 'remote_control_off' }}
+        onClose={vi.fn()}
+        onReopenSource={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('streaming.ended.code')).toBeTruthy();
+    expect(screen.getByText('remote_control_off')).toBeTruthy();
+    rerender(
+      <StageOverlay
+        closeLabel={'Close'}
+        deviceName={'PC'}
+        snapshot={{ ...endedBy('unknown'), endCode: 'something_new' }}
+        onClose={vi.fn()}
+        onReopenSource={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('something_new')).toBeTruthy();
+  });
+
   it('offers to restart LobeHub or open Local Network settings when this Mac is blocked', async () => {
     const openSettings = vi
       .spyOn(electronStreamingService, 'openLocalNetworkSettings')

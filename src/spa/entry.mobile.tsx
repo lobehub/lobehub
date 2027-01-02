@@ -11,6 +11,8 @@ import { mobileRoutes } from './router/mobileRouter.config';
 import { createSPARoot } from './runtime';
 
 bootTiming.mark('bundle-eval');
+// global.css keys the phone-only theme values on this class.
+document.documentElement.classList.add('mobile');
 startAppInitialization();
 
 const router = createAppRouter(mobileRoutes);

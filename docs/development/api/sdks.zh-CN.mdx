@@ -131,7 +131,7 @@ const response = await lobehub.responses.stream({ model: 'agt_xxx', input: 'Hi' 
 
 `runs.create` 在后台启动一次 Agent 运行，并以 `202` 返回运行 ID；`runs.get` 读取其状态、用量和结果。在此之上还有三个辅助方法：
 
-- `runs.stream(id)` 产出带类型的运行事件：从第一个事件（或 `after` 之后）开始回放，服务端提前关闭连接时用 `Last-Event-ID` 重连，并在 `run.completed`、`run.failed`、`run.cancelled` 或 `run.waiting` 时结束。`finalEvent()` 会读完整个流。
+- `runs.stream(id)` 产出带类型的运行事件：从第一个事件（或 `after` 之后，或介入处理后运行继续的位置）开始回放，服务端提前关闭连接时用 `Last-Event-ID` 重连，并在 `run.completed`、`run.failed`、`run.cancelled` 或 `run.waiting` 时结束。`finalEvent()` 会读完整个流。
 - `runs.createAndStream(body)` 启动运行并返回它的事件流。
 - `runs.wait(id)` 轮询直到运行结束或需要你介入，并在介入处理后沿 `continuedByRunId` 跟进到接续的运行。
 

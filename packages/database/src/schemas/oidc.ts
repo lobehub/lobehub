@@ -155,7 +155,10 @@ export const oidcClients = pgTable(
     workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
     enabled: boolean('enabled').$defaultFn(() => true),
     lastUsedAt: timestamptz('last_used_at'),
-    /** When the owner confirmed that the app has moved to the issuer that new apps get. */
+    /**
+     * Since when the app uses the issuer of the OIDC service on its own domain: since it was
+     * created, or since its owner said that it has moved there. Null for the issuer at `APP_URL`.
+     */
     issuerMigratedAt: timestamptz('issuer_migrated_at'),
     ...timestamps,
   },

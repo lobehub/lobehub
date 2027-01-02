@@ -34,6 +34,11 @@ const styles = stylex.create({
     zIndex: 10,
   },
   position: {
+    width: '100%',
+    textAlign: 'center',
+    lineHeight: '24px',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
     color: cssVar.colorTextTertiary,
     fontSize: 12,
     fontVariantNumeric: 'tabular-nums',
@@ -92,6 +97,13 @@ const TopicFindBar = memo<TopicFindBarProps>(
       value,
     });
 
+    const statusLabel =
+      status.kind === 'matches'
+        ? status.label
+        : status.kind === 'empty'
+          ? t('workingPanel.search.noResults')
+          : undefined;
+
     const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
       const action = resolveTopicFindKey(event.key, event.shiftKey);
       if (!action) return;
@@ -116,31 +128,26 @@ const TopicFindBar = memo<TopicFindBarProps>(
           variant={'borderless'}
           suffix={
             <Flexbox horizontal align={'center'} gap={2}>
-              {status.kind === 'error' && (
-                <Button
-                  size={'small'}
-                  title={t('workingPanel.search.error')}
-                  variant={'ghost'}
-                  onClick={onRetry}
-                >
-                  {t('workingPanel.search.retry')}
-                </Button>
-              )}
-              {status.kind === 'searching' && (
-                <span aria-live={'polite'} {...stylex.props(styles.position)}>
-                  <Icon spin icon={Loader2Icon} size={ICON_SIZE.xs} />
-                </span>
-              )}
-              {status.kind === 'matches' && (
-                <span aria-live={'polite'} {...stylex.props(styles.position)}>
-                  {status.label}
-                </span>
-              )}
-              {status.kind === 'empty' && (
-                <span aria-live={'polite'} {...stylex.props(styles.position)}>
-                  {t('workingPanel.search.noResults')}
-                </span>
-              )}
+              <Flexbox horizontal align="center" flex="none" justify="center" width={72}>
+                {status.kind === 'error' ? (
+                  <Button
+                    size={'small'}
+                    title={t('workingPanel.search.error')}
+                    variant={'ghost'}
+                    onClick={onRetry}
+                  >
+                    {t('workingPanel.search.retry')}
+                  </Button>
+                ) : (
+                  <span aria-live="polite" title={statusLabel} {...stylex.props(styles.position)}>
+                    {status.kind === 'searching' ? (
+                      <Icon spin icon={Loader2Icon} size={ICON_SIZE.xs} />
+                    ) : (
+                      statusLabel
+                    )}
+                  </span>
+                )}
+              </Flexbox>
               <ActionIcon
                 disabled={!canStep}
                 icon={ChevronUpIcon}

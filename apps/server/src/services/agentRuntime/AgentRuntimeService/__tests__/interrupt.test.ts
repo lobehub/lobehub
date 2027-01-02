@@ -218,6 +218,7 @@ describe('AgentRuntimeService', () => {
           'op-parked',
           expect.objectContaining({ status: 'interrupted' }),
           'interrupted',
+          { meterLost: true },
         );
       });
 

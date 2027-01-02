@@ -1,9 +1,17 @@
 import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
+import { encodeToBase64 } from '@lobechat/utils/base64';
 
 import { extractCommandFileTargets } from './commandFileTargets';
 import { ComputerRuntime } from './ComputerRuntime';
 import { resolveArgsWithScope, resolvePathWithScope } from './pathScope';
-import type { ServiceResult } from './types';
+import type {
+  ExecuteCodeLanguage,
+  ExecuteCodeParams,
+  ExecuteCodeState,
+  RunCommandParams,
+  RunCommandState,
+  ServiceResult,
+} from './types';
 
 /**
  * Service interface for local system operations.
@@ -155,6 +163,66 @@ const DEFAULT_FILE_SEARCH_LIMIT = 100;
 
 const normalizeLimit = (limit?: number) =>
   Number.isFinite(limit) && limit && limit > 0 ? Math.floor(limit) : DEFAULT_FILE_SEARCH_LIMIT;
+
+/**
+ * How `executeCode` hands a snippet to an interpreter: base64 inside a one-line
+ * program, never a temp file.
+ *
+ * A temp file would need an absolute path on the target machine, and the
+ * runtime has none — `~` is not expanded for a native command's arguments by
+ * cmd.exe or PowerShell, and writing the script next to the user's code leaves
+ * it in their project (and in `git status`). Base64 is also the only payload
+ * that survives every shell this runs under unquoted-by-accident: its alphabet
+ * has no quote, space, `$` or backslash.
+ *
+ * The cost is that a traceback names `<lobehub-code>` rather than a file, which
+ * is why `compile(..., '<lobehub-code>', 'exec')` sets that name explicitly —
+ * line numbers still match the snippet the model sent.
+ */
+const CODE_LANGUAGES: Record<
+  ExecuteCodeLanguage,
+  {
+    interpreters: string[];
+    /** Arguments of a program that does nothing, to ask whether the interpreter starts at all. */
+    probe: string;
+    program: (base64: string) => string;
+  }
+> = {
+  javascript: {
+    interpreters: ['node'],
+    probe: '-e "0"',
+    program: (base64) => `-e "eval(Buffer.from('${base64}','base64').toString('utf8'))"`,
+  },
+  python: {
+    // `python3` first: on a machine that has both, `python` is often Python 2
+    // or a stub that prints an install hint.
+    interpreters: ['python3', 'python'],
+    probe: '-c "0"',
+    // The shell's output is read as UTF-8, but Python writes to a file in the
+    // system's own encoding: on a Chinese Windows that is GBK, which garbles
+    // Chinese and raises on emoji. Set here rather than through an environment
+    // variable, because the sandbox drops those.
+    program: (base64) =>
+      `-c "import base64,sys;[s.reconfigure(encoding='utf-8',errors='backslashreplace') for s in (sys.stdout,sys.stderr) if hasattr(s,'reconfigure')];exec(compile(base64.b64decode('${base64}').decode('utf-8'),'<lobehub-code>','exec'))"`,
+  },
+};
+
+/**
+ * Longest snippet `executeCode` accepts, in characters. The code travels inside
+ * the command line (base64, so 4/3 of its size), and ~128 KB is the limit for
+ * one argument on Linux. Windows stops at 32 KB for the whole line, which
+ * PowerShell's own encoding uses up sooner; that refusal is recognized by
+ * {@link COMMAND_LINE_TOO_LONG}.
+ */
+const MAX_CODE_LENGTH = 16_000;
+
+/** How Node reports a command line the operating system does not take. */
+const COMMAND_LINE_TOO_LONG = /ENAMETOOLONG|E2BIG/;
+
+const INTERPRETER_PROBE_TIMEOUT_MS = 10_000;
+
+const codeTooLong = (length: number, limit: string) =>
+  `This snippet is ${length} characters; ${limit}. Write it to a file with writeFile and run that file with runCommand instead.`;
 
 export interface ExecuteLocalToolOptions {
   /**
@@ -346,6 +414,23 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
         );
       }
 
+      case 'executeCode': {
+        return this.executeCode({
+          code: args.code,
+          cwd,
+          description: args.description,
+          language: args.language,
+          timeout: args.timeout,
+          // Host-owned, injected upstream exactly as for `runCommand`.
+          agentId: args.agentId,
+          env: args.env,
+          sandbox: args.sandbox,
+          sandboxNetwork: args.sandboxNetwork,
+          sandboxRoot: args.sandboxRoot,
+          topicId: args.topicId,
+        });
+      }
+
       case 'getCommandOutput': {
         return this.getCommandOutput({
           commandId: args.shell_id,
@@ -508,6 +593,163 @@ export class LocalSystemExecutionRuntime extends ComputerRuntime {
         return params;
       }
     }
+  }
+
+  /**
+   * Run a snippet of Python or JavaScript on this machine — unique to local
+   * system, and deliberately thin: it spawns the interpreter through the same
+   * shell `runCommand` uses, so it inherits that path's cwd anchoring and
+   * timeout, and takes everything the host attaches to a command (sandbox
+   * policy, environment, owner) along unchanged.
+   *
+   * Every call is its own process: nothing is kept between calls, unlike the
+   * cloud sandbox's session. The manifest says so, because a model that
+   * believes otherwise silently loses the variables it defined.
+   */
+  async executeCode({
+    code,
+    language = 'python',
+    ...shell
+  }: ExecuteCodeParams): Promise<BuiltinServerRuntimeOutput> {
+    const failed = (content: string): BuiltinServerRuntimeOutput => ({
+      content,
+      error: { message: content },
+      state: { language, success: false } satisfies ExecuteCodeState,
+      success: false,
+    });
+
+    // A model can send any string, so the lookup may miss even though the
+    // params type says otherwise.
+    const spec = CODE_LANGUAGES[language] as
+      (typeof CODE_LANGUAGES)[ExecuteCodeLanguage] | undefined;
+
+    if (!spec) {
+      const supported = Object.keys(CODE_LANGUAGES).join(', ');
+      return failed(
+        `executeCode on this computer cannot run ${language}. It runs: ${supported}. For anything else, write the program with writeFile and run it with runCommand.`,
+      );
+    }
+
+    if (typeof code !== 'string' || code.trim().length === 0)
+      return failed('executeCode needs `code` to run.');
+
+    if (code.length > MAX_CODE_LENGTH)
+      return failed(codeTooLong(code.length, `executeCode takes up to ${MAX_CODE_LENGTH}`));
+
+    const program = spec.program(encodeToBase64(code));
+    let lastState: RunCommandState | undefined;
+
+    for (const interpreter of spec.interpreters) {
+      const output = await this.runCommand({ ...shell, command: `${interpreter} ${program}` });
+      const state = output.state as RunCommandState | undefined;
+
+      // No process was started: the sandbox is unavailable, the working
+      // directory is gone, the shell itself threw. The shell's own message says
+      // which, and is all the model has to go on.
+      if (!state || state.error) {
+        if (COMMAND_LINE_TOO_LONG.test(output.content))
+          return failed(codeTooLong(code.length, 'that is too long for a command line here'));
+        return {
+          ...output,
+          error: output.error ?? { message: state?.error || output.content },
+          state: { interpreter, language, success: false } satisfies ExecuteCodeState,
+          success: false,
+        };
+      }
+
+      lastState = state;
+      if (
+        state.exitCode &&
+        (await this.isInterpreterMissing(`${interpreter} ${spec.probe}`, shell))
+      )
+        continue;
+
+      return this.codeOutput(language, interpreter, state);
+    }
+
+    const tried = spec.interpreters.join(', ');
+    return {
+      content: `No ${language} interpreter is installed on this computer (tried ${tried}). Running the same code again will not help: install one, ask the user to, or do the work another way — runCommand has the machine's own shell tools.`,
+      error: { kind: 'stop', message: `${language} interpreter not found` },
+      state: {
+        exitCode: lastState?.exitCode,
+        language,
+        stderr: lastState?.stderr,
+        success: false,
+      } satisfies ExecuteCodeState,
+      success: false,
+    };
+  }
+
+  /**
+   * Whether a run failed because the interpreter cannot start, rather than
+   * because of the code. Asked by starting it once more with nothing to do.
+   *
+   * The failed run does not answer this by itself. Shells word "not found" in
+   * the system's language and PowerShell exits 1 for it, like any other error,
+   * while a snippet can exit 127 or print "not found" on its own. Taking one of
+   * those for a missing interpreter would run the whole snippet a second time.
+   */
+  private async isInterpreterMissing(
+    command: string,
+    shell: Omit<RunCommandParams, 'command'>,
+  ): Promise<boolean> {
+    const { state } = await this.runCommand({
+      ...shell,
+      command,
+      description: 'Check that the interpreter starts',
+      timeout: INTERPRETER_PROBE_TIMEOUT_MS,
+    });
+    return !!(state as RunCommandState | undefined)?.exitCode;
+  }
+
+  /**
+   * What the model reads after a snippet ran: its output, and — only when there
+   * is one — the reason it failed. A shell result's `content` names the command,
+   * which here is the base64 one-liner nobody wrote and nobody can act on.
+   */
+  private codeOutput(
+    language: ExecuteCodeLanguage,
+    interpreter: string,
+    state: RunCommandState,
+  ): BuiltinServerRuntimeOutput {
+    const stdout = state.stdout?.trim();
+    const stderr = state.stderr?.trim();
+    const { exitCode, running } = state;
+    const success = exitCode === 0 || !!running;
+    // A process ended by a signal has no exit code.
+    const failure =
+      exitCode === undefined
+        ? 'The code was killed before it finished.'
+        : `Exited with code ${exitCode}.`;
+
+    const parts = [
+      stdout,
+      stderr && `stderr:\n${stderr}`,
+      // A snippet that outlived its window keeps running in a shell session, so
+      // hand over that session's id: without it the model is told the code is
+      // still going but has no way to read the rest or stop it.
+      running &&
+        `The code is still running. What is above is only what it had printed so far: read the rest with getCommandOutput (shell_id: ${state.commandId}), or stop it with killCommand.`,
+      !success && failure,
+    ].filter(Boolean) as string[];
+
+    return {
+      content: parts.join('\n\n') || 'Ran with no output. Only what the code prints comes back.',
+      ...(success ? {} : { error: { message: stderr || failure } }),
+      state: {
+        commandId: state.commandId,
+        exitCode,
+        interpreter,
+        language,
+        running,
+        sandboxed: state.sandboxed,
+        stderr: state.stderr,
+        stdout: state.stdout,
+        success,
+      } satisfies ExecuteCodeState,
+      success,
+    };
   }
 
   /**

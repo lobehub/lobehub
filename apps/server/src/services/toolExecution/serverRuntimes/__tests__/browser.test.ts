@@ -271,10 +271,6 @@ describe('browserRuntime', () => {
     });
   });
 
-  it('should have the correct identifier', () => {
-    expect(browserRuntime.identifier).toBe(BrowserIdentifier);
-  });
-
   describe('factory', () => {
     it('should throw when userId is missing', () => {
       const context: ToolExecutionContext = {

@@ -22,6 +22,7 @@ import {
   type InboxNotificationParams,
   inboxNotificationResource,
   inboxNotificationsKey,
+  inboxUnreadCountResource,
   PENDING_TRANSFER_REQUESTS_KEY,
   pendingTransferRequestsResource,
   type TransferManifestParams,
@@ -37,6 +38,9 @@ const SINGLETON_PARAMS: Record<string, never> = {};
  * one request serves both. Writes refresh with `fetch({ fresh: true })`.
  */
 const PENDING_TRANSFERS_DEDUPE_INTERVAL = 10_000;
+
+export const INBOX_UNREAD_COUNT_REFRESH_INTERVAL = 60_000;
+export const INBOX_UNREAD_COUNT_DEDUPING_INTERVAL = 30_000;
 
 const markRead = (item: InboxNotificationItem): InboxNotificationItem =>
   item.isRead ? item : { ...item, isRead: true };
@@ -63,8 +67,8 @@ const NOTIFICATIONS_TOPIC = { kind: 'user', topic: REALTIME_USER_TOPICS.notifica
  * The header inbox modal: the notification stream, its sidebar counts and the
  * live transfer requests pinned above the stream. Each is a replica, so
  * reopening the modal after a reload paints the last answer while the server
- * confirms it. The unread badge (`inbox:unreadCount`) is a poll and stays on
- * SWR.
+ * confirms it. The unread badge follows the `notifications` topic with a poll
+ * as its fallback.
  */
 export class HomeNotificationActionImpl {
   readonly #counts;
@@ -72,6 +76,7 @@ export class HomeNotificationActionImpl {
   readonly #manifest;
   readonly #notifications;
   readonly #transfers;
+  readonly #unreadCount;
 
   constructor(set: Setter, get: () => HomeStore, _api?: unknown) {
     void _api;
@@ -121,6 +126,18 @@ export class HomeNotificationActionImpl {
       stateKey: 'transferManifestReplica',
       view: recordLens<HomeStore, TransferManifest>('transferManifestMap'),
     });
+    this.#unreadCount = createReplicaSlice(inboxUnreadCountResource, {
+      actionPrefix: n('unreadCount'),
+      fetcher: () => notificationService.getUnreadCount(),
+      get,
+      live: {
+        fallbackMs: INBOX_UNREAD_COUNT_REFRESH_INTERVAL,
+        topics: [NOTIFICATIONS_TOPIC],
+      },
+      set,
+      stateKey: 'inboxUnreadCountReplica',
+      view: recordLens<HomeStore, number>('inboxUnreadCountMap'),
+    });
   }
 
   /** Apply a confirmed change to every inbox view, loaded or only persisted. */
@@ -128,6 +145,17 @@ export class HomeNotificationActionImpl {
     const keys = Object.keys(this.#get().inboxNotificationsMap);
     this.#notifications.updateMany(keys.map((key) => ({ apply: (feed) => feed && fn(feed), key })));
     await this.#notifications.patchStoredRows((feed) => feed && fn(feed));
+  };
+
+  /** Read with `homeNotificationSelectors.inboxUnreadCount`. */
+  useFetchInboxUnreadCount = (enabled = true): ReplicaSyncResult =>
+    this.#unreadCount.useSync(SINGLETON_PARAMS, {
+      dedupingInterval: INBOX_UNREAD_COUNT_DEDUPING_INTERVAL,
+      enabled,
+    });
+
+  refreshInboxUnreadCount = async () => {
+    await this.#unreadCount.revalidate();
   };
 
   /** Read one view with `homeNotificationSelectors.notificationFeed`. */

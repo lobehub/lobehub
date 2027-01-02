@@ -146,4 +146,23 @@ describe('run slot claim', () => {
     await releaseUnstartedRunSlot(claim);
     expect(slots.releaseAgentRunSlot).not.toHaveBeenCalled();
   });
+
+  it('returns queue instead of throwing when full, allowQueue is set, and plan is queueable', async () => {
+    slots.acquireAgentRunSlot.mockResolvedValue({ acquired: false, queueable: true });
+    const claim: RunSlotClaim = {};
+
+    await expect(
+      claimRunSlot(claim, { allowQueue: true, owner, policy: 'enforced' }),
+    ).resolves.toBe('queue');
+    expect(claim.holderId).toBeUndefined();
+  });
+
+  it('still throws TOO_MANY_REQUESTS when full and plan is not queueable', async () => {
+    slots.acquireAgentRunSlot.mockResolvedValue({ acquired: false, queueable: false });
+    const claim: RunSlotClaim = {};
+
+    await expect(
+      claimRunSlot(claim, { allowQueue: true, owner, policy: 'enforced' }),
+    ).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+  });
 });

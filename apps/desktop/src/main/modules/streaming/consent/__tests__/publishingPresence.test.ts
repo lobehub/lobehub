@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type PresenceMenuItem, PublishingPresence } from '../publishingPresence';
 
-const setup = () => {
+const setup = (overrides: Partial<ConstructorParameters<typeof PublishingPresence>[0]> = {}) => {
   const trays: Array<{ destroyed: boolean; menu: PresenceMenuItem[]; title: string }> = [];
   const power = { start: vi.fn(() => 7), stop: vi.fn() };
   const onDisconnect = vi.fn();
@@ -25,6 +25,7 @@ const setup = () => {
     now: () => Date.now(),
     onDisconnect,
     power,
+    ...overrides,
   });
   return { onDisconnect, power, presence, trays };
 };
@@ -96,5 +97,34 @@ describe('PublishingPresence', () => {
     expect(power.stop).toHaveBeenCalledTimes(1);
     presence.update([{ id: 's2', startedAt: 0, viewerName: 'Air' }]);
     expect(trays).toHaveLength(2);
+  });
+
+  it('waits for its labels before showing sessions reported during startup', async () => {
+    let ready = false;
+    const { promise: labelsReady, resolve: markReady } = Promise.withResolvers<void>();
+    const { presence, trays } = setup({
+      labels: {
+        disconnect: (viewer) => `Disconnect ${viewer}`,
+        display: 'Desktop',
+        get title() {
+          if (!ready) throw new Error('I18nManager has not been initialized');
+          return 'Streaming';
+        },
+        viewing: (viewer) => viewer,
+      },
+      whenLabelsReady: () => labelsReady,
+    });
+
+    presence.update([{ id: 's1', startedAt: 0, viewerName: 'Air' }]);
+    presence.update([{ id: 's2', startedAt: 0, viewerName: 'PC' }]);
+    expect(trays).toHaveLength(0);
+
+    ready = true;
+    markReady();
+    await labelsReady;
+
+    expect(trays).toHaveLength(1);
+    expect(trays[0].title).toBe('Streaming');
+    expect(labels(trays[0].menu)).toEqual(['PC', 'Disconnect PC']);
   });
 });

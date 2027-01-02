@@ -1,6 +1,7 @@
 import { resolveCCSubagentType } from '@lobechat/builtin-tool-claude-code/client';
 import { agentDisplayName } from '@lobechat/types';
 import { cssVar, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { memo } from 'react';
 
@@ -35,7 +36,7 @@ const Active = memo(() => {
         size={24}
       />
       <Text
-        className={oneLineEllipsis}
+        className={stylex.props(oneLineEllipsis).className}
         ellipsis={true}
         style={{ color: cssVar.colorTextSecondary, fontSize: 14 }}
       >

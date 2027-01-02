@@ -1,6 +1,7 @@
 'use client';
 
-import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   Activity,
   type CSSProperties,
@@ -21,6 +22,7 @@ import { createTabRouter } from '@/spa/router/tabRouter';
 import { useElectronStore } from '@/store/electron';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors, preferenceSelectors } from '@/store/user/selectors';
+import { sx } from '@/styles/sx';
 
 import { useDisplayedTabStore } from './displayedTab';
 import { flushHiddenTabRestores } from './hiddenTabRestore';
@@ -56,45 +58,42 @@ const slotStyle: CSSProperties = {
 };
 const hiddenSlotStyle: CSSProperties = { ...slotStyle, display: 'none' };
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  divider: css`
-    cursor: col-resize;
+const styles = stylex.create({
+  divider: {
+    'cursor': 'col-resize',
 
-    position: absolute;
-    z-index: 10;
-    inset-block: 0;
-    transform: translateX(-50%);
+    'position': 'absolute',
+    'zIndex': 10,
+    'insetBlock': 0,
+    'transform': 'translateX(-50%)',
 
-    width: 8px;
+    'width': '8px',
 
-    &::after {
-      content: '';
+    '::after': {
+      content: "''",
 
-      position: absolute;
-      inset-block: 0;
-      inset-inline-start: 50%;
-      transform: translateX(-50%);
+      position: 'absolute',
+      insetBlock: 0,
+      insetInlineStart: '50%',
+      transform: 'translateX(-50%)',
 
-      width: 1px;
+      width: { 'default': '1px', ':hover': '2px', ':focus-visible': '2px' },
 
-      background: ${cssVar.colorBorderSecondary};
+      backgroundColor: {
+        'default': cssVar.colorBorderSecondary,
+        ':hover': cssVar.colorPrimary,
+        ':focus-visible': cssVar.colorPrimary,
+      },
+      backgroundImage: 'none',
 
-      transition:
-        background 150ms ease,
-        width 150ms ease;
-    }
-
-    &:hover::after,
-    &:focus-visible::after {
-      width: 2px;
-      background: ${cssVar.colorPrimary};
-    }
-  `,
-  pane: css`
-    overflow: hidden;
-    min-width: 0;
-  `,
-}));
+      transition: 'background 150ms ease, width 150ms ease',
+    },
+  },
+  pane: {
+    overflow: 'hidden',
+    minWidth: 0,
+  },
+});
 
 interface TabPaneProps {
   children: ReactNode;
@@ -121,11 +120,10 @@ const TabPane = ({
 
   return (
     <div
-      className={styles.pane}
       data-focused={isActive ? 'true' : undefined}
       data-pane={pane}
       ref={ref}
-      style={style}
+      {...sx(styles.pane, style)}
       onFocusCapture={onFocusPane}
       onPointerDownCapture={onFocusPane}
     >
@@ -287,10 +285,9 @@ const TabHost = ({ createRouter = createTabRouter }: TabHostProps) => {
           aria-valuemax={75}
           aria-valuemin={25}
           aria-valuenow={Math.round(effectiveSplitView.ratio * 100)}
-          className={styles.divider}
           role="separator"
-          style={{ left: `${effectiveSplitView.ratio * 100}%` }}
           tabIndex={0}
+          {...sx(styles.divider, { left: `${effectiveSplitView.ratio * 100}%` })}
           onDoubleClick={() => setSplitRatio(0.5)}
           onKeyDown={handleDividerKeyDown}
           onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}

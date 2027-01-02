@@ -6,7 +6,7 @@ import { Bot, Lock, MessageSquareText, Users, Wrench } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import Avatar from '@/components/Avatar';
+import AgentAvatar from '@/components/AgentAvatar';
 import type { SidebarAgentItem } from '@/database/repositories/home';
 import { usePermission } from '@/hooks/usePermission';
 import { agentOwnedSkillActions } from '@/store/agentOwnedSkill';
@@ -107,6 +107,7 @@ export const useMentionSourceSync = (enabled: boolean) => {
   // else) would keep being offered as not installed after a reload.
   const useFetchAgentSkills = useToolStore((s) => s.useFetchAgentSkills);
   useFetchAgentSkills(enabled);
+  useToolStore((s) => s.useFetchProvidedSkills)(enabled);
 
   // The agent's own skills (registry skills and legacy document bundles), the
   // same per-agent replicas the `/` menu and the sidebar's skills tab read.
@@ -184,7 +185,8 @@ export const useMentionCategories = (): MentionSource => {
 
       return {
         icon: (
-          <Avatar
+          <AgentAvatar
+            agentId={agent.id}
             avatar={typeof agent.avatar === 'string' ? agent.avatar : undefined}
             background={agent.backgroundColor ?? undefined}
             size={24}

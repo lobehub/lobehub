@@ -43,6 +43,13 @@ describe('useDocumentCommentDeepLink', () => {
     });
   });
 
+  it("leaves the query to the page's own comments when the document is only shown on it", () => {
+    const { result } = renderHook(() => useDocumentCommentDeepLink('document-1', false));
+
+    expect(result.current.focus).toBeUndefined();
+    expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
   it('focuses the root itself when only the thread is linked', async () => {
     mocks.location.search = '?commentThread=root-1';
 

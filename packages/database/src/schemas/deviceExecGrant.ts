@@ -5,14 +5,17 @@ import { index, jsonb, pgTable, text, uniqueIndex, uuid, varchar } from 'drizzle
 import { timestamps, timestamptz } from './_helpers';
 import { agents } from './agent';
 import { channelJobs, channels } from './channel';
+import { devices } from './device';
 import { users } from './user';
 import { workspaces } from './workspace';
 
 /**
  * What a device's owner lets one other person do on it. `action` says which of
- * two things: run commands on a shared workspace device (`exec`, the default
+ * these: run commands on a shared workspace device (`exec`, the default
  * and the table's first use, hence its name), or have an Agent run on a
- * private one in one directory (`run`). For a `run`, `channel_member_grants`
+ * private one in one directory (`run`). Two more are for the screen of a
+ * colleague's computer: watching it (`view`) and also using it (`control`),
+ * read through `DeviceStreamGrantModel`. For a `run`, `channel_member_grants`
  * still holds the approval that covers everyone in a Channel; a row here is
  * for one person.
  *
@@ -49,6 +52,11 @@ export type DeviceExecGrantStatus = (typeof DEVICE_EXEC_GRANT_STATUSES)[number];
 export interface DeviceExecRequestContext {
   /** The agent run that asked, when the request came from one. */
   operationId?: string;
+  /**
+   * `view` and `control` only: whose screen was asked for, and on which of their own devices. The
+   * workspace's row for a computer can pass to another member; consent does not pass with it.
+   */
+  screen?: { ownerId: string; personalDeviceId: string };
 }
 
 export const deviceExecGrants = pgTable(
@@ -60,6 +68,8 @@ export const deviceExecGrants = pgTable(
       .references(() => workspaces.id, { onDelete: 'cascade' })
       .notNull(),
     deviceId: varchar('device_id', { length: 64 }).notNull(),
+    /** Canonical `devices.id` anchor; `SET NULL` on delete preserves grant audit history. */
+    deviceUuid: uuid('device_uuid').references(() => devices.id, { onDelete: 'set null' }),
     /** What the grant allows; a reader must match it, or a `run` grant would pass for `exec`. */
     action: text('action').$type<DeviceGrantAction>().default('exec').notNull(),
     /** `run` only: the one directory it covers, as a canonical path. */
@@ -110,6 +120,9 @@ export const deviceExecGrants = pgTable(
     index('device_exec_grants_lookup_idx')
       .on(t.workspaceId, t.deviceId, t.granteeId)
       .where(sql`${t.revokedAt} IS NULL`),
+    index('device_exec_grants_device_uuid_idx')
+      .on(t.workspaceId, t.deviceUuid, t.granteeId)
+      .where(sql`${t.revokedAt} IS NULL AND ${t.deviceUuid} IS NOT NULL`),
     // At most one open request per member, device and run (or job, before the run exists), so
     // concurrent asks from one run share a row while two of the member's Agents are answered apart.
     uniqueIndex('device_exec_grants_pending_run_unique')

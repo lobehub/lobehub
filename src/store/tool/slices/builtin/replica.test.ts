@@ -101,20 +101,17 @@ describe('uninstalled builtin tools replica', () => {
     expect(userService.getUserState).toHaveBeenCalledTimes(1);
   });
 
-  it('only offers installed legacy skills after confirming the current scope', async () => {
-    const skills = (createdAt: string) =>
-      installedImplicitBuiltinSkillIds(useToolStore.getState(), createdAt, undefined);
-    const oldAgent = '2026-11-01T00:00:00Z';
-    expect(skills(oldAgent)).toEqual([]);
+  it('only offers installed builtin skills after confirming the current scope', async () => {
+    const skills = () => installedImplicitBuiltinSkillIds(useToolStore.getState(), undefined);
+    expect(skills()).toEqual([]);
     vi.mocked(userService.getUserState).mockResolvedValue(
       userState({ uninstalledBuiltinTools: ['lobe-agent-browser'] }),
     );
     await useToolStore.getState().getUninstalledBuiltinToolsForRun();
-    expect(skills(oldAgent)).toContain('lobe-artifacts');
-    expect(skills(oldAgent)).not.toContain('lobe-agent-browser');
-    expect(skills('2026-11-18T15:53:51Z')).toEqual([]);
+    expect(skills()).toContain('lobe-artifacts');
+    expect(skills()).not.toContain('lobe-agent-browser');
     useScope(`other-${randomUUID()}:personal`);
-    expect(skills(oldAgent)).toEqual([]);
+    expect(skills()).toEqual([]);
   });
 
   it('applies the stored uninstall to old agent entries and honors only the new choice on this agent', async () => {

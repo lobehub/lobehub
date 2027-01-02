@@ -262,6 +262,11 @@ const defaultFormatContext = (context: AgentManagementContext): string => {
       'When creating or updating agents using the Agent Management tools, you can select from these available models and plugins. Use the exact IDs from this context when specifying model/provider/plugins parameters.',
     );
   }
+  if (context.availablePlugins && context.availablePlugins.length > 0) {
+    instructionParts.push(
+      'The `available_plugins` list is ONLY for configuring agents via createAgent, updateAgent, or installPlugin — do NOT pass these plugin IDs to `activateTools`. Only tools listed in `<available_tools>` can be activated in the current conversation.',
+    );
+  }
   if (context.availableProviders && context.availableProviders.length > 0) {
     instructionParts.push(MODEL_ABILITIES_INSTRUCTION);
   }

@@ -26,6 +26,7 @@ import {
   sessions,
   topics,
   userMemories,
+  users,
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { notDeletedFromAgentSpace } from '../../../utils/agentSpaceOwnership';
@@ -35,9 +36,10 @@ import {
   libraryVisibleFile,
   notAgentShareFileReference,
 } from '../../../utils/fileVisibility';
-import { normalizeInboxAgentMeta, normalizeInboxAgentTitle } from '../../../utils/inboxAgent';
+import { normalizeInboxAgentMeta } from '../../../utils/inboxAgent';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import { visibleMemoryState } from '../../../utils/memoryVisibility';
+import { extractMessageSenderMetadata } from '../../../utils/messageSenderMetadata';
 import {
   notAutomatedPromptMessage,
   notHiddenSystemTopic,
@@ -47,6 +49,7 @@ import { notShareVisitorMessage, notShareVisitorTopic } from '../../../utils/sha
 import { notTrashed } from '../../../utils/softDelete';
 import { notChannelTopic, notChannelTopicRef } from '../../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../../utils/workspace';
+import { buildFtsSearchAgentMeta, resolveFtsMessageAgent } from '../messageIdentity';
 import { loadDocumentSnippets } from '../snippet';
 import type {
   FtsSearchAgentResult,
@@ -265,6 +268,7 @@ export const hydrateTopics = async (
       agentBackgroundColor: agents.backgroundColor,
       agentId: topics.agentId,
       agentMatchedId: agents.id,
+      agentName: agents.name,
       agentSlug: agents.slug,
       agentTitle: agents.title,
       content: topics.content,
@@ -317,14 +321,13 @@ export const hydrateTopics = async (
     .slice(0, limit)
     .map((row) => ({
       agent: row.agentMatchedId
-        ? {
-            avatar: normalizeInboxAgentMeta(
-              { avatar: row.agentAvatar, title: row.agentTitle },
-              { slug: row.agentSlug },
-            ).avatar,
+        ? buildFtsSearchAgentMeta({
+            avatar: row.agentAvatar,
             backgroundColor: row.agentBackgroundColor,
-            title: normalizeInboxAgentTitle(row.agentTitle, { slug: row.agentSlug }),
-          }
+            name: row.agentName,
+            slug: row.agentSlug,
+            title: row.agentTitle,
+          })
         : null,
       agentId: row.agentId,
       createdAt: row.createdAt,
@@ -352,8 +355,11 @@ export const hydrateMessages = async (
 
   const rows = await db
     .select({
+      agentAvatar: agents.avatar,
+      agentBackgroundColor: agents.backgroundColor,
       agentId: messages.agentId,
       agentMatchedId: agents.id,
+      agentName: agents.name,
       agentSlug: agents.slug,
       agentTitle: agents.title,
       content: messages.content,
@@ -361,10 +367,25 @@ export const hydrateMessages = async (
       groupId: messages.groupId,
       groupMatchedId: chatGroups.id,
       id: messages.id,
+      metadata: messages.metadata,
       model: messages.model,
       role: messages.role,
+      sender: {
+        // `id` MUST be the first selected field so Drizzle does not collapse
+        // avatar-less senders to `null` on a left join.
+        id: users.id,
+        avatar: users.avatar,
+        fullName: users.fullName,
+        username: users.username,
+      },
       sessionId: messages.sessionId,
       sessionMatchedId: sessions.id,
+      topicAgentAvatar: messageTopicAgents.avatar,
+      topicAgentBackgroundColor: messageTopicAgents.backgroundColor,
+      topicAgentMatchedId: messageTopicAgents.id,
+      topicAgentName: messageTopicAgents.name,
+      topicAgentSlug: messageTopicAgents.slug,
+      topicAgentTitle: messageTopicAgents.title,
       topicId: messages.topicId,
       topicMatchedId: topics.id,
       topicTitle: topics.title,
@@ -372,6 +393,7 @@ export const hydrateMessages = async (
     })
     .from(messages)
     .leftJoin(agents, and(eq(messages.agentId, agents.id), buildWorkspaceWhere(scope, agents)))
+    .leftJoin(users, eq(messages.userId, users.id))
     .leftJoin(
       chatGroups,
       and(eq(messages.groupId, chatGroups.id), buildWorkspaceWhere(scope, chatGroups)),
@@ -434,23 +456,50 @@ export const hydrateMessages = async (
         : right.createdAt.getTime() - left.createdAt.getTime(),
     )
     .slice(0, limit)
-    .map((row) => ({
-      agentId: row.agentId,
-      content: row.content || '',
-      createdAt: row.createdAt,
-      description:
-        normalizeInboxAgentTitle(row.agentTitle, { slug: row.agentSlug }) || 'General Chat',
-      groupId: row.groupId,
-      id: row.id,
-      model: row.model,
-      relevance: row.relevance,
-      role: row.role,
-      title: truncate(row.content) || '',
-      topicId: row.topicId,
-      topicTitle: row.topicTitle ?? null,
-      type: 'message' as const,
-      updatedAt: row.updatedAt,
-    }));
+    .map((row) => {
+      const { agent, description } = resolveFtsMessageAgent(
+        row.agentMatchedId
+          ? {
+              avatar: row.agentAvatar,
+              backgroundColor: row.agentBackgroundColor,
+              id: row.agentMatchedId,
+              name: row.agentName,
+              slug: row.agentSlug,
+              title: row.agentTitle,
+            }
+          : null,
+        row.topicAgentMatchedId
+          ? {
+              avatar: row.topicAgentAvatar,
+              backgroundColor: row.topicAgentBackgroundColor,
+              id: row.topicAgentMatchedId,
+              name: row.topicAgentName,
+              slug: row.topicAgentSlug,
+              title: row.topicAgentTitle,
+            }
+          : null,
+      );
+
+      return {
+        agent,
+        agentId: row.agentId,
+        content: row.content || '',
+        createdAt: row.createdAt,
+        description,
+        groupId: row.groupId,
+        id: row.id,
+        metadata: row.role === 'user' ? extractMessageSenderMetadata(row.metadata) : null,
+        model: row.model,
+        relevance: row.relevance,
+        role: row.role,
+        sender: row.role === 'user' && row.sender?.id ? row.sender : null,
+        title: truncate(row.content) || '',
+        topicId: row.topicId,
+        topicTitle: row.topicTitle ?? null,
+        type: 'message' as const,
+        updatedAt: row.updatedAt,
+      };
+    });
 };
 
 /**

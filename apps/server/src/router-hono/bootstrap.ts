@@ -1,5 +1,8 @@
 import { register } from '@lobechat/observability-otel/node';
 
+import { reportGoAgentRuntimeConfiguration } from '@/server/modules/GoAgentRuntime/configuration';
+import { startTurnScan } from '@/server/services/goAgentRuntime/turn/scan';
+
 import { version } from '../../../../package.json';
 import { installFetchDataCache } from '../utils/fetchDataCache';
 
@@ -29,6 +32,40 @@ export const bootstrapServer = async (
       await new GatewayService().ensureRunning();
     });
   }
+
+  // Hard deletes in the database package hand the ids of removed documents to
+  // this sweeper, which deletes their page bodies from S3.
+  if (env.DATABASE_URL) {
+    const [{ getServerDB }, { registerDocumentBodySweeper }, { sweepDeletedDocumentBodies }] =
+      await Promise.all([
+        import('@lobechat/database'),
+        import('@/database/utils/documentBody'),
+        import('@/server/services/document/bodyStorage'),
+      ]);
+    registerDocumentBodySweeper(async (ids) =>
+      sweepDeletedDocumentBodies(await getServerDB(), ids),
+    );
+
+    // Goal and task status writes in the database package announce them here, which tells the
+    // clients showing them (the approval island, the goal page, task favorites) to re-read.
+    const [
+      { registerGoalChangeListener },
+      { createGoalNoticeSender },
+      { registerTaskChangeListener },
+      { createTaskNoticeSender },
+    ] = await Promise.all([
+      import('@/database/utils/goalChanges'),
+      import('@/server/services/realtime/goalNotices'),
+      import('@/database/utils/taskChanges'),
+      import('@/server/services/realtime/taskNotices'),
+    ]);
+    registerGoalChangeListener(createGoalNoticeSender({ getDB: getServerDB }));
+    registerTaskChangeListener(createTaskNoticeSender({ getDB: getServerDB }));
+  }
+
+  reportGoAgentRuntimeConfiguration(env);
+  if (env.DATABASE_URL && env.AGENT_RUNTIME_WORKER_URL)
+    runInBackground('scanning running agent turns', () => startTurnScan(env));
 
   // The in-process job driver forgets its running set on restart.
   if (env.DATABASE_URL) {

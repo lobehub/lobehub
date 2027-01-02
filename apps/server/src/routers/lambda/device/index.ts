@@ -8,7 +8,9 @@ import { gitRouter } from './git';
 import { operateRouter } from './operate';
 import { projectFilesRouter } from './projectFiles';
 import { registryRouter } from './registry';
+import { deviceRunContextRouter } from './runContext';
 import { shellCommandRouter } from './shellCommand';
+import { streamGrantsRouter } from './streamGrants';
 import { workspaceRouter } from './workspace';
 
 export const deviceRouter = mergeRouters(
@@ -17,8 +19,10 @@ export const deviceRouter = mergeRouters(
   gitRouter,
   projectFilesRouter,
   operateRouter,
+  deviceRunContextRouter,
   execGrantsRouter,
   shellCommandRouter,
+  streamGrantsRouter,
   workspaceRouter,
   router({
     ...workspaceDeviceWorkingDirProcedures,

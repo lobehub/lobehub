@@ -7,7 +7,6 @@ import {
   type DeviceExecutionTarget,
   type DeviceListItem,
   isCodingPlanDevice,
-  isWakeableManagedDevice,
 } from '@lobechat/types';
 import {
   Flexbox,
@@ -27,12 +26,8 @@ import { useTranslation } from 'react-i18next';
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
 import { resolveAgentManagedDeviceVisibility } from '@/features/DeviceManager/BindAgent';
 import { isCurrentMachineDevice, useCurrentMachine } from '@/features/DeviceManager/devicePicker';
-import {
-  getManagedDeviceStatus,
-  managedStatusLabelKey,
-  presenceDotColor,
-} from '@/features/DeviceManager/managedDeviceStatus';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
+import { SelectActionRow, SelectRowIcon } from '@/features/DeviceManager/SelectRow';
 import {
   devicePoolForAgent,
   ExecutionTargetIcon,
@@ -43,12 +38,12 @@ import {
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { isHeterogeneousSandboxExecutionAvailable } from '@/helpers/executionTarget';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { useAgentStore } from '@/store/agent';
 import { useDeviceList } from '@/store/device';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
-import { sx } from '@/styles/sx';
 
-import { groupEnvironmentTargets } from './environmentTargets';
+import { getEnvironmentDeviceStatus, groupEnvironmentTargets } from './environmentTargets';
 import type { ExecutionScope, ScopedTarget } from './executionScope';
 import { getTargetSelectValue } from './heteroTargetSelection';
 
@@ -57,7 +52,6 @@ const FOLLOW_VALUE = 'follow';
 const SEARCH_THRESHOLD = 7;
 
 const styles = stylex.create({
-  dot: { borderRadius: '50%', flexShrink: 0, height: 6, width: 6 },
   footerButton: {
     alignItems: 'center',
     backgroundColor: { ':hover': cssVar.colorFillTertiary, 'default': 'transparent' },
@@ -73,11 +67,28 @@ const styles = stylex.create({
     textAlign: 'start',
     width: '100%',
   },
+  // Lets a long name shorten instead of pushing the status out of the list.
+  itemText: { minWidth: 0 },
   groupHint: { color: cssVar.colorTextTertiary, fontWeight: 400, marginInlineStart: 8 },
+  // The Select sets its fixed width as an inline min-width too, which would beat
+  // the popup's max-width and push the row ends off a phone screen.
+  popup: { minWidth: '0 !important' },
   select: { flex: '1', minWidth: 200 },
 });
 
-export type EnvironmentPick = ScopedTarget | 'follow';
+// Every row here is a single line, so it keeps the Select's own row height
+// instead of the taller one the two-line pickers need.
+const selectClassNames = {
+  itemText: stylex.props(styles.itemText).className,
+  popup: `${executionTargetSelectClassNames.popup} ${stylex.props(styles.popup).className}`,
+  value: executionTargetSelectClassNames.value,
+};
+
+/**
+ * `deviceName` names a machine created a moment ago: the device list this page
+ * holds was read before it existed.
+ */
+export type EnvironmentPick = (ScopedTarget & { deviceName?: string }) | 'follow';
 
 interface EnvironmentTargetSelectProps {
   agentId: string;
@@ -110,6 +121,7 @@ const EnvironmentTargetSelect = ({
   value,
 }: EnvironmentTargetSelectProps) => {
   const { t } = useTranslation(['setting', 'chat', 'device']);
+  const isMobile = useIsMobile();
   const navigate = useWorkspaceAwareNavigate();
   const currentMachine = useCurrentMachine();
   const [open, setOpen] = useState(false);
@@ -118,9 +130,7 @@ const EnvironmentTargetSelect = ({
   const agent = useAgentStore((s) => s.agentMap[agentId]);
   const { canManageAgent } = useAgentManagementAccess(agentId);
   const isWorkspaceAgent = !!agent?.workspaceId;
-  const managedDevicesEnabled = useServerConfigStore(
-    serverConfigSelectors.enableBusinessFeatures,
-  );
+  const managedDevicesEnabled = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
   const { data: devices, isConfirmed, isLoading } = useDeviceList();
 
   const builtin = !providerType;
@@ -141,30 +151,37 @@ const EnvironmentTargetSelect = ({
       : name;
   };
 
-  const deviceStatus = (device: DeviceListItem) => {
-    if (isWakeableManagedDevice(device)) return t('chat:heteroAgent.executionTarget.wakesWhenUsed');
-    const managedStatus = getManagedDeviceStatus(device);
-    if (managedStatus) return t(managedStatusLabelKey[managedStatus]);
-    if (device.onlineUnknown) return t('chat:heteroAgent.executionTarget.presenceChecking');
-    return t(
-      device.online
-        ? 'chat:heteroAgent.executionTarget.online'
-        : 'chat:heteroAgent.executionTarget.offline',
-    );
-  };
-
-  const renderRow = (icon: ReactNode, name: string, extra?: ReactNode) => (
-    <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0, width: '100%' }}>
-      {icon}
-      <Text ellipsis weight={500}>
+  const renderRow = (
+    icon: ReactNode,
+    name: string,
+    extra?: ReactNode,
+    options: {
+      /** A built-in choice's short name; only the note after it gives way. */
+      fixedName?: boolean;
+      status?: { color: string; label: string };
+    } = {},
+  ) => (
+    <Flexbox
+      horizontal
+      align={'center'}
+      gap={8}
+      style={{ minWidth: 0, width: '100%' }}
+      title={options.status?.label}
+    >
+      <SelectRowIcon status={options.status}>{icon}</SelectRowIcon>
+      <Text ellipsis style={options.fixedName ? { flex: 'none' } : undefined} weight={500}>
         {name}
       </Text>
       {extra}
     </Flexbox>
   );
 
-  const renderDevice = (device: DeviceListItem) =>
-    renderRow(
+  // The status is a dot on the icon, named on hover. Only a machine with a
+  // problem also says so in words.
+  const renderDevice = (device: DeviceListItem) => {
+    const status = getEnvironmentDeviceStatus(device);
+
+    return renderRow(
       <ExecutionTargetIcon
         devicePlatform={device.platform}
         isCloud={groups.cloud.includes(device)}
@@ -172,24 +189,23 @@ const EnvironmentTargetSelect = ({
       />,
       deviceName(device),
       <>
-        <Flexbox horizontal align={'center'} flex={'none'} gap={6}>
-          <span
-            aria-hidden
-            {...sx(styles.dot, {
-              backgroundColor: presenceDotColor(getManagedDeviceStatus(device), device.online),
-            })}
-          />
-          <Text fontSize={12} type={'secondary'}>
-            {deviceStatus(device)}
-          </Text>
-        </Flexbox>
         {isCodingPlanDevice(device) && (
-          <Tag color={'purple'} size={'small'}>
+          <Tag color={'purple'} size={'small'} style={{ flex: 'none' }}>
             {t('chat:heteroAgent.executionTarget.codingPlanTag')}
           </Tag>
         )}
+        {status.isProblem && (
+          <Text
+            fontSize={12}
+            style={{ color: status.color, flex: 'none', marginInlineStart: 'auto' }}
+          >
+            {t(status.labelKey)}
+          </Text>
+        )}
       </>,
+      { status: { color: status.color, label: t(status.labelKey) } },
     );
+  };
 
   const fixedTargets: Record<'auto' | 'local' | 'sandbox', { extra?: ReactNode; name: string }> = {
     auto: {
@@ -221,6 +237,7 @@ const EnvironmentTargetSelect = ({
       <ExecutionTargetIcon target={target} />,
       fixedTargets[target].name,
       fixedTargets[target].extra,
+      { fixedName: true },
     );
 
   const fixedOption = (
@@ -256,10 +273,9 @@ const EnvironmentTargetSelect = ({
     ...groups.connected.map(deviceOption),
   ];
   const offlineExpanded = showOffline || !!search.trim();
-  // Group labels carry the rows that act instead of selecting: a press there
-  // must not reach the list, which would close it.
+  // Group labels carry the rows that act instead of selecting.
   const actionGroup = (content: ReactNode) => ({
-    label: <div onPointerDown={(event) => event.stopPropagation()}>{content}</div>,
+    label: <SelectActionRow>{content}</SelectActionRow>,
     options: [],
   });
 
@@ -306,7 +322,13 @@ const EnvironmentTargetSelect = ({
                 scope,
               })}
               onBeforeOpen={() => setOpen(false)}
-              onCreated={(created) => onPick({ deviceId: created.deviceId, target: 'device' })}
+              onCreated={({ deviceId, friendlyName }) =>
+                onPick({
+                  deviceId,
+                  deviceName: friendlyName || t('settingAgent.envPage.modes.cloud.title'),
+                  target: 'device',
+                })
+              }
             />,
           ),
         ]
@@ -346,11 +368,13 @@ const EnvironmentTargetSelect = ({
       ? [
           {
             label: (
-              <OfflineDevicesToggle
-                count={groups.offline.length}
-                expanded={offlineExpanded}
-                onToggle={() => setShowOffline((v) => !v)}
-              />
+              <SelectActionRow>
+                <OfflineDevicesToggle
+                  count={groups.offline.length}
+                  expanded={offlineExpanded}
+                  onToggle={() => setShowOffline((v) => !v)}
+                />
+              </SelectActionRow>
             ),
             options: offlineExpanded ? groups.offline.map(deviceOption) : [],
           },
@@ -372,7 +396,9 @@ const EnvironmentTargetSelect = ({
           navigate('/settings/devices');
         }}
       >
-        <Icon icon={SettingsIcon} />
+        <SelectRowIcon>
+          <Icon icon={SettingsIcon} />
+        </SelectRowIcon>
         {t('settingAgent.envPage.device.manageDevices')}
       </button>,
     ),
@@ -387,14 +413,14 @@ const EnvironmentTargetSelect = ({
   return (
     <Select
       {...stylex.props(styles.select)}
-      classNames={executionTargetSelectClassNames}
+      classNames={selectClassNames}
       disabled={disabled}
       id={id}
       open={open}
       optionRender={(option) => option.label}
       options={options}
       placeholder={t('settingAgent.devicePolicy.selectTarget')}
-      popupMatchSelectWidth={420}
+      popupMatchSelectWidth={isMobile || 420}
       showSearch={pool.length > SEARCH_THRESHOLD}
       value={selectValue}
       filterOption={(input, option) =>

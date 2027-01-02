@@ -1,6 +1,8 @@
 'use client';
 
-import { createStaticStyles, Icon } from '@lobehub/ui';
+import { Icon } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -14,7 +16,7 @@ import {
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 export type VisibilityConfirmVariant = 'makePrivate' | 'publish';
 
@@ -116,59 +118,68 @@ const CONFIG: Record<VisibilityConfirmVariant, VariantConfig> = {
   },
 };
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  list: css`
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+const styles = stylex.create({
+  list: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
 
-    margin: 0;
-    padding: ${densityVars.contentGap};
-    border-radius: 8px;
+    margin: 0,
+    padding: densityTokens['--lobe-density-content-gap'],
+    borderRadius: '8px',
 
-    list-style: none;
+    listStyle: 'none',
 
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  row: css`
-    display: flex;
-    gap: 10px;
-    align-items: flex-start;
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  row: {
+    display: 'flex',
+    gap: '10px',
+    alignItems: 'flex-start',
 
-    font-size: 13px;
-    line-height: 1.55;
-    color: ${cssVar.colorText};
-  `,
-  rowIcon: css`
-    display: inline-flex;
-    flex: none;
-    align-items: center;
+    fontSize: '13px',
+    lineHeight: 1.55,
+    color: cssVar.colorText,
+  },
+  rowIcon: {
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
 
-    height: 1.55em;
+    height: '1.55em',
 
-    color: ${cssVar.colorTextTertiary};
-  `,
-  rowIconDanger: css`
-    color: ${cssVar.colorError};
-  `,
-  rowIconOk: css`
-    color: ${cssVar.colorSuccess};
-  `,
-  rowIconInfo: css`
-    color: ${cssVar.colorInfo};
-  `,
-  emphasis: css`
-    font-weight: 500;
-  `,
-  suffix: css`
-    color: ${cssVar.colorTextTertiary};
-  `,
-}));
+    color: cssVar.colorTextTertiary,
+  },
+  rowIconDanger: {
+    color: cssVar.colorError,
+  },
+  rowIconOk: {
+    color: cssVar.colorSuccess,
+  },
+  rowIconInfo: {
+    color: cssVar.colorInfo,
+  },
+  emphasis: {
+    fontWeight: 500,
+  },
+  suffix: {
+    color: cssVar.colorTextTertiary,
+  },
+});
 
-const rowIconClass = (tone: Tone) => {
-  if (tone === 'danger') return styles.rowIconDanger;
-  if (tone === 'ok') return styles.rowIconOk;
-  return styles.rowIconInfo;
+const rowIconStyle = (tone: Tone) => {
+  switch (tone) {
+    case 'danger': {
+      return styles.rowIconDanger;
+    }
+    case 'ok': {
+      return styles.rowIconOk;
+    }
+    default: {
+      return styles.rowIconInfo;
+    }
+  }
 };
 
 /**
@@ -207,18 +218,18 @@ const VisibilityConfirmContent = memo<VisibilityConfirmContentProps>(
       : config.items;
 
     return (
-      <ul className={styles.list}>
+      <ul {...stylex.props(styles.list)}>
         {items.map((item) => {
           const ItemIcon = item.icon;
           return (
-            <li className={styles.row} key={item.key}>
-              <span className={`${styles.rowIcon} ${rowIconClass(item.tone)}`}>
+            <li key={item.key} {...stylex.props(styles.row)}>
+              <span {...stylex.props(styles.rowIcon, rowIconStyle(item.tone))}>
                 <Icon icon={ItemIcon} />
               </span>
-              <span className={item.emphasis ? styles.emphasis : undefined}>
+              <span {...stylex.props(item.emphasis && styles.emphasis)}>
                 {t(item.key as any)}
                 {item.showIrreversible && (
-                  <span className={styles.suffix}>{irreversibleSuffix}</span>
+                  <span {...stylex.props(styles.suffix)}>{irreversibleSuffix}</span>
                 )}
               </span>
             </li>

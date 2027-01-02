@@ -12,7 +12,7 @@ vi.mock('@/business/server/oidcResources', () => {
 const { authChallenge, WWW_AUTHENTICATE_HEADER } = await import('./auth-challenge');
 
 const CHALLENGE =
-  'Bearer realm="LobeHub API", resource_metadata="https://app.lobehub.com/.well-known/oauth-protected-resource/api/v1"';
+  'Bearer realm="LobeHub API", resource_metadata="https://api.lobehub.com/.well-known/oauth-protected-resource/api/v1"';
 
 const createApp = () => {
   const app = new Hono();
@@ -61,15 +61,10 @@ describe('authChallenge', () => {
     expect((await app.request('/forbidden')).headers.get(WWW_AUTHENTICATE_HEADER)).toBeNull();
   });
 
-  it('stays on the address of the API that the client has used', async () => {
-    const challengeAt = async (host: string) =>
-      (await createApp().request('/returned', { headers: { host } })).headers.get(
-        WWW_AUTHENTICATE_HEADER,
-      );
-
-    expect(await challengeAt('api.lobehub.com')).toBe(
-      CHALLENGE.replace('app.lobehub.com', 'api.lobehub.com'),
-    );
-    expect(await challengeAt('evil.example.com')).toBe(CHALLENGE);
+  it('names the address that the deployment gives the API, wherever it is asked', async () => {
+    for (const host of ['api.lobehub.com', 'app.lobehub.com', 'evil.example.com']) {
+      const response = await createApp().request('/returned', { headers: { host } });
+      expect(response.headers.get(WWW_AUTHENTICATE_HEADER), host).toBe(CHALLENGE);
+    }
   });
 });

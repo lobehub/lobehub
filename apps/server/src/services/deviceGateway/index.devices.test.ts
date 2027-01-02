@@ -1,5 +1,8 @@
+import { CLIENT_VERSION_HEADER, CURRENT_VERSION } from '@lobechat/const';
 import type * as DeviceGatewayClientModule from '@lobechat/device-gateway-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { patientFetch } from '@/server/modules/ModelRuntime/connectionLimits';
 
 import { DeviceGateway } from '.';
 import { resolveDeviceClientKinds } from './clientKinds';
@@ -346,12 +349,14 @@ describe('DeviceGateway', () => {
 
       expect(result).toEqual(systemInfo);
       // The key carries user, pool and device so two principals never share an answer.
-      expect(cacheRedis.get).toHaveBeenCalledWith('device_system_info:v1:user-1:ws-1:dev-1');
+      expect(cacheRedis.get).toHaveBeenCalledWith('device_system_info:v2:user-1:ws-1:dev-1');
       expect(cacheRedis.set).toHaveBeenCalledWith(
-        'device_system_info:v1:user-1:ws-1:dev-1',
-        JSON.stringify(systemInfo),
-        { px: 180_000 },
+        'device_system_info:v2:user-1:ws-1:dev-1',
+        expect.any(String),
+        { px: 86_400_000 },
       );
+      const [[, kept]] = cacheRedis.set.mock.calls as unknown as [[string, string]];
+      expect(JSON.parse(kept).info).toEqual(systemInfo);
     });
   });
 
@@ -547,7 +552,9 @@ describe('DeviceGateway', () => {
 
       expect(MockGatewayHttpClient).toHaveBeenCalledTimes(1);
       expect(MockGatewayHttpClient).toHaveBeenCalledWith({
+        fetch: patientFetch,
         gatewayUrl: 'https://gateway.example.com',
+        headers: { [CLIENT_VERSION_HEADER]: CURRENT_VERSION },
         resolveClientKinds: resolveDeviceClientKinds,
         serviceToken: 'token',
       });

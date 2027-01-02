@@ -54,6 +54,20 @@ describe('spreadEdges', () => {
     expect(a.lx).toBe(a.points[1][0]);
   });
 
+  it('keeps edges that branch off one board on a shared lane', () => {
+    const from = rect(0, 0);
+    const edges = [
+      edge('a', from, rect(840, 700)),
+      edge('b', from, rect(840, 1400)),
+      edge('c', rect(0, 700), rect(840, 0)),
+    ];
+
+    const [a, b, c] = spreadEdges(edges, wide).edges.map((e) => e.points[1][0]);
+
+    expect(a).toBe(b);
+    expect(c - a).toBe(EDGE_LANE_GAP);
+  });
+
   it('keeps lanes inside a narrow gap', () => {
     const edges = [
       edge('a', rect(0, 0), rect(660, 700)),
@@ -86,6 +100,29 @@ describe('spreadEdges', () => {
 
     expect(hiddenLabels.size).toBe(0);
     expect(placed.map((e) => e.ly)).toEqual([300, 300]);
+  });
+
+  it('slides a label along its own line to make room for one that cannot slide', () => {
+    const across = {
+      ...labelAt('across', 400, 300),
+      points: [
+        [0, 200],
+        [0, 300],
+        [800, 300],
+        [800, 200],
+      ] as [number, number][],
+    };
+
+    const { edges: placed, hiddenLabels } = spreadEdges(
+      [across, labelAt('fixed', 400, 310)],
+      options(120),
+    );
+
+    expect(hiddenLabels.size).toBe(0);
+    expect(placed[1]).toMatchObject({ lx: 400, ly: 310 });
+    expect(placed[0].ly).toBe(300);
+    expect(Math.abs(placed[0].lx - 400)).toBeGreaterThanOrEqual(120 + EDGE_LABEL_HEIGHT);
+    expect(Math.abs(placed[0].lx - 400) + 60).toBeLessThan(400);
   });
 
   it('reports a label as crowded instead of drawing it over another one', () => {

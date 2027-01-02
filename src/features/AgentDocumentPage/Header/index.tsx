@@ -1,7 +1,8 @@
 'use client';
 
 import { agentDisplayName } from '@lobechat/types';
-import { ActionIcon, cssVar, cx, DropdownMenu, Flexbox, Text } from '@lobehub/ui';
+import { ActionIcon, cssVar, DropdownMenu, Flexbox, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { MoreHorizontal } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import ShareButton from '@/business/client/features/PageShare/ShareButton';
 import { AutoSaveHint } from '@/features/EditorCanvas';
 import NavHeader from '@/features/NavHeader';
+import StartEditingButton from '@/features/PageEditor/StartEditingButton';
 import ToggleRightPanelButton from '@/features/RightPanel/ToggleRightPanelButton';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
@@ -26,7 +28,13 @@ interface HeaderProps {
   itemError?: unknown;
   onBack: () => void;
   onDeleted: () => void;
+  /** Set while the document is open for reading and can be edited. */
+  onStartEditing?: () => void;
   onToggleTopicPanel?: () => void;
+  /** Open for reading: there is no save to report. */
+  reading?: boolean;
+  /** Edited as code: it is always full width and has no Markdown to export. */
+  sourceFile?: boolean;
   title?: string;
   /** Topic panel visibility; omit while the page has no topic panel. */
   topicPanelExpand?: boolean;
@@ -42,9 +50,12 @@ const Header = memo<HeaderProps>(
     itemError,
     onBack,
     onDeleted,
+    onStartEditing,
     title,
     topicPanelExpand,
     onToggleTopicPanel,
+    reading,
+    sourceFile,
     updatedAt,
   }) => {
     const { t } = useTranslation(['file', 'chat']);
@@ -59,7 +70,7 @@ const Header = memo<HeaderProps>(
       agentId,
       documentId,
       onDeleted,
-      fileBacked,
+      fileBacked: fileBacked || sourceFile,
       title,
       updatedAt,
     });
@@ -81,7 +92,7 @@ const Header = memo<HeaderProps>(
             </Flexbox>
             <Text style={{ color: cssVar.colorTextQuaternary, flexShrink: 0 }}>/</Text>
             <Text
-              className={cx(oneLineEllipsis)}
+              className={stylex.props(oneLineEllipsis).className}
               style={{ color: showTitleError ? cssVar.colorError : undefined, minWidth: 0 }}
               weight={500}
             >
@@ -99,7 +110,8 @@ const Header = memo<HeaderProps>(
         }
         right={
           <Flexbox horizontal align={'center'} gap={4}>
-            {documentId && !fileBacked && <AutoSaveHint documentId={documentId} />}
+            {documentId && !fileBacked && !reading && <AutoSaveHint documentId={documentId} />}
+            {onStartEditing && <StartEditingButton onClick={onStartEditing} />}
             {documentId && !fileBacked && <ShareButton documentId={documentId} />}
             {topicPanelExpand !== undefined && (
               <ToggleRightPanelButton

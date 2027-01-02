@@ -1,7 +1,9 @@
 import type { RecentItem } from '@lobechat/types';
 import { agentDisplayName } from '@lobechat/types';
 import type { FlexboxProps } from '@lobehub/ui';
-import { createStaticStyles, cssVar, cx, Flexbox, Icon, Skeleton, Text } from '@lobehub/ui';
+import { Flexbox, Icon, Skeleton, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { HashIcon } from 'lucide-react';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -40,46 +42,42 @@ import EmptySuggestions from './EmptySuggestions';
 import { isRecentsSnapshotSettled, resolveHomeChatContentState } from './homeChatContentState';
 import { useHomeSpacing } from './homeDensity';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  description: css`
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  row: css`
-    border-radius: ${cssVar.borderRadiusLG};
-    color: inherit;
-    text-decoration: none;
-    transition: background ${cssVar.motionDurationFast};
+const COMPACT = ':is(html[data-density="compact"] *)';
 
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
+const styles = stylex.create({
+  description: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  row: {
+    borderRadius: cssVar.borderRadiusLG,
+    color: 'inherit',
+    textDecoration: 'none',
+    transition: `background ${cssVar.motionDurationFast}`,
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
   /**
    * Box metrics shared by a real row and its skeleton, so the placeholder
    * occupies exactly the space its content will. Kept apart from `row` because
    * the skeleton must not pick up the hover affordance — nothing to click yet.
    */
-  rowBox: css`
-    min-width: 0;
-    margin-inline: -10px;
-    padding-block: 9px;
-    padding-inline: 10px;
-
-    html[data-density='compact'] & {
-      padding-block: 6px;
-    }
-  `,
-  rowText: css`
-    flex: 1;
-    min-width: 0;
-  `,
-  topicAvatar: css`
-    flex: none;
-    margin-block-start: 1px;
-  `,
-}));
+  rowBox: {
+    minWidth: 0,
+    marginInline: '-10px',
+    paddingBlock: { default: '9px', [COMPACT]: '6px' },
+    paddingInline: '10px',
+  },
+  rowText: {
+    flex: '1',
+    minWidth: 0,
+  },
+  topicAvatar: {
+    flex: 'none',
+    marginBlockStart: '1px',
+  },
+});
 
 interface HomeModeContentProps {
   /**
@@ -126,22 +124,24 @@ const Row = memo<RowProps>(({ description, href, icon, title, titleExtra, traili
   const { contentGap } = useDensityTokens();
 
   return (
-    <WorkspaceLink className={cx(styles.rowBox, styles.row)} to={href}>
+    <WorkspaceLink to={href} {...stylex.props(styles.rowBox, styles.row)}>
       <Flexbox horizontal align={'flex-start'} gap={contentGap}>
         <Flexbox flex={'none'} paddingBlock={3}>
           {icon}
         </Flexbox>
-        <Flexbox className={styles.rowText} gap={3}>
+        <Flexbox className={stylex.props(styles.rowText).className} gap={3}>
           {/* The name takes the space and truncates; anything after it keeps its
               full width, so an identifier stays readable however long the name is. */}
           <Flexbox horizontal align={'center'} gap={8} style={FLEX_MIN_WIDTH_0}>
-            <Text ellipsis className={homeType.itemTitle}>
+            <Text ellipsis className={stylex.props(homeType.itemTitle).className}>
               {title}
             </Text>
             {titleExtra}
           </Flexbox>
           {description && (
-            <Text className={cx(homeType.supporting, styles.description)}>{description}</Text>
+            <Text className={stylex.props(homeType.supporting, styles.description).className}>
+              {description}
+            </Text>
           )}
         </Flexbox>
         {trailing}
@@ -172,7 +172,7 @@ const RecentTopicRow = memo<{ topic: RecentItem }>(({ topic }) => {
             agentId={topic.agentId}
             avatar={agent.avatar}
             background={agent.backgroundColor}
-            className={styles.topicAvatar}
+            className={stylex.props(styles.topicAvatar).className}
             shape={'circle'}
             size={largeIconSize}
             title={agentDisplayName(agent)}
@@ -241,18 +241,18 @@ const LoadingRows = memo<{ avatarSize?: number; withTime?: boolean }>(
           <Flexbox
             horizontal
             align={'flex-start'}
-            className={styles.rowBox}
+            className={stylex.props(styles.rowBox).className}
             gap={tokens.contentGap}
             key={index}
           >
             <Flexbox flex={'none'} paddingBlock={3}>
               <Skeleton.Avatar
-                className={styles.topicAvatar}
+                className={stylex.props(styles.topicAvatar).className}
                 shape={'circle'}
                 size={avatarSize ?? tokens.largeIconSize}
               />
             </Flexbox>
-            <Flexbox className={styles.rowText} gap={3}>
+            <Flexbox className={stylex.props(styles.rowText).className} gap={3}>
               <SkeletonLine bar={14} line={lines.title} width={title} />
               <SkeletonLine bar={12} line={lines.supporting} width={description} />
             </Flexbox>

@@ -6,15 +6,10 @@ import { useMcpAppStore } from '@/store/mcpApp/store';
 import { openMcpAppEntrypoint } from './openEntrypoint';
 
 const mocks = vi.hoisted(() => ({
-  enabled: true,
   invoke: vi.fn(),
   policy: vi.fn(),
 }));
 
-vi.mock('@/store/serverConfig', () => ({
-  getServerConfigStoreState: () => ({}),
-  serverConfigSelectors: { enableMcpApps: () => mocks.enabled },
-}));
 vi.mock('@/store/global', () => ({
   useGlobalStore: { getState: () => ({ openWorkingSidebar: vi.fn() }) },
 }));
@@ -36,7 +31,6 @@ const entry = () => useMcpAppStore.getState().entries[call.id];
 
 beforeEach(() => {
   mcpAppActions.reset();
-  mocks.enabled = true;
   mocks.invoke.mockReset();
   mocks.policy.mockReset();
   mocks.policy.mockResolvedValue('allow');
@@ -167,16 +161,6 @@ describe('openMcpAppEntrypoint', () => {
 
     mcpAppActions.forgetEntries([call.id]);
 
-    expect(entry()).toBeUndefined();
-  });
-
-  it('does nothing with the flag off', async () => {
-    mocks.enabled = false;
-
-    await openMcpAppEntrypoint(call);
-
-    expect(mocks.policy).not.toHaveBeenCalled();
-    expect(mocks.invoke).not.toHaveBeenCalled();
     expect(entry()).toBeUndefined();
   });
 });

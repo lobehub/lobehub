@@ -269,7 +269,7 @@ describe('createGatewayEventHandler — LLM relay', () => {
     );
   });
 
-  it('forwards llm_cancel to the executor and ignores relays on share visitors', async () => {
+  it('forwards llm_cancel to the executor', async () => {
     const store = createStore();
     const handler = createGatewayEventHandler(() => store, {
       assistantMessageId: 'msg-1',
@@ -278,14 +278,6 @@ describe('createGatewayEventHandler — LLM relay', () => {
     });
     handler(makeEvent('llm_cancel', { callId: 'op-1:0:1', reason: 'interrupted' }));
     expect(relay.cancel).toHaveBeenCalledWith({ callId: 'op-1:0:1', reason: 'interrupted' });
-
-    const visitor = createGatewayEventHandler(() => store, {
-      assistantMessageId: 'msg-1',
-      context: { ...context, agentShareId: 'share-1' } as ConversationContext,
-      operationId: 'op-1',
-    });
-    visitor(makeEvent('llm_execute', execute()));
-    expect(relay.execute).not.toHaveBeenCalled();
   });
 
   // The terminal event closes the session that would carry a trailing

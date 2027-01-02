@@ -585,11 +585,13 @@ describe('knowledgeBaseRouter', () => {
           targetWorkspaceId: null,
         }),
       );
+      // Bodies stored in S3 are re-stored under each copied document.
       expect(mockKnowledgeBaseModelCopyToWorkspace).toHaveBeenCalledWith(
         'kb-1',
         null,
         'test-user',
         undefined,
+        { copyStoredBody: expect.any(Function) },
       );
     });
 

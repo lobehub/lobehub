@@ -43,12 +43,15 @@ const createFakeRedis = () => {
       };
       return pipe;
     },
-    set: vi.fn(async (key: string, value: string, options?: { ex?: number; nx?: boolean }) => {
-      if (options?.nx && values.has(key)) return null;
-      values.set(key, value);
-      if (options?.ex) ttls.set(key, options.ex);
-      return 'OK';
-    }),
+    set: vi.fn(
+      async (key: string, value: string, options?: { ex?: number; nx?: boolean; xx?: boolean }) => {
+        if (options?.nx && values.has(key)) return null;
+        if (options?.xx && !values.has(key)) return null;
+        values.set(key, value);
+        if (options?.ex) ttls.set(key, options.ex);
+        return 'OK';
+      },
+    ),
   };
 };
 
@@ -104,6 +107,31 @@ describe('redisService.contextReplay', () => {
     expect(first).toEqual({ ...snapshot('msg-1', 'first'), createdBy: 'user-1' });
     expect(second).toEqual(first);
     expect([...redis.ttls.values()]).toEqual([CONTEXT_REPLAY_TTL_SECONDS]);
+  });
+
+  it('replaces a stored snapshot, and does not bring an expired one back', async () => {
+    seed('user-1', snapshot('msg-1', 'long'));
+    await redisService.contextReplay.getMany('user-1', ['msg-1']);
+    await redisService.contextReplay.replace('user-1', [
+      snapshot('msg-1', 'short'),
+      snapshot('expired', 'short'),
+    ]);
+
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1', 'expired']);
+    expect(snapshots).toEqual({ 'msg-1': snapshot('msg-1', 'short') });
+    expect(redis.ttls.get(RedisKeys.contextReplay.snapshot('user-1', 'msg-1'))).toBe(
+      CONTEXT_REPLAY_TTL_SECONDS,
+    );
+  });
+
+  it('keeps serving the stored snapshot when replacing it fails', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    seed('user-1', snapshot('msg-1', 'long'));
+    redis.set.mockRejectedValue(new Error('down'));
+    await redisService.contextReplay.replace('user-1', [snapshot('msg-1', 'short')]);
+
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+    expect(snapshots['msg-1']).toMatchObject(snapshot('msg-1', 'long'));
   });
 
   it('reads back only the snapshots the same user committed', async () => {

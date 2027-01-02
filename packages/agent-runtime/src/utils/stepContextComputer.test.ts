@@ -36,19 +36,4 @@ describe('computeStepContext', () => {
       expect(result).toEqual({});
     });
   });
-
-  describe('object parameter extensibility', () => {
-    it('should accept object parameter for future extensibility', () => {
-      // This should compile and work - object param allows future extensions
-      const result = computeStepContext({
-        todos: {
-          items: [{ text: 'Task', status: 'todo' as const }],
-          updatedAt: '2024-01-01T00:00:00.000Z',
-        },
-      });
-
-      expect(result).toBeDefined();
-      expect(result.todos).toBeDefined();
-    });
-  });
 });

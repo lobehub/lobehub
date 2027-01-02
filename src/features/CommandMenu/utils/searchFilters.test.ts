@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   cycleTypeFilter,
+  hasActiveCommandQuery,
   resolveTimeRange,
+  resolveTypeFilterForScope,
   scoreCommandItem,
   selectCommandSearchView,
 } from './searchFilters';
@@ -17,8 +19,7 @@ describe('cycleTypeFilter', () => {
 
   it('uses agent-scoped primary types when inside an agent', () => {
     expect(cycleTypeFilter(undefined, true, 1)).toBe('topic');
-    expect(cycleTypeFilter('topic', true, 1)).toBe('message');
-    expect(cycleTypeFilter('message', true, 1)).toBe('task');
+    expect(cycleTypeFilter('topic', true, 1)).toBe('task');
     expect(cycleTypeFilter('task', true, 1)).toBe('goal');
     expect(cycleTypeFilter('goal', true, 1)).toBeUndefined();
   });
@@ -26,6 +27,27 @@ describe('cycleTypeFilter', () => {
   it('jumps back to the boundary when starting from a secondary filter', () => {
     expect(cycleTypeFilter('memory', false, 1)).toBeUndefined();
     expect(cycleTypeFilter('memory', false, -1)).toBe('task');
+  });
+});
+
+describe('resolveTypeFilterForScope', () => {
+  it('resets global-only types when switching into an agent scope', () => {
+    expect(resolveTypeFilterForScope('file', true)).toBeUndefined();
+    expect(resolveTypeFilterForScope('page', true)).toBeUndefined();
+    expect(resolveTypeFilterForScope('memory', true)).toBeUndefined();
+  });
+
+  it('maps message to topic when switching into an agent scope', () => {
+    expect(resolveTypeFilterForScope('message', true)).toBe('topic');
+  });
+
+  it('keeps agent-compatible types and global scope filters intact', () => {
+    expect(resolveTypeFilterForScope('topic', true)).toBe('topic');
+    expect(resolveTypeFilterForScope('task', true)).toBe('task');
+    expect(resolveTypeFilterForScope('goal', true)).toBe('goal');
+    expect(resolveTypeFilterForScope(undefined, true)).toBeUndefined();
+    expect(resolveTypeFilterForScope('file', false)).toBe('file');
+    expect(resolveTypeFilterForScope('message', false)).toBe('message');
   });
 });
 
@@ -123,6 +145,18 @@ describe('selectCommandSearchView', () => {
       results: [],
       searchError: err,
     });
+  });
+});
+
+describe('hasActiveCommandQuery', () => {
+  it('ignores whitespace and bare > command prefix while recognizing real queries', () => {
+    expect(hasActiveCommandQuery('')).toBe(false);
+    expect(hasActiveCommandQuery('   ')).toBe(false);
+    expect(hasActiveCommandQuery('>')).toBe(false);
+    expect(hasActiveCommandQuery('>   ')).toBe(false);
+    expect(hasActiveCommandQuery('> 账号')).toBe(true);
+    expect(hasActiveCommandQuery('>account')).toBe(true);
+    expect(hasActiveCommandQuery('hello')).toBe(true);
   });
 });
 

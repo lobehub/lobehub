@@ -1,20 +1,21 @@
 'use client';
 
+import { useEditor } from '@lobehub/editor/react';
 import { ActionIcon, Button, Flexbox, Text, TextArea } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, PencilIcon, XIcon } from 'lucide-react';
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, Ref, RefObject } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
-import CodeEditorPane from '@/components/CodeEditorPane';
 import { HtmlDocumentFrame } from '@/components/HtmlPreview';
-import Loading from '@/components/Loading/CircleLoading';
-import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
+import SizeLimitBanner from '@/features/EditorCanvas/SizeLimitBanner';
 import FileNotFound from '@/features/FileNotFound';
 import { FileDocumentPreview } from '@/features/FileViewer/FileDocumentPreview';
+import DocumentLikes from '@/features/PageEditor/DocumentLikes';
 import TableOfContents, { TOC_RAIL_GUTTER } from '@/features/PageEditor/TableOfContents';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useDocumentStore } from '@/store/document';
@@ -24,21 +25,30 @@ import {
   getSkillMarkdownMetadataError,
   parseSkillMarkdownFrontmatterFields,
 } from '@/utils/skillMarkdown';
+import { readWrappedMarkdownFile } from '@/utils/wrappedMarkdownFile';
 
+import CommentDock from './Comments/CommentDock';
+import DocumentComments from './Comments/DocumentComments';
+import { PanelCommentsProvider } from './Comments/PanelComments';
 import { useDocumentViewFullPage, useResolvedDocumentId } from './documentViewContext';
 import EditorCanvas from './EditorCanvas';
 import SkillFrontmatterCard from './SkillFrontmatterCard';
+import SourceEditor from './SourceEditor';
 import TodoList from './TodoList';
-import { useHighlightSave } from './useHighlightSave';
 
 const styles = stylex.create({
+  body: { display: 'contents' },
+  // An open comment is placed against the text and scrolls with it.
   content: {
+    position: 'relative',
     overflow: 'auto',
     flex: '1',
     paddingInline: densityTokens['--lobe-density-card-padding'],
+    // What is brought into view stays clear of the comment box's fade.
+    scrollPaddingBlockEnd: 28,
   },
   // Width is handled by WideScreenContainer; keep only the scroll host.
-  contentFull: { overflow: 'auto', flex: '1' },
+  contentFull: { position: 'relative', overflow: 'auto', flex: '1' },
   // The TOC rail is hidden at this width (see TableOfContents).
   contentWithToc: (gutter: number) => ({
     // The editor bleeds tables past the column, which would run under the rail.
@@ -108,9 +118,9 @@ const SkillFrontmatterBlock = memo<SkillFrontmatterBlockProps>(({ documentId, fr
       await performSave(documentId, undefined, { saveSource: 'manual' });
       const latestDocument = useDocumentStore.getState().documents[documentId];
       if (latestDocument?.isDirty) {
-        // A length refusal already has its toast and banner; a second, vaguer
+        // A size refusal already has its toast and banner; a second, vaguer
         // "save failed" line would only repeat it.
-        setError(latestDocument.charLimitError ? undefined : t('skillFrontmatter.saveFailed'));
+        setError(latestDocument.sizeLimitError ? undefined : t('skillFrontmatter.saveFailed'));
         return;
       }
 
@@ -170,71 +180,30 @@ const SkillFrontmatterBlock = memo<SkillFrontmatterBlockProps>(({ documentId, fr
   );
 });
 
-interface HighlightEditorProps {
-  content: string;
-  documentId: string;
-  filename: string;
-  onSaveStart: () => (newContent: string, updatedAt?: string) => void;
-  updatedAt?: Date;
+interface DocumentBodyProps {
+  /** The text itself, without the comments below it. */
+  bodyRef?: Ref<HTMLDivElement>;
+  /** What the document scrolls in. */
+  scrollRef?: RefObject<HTMLDivElement | null>;
 }
 
-const HighlightEditor = memo<HighlightEditorProps>(
-  ({ content, documentId, filename, onSaveStart, updatedAt }) => {
-    const { editingValue, handleChange, handleSave } = useHighlightSave({
-      content,
-      documentId,
-      onSaveStart,
-      updatedAt,
-    });
-
-    // Mirror the live buffer into the document store so consumers outside this
-    // component (the portal footer's Export) read the text currently on screen,
-    // not the last persisted SWR copy. `addDocument` upserts: the highlight
-    // editor path never goes through `useFetchDocument`, so the record may not
-    // exist yet. `lastSavedContent` stays at the persisted value so this mirror
-    // never marks the document dirty or triggers a save on its own.
-    const dispatchDocument = useDocumentStore((s) => s.internal_dispatchDocument);
-    const docExists = useDocumentStore((s) => !!s.documents[documentId]);
-    useEffect(() => {
-      dispatchDocument(
-        docExists
-          ? { id: documentId, type: 'updateDocument', value: { content: editingValue } }
-          : {
-              id: documentId,
-              type: 'addDocument',
-              value: { content: editingValue, lastSavedContent: content, sourceType: 'notebook' },
-            },
-      );
-    }, [content, dispatchDocument, docExists, documentId, editingValue]);
-
-    return (
-      <CodeEditorPane
-        showStatusBar
-        filePath={filename}
-        value={editingValue}
-        onChange={handleChange}
-        onSave={handleSave}
-      />
-    );
-  },
-);
-
-HighlightEditor.displayName = 'HighlightEditor';
-
-const DocumentBody = memo(() => {
+const DocumentBody = memo<DocumentBodyProps>(({ bodyRef, scrollRef: outerScrollRef }) => {
+  const { t } = useTranslation('editor');
   const documentId = useResolvedDocumentId();
   const fullPage = useDocumentViewFullPage();
+  // One instance for the body and its comments: each `useEditor` call creates its own.
+  const editor = useEditor();
   const [skillFrontmatter, contentFormat] = useDocumentStore((s) =>
     documentId
       ? [s.documents[documentId]?.skillFrontmatter ?? '', s.documents[documentId]?.contentFormat]
       : ['', undefined],
   );
   const isSkillMarkdown = contentFormat === 'skillMarkdown';
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const ownScrollRef = useRef<HTMLDivElement>(null);
+  const scrollRef = outerScrollRef ?? ownScrollRef;
   const [tocVisible, setTocVisible] = useState(false);
 
   const useFetchDocumentDetail = useDocumentStore((s) => s.useFetchDocumentDetail);
-  const beginDocumentDetailPatch = useDocumentStore((s) => s.beginDocumentDetailPatch);
   const {
     data: documentMeta,
     error: documentError,
@@ -245,15 +214,13 @@ const DocumentBody = memo(() => {
   const renderMode = documentMeta
     ? getDocumentRenderMode(documentMeta)
     : { mode: 'editor' as const };
-
-  // Captured when the save starts, so a save that settles after an account /
-  // workspace switch never lands in the new identity's replica.
-  const handleHighlightSaveStart = useCallback(() => {
-    if (!documentId) return () => {};
-    const commit = beginDocumentDetailPatch(documentId);
-    return (saved: string, updatedAt?: string) =>
-      commit({ content: saved, ...(updatedAt ? { updatedAt: new Date(updatedAt) } : {}) });
-  }, [documentId, beginDocumentDetailPatch]);
+  const markdownFile = useMemo(
+    () =>
+      documentMeta && renderMode.mode === 'editor' && !isSkillMarkdown
+        ? readWrappedMarkdownFile(documentMeta)
+        : undefined,
+    [documentMeta, isSkillMarkdown, renderMode.mode],
+  );
 
   const editorContent = (
     <>
@@ -261,30 +228,37 @@ const DocumentBody = memo(() => {
         <SkillFrontmatterBlock documentId={documentId} frontmatter={skillFrontmatter} />
       )}
       {renderMode.mode === 'file' ? (
-        <FileDocumentPreview fileId={documentMeta?.fileId} />
+        <FileDocumentPreview
+          fileId={documentMeta?.fileId}
+          fileName={documentMeta?.filename ?? documentMeta?.title}
+        />
       ) : renderMode.mode === 'html' ? (
         <HtmlDocumentFrame
           content={documentMeta?.content ?? ''}
           title={documentMeta?.title ?? undefined}
         />
       ) : renderMode.mode === 'highlight' && documentId ? (
-        <HighlightEditor
-          content={documentMeta?.content ?? ''}
-          documentId={documentId}
-          filename={documentMeta?.filename ?? ''}
-          key={documentId}
-          updatedAt={documentMeta?.updatedAt}
-          onSaveStart={handleHighlightSaveStart}
-        />
+        <SourceEditor readOnly documentId={documentId} key={documentId} />
+      ) : markdownFile ? (
+        <>
+          {markdownFile.frontmatter && (
+            <SkillFrontmatterCard
+              frontmatter={markdownFile.frontmatter}
+              title={t('documentFrontmatter.title')}
+            />
+          )}
+          <EditorCanvas editor={editor} key={'file'} markdown={markdownFile.body} />
+        </>
       ) : (
-        <EditorCanvas />
+        <EditorCanvas editor={editor} key={'document'} />
       )}
     </>
   );
 
-  // The persisted row is still being read: paint nothing rather than a spinner
+  // The persisted row is still being read: paint nothing rather than a skeleton
   // that the cached document replaces a few frames later.
-  if (documentLoading) return documentHydrated ? <Loading /> : null;
+  if (documentLoading)
+    return documentHydrated ? <ArticleSketch style={{ paddingInline: 16 }} /> : null;
   // The document is a persisted replica (stale-while-revalidate): a transient
   // refresh failure keeps the cached document on screen. A denial (FORBIDDEN /
   // UNAUTHORIZED) purges the cached row, so it lands here with no data.
@@ -298,36 +272,55 @@ const DocumentBody = memo(() => {
     );
   if (!documentMeta) return <FileNotFound />;
 
+  const commentable = renderMode.mode === 'editor';
+  const comments = commentable && <DocumentComments bodyEmpty={!documentMeta.content?.trim()} />;
+
   return (
-    <Flexbox flex={1} height={'100%'} style={{ overflow: 'hidden', position: 'relative' }}>
-      {/* Above the scroll host, so the plan page-size notice stays in view. */}
-      {(renderMode.mode === 'editor' || renderMode.mode === 'highlight') && (
-        <Flexbox paddingInline={16}>
-          <CharLimitBanner documentId={documentId} />
-        </Flexbox>
-      )}
-      <div
-        ref={scrollRef}
-        {...stylex.props(
-          fullPage ? styles.contentFull : styles.content,
-          !fullPage && tocVisible && styles.contentWithToc(TOC_RAIL_GUTTER),
+    <PanelCommentsProvider
+      // Beside a conversation the address links to comments on its topic.
+      deepLink={fullPage}
+      documentId={commentable ? documentId : undefined}
+      editor={editor}
+      scrollRef={scrollRef}
+    >
+      <Flexbox flex={1} height={'100%'} style={{ overflow: 'hidden', position: 'relative' }}>
+        {/* Above the scroll host, so the plan page-size notice stays in view. */}
+        {(renderMode.mode === 'editor' || renderMode.mode === 'highlight') && (
+          <Flexbox paddingInline={16}>
+            <SizeLimitBanner documentId={documentId} />
+          </Flexbox>
         )}
-      >
-        {fullPage && renderMode.mode !== 'file' ? (
-          <WideScreenContainer>{editorContent}</WideScreenContainer>
-        ) : (
-          editorContent
+        <div
+          ref={scrollRef}
+          {...stylex.props(
+            fullPage ? styles.contentFull : styles.content,
+            !fullPage && tocVisible && styles.contentWithToc(TOC_RAIL_GUTTER),
+          )}
+        >
+          {fullPage && renderMode.mode !== 'file' ? (
+            <WideScreenContainer>
+              <div {...stylex.props(styles.body)} ref={bodyRef}>
+                {editorContent}
+              </div>
+              {commentable && documentId && (
+                <DocumentLikes documentId={documentId} key={documentId} />
+              )}
+              {comments}
+            </WideScreenContainer>
+          ) : (
+            <>
+              {editorContent}
+              {comments}
+            </>
+          )}
+        </div>
+        {renderMode.mode === 'editor' && (
+          <TableOfContents editor={editor} scrollRef={scrollRef} onVisibleChange={setTocVisible} />
         )}
-      </div>
-      {renderMode.mode === 'editor' && (
-        <TableOfContents
-          contentRef={scrollRef}
-          scrollRef={scrollRef}
-          onVisibleChange={setTocVisible}
-        />
-      )}
-      {renderMode.mode !== 'file' && <TodoList />}
-    </Flexbox>
+        {renderMode.mode !== 'file' && <TodoList />}
+        {commentable && <CommentDock />}
+      </Flexbox>
+    </PanelCommentsProvider>
   );
 });
 

@@ -1,10 +1,16 @@
-import { type DocumentAccessScope, stripAgentShareDocumentProvenance } from '@lobechat/types';
-import { and, eq, exists } from 'drizzle-orm';
+import {
+  type DocumentAccessScope,
+  ordinaryDocumentAccessScope,
+  stripAgentShareDocumentProvenance,
+} from '@lobechat/types';
+import { and, eq, exists, sql } from 'drizzle-orm';
 
 import { agentDocuments, documents } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { documentMatchesAccessScope } from '../../../utils/documentVisibility';
 import { buildWorkspaceWhere } from '../../../utils/workspace';
+import { resolveDocumentAudience } from '../policy';
+import type { AgentDocumentPolicy } from '../types';
 
 /**
  * The scope every `AgentDocumentModel` helper runs in, passed as the first
@@ -17,9 +23,28 @@ export interface AgentDocumentContext {
   workspaceId?: string;
 }
 
+/** Whether other people can see this conversation, so `private` documents stay out of it. */
+export const excludesPrivate = ({ documentAccessScope }: AgentDocumentContext) =>
+  documentAccessScope.type === 'ordinary' && !!documentAccessScope.excludePrivate;
+
+/**
+ * The same scope with `private` documents back in, for bookkeeping that must know a binding
+ * exists. What it returns must never carry the document's content into the conversation.
+ */
+export const withPrivateDocuments = (ctx: AgentDocumentContext): AgentDocumentContext =>
+  excludesPrivate(ctx) ? { ...ctx, documentAccessScope: ordinaryDocumentAccessScope } : ctx;
+
+/** Whether this conversation may not use the binding: its audience is `private`. */
+export const isHiddenFromConversation = (
+  ctx: AgentDocumentContext,
+  policy: AgentDocumentPolicy | null,
+) => excludesPrivate(ctx) && resolveDocumentAudience(policy) === 'private';
+
 /**
  * Workspace-aware ownership predicate for the `agent_documents` binding table.
  * Personal mode → `user_id = ? AND workspace_id IS NULL`; workspace mode → `workspace_id = ?`.
+ * A conversation other people can see also loses the `private` documents here, so listing,
+ * reading, editing and loading all follow the one rule.
  */
 export function agentDocOwnership(ctx: AgentDocumentContext) {
   // NOTICE:
@@ -45,6 +70,9 @@ export function agentDocOwnership(ctx: AgentDocumentContext) {
   // broader audiences are constrained; enforce the resulting rules across all paths.
   return and(
     buildWorkspaceWhere({ userId: ctx.userId, workspaceId: ctx.workspaceId }, agentDocuments),
+    excludesPrivate(ctx)
+      ? sql`COALESCE(${agentDocuments.policy} -> 'context' ->> 'audience', '') <> 'private'`
+      : undefined,
     exists(
       ctx.db
         .select({ id: documents.id })

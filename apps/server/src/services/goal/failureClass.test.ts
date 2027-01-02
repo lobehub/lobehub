@@ -28,6 +28,7 @@ describe('classifyGoalFailure', () => {
     'fetch failed: ECONNRESET',
     'RateLimitExceeded',
     'ProviderStreamInterrupted',
+    'ProviderResponseTimeout',
   ])('reads %s as transient', (error) => {
     expect(classifyGoalFailure(error).class).toBe('transient');
   });

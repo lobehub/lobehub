@@ -7,10 +7,11 @@ import {
   stopPropagation,
   TooltipGroup,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useCallback, useState } from 'react';
 
 import { PanelContent } from './components/PanelContent';
-import { styles } from './styles';
+import { fallbackStyles, styles } from './styles';
 import { type ModelSwitchPanelProps } from './types';
 
 const ModelSwitchPanel = memo<ModelSwitchPanelProps>(
@@ -44,12 +45,15 @@ const ModelSwitchPanel = memo<ModelSwitchPanelProps>(
     return (
       <TooltipGroup>
         <DropdownMenuRoot open={isOpen} onOpenChange={handleOpenChange}>
-          <DropdownMenuTrigger className={styles.trigger} openOnHover={openOnHover}>
+          <DropdownMenuTrigger className={fallbackStyles.trigger} openOnHover={openOnHover}>
             {children}
           </DropdownMenuTrigger>
           <DropdownMenuPortal>
             <DropdownMenuPositioner hoverTrigger={openOnHover} placement={placement}>
-              <DropdownMenuPopup className={styles.container} onKeyDown={stopPropagation}>
+              <DropdownMenuPopup
+                className={stylex.props(styles.container).className}
+                onKeyDown={stopPropagation}
+              >
                 <PanelContent
                   ModelItemComponent={ModelItemComponent}
                   activeSecondaryText={activeSecondaryText}

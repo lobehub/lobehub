@@ -1,17 +1,12 @@
 import { type ResolvedToolSet, ToolNameResolver } from '@lobechat/context-engine';
 import { type MessageToolCall } from '@lobechat/types';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { type ChatStore } from '@/store/chat/store';
 
 import { PluginInternalsActionImpl } from './internals';
 
-const gate = vi.hoisted(() => ({ enabled: true }));
 vi.mock('@lobechat/builtin-tools', () => ({ builtinTools: [] }));
-vi.mock('@/store/serverConfig', () => ({
-  getServerConfigStoreState: () => ({}),
-  serverConfigSelectors: { enableMcpApps: () => gate.enabled },
-}));
 vi.mock('@/store/tool', () => ({ useToolStore: { getState: () => ({}) } }));
 vi.mock('@/store/tool/selectors', () => ({
   composioStoreSelectors: { composioAsLobeTools: () => [] },
@@ -47,10 +42,6 @@ const snapshot: Pick<ResolvedToolSet, 'manifestMap' | 'sourceMap'> = {
 };
 const actions = new PluginInternalsActionImpl(vi.fn(), () => ({}) as ChatStore);
 
-beforeEach(() => {
-  gate.enabled = true;
-});
-
 describe('MCP App connector tool names', () => {
   it.each([snapshot.sourceMap, {}])(
     'restores the advertised hashed connector API with source map %j',
@@ -74,20 +65,6 @@ describe('MCP App connector tool names', () => {
       ...snapshot,
       sourceMap: { [identifier]: 'builtin' },
     });
-    expect(result[0].apiName).toBe(toolName.split('____')[1]);
-    expect(result[0].source).toBeUndefined();
-  });
-
-  it('does not read the new snapshot when MCP Apps is disabled', () => {
-    gate.enabled = false;
-    const readManifest = vi.fn(() => snapshot.manifestMap);
-    const result = actions.internal_transformToolCalls(calls, [toolName], {
-      get manifestMap() {
-        return readManifest();
-      },
-      sourceMap: snapshot.sourceMap,
-    });
-    expect(readManifest).not.toHaveBeenCalled();
     expect(result[0].apiName).toBe(toolName.split('____')[1]);
     expect(result[0].source).toBeUndefined();
   });

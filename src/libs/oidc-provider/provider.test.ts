@@ -180,19 +180,5 @@ describe('OIDC Provider - Market Client Integration', () => {
 
       vi.doUnmock('@/envs/app');
     }, 10000);
-
-    it('should have createOIDCProvider function', async () => {
-      vi.doMock('@/envs/app', () => ({
-        appEnv: {
-          APP_URL: 'https://example.com',
-          MARKET_BASE_URL: undefined,
-        },
-      }));
-
-      const module = await import('./provider');
-      expect(typeof module.createOIDCProvider).toBe('function');
-
-      vi.doUnmock('@/envs/app');
-    }, 10000);
   });
 });

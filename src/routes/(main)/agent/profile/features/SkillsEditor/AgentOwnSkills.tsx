@@ -8,6 +8,7 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import RowsSketch from '@/components/Skeleton/Sketch/Rows';
 import { ICON_SIZE } from '@/const/iconSize';
 import { buildAgentDocumentPath } from '@/features/AgentDocumentPage/navigation';
 import { useAgentOwnedSkillMenu } from '@/features/AgentOwnedSkillModal/useAgentOwnedSkillMenu';
@@ -113,6 +114,7 @@ const AgentOwnSkills = memo<AgentOwnSkillsProps>(({ agentId, hideWhenEmpty }) =>
       error={ownedError}
       errorVariant={'inline'}
       isLoading={!ownedList && !ownedError}
+      loading={<RowsSketch lead={'square'} rows={2} />}
       onRetry={() => void revalidate()}
     >
       <ToolListGroup

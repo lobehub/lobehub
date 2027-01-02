@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { generateKeyPairSync } from 'node:crypto';
 
+import { Code, ConnectError } from '@lobechat/proto/client';
 import { decodeProtectedHeader, importJWK, SignJWT } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,6 +20,9 @@ vi.mock('./service', () => ({
   oidcServiceClient: () => (authEnv.OIDC_SERVICE_URL ? service : undefined),
 }));
 
+const keySet = (...keys: { jwks: string }[]) =>
+  JSON.stringify({ keys: keys.flatMap(({ jwks }) => JSON.parse(jwks).keys) });
+
 const createKey = (kid: string) => {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const common = { alg: 'RS256', kid, use: 'sig' };
@@ -32,8 +36,16 @@ const mainKey = createKey('main');
 const internalKey = createKey('internal');
 const loginKey = createKey('login');
 
+const APP_ISSUER = 'https://app.test/oidc';
 const LOGIN_ISSUER = 'https://id.test';
 const INTERNAL_ISSUER = 'urn:lobehub:internal';
+
+const LOGIN_KEYS = {
+  issuers: [
+    { issuer: APP_ISSUER, jwks: mainKey.jwks },
+    { issuer: LOGIN_ISSUER, jwks: loginKey.jwks },
+  ],
+};
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -58,14 +70,12 @@ beforeEach(() => {
       purpose: type,
     }),
   }));
-  service.getInternalKeys.mockResolvedValue({ jwks: internalKey.jwks });
-  service.getLoginKeys.mockResolvedValue({
-    issuers: [{ issuer: LOGIN_ISSUER, jwks: loginKey.jwks }],
-  });
+  service.getInternalKeys.mockResolvedValue({ jwks: keySet(mainKey, internalKey) });
+  service.getLoginKeys.mockResolvedValue(LOGIN_KEYS);
   service.reportTokenUsage.mockResolvedValue({});
   Object.assign(authEnv, {
     INTERNAL_JWT_EXPIRATION: '30s',
-    JWKS_KEY: JSON.stringify({ keys: [mainKey.jwk] }),
+    JWKS_KEY: undefined,
     OIDC_SERVICE_URL: 'http://oidc.test',
   });
 });
@@ -73,6 +83,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
+
+const useOwnKey = () =>
+  Object.assign(authEnv, {
+    JWKS_KEY: JSON.stringify({ keys: [mainKey.jwk] }),
+    OIDC_SERVICE_URL: undefined,
+  });
 
 describe('issuing a token', () => {
   it('asks the service for every type', async () => {
@@ -91,7 +107,7 @@ describe('issuing a token', () => {
   });
 
   it('signs everything here without the service', async () => {
-    authEnv.OIDC_SERVICE_URL = undefined;
+    useOwnKey();
     const { signUserJWT } = await load();
 
     expect(decodeProtectedHeader(await signUserJWT('user-1')).kid).toBe('main');
@@ -103,6 +119,67 @@ describe('issuing a token', () => {
     const { signUserJWT } = await load();
 
     await expect(signUserJWT('user-1')).rejects.toThrow('unavailable');
+  });
+
+  it.each(['device_exec_operation_id', 'device_exec_workspace_id'])(
+    'retries only without the new delegation claims if an old issuer rejects %s',
+    async (claim) => {
+      const { signUserJWT } = await load();
+      service.issueToken.mockRejectedValueOnce(
+        new ConnectError(`the type has no claim "${claim}"`, Code.InvalidArgument),
+      );
+      const options = {
+        channelPostOperationId: 'channel-op',
+        deviceExecOperationId: 'op-1',
+        deviceExecWorkspaceId: 'ws-1',
+      };
+      expect(decodeProtectedHeader(await signUserJWT('user-1', '4h', options)).kid).toBe(
+        'internal',
+      );
+      expect(service.issueToken).toHaveBeenCalledTimes(2);
+      expect(service.issueToken.mock.calls[0][0].claims).toEqual({
+        channel_post_operation_id: 'channel-op',
+        device_exec_operation_id: 'op-1',
+        device_exec_workspace_id: 'ws-1',
+      });
+      expect(service.issueToken.mock.calls[1][0].claims).toEqual({
+        channel_post_operation_id: 'channel-op',
+      });
+      // No cached downgrade after a rolling issuer upgrade.
+      await signUserJWT('user-1', '4h', options);
+      expect(service.issueToken.mock.calls[2][0].claims).toEqual(
+        service.issueToken.mock.calls[0][0].claims,
+      );
+    },
+  );
+
+  it.each([
+    new ConnectError('the type has no claim "device_exec_operation_id"', Code.PermissionDenied),
+    new ConnectError('the type has no claim "channel_post_operation_id"', Code.InvalidArgument),
+    new ConnectError('the lifetime is invalid', Code.InvalidArgument),
+    new ConnectError('unavailable', Code.Unavailable),
+    new Error('the type has no claim "device_exec_operation_id"'),
+  ])('does not downgrade the requested capability for %s', async (error) => {
+    service.issueToken.mockRejectedValueOnce(error);
+    const { signUserJWT } = await load();
+    await expect(signUserJWT('user-1', '4h', { deviceExecOperationId: 'op-1' })).rejects.toBe(
+      error,
+    );
+    expect(service.issueToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates failure of the legacy credential retry', async () => {
+    const denied = new ConnectError('denied', Code.PermissionDenied);
+    service.issueToken
+      .mockRejectedValueOnce(
+        new ConnectError('the type has no claim "device_exec_operation_id"', Code.InvalidArgument),
+      )
+      .mockRejectedValueOnce(denied);
+    const { signUserJWT } = await load();
+    await expect(signUserJWT('user-1', '4h', { deviceExecOperationId: 'op-1' })).rejects.toBe(
+      denied,
+    );
+    expect(service.issueToken).toHaveBeenCalledTimes(2);
   });
 
   it('leaves out the claims that are not set', async () => {
@@ -190,17 +267,111 @@ describe('accepting a token of the service', () => {
     });
   });
 
+  it('takes no token as a login that names its user in another claim than sub', async () => {
+    const { validateOIDCJWT } = await load();
+    const claims = {
+      aud: 'urn:lobehub:other-service',
+      iss: INTERNAL_ISSUER,
+      purpose: 'other-service-request',
+      sub: undefined,
+      user_id: 'user-1',
+    };
+
+    for (const key of [mainKey, internalKey])
+      await expect(validateOIDCJWT(await sign(key, claims))).rejects.toMatchObject({
+        code: 'UNAUTHORIZED',
+        message: 'JWT token is missing user ID (sub)',
+      });
+  });
+
   it('checks internal tokens with the keys of the service', async () => {
     const { signInternalJWT, validateInternalJWT } = await load();
 
     expect(await validateInternalJWT(await signInternalJWT())).toBe(true);
   });
 
-  it('does not ask for a token that its own key has signed', async () => {
+  it.each([
+    ['a login', { iss: APP_ISSUER }],
+    ['an internal token that names no issuer', { purpose: 'cli-sandbox' }],
+    ['a token of a kind that only the deployment has', { iss: 'urn:lobehub:other', purpose: 'x' }],
+  ])('takes %s with the key of the deployment', async (_, claims) => {
+    const { validateOIDCJWT } = await load();
+
+    await expect(validateOIDCJWT(await sign(mainKey, claims))).resolves.toBeDefined();
+  });
+
+  it('takes a review token, which has neither an issuer nor a purpose', async () => {
+    const { verifyAcceptanceReviewJWT } = await load();
+    const acceptanceId = '7f0c9a7e-0000-4000-8000-000000000001';
+    const token = await sign(mainKey, {
+      aud: `urn:lobehub:acceptance:${acceptanceId}`,
+      client_id: 'lobehub-acceptance',
+    });
+
+    await expect(verifyAcceptanceReviewJWT(token)).resolves.toMatchObject({ acceptanceId });
+  });
+
+  it('never uses JWKS_KEY', async () => {
+    const own = createKey('own');
+    const sameId = createKey('main');
+    authEnv.JWKS_KEY = JSON.stringify({ keys: [own.jwk, sameId.jwk] });
+    const { validateOIDCJWT } = await load();
+
+    await expect(validateOIDCJWT(await sign(mainKey, {}))).resolves.toBeDefined();
+    for (const key of [own, sameId])
+      await expect(validateOIDCJWT(await sign(key, {}))).rejects.toMatchObject({
+        code: 'UNAUTHORIZED',
+      });
+  });
+
+  it('fetches the keys once for many tokens', async () => {
+    const { validateOIDCJWT } = await load();
+    const useTokens = async () => {
+      const tokens = [await sign(mainKey, {}), await sign(loginKey, { iss: LOGIN_ISSUER })];
+      await Promise.all([...tokens, ...tokens].map((token) => validateOIDCJWT(token)));
+    };
+    await useTokens();
+    vi.advanceTimersByTime(9 * 60_000);
+    await useTokens();
+
+    expect(service.getInternalKeys).toHaveBeenCalledTimes(1);
+    expect(service.getLoginKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it('nobody waits when the keys are fetched again', async () => {
+    const { validateOIDCJWT } = await load();
+    const token = await sign(mainKey, {});
+    await validateOIDCJWT(token);
+
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    service.getLoginKeys.mockReturnValue(new Promise(() => {}));
+    await expect(validateOIDCJWT(await sign(mainKey, {}))).resolves.toBeDefined();
+    expect(service.getLoginKeys).toHaveBeenCalledTimes(2);
+  }, 5000);
+
+  it('calls a token that is none invalid, even without keys', async () => {
+    const { validateOIDCJWT } = await load();
+
+    await expect(validateOIDCJWT('not-a-token')).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
+  it.each([
+    ['logins', { iss: APP_ISSUER }],
+    ['internal tokens', { purpose: 'cli-sandbox' }],
+  ])('asks again when only one of two answers had the new key for %s', async (kind, claims) => {
+    const added = createKey('added');
+    const internal = { jwks: keySet(mainKey, added) };
+    const login = { issuers: [{ issuer: APP_ISSUER, jwks: keySet(mainKey, added) }] };
+    // The other answer came from a replica that still has the old settings.
+    if (kind === 'logins') service.getInternalKeys.mockResolvedValue(internal);
+    else service.getLoginKeys.mockResolvedValue(login);
     const { validateOIDCJWT } = await load();
     await validateOIDCJWT(await sign(mainKey, {}));
 
-    expect(service.getLoginKeys).not.toHaveBeenCalled();
+    service.getInternalKeys.mockResolvedValue(internal);
+    service.getLoginKeys.mockResolvedValue(login);
+    vi.advanceTimersByTime(16_000);
+    await expect(validateOIDCJWT(await sign(added, claims))).resolves.toBeDefined();
   });
 
   it('asks once for keys, whoever sends unknown ones', async () => {
@@ -239,6 +410,7 @@ describe('accepting a token of the service', () => {
     service.getLoginKeys.mockRejectedValue(new Error('unavailable'));
 
     // The second time without asking, because it has just failed.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     for (let round = 0; round < 2; round++) {
       await expect(validateOIDCJWT(login)).rejects.toMatchObject({
         name: 'TokenKeysUnavailableError',
@@ -249,10 +421,9 @@ describe('accepting a token of the service', () => {
     }
     expect(service.getLoginKeys).toHaveBeenCalledTimes(1);
 
-    service.getLoginKeys.mockResolvedValue({
-      issuers: [{ issuer: LOGIN_ISSUER, jwks: loginKey.jwks }],
-    });
-    vi.advanceTimersByTime(16_000);
+    // Soon after, because until then nobody can sign in.
+    service.getLoginKeys.mockResolvedValue(LOGIN_KEYS);
+    vi.advanceTimersByTime(1000);
     await expect(validateOIDCJWT(login)).resolves.toMatchObject({ userId: 'user-1' });
   });
 
@@ -267,9 +438,55 @@ describe('accepting a token of the service', () => {
     await expect(validateOIDCJWT(await login())).resolves.toBeDefined();
     expect(error).toHaveBeenCalled();
 
-    service.getLoginKeys.mockResolvedValue({ issuers: [] });
+    service.getLoginKeys.mockResolvedValue({ issuers: LOGIN_KEYS.issuers.slice(0, 1) });
     vi.advanceTimersByTime(60_000);
-    await expect(validateOIDCJWT(await login())).rejects.toBeDefined();
+    await validateOIDCJWT(await login()); // Has the keys fetched again, without waiting.
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(validateOIDCJWT(await login())).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+});
+
+describe('waiting for the keys at the start', () => {
+  const wait = async () => {
+    const { waitForVerificationKeys } = await import('./tokenKeys');
+    const done = vi.fn();
+    void waitForVerificationKeys().then(done);
+    await vi.advanceTimersByTimeAsync(0);
+    return done;
+  };
+
+  it('ends with the first keys, which then need no request', async () => {
+    expect(await wait()).toHaveBeenCalled();
+
+    const { validateOIDCJWT } = await load();
+    service.getLoginKeys.mockRejectedValue(new Error('unavailable'));
+    await expect(validateOIDCJWT(await sign(mainKey, {}))).resolves.toBeDefined();
+    expect(service.getLoginKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('unavailable'))],
+    ['has no keys', () => Promise.resolve({ issuers: [] })],
+  ])('goes on while the service %s, without a flood of requests', async (_, answer) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    service.getInternalKeys.mockResolvedValue({ jwks: keySet() });
+    service.getLoginKeys.mockImplementation(answer);
+    const done = await wait();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(done).not.toHaveBeenCalled();
+    expect(service.getLoginKeys.mock.calls.length).toBeGreaterThan(3);
+    expect(service.getLoginKeys.mock.calls.length).toBeLessThan(15);
+
+    service.getInternalKeys.mockResolvedValue({ jwks: keySet(mainKey, internalKey) });
+    service.getLoginKeys.mockResolvedValue(LOGIN_KEYS);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(done).toHaveBeenCalled();
+  });
+
+  it('has nothing to wait for without the service', async () => {
+    useOwnKey();
+    expect(await wait()).toHaveBeenCalled();
+    expect(service.getLoginKeys).not.toHaveBeenCalled();
   });
 });
 
@@ -321,7 +538,7 @@ describe('counting accepted tokens', () => {
   });
 
   it('counts nothing without the service', async () => {
-    authEnv.OIDC_SERVICE_URL = undefined;
+    useOwnKey();
     const { validateOIDCJWT } = await load();
     await validateOIDCJWT(await sign(mainKey, {}));
     await vi.advanceTimersByTimeAsync(60_000);

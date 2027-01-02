@@ -1,17 +1,26 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
+import type { InternalTls } from '@lobechat/proto/tls';
 import type { Hono } from 'hono';
 
 import { afterTaskStats, drainAfterTasks } from '../utils/requestScope';
+import { isStopping } from '../utils/shutdown';
+import { GO_SHUTDOWN_TIMEOUT_MS, RESUMABLE_STREAM_PATHS } from './lifecycle/lifecycle';
 
 const DEFAULT_PORT = 3011;
 
 export interface StandaloneLogger {
   error: (message: string) => void;
   info: (message: string) => void;
+}
+
+/** What the application gets from the connection, as `c.env`, on a server with `tls`. */
+export interface CallerBindings {
+  /** Which of LobeHub's services calls, by its certificate. */
+  caller?: string;
 }
 
 export interface StandaloneOptions {
@@ -22,8 +31,13 @@ export interface StandaloneOptions {
   /** The last step of a shutdown, when no request or after() task is left. */
   onDrained?: () => Promise<unknown>;
   port: number;
-  /** Unset: no bound of its own, as under the Kubernetes lifecycle, whose watchdog bounds it. */
+  /**
+   * How long `close` may take. Unset: no bound of its own, as under the Kubernetes lifecycle, whose
+   * watchdog bounds it.
+   */
   shutdownTimeoutMs?: number;
+  /** Only lets LobeHub's other services in, which show a certificate. */
+  tls?: InternalTls;
 }
 
 const parseInteger = (value: string | undefined, fallback: number) => {
@@ -39,7 +53,10 @@ export const resolveStandaloneOptions = (
   // The name the Next standalone server read; production sets it above the ALB's idle timeout.
   keepAliveTimeoutMs: parseInteger(env.KEEP_ALIVE_TIMEOUT, 65_000),
   port: parseInteger(env.HONO_PORT ?? env.PORT, DEFAULT_PORT),
-  shutdownTimeoutMs: parseInteger(env.HONO_SHUTDOWN_TIMEOUT_MS, 10_000),
+  shutdownTimeoutMs: parseInteger(
+    env.HONO_SHUTDOWN_TIMEOUT_MS,
+    env.AGENT_RUNTIME_WORKER_URL ? GO_SHUTDOWN_TIMEOUT_MS : 10_000,
+  ),
 });
 
 const normalizeRemoteAddress = (address: string | undefined) => address?.replace(/^::ffff:/, '');
@@ -94,6 +111,8 @@ const writeResponse = async (response: Response, outgoing: ServerResponse) => {
 
   response.headers.forEach((value, key) => {
     if (key.toLowerCase() === 'set-cookie' && setCookie.length > 0) return;
+    // SSE helpers ask for keep-alive, which is wrong on the last response of a connection.
+    if (key.toLowerCase() === 'connection' && !outgoing.shouldKeepAlive) return;
     outgoing.setHeader(key, value);
   });
   if (setCookie.length > 0) outgoing.setHeader('set-cookie', setCookie);
@@ -116,16 +135,29 @@ export type ShutdownResult = 'closed' | 'timeout';
 
 export const createStandaloneServer = (app: Hono, options: StandaloneOptions) => {
   const fallbackHost = `${options.host}:${options.port}`;
-  const server = createServer((request, response) => {
+  const open = new Map<ServerResponse, IncomingMessage>();
+  let closing: Promise<ShutdownResult> | undefined;
+  let leaving = false;
+  const { tls } = options;
+  const listener: RequestListener = (request, response) => {
     const controller = new AbortController();
+    open.set(response, request);
+    // A port for internal calls closes last. Its callers should go elsewhere before that.
+    if (leaving || closing || isStopping()) response.shouldKeepAlive = false;
     response.once('close', () => {
+      open.delete(response);
       if (!response.writableFinished) controller.abort();
+      // Its connection would hold the exit until the keep-alive timeout.
+      if (closing) setImmediate(() => server.closeIdleConnections());
     });
 
     void (async () => {
       try {
         await writeResponse(
-          await app.fetch(createRequest(request, fallbackHost, controller.signal)),
+          await app.fetch(
+            createRequest(request, fallbackHost, controller.signal),
+            tls && ({ caller: tls.callerOf(request.socket) } satisfies CallerBindings),
+          ),
           response,
         );
       } catch (error) {
@@ -138,7 +170,8 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
         response.end('Internal Server Error');
       }
     })();
-  });
+  };
+  const server = tls ? tls.createServer(listener) : createServer(listener);
 
   server.keepAliveTimeout = options.keepAliveTimeoutMs;
   server.headersTimeout = options.keepAliveTimeoutMs + 1000;
@@ -148,7 +181,14 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
     const { queued, running } = afterTaskStats();
     return queued + running;
   };
-  let closing: Promise<ShutdownResult> | undefined;
+
+  /** Takes requests as before, but the client has to send its next one to another process. */
+  const leave = () => {
+    leaving = true;
+    for (const response of open.keys()) {
+      if (!response.headersSent) response.shouldKeepAlive = false;
+    }
+  };
 
   const close = () => {
     closing ??= new Promise<ShutdownResult>((resolve) => {
@@ -187,6 +227,12 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
         });
       });
       server.closeIdleConnections();
+      for (const [response, request] of open) {
+        if (!response.headersSent) response.shouldKeepAlive = false;
+        // Subscriptions never end by themselves. Their clients connect again.
+        if (RESUMABLE_STREAM_PATHS.includes(request.url?.split('?', 1)[0] ?? ''))
+          request.socket.destroy();
+      }
     });
 
     return closing;
@@ -197,5 +243,5 @@ export const createStandaloneServer = (app: Hono, options: StandaloneOptions) =>
       server.listen(options.port, options.host, () => resolve());
     });
 
-  return { close, listen, server };
+  return { close, leave, listen, server };
 };

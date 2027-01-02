@@ -4,6 +4,7 @@ import type { AnyColumn, SQL } from 'drizzle-orm';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 
 import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
+import { sanitizeCheckedNullBytes } from '@/utils/sanitizeNullBytes';
 
 import { messagePlugins, messages } from '../../schemas';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
@@ -58,12 +59,13 @@ export class MessagePluginStore extends MessageScope {
   }
 
   updatePluginState = async (id: string, state: Record<string, any>): Promise<void> => {
+    const sanitizedState = sanitizeCheckedNullBytes(state);
     const updated = await this.db
       .update(messagePlugins)
       .set({
         // Plugin-state patches own complete top-level keys. Merge them in SQL so
         // concurrent writers of different keys cannot overwrite each other.
-        state: sql`coalesce(${messagePlugins.state}, '{}'::jsonb) || ${JSON.stringify(state)}::jsonb`,
+        state: sql`coalesce(${messagePlugins.state}, '{}'::jsonb) || ${JSON.stringify(sanitizedState)}::jsonb`,
       })
       .where(and(eq(messagePlugins.id, id), this.pluginsOwnership()))
       .returning({ id: messagePlugins.id });
@@ -77,12 +79,23 @@ export class MessagePluginStore extends MessageScope {
     });
     if (!item) throw new Error('Plugin not found');
 
+    const cleaned: Partial<MessagePluginItem> = { ...value };
+    if (cleaned.apiName !== undefined) cleaned.apiName = sanitizeCheckedNullBytes(cleaned.apiName);
+    if (cleaned.arguments !== undefined)
+      cleaned.arguments = sanitizeCheckedNullBytes(cleaned.arguments);
+    if (cleaned.error !== undefined) cleaned.error = sanitizeCheckedNullBytes(cleaned.error);
+    if (cleaned.identifier !== undefined)
+      cleaned.identifier = sanitizeCheckedNullBytes(cleaned.identifier);
+    if (cleaned.intervention !== undefined)
+      cleaned.intervention = sanitizeCheckedNullBytes(cleaned.intervention);
+    if (cleaned.state !== undefined) cleaned.state = sanitizeCheckedNullBytes(cleaned.state);
+
     return this.db
       .update(messagePlugins)
       .set({
-        ...value,
-        apiName: clampToolIdentifier(value.apiName),
-        identifier: clampToolIdentifier(value.identifier),
+        ...cleaned,
+        apiName: clampToolIdentifier(cleaned.apiName),
+        identifier: clampToolIdentifier(cleaned.identifier),
       })
       .where(and(eq(messagePlugins.id, id), this.pluginsOwnership()));
   };
@@ -114,7 +127,7 @@ export class MessagePluginStore extends MessageScope {
   ): Promise<boolean> => {
     const [updated] = await this.db
       .update(messagePlugins)
-      .set(value)
+      .set(sanitizeCheckedNullBytes(value))
       .where(and(eq(messagePlugins.id, id), this.pluginsOwnership()))
       .returning({ id: messagePlugins.id });
     return Boolean(updated);

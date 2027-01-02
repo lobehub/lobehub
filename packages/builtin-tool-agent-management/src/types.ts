@@ -1,5 +1,10 @@
 import type { HeteroAgentRuntimeDescriptor } from '@lobechat/agent-manager-runtime';
-import type { HeterogeneousProviderConfig, LobeAgentConfig, MetaData } from '@lobechat/types';
+import type {
+  AgentProfile,
+  HeterogeneousProviderConfig,
+  LobeAgentConfig,
+  MetaData,
+} from '@lobechat/types';
 import type { PartialDeep } from 'type-fest';
 
 /**
@@ -64,6 +69,10 @@ export interface CreateAgentParams {
    */
   model?: string;
   /**
+   * What people call the agent; `title` is its role
+   */
+  name?: string;
+  /**
    * Opening message for new conversations
    */
   openingMessage?: string;
@@ -88,7 +97,7 @@ export interface CreateAgentParams {
    */
   tags?: string[];
   /**
-   * Agent display name/title
+   * The agent's role; `name` is what people call it
    */
   title: string;
 }
@@ -123,6 +132,11 @@ export interface UpdateAgentParams {
    * Partial metadata to update
    */
   meta?: Partial<MetaData>;
+  /**
+   * Character card (角色卡) to write. Replaces the whole profile — send every
+   * field you want to keep; omitted fields are cleared, and `{}` clears the card.
+   */
+  profile?: AgentProfile;
 }
 
 export interface UpdateAgentState {
@@ -328,6 +342,7 @@ export interface GetAgentDetailState {
      * such agents ignore the `model`/`plugins` fields above.
      */
     runtime?: HeteroAgentRuntimeDescriptor;
+    speakingStyle?: string;
     systemRole?: string;
   };
   /**
@@ -337,9 +352,14 @@ export interface GetAgentDetailState {
     avatar?: string;
     backgroundColor?: string;
     description?: string;
+    name?: string;
     tags?: string[];
     title?: string;
   };
+  /**
+   * Character card (角色卡): MBTI, zodiac, catchphrase, traits, notes and artwork.
+   */
+  profile?: AgentProfile;
   /**
    * Whether the retrieval was successful
    */

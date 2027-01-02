@@ -44,12 +44,14 @@ const WorksTypeTabs = memo<WorksTypeTabsProps>(({ activeKey }) => {
         url: type.url,
         value: type.key as string,
       })),
-      ...businessCategories.map((category) => ({
-        // Business categories carry a `file` key typed as a plain string.
-        label: t(category.titleKey as never) as string,
-        url: category.url,
-        value: category.key,
-      })),
+      ...businessCategories
+        .filter((category) => !category.section)
+        .map((category) => ({
+          // Business categories carry a `file` key typed as a plain string.
+          label: t(category.titleKey as never) as string,
+          url: category.url,
+          value: category.key,
+        })),
     ],
     [artboardEnabled, businessCategories, t],
   );

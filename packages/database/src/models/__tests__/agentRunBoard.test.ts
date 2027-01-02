@@ -280,3 +280,17 @@ describe('AgentRunBoardModel.listRuns involved scope', () => {
     expect(rows.map((r) => r.id).sort()).toEqual(['asked-run', 'own-run', 'spoken-run']);
   });
 });
+
+describe('AgentRunBoardModel.isOperationVisible', () => {
+  it('matches the list visibility conditions for one run', async () => {
+    await insertRun('visible');
+    await insertRun('private', { agentId: 'private-agent', userId: owner });
+    await insertRun('child', { parentOperationId: 'visible' });
+
+    const model = new AgentRunBoardModel(serverDB, workspaceId);
+
+    await expect(model.isOperationVisible('visible')).resolves.toBe(true);
+    await expect(model.isOperationVisible('private')).resolves.toBe(false);
+    await expect(model.isOperationVisible('child')).resolves.toBe(false);
+  });
+});

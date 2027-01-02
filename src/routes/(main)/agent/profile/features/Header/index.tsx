@@ -6,12 +6,9 @@ import isEqual from 'fast-deep-equal';
 import type { TFunction } from 'i18next';
 import {
   BotMessageSquareIcon,
-  Download,
   MoreHorizontal,
-  Settings2Icon,
   Share2Icon,
   Trash,
-  UploadCloud,
   UserRound,
   UsersIcon,
 } from 'lucide-react';
@@ -36,7 +33,6 @@ import { useResourceAccess } from '@/features/ResourcePermission/useResourceAcce
 import ToggleRightPanelButton from '@/features/RightPanel/ToggleRightPanelButton';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useCopyAgentIdMenuItem } from '@/hooks/useCopyAgentIdMenuItem';
-import { useOpenChatSettings } from '@/hooks/useInterceptingRoutes';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
@@ -50,8 +46,8 @@ import { sanitizeFileName } from '@/utils/sanitizeFileName';
 
 import { selectors as profileSelectors, useProfileStore } from '../store';
 import AgentForkTag from './AgentForkTag';
-import AgentSocialShare from './AgentSocialShare';
 import AgentVersionReviewTag from './AgentVersionReviewTag';
+import { useAgentShareMenu } from './useAgentShareMenu';
 
 type HeaderTranslation = TFunction<
   readonly ['setting', 'chat', 'file', 'common', 'agent'],
@@ -274,8 +270,6 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
   // Ownership handover to a workspace member — separate from the scope moves.
   const transferToMemberItem = useAgentTransferToMemberMenuItem(activeAgentId ?? undefined, meta);
 
-  const openAdvancedSettings = useOpenChatSettings();
-
   const { visible: shareVisible } = useAgentShareSupported(activeAgentId);
   // External sharing is stronger than General Access `edit`: only the Agent
   // creator or a Workspace admin (`canManageResource`) may manage the link.
@@ -297,28 +291,25 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
     navigate(`/agent/${activeAgentId}/share`);
   }, [activeAgentId, navigate]);
 
+  const shareMenuItems = useAgentShareMenu({
+    onExportMarkdown: handleExportMarkdown,
+    onOpenShare: canShareAgent ? handleOpenShare : undefined,
+    publish: showMarketSubmission
+      ? {
+          disabled: !canSubmitToMarket || marketSubmission.isSubmitting,
+          onClick: marketSubmission.open,
+        }
+      : undefined,
+  });
+
   const menuItems = useMemo(() => {
     const businessTransferMenuItems = transferMenuItems ?? [];
 
-    // Desktop reaches these from the profile sidebar; mobile has no sidebar there.
-    const showConfigEntries = isMobileSurface();
+    // Desktop reaches it from the profile sidebar; the mobile page menu leaves it out.
+    const showPermissionMenuItem = isMobileSurface() && showPermissionPageEntry;
 
     return [
-      showConfigEntries
-        ? {
-            // View/use-level members can't edit the agent config — keep the entry
-            // visible but disabled (project convention: disabled, not hidden).
-            disabled: !canConfigure,
-            icon: <Icon icon={Settings2Icon} />,
-            key: 'advanced-settings',
-            label: t('advancedSettings', { ns: 'setting' }),
-            onClick: () => {
-              if (!canConfigure) return;
-              openAdvancedSettings();
-            },
-          }
-        : null,
-      showConfigEntries && showPermissionPageEntry
+      showPermissionMenuItem
         ? {
             // Same gate the page itself applies (ResourceConfigAccessGate):
             // without edit-level access it redirects straight back with a
@@ -334,28 +325,7 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
             },
           }
         : null,
-      showConfigEntries ? { type: 'divider' as const } : null,
-      showMarketSubmission
-        ? {
-            disabled: !canSubmitToMarket || marketSubmission.isSubmitting,
-            icon: <Icon icon={UploadCloud} />,
-            key: 'submit-to-market',
-            label: t('marketSubmission.entry'),
-            onClick: marketSubmission.open,
-          }
-        : null,
-      {
-        children: [
-          {
-            key: 'export-markdown',
-            label: t('pageEditor.menu.export.markdown', { ns: 'file' }),
-            onClick: handleExportMarkdown,
-          },
-        ],
-        icon: <Icon icon={Download} />,
-        key: 'export',
-        label: t('pageEditor.menu.export', { ns: 'file' }),
-      },
+      showPermissionMenuItem ? { type: 'divider' as const } : null,
       copyAgentIdItem,
       importMenuItem ? { type: 'divider' as const } : null,
       importMenuItem,
@@ -406,18 +376,12 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
     authorName,
     canConfigure,
     canManage,
-    canSubmitToMarket,
     copyAgentIdItem,
     createdAt,
     dateLocale,
-    handleExportMarkdown,
     handleDelete,
     isInbox,
-    marketSubmission.isSubmitting,
-    marketSubmission.open,
     navigate,
-    openAdvancedSettings,
-    showMarketSubmission,
     showPermissionPageEntry,
     t,
     importMenuItem,
@@ -446,17 +410,15 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
       }
       right={
         <Flexbox horizontal align={'center'} gap={4}>
-          {/* Posts the agent's public Community page; disabled until it is published. */}
-          {showMarketSubmission && <AgentSocialShare />}
-          {canShareAgent && (
+          {/* Everything that hands the agent to others; the menu beside it manages it. */}
+          <DropdownMenu items={shareMenuItems}>
             <ActionIcon
               icon={Share2Icon}
               size={headerActionSmallSize}
-              title={t('share.entry', { ns: 'agent' })}
+              title={t('share', { ns: 'common' })}
               tooltipProps={{ placement: 'bottom' }}
-              onClick={handleOpenShare}
             />
-          )}
+          </DropdownMenu>
           <DropdownMenu items={menuItems}>
             <ActionIcon icon={MoreHorizontal} size={headerActionSmallSize} />
           </DropdownMenu>

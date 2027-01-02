@@ -17,11 +17,44 @@ import { deviceGateway } from './index';
 
 const log = debug('lobe-server:managed-device-wake');
 
-/** How often a dispatch that waits for a woken managed device asks the gateway. */
+/** Fast poll interval during the first 10 s of a managed device wake (warm pool / gVisor). */
+export const MANAGED_DEVICE_WAKE_FAST_POLL_INTERVAL_MS = 500;
+
+/** Medium poll interval between 10 s and 30 s of a managed device wake. */
+export const MANAGED_DEVICE_WAKE_MEDIUM_POLL_INTERVAL_MS = 1000;
+
+/** Steady-state poll interval after 30 s of waiting for a managed device wake. */
 export const MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS = 2000;
 
-/** How long a dispatch waits for a woken managed device before it gives up. */
-export const MANAGED_DEVICE_WAKE_TIMEOUT_MS = 120_000;
+/**
+ * Adaptive wake poll interval: polls rapidly (500 ms) during the first 10 s so
+ * warm-pool / gVisor wakes are detected with minimal tail jitter, steps to 1 s
+ * through 30 s, and settles at 2 s thereafter.
+ */
+export const getManagedDeviceWakePollIntervalMs = (elapsedMs: number): number => {
+  if (elapsedMs < 10_000) return MANAGED_DEVICE_WAKE_FAST_POLL_INTERVAL_MS;
+  if (elapsedMs < 30_000) return MANAGED_DEVICE_WAKE_MEDIUM_POLL_INTERVAL_MS;
+  return MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS;
+};
+
+/**
+ * How long a dispatch waits for a woken managed device before it gives up.
+ * Sized to absorb a zombie Pod recycle (up to 30 s suspend wait) plus a slow
+ * cold boot / node scale-up, while running off the HTTP path and stopping
+ * immediately when `shouldStop` becomes true.
+ */
+export const MANAGED_DEVICE_WAKE_TIMEOUT_MS = 240_000;
+
+/**
+ * Interval between best-effort re-wake pokes while waiting for a managed device
+ * to connect. Safely past `WAKE_DEDUPE_MS` (30 s), so a Pod that was `RUNNING`
+ * under the zombie grace window when the first wake landed gets re-evaluated
+ * and auto-recycled within the same wait.
+ */
+export const MANAGED_DEVICE_WAKE_REPOKE_INTERVAL_MS = 60_000;
+
+/** Skip re-poking when too little wait budget remains for a fresh wake to connect. */
+const MANAGED_DEVICE_WAKE_REPOKE_MIN_REMAINING_MS = 15_000;
 
 /** The retry delay a `DEVICE_WAKING` tool result asks the model to wait. */
 export const MANAGED_DEVICE_WAKING_RETRY_AFTER_SECONDS = 15;
@@ -371,10 +404,13 @@ export const waitForManagedDeviceOnline = async (
   userId: string,
   target: ManagedDeviceTarget,
   {
+    rewakeOnStall = true,
     shouldStop,
     source = 'unknown',
     timeoutMs = MANAGED_DEVICE_WAKE_TIMEOUT_MS,
   }: {
+    /** Re-issue best-effort wakes during long stalls so zombie Pods can self-heal mid-wait. */
+    rewakeOnStall?: boolean;
     shouldStop?: () => Promise<boolean>;
     source?: ManagedDeviceWakeSource;
     timeoutMs?: number;
@@ -383,6 +419,8 @@ export const waitForManagedDeviceOnline = async (
   const scope = toProviderScope(userId, target);
   const startedAt = Date.now();
   const deadline = startedAt + timeoutMs;
+  let nextRepokeAt = startedAt + MANAGED_DEVICE_WAKE_REPOKE_INTERVAL_MS;
+  let rewakeDisabled = !rewakeOnStall;
 
   while (true) {
     try {
@@ -416,10 +454,23 @@ export const waitForManagedDeviceOnline = async (
     } catch (error) {
       log('waitForManagedDeviceOnline: poll failed: %O', error);
     }
-    const remaining = deadline - Date.now();
+    const now = Date.now();
+    const remaining = deadline - now;
     if (remaining <= 0) break;
+    if (
+      !rewakeDisabled &&
+      now >= nextRepokeAt &&
+      remaining > MANAGED_DEVICE_WAKE_REPOKE_MIN_REMAINING_MS
+    ) {
+      nextRepokeAt = now + MANAGED_DEVICE_WAKE_REPOKE_INTERVAL_MS;
+      const reason = await wakeManagedDeviceOrReason(userId, target, { source });
+      if (reason === 'funds' || reason === 'quota' || reason === 'not_found') {
+        rewakeDisabled = true;
+      }
+    }
+    const pollIntervalMs = getManagedDeviceWakePollIntervalMs(Date.now() - startedAt);
     await new Promise<void>((resolve) =>
-      setTimeout(resolve, Math.min(MANAGED_DEVICE_WAKE_POLL_INTERVAL_MS, remaining)),
+      setTimeout(resolve, Math.min(pollIntervalMs, Math.max(0, deadline - Date.now()))),
     );
   }
 

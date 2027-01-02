@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
+import type { StreamRelayQuota } from '@lobechat/device-gateway-client';
 import type {
   HostToViewerMessage,
   ViewerToHostMessage,
@@ -23,8 +24,13 @@ import {
 } from '../transport/signaling';
 import { prepareTurn } from '../transport/turnTunnel';
 import type { HostCommand, HostEvent } from './hostCommands';
-import { type ConsentAnswer, PublisherController } from './publisherController';
+import {
+  type ConsentAnswer,
+  type ConsentRequest,
+  PublisherController,
+} from './publisherController';
 import { STREAM_TOOLS_DIR_ENV } from './shellModules';
+import { raiseHostTimerResolution } from './timerResolution';
 import { ViewerBridge } from './viewerBridge';
 
 const STATS_INTERVAL_MS = 500;
@@ -40,6 +46,7 @@ const localNetwork = createLocalNetworkWatch(() => {
   emit({ type: 'local-network-blocked' });
 });
 nodeDataChannel.initLogger('Warning', localNetwork.onLog);
+if (raiseHostTimerResolution()) console.info('[streamHost] system timer raised to 1 ms');
 
 const logRelay = (message: string) => console.info(`[streamHost] relay only: ${message}`);
 
@@ -86,22 +93,43 @@ let resolvedDeveloperDir: string | undefined;
 const developerDir = () =>
   (resolvedDeveloperDir ??= execFileSync('xcode-select', ['-p'], { encoding: 'utf8' }).trim());
 
-const pendingConsent = new Map<number, (answer: ConsentAnswer) => void>();
+const pendingConsent = new Map<
+  number,
+  { onCode: () => void; resolve: (answer: ConsentAnswer) => void }
+>();
 let consentRequests = 0;
+/** The viewing end of this host, told its credential once the publisher proved who it is. */
+let viewerBridge: ViewerBridge | undefined;
 
 /** Desktop consent is the main process's to give: it shows the dialog and keeps the viewers. */
-const requestConsentFromMain = (viewerName: string, credential: string | undefined) => {
+const requestConsentFromMain = (
+  viewerName: string,
+  credential: string | undefined,
+  request: ConsentRequest,
+) => {
   const requestId = ++consentRequests;
   const { promise, resolve } = Promise.withResolvers<ConsentAnswer>();
-  pendingConsent.set(requestId, resolve);
-  emit({ credential, requestId, type: 'consent-request', viewerName });
+  pendingConsent.set(requestId, { onCode: request.onCode, resolve });
+  emit({
+    ...(request.confirmCode && { confirmCode: true }),
+    ...(request.scope && { scope: request.scope }),
+    credential,
+    requestId,
+    type: 'consent-request',
+    viewerName,
+  });
   return promise;
 };
 
 const startPublisher = (
   signaling: SignalingChannel,
   iceServers: IceServerInput[],
-  requestConsent: (viewerName: string, credential: string | undefined) => Promise<ConsentAnswer>,
+  requestConsent: (
+    viewerName: string,
+    credential: string | undefined,
+    request: ConsentRequest,
+  ) => Promise<ConsentAnswer>,
+  relayQuota?: StreamRelayQuota,
 ) => {
   const controller = new PublisherController({
     // The scrcpy server is staged next to this bundle at build time.
@@ -111,6 +139,8 @@ const startPublisher = (
     developerDir,
     iceServers,
     onPeerState: (state) => emit({ state, type: 'peer-state' }),
+    onPermissionNeeded: (permission) => emit({ permission, type: 'permission-needed' }),
+    relayQuota,
     onPublishing: (viewerName, source) => emit({ source, type: 'publishing', viewerName }),
     requestConsent,
     signaling,
@@ -123,7 +153,7 @@ const startViewer = (
   signaling: SignalingChannel,
   iceServers: IceServerInput[],
   publisher?: PublisherController,
-  unattendedCredential?: string,
+  hello: { confirmCode?: boolean; unattendedCredential?: string } = {},
   onPeerState?: (state: string) => void,
 ) => {
   if (!viewerPort) throw new Error('viewer role needs the viewer window port first');
@@ -135,10 +165,13 @@ const startViewer = (
       emit({ state, type: 'peer-state' });
       port.postMessage({ state, type: 'connection' } satisfies HostToViewerMessage);
     },
+    confirmCode: hello.confirmCode,
+    onCodeConfirmed: () => emit({ type: 'code-confirmed' }),
     onUnattendedCredential: (credential) => emit({ credential, type: 'unattended-credential' }),
     signaling,
-    unattendedCredential,
+    unattendedCredential: hello.unattendedCredential,
   });
+  viewerBridge = bridge;
   resources.push(bridge);
 
   viewerPort.on('message', (event) => {
@@ -207,7 +240,12 @@ async function handleCommand(event: Electron.MessageEvent) {
         const tunnel = await prepareTurn(command.iceServers);
         resources.push(tunnel);
         if (command.role === 'publisher') {
-          startPublisher(parentSignaling, tunnel.servers, requestConsentFromMain);
+          startPublisher(
+            parentSignaling,
+            tunnel.servers,
+            requestConsentFromMain,
+            command.relayQuota,
+          );
         } else {
           if (command.relayOnly) traceRelay();
           const signaling = command.relayOnly
@@ -219,7 +257,10 @@ async function handleCommand(event: Electron.MessageEvent) {
             signaling,
             tunnel.servers,
             undefined,
-            command.unattendedCredential,
+            {
+              confirmCode: command.confirmCode,
+              unattendedCredential: command.unattendedCredential,
+            },
             (state) => {
               if (state !== 'connected') return;
               const message = `connected over ${bridge.session.link}`;
@@ -231,15 +272,35 @@ async function handleCommand(event: Electron.MessageEvent) {
         break;
       }
       case 'consent-result': {
-        pendingConsent.get(command.requestId)?.({
+        pendingConsent.get(command.requestId)?.resolve({
           credential: command.credential,
           granted: command.granted,
         });
         pendingConsent.delete(command.requestId);
         break;
       }
+      case 'consent-progress': {
+        pendingConsent.get(command.requestId)?.onCode();
+        break;
+      }
+      case 'identity': {
+        if (command.unattendedCredential)
+          viewerBridge?.setUnattendedCredential(command.unattendedCredential);
+        viewerPort?.postMessage({
+          identity: command.identity,
+          type: 'identity',
+        } satisfies HostToViewerMessage);
+        break;
+      }
       case 'signal': {
         for (const listener of signalListeners) listener(command.message);
+        break;
+      }
+      case 'waiting': {
+        viewerPort?.postMessage({
+          reason: command.reason,
+          type: 'waiting',
+        } satisfies HostToViewerMessage);
         break;
       }
       case 'stop': {

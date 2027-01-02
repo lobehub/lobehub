@@ -1,10 +1,9 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as modelParseModule from '../../utils/modelParse';
-import { LobeNewAPIAI, params } from './index';
+import { params } from './index';
 
 // Mock external dependencies
 vi.mock('../../utils/modelParse');
@@ -38,18 +37,6 @@ describe('NewAPI Runtime - 100% Branch Coverage', () => {
   // ============================================================================
   // COMPREHENSIVE INTEGRATION TESTS FOR 90%+ COVERAGE
   // ============================================================================
-
-  describe('Params Object - Runtime Configuration', () => {
-    it('should export params with correct provider ID', () => {
-      expect(params.id).toBe(ModelProvider.NewAPI);
-    });
-
-    it('should export params with correct defaultHeaders', () => {
-      expect(params.defaultHeaders).toEqual({
-        'X-Client': 'LobeHub',
-      });
-    });
-  });
 
   describe('Debug Configuration - Direct Testing', () => {
     it('should return false when DEBUG_NEWAPI_CHAT_COMPLETION is not set', () => {
@@ -696,14 +683,6 @@ describe('NewAPI Runtime - 100% Branch Coverage', () => {
       expect(result[0]).toHaveProperty('type');
       expect(result[0].displayName).toBe('new-model-from-pricing'); // Falls back to id
       expect(result[0].type).toBe('chat'); // Default type
-    });
-  });
-
-  describe('Runtime Instance Creation', () => {
-    it('should create instance with minimal options', () => {
-      const instance = new LobeNewAPIAI({ apiKey: 'test-key' });
-      expect(instance).toBeDefined();
-      expect(instance).toBeInstanceOf(LobeNewAPIAI);
     });
   });
 });

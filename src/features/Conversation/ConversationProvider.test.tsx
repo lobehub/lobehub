@@ -67,7 +67,6 @@ vi.mock('@/features/WideScreenContainer', () => ({
 }));
 
 vi.mock('@/hooks/useFetchAvailableAgents', () => ({ useFetchAvailableAgents: vi.fn() }));
-vi.mock('@/hooks/useFetchMemoryForTopic', () => ({ useFetchTopicMemories: vi.fn() }));
 vi.mock('@/store/notebook', () => ({
   useNotebookStore: (selector: (state: { useFetchDocuments: () => void }) => unknown) =>
     selector({ useFetchDocuments: vi.fn() }),
@@ -105,6 +104,10 @@ const chatState = vi.hoisted(() => ({
   creatingTopicIds: [] as string[],
   dbMessagesMap: {} as Record<string, unknown[]>,
   messagesMap: {} as Record<string, unknown[]>,
+  // Read for MCP App calls in flight
+  operations: {},
+  operationsByContext: {},
+  toolCallingStreamIds: {},
   useFetchMessages: vi.fn(() => ({
     error: undefined,
     isLoading: false,
@@ -131,10 +134,9 @@ vi.mock('@/store/chat/selectors', () => ({
   topicSelectors: { getTopicById: () => () => undefined },
 }));
 
-// Selectors run against the mocked state, so `enableMcpApps` reads false (flag off)
 vi.mock('@/store/serverConfig', () => ({
   featureFlagsSelectors: vi.fn(() => ({})),
-  serverConfigSelectors: { enableMcpApps: () => false },
+  serverConfigSelectors: {},
   getServerConfigStoreState: () => undefined,
   useServerConfigStore: (selector?: (state: object) => unknown) => (selector ? selector({}) : {}),
 }));

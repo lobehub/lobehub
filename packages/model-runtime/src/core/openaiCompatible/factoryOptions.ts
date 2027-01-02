@@ -6,12 +6,14 @@ import type { Stream } from 'openai/streaming';
 
 import type {
   ChatCompletionErrorPayload,
+  ChatMethodOptions,
   ChatStreamCallbacks,
   ChatStreamPayload,
   GenerateObjectPayload,
 } from '../../types';
 import type { ILobeAgentRuntimeErrorType } from '../../types/error';
 import type { CreateImagePayload, CreateImageResponse } from '../../types/image';
+import type { CloneVoiceOptions, CloneVoicePayload, CloneVoiceResponse } from '../../types/tts';
 import type {
   CreateVideoPayload,
   CreateVideoResult,
@@ -37,8 +39,10 @@ export type ChatCompletionCreateParamsWithPromptCacheKey = Omit<
   OpenAI.ChatCompletionCreateParamsNonStreaming,
   'reasoning_effort'
 > &
-  Pick<OpenAIExtraParams, 'prompt_cache_key'> &
-  Pick<GenerateObjectPayload, 'reasoning_effort'>;
+  Pick<OpenAIExtraParams, 'prompt_cache_key'> & {
+    /** `no_think` is how Hy models spell `none` (`toWireReasoningEffort`). */
+    reasoning_effort?: GenerateObjectPayload['reasoning_effort'] | 'no_think';
+  };
 export type ResponseCreateParamsWithPromptCacheKey = (
   OpenAI.Responses.ResponseCreateParamsStreaming | OpenAI.Responses.ResponseCreateParams
 ) &
@@ -60,11 +64,23 @@ export type CreateVideoOptions = Omit<ClientOptions, 'apiKey' | 'provider'> &
     provider: string;
   };
 
+export interface OpenAICompatibleCloneVoiceOptions
+  extends CloneVoiceOptions, ModelIdMappingOptions {
+  apiKey: string;
+  baseURL: string;
+  provider: string;
+}
+
 export interface CustomClientOptions<T extends Record<string, any> = any> {
   createChatCompletionStream?: (
     client: any,
     payload: ChatStreamPayload,
     instance: any,
+    /**
+     * The client has to end its request when `signal` aborts, and to call `onProviderEvent` for
+     * everything that arrives.
+     */
+    options?: Pick<ChatMethodOptions, 'onProviderEvent' | 'signal'>,
   ) => ReadableStream<any>;
   createClient?: (options: ConstructorOptions<T>) => any;
 }
@@ -73,6 +89,12 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
   apiKey?: string;
   baseURL?: string;
   chatCompletion?: {
+    /**
+     * Id prefixes of the models that use the Responses API while the user has not touched the
+     * provider's switch. Unlike `useResponseModels`, it does not restrict which models an
+     * explicit "on" covers. Normally the provider card's `settings.responsesApiModels`.
+     */
+    defaultResponseModels?: string[];
     /**
      * When set, the factory runs a pre-flight token estimate against the
      * provided model list before dispatching to upstream. If the estimated
@@ -140,6 +162,10 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
      */
     useResponseModels?: Array<string | RegExp>;
   };
+  cloneVoice?: (
+    payload: CloneVoicePayload,
+    options: OpenAICompatibleCloneVoiceOptions,
+  ) => Promise<CloneVoiceResponse>;
   constructorOptions?: ConstructorOptions<T>;
   createImage?: (
     payload: CreateImagePayload,

@@ -44,8 +44,15 @@ import {
   QuotaCostSource,
   QuotaCredentialMode,
 } from '@/database/types/agentQuota';
+import { publishResourceEvent } from '@/server/services/resourceEvents';
 
 import { claudeModelPrice, codexModelPrice } from './pricing';
+import {
+  canReadQuotaAccount,
+  type QuotaReadScope,
+  type ReadableQuotaAccount,
+  resolveReadableQuotaAccount,
+} from './readAccess';
 import { resolveDeviceRowId } from './resolveDeviceRowId';
 
 const log = debug('lobe-server:agent-quota');
@@ -238,7 +245,13 @@ export class AgentQuotaService {
     // Ingestion is the only moment new evidence arrives, so it is also the only
     // sensible calibration trigger. Cheap and self-guarding: without enough clean
     // windows `recalibrate` writes nothing rather than guessing.
-    if (readings.length > 0) await this.recalibrate(account.id);
+    if (readings.length > 0) {
+      await this.recalibrate(account.id);
+      void publishResourceEvent(
+        { id: account.id, type: 'quotaAccount' },
+        { actorId: this.userId, type: 'quota.updated' },
+      );
+    }
     return account;
   };
 
@@ -598,6 +611,27 @@ export class AgentQuotaService {
   /** `devices.id` of a device known by its gateway id; see `resolveDeviceRowId`. */
   resolveDeviceRowId = (gatewayDeviceId?: string): Promise<string | undefined> =>
     resolveDeviceRowId(this.devices, this.workspaceId, gatewayDeviceId);
+
+  /** Read-only authorization check for an account via visibility or device/agent access. */
+  canReadAccount = (accountId: string, scope?: QuotaReadScope): Promise<boolean> =>
+    canReadQuotaAccount(this.readAccessDeps(), accountId, scope);
+
+  /** Resolve a read-only account handle for a provider via visibility or device/agent access. */
+  resolveReadableAccount = (
+    params: QuotaReadScope & { externalAccountId?: string; provider: string },
+  ): Promise<ReadableQuotaAccount | null> =>
+    resolveReadableQuotaAccount(this.readAccessDeps(), params);
+
+  private readAccessDeps = () => ({
+    accounts: this.accounts,
+    bindings: this.bindings,
+    db: this.db,
+    deviceBindings: this.deviceBindings,
+    devices: this.devices,
+    logins: this.logins,
+    userId: this.userId,
+    workspaceId: this.workspaceId,
+  });
 
   /**
    * Pick the account an agent should run on, in this order:

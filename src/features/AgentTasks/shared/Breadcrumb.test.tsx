@@ -51,10 +51,6 @@ vi.mock('@/store/task', () => ({
   useTaskStore: (selector: any) => selector(mocks.taskState),
 }));
 
-vi.mock('./style', () => ({
-  styles: { breadcrumb: 'breadcrumb' },
-}));
-
 const renderAt = (ui: ReactNode, state?: unknown) =>
   render(<MemoryRouter initialEntries={[{ pathname: '/task/T-child', state }]}>{ui}</MemoryRouter>);
 

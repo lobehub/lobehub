@@ -18,7 +18,9 @@ const { listRawTools, gateKeeper } = vi.hoisted(() => ({
     encrypt: async (plaintext: string) => `sealed:${plaintext}`,
   },
 }));
-vi.mock('@/server/services/mcp', () => ({ mcpService: { listRawTools } }));
+vi.mock('@/server/services/mcp', () => ({
+  mcpService: { getEventsCapability: vi.fn(), listRawTools },
+}));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: async () => gateKeeper },
 }));

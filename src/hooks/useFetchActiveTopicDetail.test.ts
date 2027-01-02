@@ -17,8 +17,14 @@ import { useFetchActiveTopicDetail } from './useFetchActiveTopicDetail';
 import { useGatewayReconnect } from './useGatewayReconnect';
 import { useOperationState } from './useOperationState';
 
-const config = vi.hoisted(() => ({ serverConfig: { agentGatewayUrl: 'wss://gateway.test' } }));
+const config = vi.hoisted(() => ({
+  serverConfig: { agentGatewayUrl: 'wss://gateway.test' } as {
+    agentGatewayUrl?: string;
+    goAgentGatewayUrl?: string;
+  },
+}));
 vi.mock('@/store/serverConfig', () => ({
+  getServerConfigStoreState: () => config,
   useServerConfigStore: (selector: (state: typeof config) => unknown) => selector(config),
 }));
 
@@ -72,7 +78,7 @@ describe('background runs in the active topic', () => {
     useChatStore
       .getState()
       .internal_updateTopics(context.agentId, { items: [topic], pageSize: 20, total: 1 });
-    config.serverConfig.agentGatewayUrl = 'wss://gateway.test';
+    config.serverConfig = { agentGatewayUrl: 'wss://gateway.test' };
     vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue(topic);
     vi.spyOn(scmService, 'hasWakeTarget').mockResolvedValue(true);
     // Network boundary: reconnect's local operation is what the real composer reads.
@@ -314,6 +320,68 @@ describe('background runs in the active topic', () => {
       expect(useChatStore.getState().reconnectToGatewayOperation).not.toHaveBeenCalled();
     },
   );
+
+  it('rechecks a visible Go topic and clears its cached details and transcript on access loss', async () => {
+    config.serverConfig = { goAgentGatewayUrl: 'wss://go.test' };
+    const row = { ...topic, metadata: { harness: 'go-v1' as const } };
+    useChatStore.setState({ topicDataMap: {}, topicDetailMap: { [topic.id]: row } });
+    vi.mocked(scmService.hasWakeTarget).mockResolvedValue(false);
+    vi.mocked(topicService.getTopicDetail).mockResolvedValue(row);
+    const evict = vi
+      .spyOn(useChatStore.getState(), 'evictConversationMessages')
+      .mockResolvedValue();
+    const { unmount } = renderHook(useConversation, { wrapper });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    vi.mocked(topicService.getTopicDetail).mockResolvedValue(null);
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    expect(topicSelectors.getTopicById(topic.id)(useChatStore.getState())).toBeUndefined();
+    expect(useChatStore.getState().activeTopicId).toBeFalsy();
+    expect(evict).toHaveBeenCalledTimes(1);
+    expect(evict.mock.calls[0][0]?.(context)).toBe(true);
+    expect(evict.mock.calls[0][0]?.({ ...context, topicId: 'other' })).toBe(false);
+    unmount();
+  });
+
+  it('treats a marked topic like any other where Go is not deployed', async () => {
+    const row = { ...topic, metadata: { harness: 'go-v1' as const } };
+    useChatStore.setState({ topicDataMap: {}, topicDetailMap: { [topic.id]: row } });
+    vi.mocked(scmService.hasWakeTarget).mockResolvedValue(false);
+    vi.mocked(topicService.getTopicDetail).mockResolvedValue(null);
+    renderHook(useConversation, { wrapper });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const reads = vi.mocked(topicService.getTopicDetail).mock.calls.length;
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    expect(topicService.getTopicDetail).toHaveBeenCalledTimes(reads);
+    expect(topicSelectors.getTopicById(topic.id)(useChatStore.getState())).toEqual(row);
+  });
+
+  it.each([
+    [undefined, 0],
+    ['go-v1' as const, 1],
+  ])('looks for outside runs of a %s topic when only Go has a gateway', async (harness, reads) => {
+    config.serverConfig = { goAgentGatewayUrl: 'wss://go.test' };
+    const row = { ...topic, metadata: { harness } };
+    useChatStore
+      .getState()
+      .internal_updateTopics(context.agentId, { items: [row], pageSize: 20, total: 1 });
+    vi.mocked(topicService.getTopicDetail).mockResolvedValue(row);
+    renderHook(useConversation, { wrapper });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(scmService.hasWakeTarget).toHaveBeenCalledTimes(reads);
+    expect(topicService.getTopicDetail).toHaveBeenCalledTimes(reads);
+  });
 
   it('does not create a local run for a completed topic on cold entry', async () => {
     vi.useFakeTimers();

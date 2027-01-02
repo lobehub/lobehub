@@ -2,6 +2,8 @@ import type { EvalRunConfig, EvalRunMetrics, EvalRunTopicResult } from '@lobecha
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { AgentRuntimeService } from '@/server/services/agentRuntime/AgentRuntimeService';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { stopOrEnd } from '@/server/services/goAgentRuntime/turn/stop';
 
 import { evaluateAndFinalizeRun } from './aggregate';
 import { deleteCaseAgents } from './caseAgent';
@@ -50,7 +52,11 @@ export async function interruptEvalOperations(deps: EvalRunDeps, operationIds: s
     for (const id of ids) {
       if (interrupted.has(id)) continue;
       interrupted.add(id);
-      await runtime.interruptOperation(id).catch(() => undefined);
+      await (
+        isTurn(id)
+          ? stopOrEnd(deps.db, id, { actorId: deps.userId })
+          : runtime.interruptOperation(id)
+      ).catch(() => undefined);
     }
   }
 }

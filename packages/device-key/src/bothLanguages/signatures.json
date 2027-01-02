@@ -1,0 +1,36 @@
+{
+  "cases": [
+    {
+      "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "name": "the signature of the key",
+      "signature": "eU7c6w6RNmKg7eBeedgrbK7VpIrQBHqrjdDZ3ty88HZC94EzRH8r8lV3S-ynXiy3t0f2jKKnV_QsJx8AbVZsbg",
+      "valid": true
+    },
+    {
+      "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "name": "the other valid s, which chips return too",
+      "signature": "eU7c6w6RNmKg7eBeedgrbK7VpIrQBHqrjdDZ3ty88Ha9CH7Lu4DUDqqItBNYodNIBZ8EIQRwRpDHkqvCjwy44w",
+      "valid": true
+    },
+    {
+      "challenge": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "name": "another challenge",
+      "signature": "eU7c6w6RNmKg7eBeedgrbK7VpIrQBHqrjdDZ3ty88HZC94EzRH8r8lV3S-ynXiy3t0f2jKKnV_QsJx8AbVZsbg",
+      "valid": false
+    },
+    {
+      "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "name": "another purpose",
+      "signature": "fVUgCYsnKOmTNz49-wvS0sFVIMyI97vynYRYqEvP7Uw4PD7IGxGzKzqJbCj2G5HdLjyG1cncnKpPeLDhYWGoEg",
+      "valid": false
+    },
+    {
+      "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "name": "too short",
+      "signature": "TtzrDpE2YqDt4F552CtsrtWkitAEequN0Nne3LzwdkL3gTNEfyvyVXdL7KdeLLe3R_aMoqdX9CwnHwBtVmxu",
+      "valid": false
+    }
+  ],
+  "context": "register",
+  "publicKey": "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM"
+}

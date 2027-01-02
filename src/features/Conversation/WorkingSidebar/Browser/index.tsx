@@ -18,6 +18,8 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { BrowserIcon } from '@/components/BrowserIcon';
+import SketchOverlay from '@/components/Skeleton/Sketch/Overlay';
+import WebPageSketch from '@/components/Skeleton/Sketch/WebPage';
 import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 import { electronBrowserSidebarService } from '@/services/electron/browserSidebar';
@@ -162,7 +164,9 @@ const BrowserPane = memo<BrowserPaneProps>((props) => {
   const toolbarIconSize = compactToolbar ? 'small' : headerActionSize;
   const { t } = useTranslation('chat');
   const state = useBrowserSidebarState(sessionId);
+  const blank = !state.url || state.url === 'about:blank';
   const [address, setAddress] = useState('');
+  const [requested, setRequested] = useState<{ sessionId: string; url: string }>();
   const [isEditing, setIsEditing] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
@@ -210,8 +214,11 @@ const BrowserPane = memo<BrowserPaneProps>((props) => {
   }, [sessionId]);
 
   useEffect(() => {
-    if (!isEditing) setAddress(state.url === 'about:blank' ? '' : state.url);
-  }, [isEditing, state.url]);
+    if (isEditing) return;
+    // On its way to a first page the guest still reports the blank one; show the address asked for.
+    const asked = requested?.sessionId === sessionId ? requested.url : '';
+    setAddress(blank ? asked : state.url);
+  }, [blank, isEditing, requested, sessionId, state.url]);
 
   const runAction = async (action: () => Promise<{ error?: string; success: boolean }>) => {
     try {
@@ -228,6 +235,7 @@ const BrowserPane = memo<BrowserPaneProps>((props) => {
   const openUrl = (rawUrl: string) => {
     const url = normalizeBrowserUrl(rawUrl);
     setAddress(url);
+    setRequested({ sessionId, url });
     void runAction(() => electronBrowserSidebarService.navigate({ sessionId, url }));
   };
 
@@ -483,6 +491,11 @@ const BrowserPane = memo<BrowserPaneProps>((props) => {
       )}
       <Flexbox {...stylex.props(styles.container)}>
         <div {...stylex.props(styles.viewport)} ref={viewportRef} />
+        {blank && state.isLoading && (
+          <SketchOverlay solid>
+            <WebPageSketch />
+          </SketchOverlay>
+        )}
       </Flexbox>
     </Flexbox>
   );

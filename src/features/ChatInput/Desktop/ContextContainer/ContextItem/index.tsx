@@ -22,6 +22,8 @@ import { getFileBasename, getUploadChipSize, getUploadChipState } from './utils'
 const styles = stylex.create({
   chip: { maxWidth: '100%', height: '28px' },
   content: { display: 'flex', gap: '4px', alignItems: 'center', minWidth: '0', maxWidth: '380px' },
+  inner: { display: 'flex', gap: '4px', alignItems: 'center', minWidth: '0', maxWidth: '100%' },
+  retry: { display: 'flex', flexShrink: 0, alignItems: 'center' },
   size: {
     flexShrink: 0,
     fontVariantNumeric: 'tabular-nums',
@@ -80,53 +82,62 @@ const ContextItem = memo<FileItemProps>((props) => {
       onClick={canPreview ? handleClick : undefined}
       onClose={handleClose}
     >
-      <Tooltip title={detail}>
-        <Flexbox horizontal align={'center'} className={stylex.props(styles.content).className}>
-          <Flexbox className={stylex.props(styles.thumbnail).className}>
-            <Content {...props} />
-          </Flexbox>
-          <span {...stylex.props(styles.name)}>{basename}</span>
-          {(indicator !== 'file' || showCompletion) && (
-            <Flexbox className={stylex.props(styles.statusIcon).className}>
-              {showCompletion ? (
-                <Icon
-                  aria-label={t('upload.preview.status.success')}
-                  icon={CircleCheckIcon}
-                  size={ICON_SIZE.xs}
-                  style={{ color: cssVar.colorSuccess }}
-                />
-              ) : indicator === 'busy' ? (
-                <UploadIndicator label={t('upload.preview.status.uploading')} size={ICON_SIZE.xs} />
-              ) : (
-                <Icon
-                  aria-label={error || t('upload.preview.status.error')}
-                  icon={CircleAlertIcon}
-                  role={'img'}
-                  size={ICON_SIZE.xs}
-                  style={{ color: cssVar.colorError }}
-                />
-              )}
+      <Flexbox horizontal align={'center'} className={stylex.props(styles.inner).className}>
+        <Tooltip title={detail}>
+          <Flexbox horizontal align={'center'} className={stylex.props(styles.content).className}>
+            <Flexbox className={stylex.props(styles.thumbnail).className}>
+              <Content {...props} />
             </Flexbox>
-          )}
-          {sizeLabel && <span {...stylex.props(styles.size)}>{sizeLabel}</span>}
-        </Flexbox>
-      </Tooltip>
-      {canRetry && (
-        <Flexbox horizontal onClick={(event) => event.stopPropagation()}>
-          {errorCode ? (
-            <FileUploadErrorActions compact code={errorCode} />
-          ) : (
-            <ActionIcon
-              icon={RotateCwIcon}
-              size={{ blockSize: 24, size: 12 }}
-              title={t('retry', { ns: 'common' })}
-              onClick={() => {
-                if (contextKey) void retryChatUploadFile(contextKey, id);
-              }}
-            />
-          )}
-        </Flexbox>
-      )}
+            <span {...stylex.props(styles.name)}>{basename}</span>
+            {(indicator !== 'file' || showCompletion) && (
+              <Flexbox className={stylex.props(styles.statusIcon).className}>
+                {showCompletion ? (
+                  <Icon
+                    aria-label={t('upload.preview.status.success')}
+                    icon={CircleCheckIcon}
+                    size={ICON_SIZE.xs}
+                    style={{ color: cssVar.colorSuccess }}
+                  />
+                ) : indicator === 'busy' ? (
+                  <UploadIndicator
+                    label={t('upload.preview.status.uploading')}
+                    size={ICON_SIZE.xs}
+                  />
+                ) : (
+                  <Icon
+                    aria-label={error || t('upload.preview.status.error')}
+                    icon={CircleAlertIcon}
+                    role={'img'}
+                    size={ICON_SIZE.xs}
+                    style={{ color: cssVar.colorError }}
+                  />
+                )}
+              </Flexbox>
+            )}
+            {sizeLabel && <span {...stylex.props(styles.size)}>{sizeLabel}</span>}
+          </Flexbox>
+        </Tooltip>
+        {canRetry && (
+          <Flexbox
+            horizontal
+            className={stylex.props(styles.retry).className}
+            onClick={(event) => event.stopPropagation()}
+          >
+            {errorCode ? (
+              <FileUploadErrorActions compact code={errorCode} />
+            ) : (
+              <ActionIcon
+                icon={RotateCwIcon}
+                size={{ blockSize: 20, size: 12 }}
+                title={t('retry', { ns: 'common' })}
+                onClick={() => {
+                  if (contextKey) void retryChatUploadFile(contextKey, id);
+                }}
+              />
+            )}
+          </Flexbox>
+        )}
+      </Flexbox>
     </Tag>
   );
 });

@@ -78,3 +78,21 @@ export const findComposioAccountConflict = async (
     }
   }
 };
+
+/**
+ * Which of the Composio accounts of a connector being removed go with it. One
+ * other rows hold too is left alone when the caller may not act on it: the
+ * remote delete would reach those rows.
+ */
+export const listExclusiveComposioAccountIds = async (
+  ctx: ComposioAccountCtx,
+  target: { id: string },
+  accountIds: string[],
+): Promise<string[]> => {
+  const ids: string[] = [];
+  for (const connectedAccountId of accountIds) {
+    if (!(await findComposioAccountConflict(ctx, target, connectedAccountId)))
+      ids.push(connectedAccountId);
+  }
+  return ids;
+};

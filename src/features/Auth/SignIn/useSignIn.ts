@@ -1,6 +1,6 @@
 import { toast } from '@lobehub/ui';
 import { useForm } from '@lobehub/ui/form';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 
@@ -69,6 +69,7 @@ export const useSignIn = () => {
     },
   });
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   // Locks the email-dispatch actions (magic link / password reset / resend) so a
   // slow network can't be double-clicked into multiple emails.
   const [sending, setSending] = useState(false);
@@ -164,6 +165,9 @@ export const useSignIn = () => {
         headers: { 'Content-Type': 'application/json' },
         method: 'POST',
       });
+      if (!response.ok) {
+        throw new Error(`Failed to check user (${response.status})`);
+      }
       const data: CheckUserResponseData = await response.json();
       return { ...data, identifier: email, identifierType: 'email' };
     }
@@ -188,8 +192,10 @@ export const useSignIn = () => {
   };
 
   const handleCheckUser = async (values: Pick<SignInFormValues, 'email'>) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
-    await trackLoginOrSignupClicked({ spm: 'signin.email_step.submit' });
+    void trackLoginOrSignupClicked({ spm: 'signin.email_step.submit' });
 
     try {
       const result = await lookupIdentifier(values.email);
@@ -231,13 +237,16 @@ export const useSignIn = () => {
       console.error('Error checking user:', error);
       form.setErrors({ email: t('betterAuth.errors.requestFailed') });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleSignIn = async (values: Pick<SignInFormValues, 'password'>) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
-    await trackLoginOrSignupClicked({ spm: 'signin.password_step.submit' });
+    void trackLoginOrSignupClicked({ spm: 'signin.password_step.submit' });
 
     try {
       const callbackUrl = searchParams.get('callbackUrl') || '/';
@@ -273,6 +282,7 @@ export const useSignIn = () => {
       console.error('Sign in error:', error);
       form.setErrors({ password: t('betterAuth.errors.requestFailed') });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -298,9 +308,8 @@ export const useSignIn = () => {
     if (utmSource) params.set('utm_source', utmSource);
     const referral = searchParams.get('referral');
     if (referral) params.set('referral', referral);
-    void trackLoginOrSignupClicked({ spm: 'signin.go_to_signup.click' }).finally(() => {
-      navigate(`/signup?${params.toString()}`);
-    });
+    void trackLoginOrSignupClicked({ spm: 'signin.go_to_signup.click' });
+    navigate(`/signup?${params.toString()}`);
   };
 
   // Fire the password-reset email. Returns true on success. Shared by the

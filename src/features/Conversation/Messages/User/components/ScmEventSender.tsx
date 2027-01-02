@@ -10,6 +10,7 @@ import {
   type ScmEventAttributes,
   scmEventTitle,
 } from '@/features/Conversation/Markdown/plugins/ScmEvent/parseScmEvent';
+import { densityTokens } from '@/styles/density.stylex';
 
 const styles = stylex.create({
   link: {
@@ -23,9 +24,10 @@ const styles = stylex.create({
     flex: 'none',
     alignItems: 'center',
     justifyContent: 'center',
-    inlineSize: '36px',
-    blockSize: '36px',
-    borderRadius: '8px',
+    // The user avatar's size, so an event source sits in the same slot.
+    inlineSize: `calc(${densityTokens['--lobe-density-header-avatar-size']} - 4px)`,
+    blockSize: `calc(${densityTokens['--lobe-density-header-avatar-size']} - 4px)`,
+    borderRadius: '6px',
     color: cssVar.colorText,
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
@@ -37,7 +39,7 @@ const styles = stylex.create({
 /** GitHub mark standing in for the avatar of a wake-up message. */
 export const ScmEventAvatar = memo(() => (
   <span {...stylex.props(styles.mark)}>
-    <Github size={ICON_SIZE.xl} />
+    <Github size={ICON_SIZE.sm} />
   </span>
 ));
 
@@ -46,7 +48,7 @@ ScmEventAvatar.displayName = 'ScmEventAvatar';
 /**
  * The pull request as the sender name of a wake-up message: `owner/repo #n`
  * linking to it, with the branch and commit it is about on a second line —
- * sized to sit beside the two-line-tall GitHub mark.
+ * beside the GitHub mark in the avatar slot.
  */
 export const ScmEventSenderTitle = memo<{ source: ScmEventAttributes }>(({ source }) => {
   const title = scmEventTitle(source);

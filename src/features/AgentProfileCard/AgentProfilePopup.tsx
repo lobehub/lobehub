@@ -1,16 +1,10 @@
 'use client';
 
 import { agentDisplayName, getOptedInPluginIds } from '@lobechat/types';
-import {
-  ActionIcon,
-  createStaticStyles,
-  Flexbox,
-  Icon,
-  Popover,
-  Skeleton,
-  Text,
-} from '@lobehub/ui';
+import { ActionIcon, Flexbox, Icon, Popover, Skeleton, Text } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { BookOpen, FileText, Settings, SquareTerminal, UserRound, X } from 'lucide-react';
 import { memo, type PropsWithChildren, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,9 +23,10 @@ import { usePermission } from '@/hooks/usePermission';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import AgentProfileCard from '.';
+import { profileCardMarker } from './markers.stylex';
 import { resolveAgentRuntimeLabel } from './runtime';
 import {
   type AgentProfilePreview as AgentPreview,
@@ -39,67 +34,68 @@ import {
 } from './useAgentProfileDetail';
 import { useAutoClosePopup } from './useAutoClosePopup';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  closeButton: css`
-    position: absolute;
-    z-index: 1;
-    inset-block-start: 8px;
-    inset-inline-end: 8px;
+const styles = stylex.create({
+  closeButton: {
+    position: 'absolute',
+    zIndex: 1,
+    insetBlockStart: '8px',
+    insetInlineEnd: '8px',
 
-    color: ${cssVar.colorText};
-    opacity: 0;
-    filter: drop-shadow(0 0 2px ${cssVar.colorBgElevated});
+    color: cssVar.colorText,
+    opacity: {
+      'default': 0,
+      '@media (hover: none)': 1,
+      [stylex.when.ancestor(':hover', profileCardMarker)]: 1,
+      [stylex.when.ancestor(':focus-within', profileCardMarker)]: 1,
+    },
+    filter: `drop-shadow(0 0 2px ${cssVar.colorBgElevated})`,
 
-    transition: opacity ${cssVar.motionDurationMid} ${cssVar.motionEaseOut};
-
-    @media (hover: none) {
-      opacity: 1;
-    }
-  `,
-  content: css`
-    position: relative;
-
-    &:hover [data-profile-card-close],
-    &:focus-within [data-profile-card-close] {
-      opacity: 1;
-    }
-  `,
+    transition: `opacity ${cssVar.motionDurationMid} ${cssVar.motionEaseOut}`,
+  },
+  content: {
+    position: 'relative',
+  },
   // A replaced card (another card opened, its trigger was pressed, the route changed)
   // leaves at once instead of fading out over whatever replaced it.
-  instantClose: css`
-    &[data-ending-style],
-    &[data-closed] {
-      visibility: hidden;
-      transition: none;
-    }
-  `,
-  footer: css`
-    padding-block: ${densityVars.contentGap};
-    padding-inline: ${densityVars.cardPadding};
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  section: css`
-    padding-block: ${densityVars.contentGap};
-    padding-inline: ${densityVars.cardPadding};
-  `,
-  sectionTitle: css`
-    margin-block-end: 8px;
-    font-size: 11px;
-    font-weight: 600;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  statItem: css`
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  trigger: css`
-    border-radius: ${cssVar.borderRadius};
-
-    &[data-popup-open] {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-}));
+  instantClose: {
+    visibility: {
+      'default': null,
+      ':is([data-ending-style])': 'hidden',
+      ':is([data-closed])': 'hidden',
+    },
+    transition: {
+      'default': null,
+      ':is([data-ending-style])': 'none',
+      ':is([data-closed])': 'none',
+    },
+  },
+  footer: {
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  section: {
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
+  },
+  sectionTitle: {
+    marginBlockEnd: '8px',
+    fontSize: '11px',
+    fontWeight: 600,
+    color: cssVar.colorTextTertiary,
+  },
+  statItem: {
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+  },
+  trigger: {
+    borderRadius: cssVar.borderRadius,
+    backgroundColor: { 'default': null, ':is([data-popup-open])': cssVar.colorFillTertiary },
+    backgroundImage: { 'default': null, ':is([data-popup-open])': 'none' },
+  },
+});
 
 interface AgentProfilePopupProps extends PropsWithChildren {
   /** Prefilled data for instant render; fetched data overrides once loaded. */
@@ -200,8 +196,8 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
     const modelSection =
       canConfigure && groupId && !isExternal ? (
         merged.model && (
-          <Flexbox className={styles.section} gap={4}>
-            <div className={styles.sectionTitle}>{t('groupSidebar.agentProfile.model')}</div>
+          <Flexbox className={stylex.props(styles.section).className} gap={4}>
+            <div {...stylex.props(styles.sectionTitle)}>{t('groupSidebar.agentProfile.model')}</div>
             <ModelSelect
               loading={loading}
               value={{ model: merged.model, provider: merged.provider ?? undefined }}
@@ -210,14 +206,30 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
           </Flexbox>
         )
       ) : footerLoading && !isExternal ? (
-        <Flexbox horizontal align={'center'} className={styles.footer} gap={14}>
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.footer).className}
+          gap={14}
+        >
           <Skeleton height={16} width={90} />
           <Skeleton height={16} width={60} />
         </Flexbox>
       ) : isExternal || (canConfigure && (merged.model || hasStats)) ? (
-        <Flexbox horizontal align={'center'} className={styles.footer} gap={14} wrap={'wrap'}>
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.footer).className}
+          gap={14}
+          wrap={'wrap'}
+        >
           {isExternal ? (
-            <Flexbox horizontal align={'center'} className={styles.statItem} gap={6}>
+            <Flexbox
+              horizontal
+              align={'center'}
+              className={stylex.props(styles.statItem).className}
+              gap={6}
+            >
               <Icon icon={SquareTerminal} />
               <Text fontSize={12} type={'secondary'}>
                 {t('agentProfile.runtime', { name: runtimeLabel })}
@@ -225,7 +237,12 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
             </Flexbox>
           ) : (
             merged.model && (
-              <Flexbox horizontal align={'center'} className={styles.statItem} gap={6}>
+              <Flexbox
+                horizontal
+                align={'center'}
+                className={stylex.props(styles.statItem).className}
+                gap={6}
+              >
                 <ModelIcon model={merged.model} size={ICON_SIZE.sm} />
                 <Text fontSize={12} type={'secondary'}>
                   {merged.model}
@@ -234,7 +251,12 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
             )
           )}
           {canConfigure && pluginCount > 0 && (
-            <Flexbox horizontal align={'center'} className={styles.statItem} gap={4}>
+            <Flexbox
+              horizontal
+              align={'center'}
+              className={stylex.props(styles.statItem).className}
+              gap={4}
+            >
               <Icon icon={SkillsIcon} />
               <Text fontSize={12} type={'secondary'}>
                 {t('agentProfile.skills', { count: pluginCount })}
@@ -242,7 +264,12 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
             </Flexbox>
           )}
           {canConfigure && knowledgeCount > 0 && (
-            <Flexbox horizontal align={'center'} className={styles.statItem} gap={4}>
+            <Flexbox
+              horizontal
+              align={'center'}
+              className={stylex.props(styles.statItem).className}
+              gap={4}
+            >
               <Icon icon={BookOpen} />
               <Text fontSize={12} type={'secondary'}>
                 {t('agentProfile.knowledgeBases', { count: knowledgeCount })}
@@ -250,7 +277,12 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
             </Flexbox>
           )}
           {canConfigure && fileCount > 0 && (
-            <Flexbox horizontal align={'center'} className={styles.statItem} gap={4}>
+            <Flexbox
+              horizontal
+              align={'center'}
+              className={stylex.props(styles.statItem).className}
+              gap={4}
+            >
               <Icon icon={FileText} />
               <Text fontSize={12} type={'secondary'}>
                 {t('agentProfile.files', { count: fileCount })}
@@ -261,8 +293,13 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
       ) : null;
 
     const creatorSection = creator ? (
-      <Flexbox horizontal align={'center'} className={styles.footer} gap={8}>
-        <Icon className={styles.statItem} icon={UserRound} />
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.footer).className}
+        gap={8}
+      >
+        <Icon className={stylex.props(styles.statItem).className} icon={UserRound} />
         <Text fontSize={12} type={'secondary'}>
           {t('agentProfile.creator')}
         </Text>
@@ -308,22 +345,27 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
 
     return (
       <Popover
-        className={instant ? styles.instantClose : undefined}
-        classNames={trigger === 'click' ? { trigger: styles.trigger } : undefined}
+        className={instant ? stylex.props(styles.instantClose).className : undefined}
         nativeButton={false}
         open={open}
         placement={placement ?? (trigger === 'hover' ? 'top' : 'right')}
         trigger={trigger}
         triggerProps={triggerProps}
+        classNames={
+          trigger === 'click' ? { trigger: stylex.props(styles.trigger).className } : undefined
+        }
         content={
           // A hidden or unmounted trigger takes the whole popover with it (see useAutoClosePopup).
           detached ? null : (
-            <div className={styles.content} role="presentation" onClick={stopCardClick}>
+            <div
+              {...stylex.props(profileCardMarker, styles.content)}
+              role="presentation"
+              onClick={stopCardClick}
+            >
               {content}
               <ActionIcon
-                data-profile-card-close
                 aria-label={t('close', { ns: 'common' })}
-                className={styles.closeButton}
+                className={stylex.props(styles.closeButton).className}
                 icon={X}
                 size={'small'}
                 title={t('close', { ns: 'common' })}

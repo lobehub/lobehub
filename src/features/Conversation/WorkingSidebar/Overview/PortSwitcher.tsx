@@ -29,6 +29,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
 import { ICON_SIZE } from '@/const/iconSize';
 import type { DeviceTunnelLink } from '@/store/device';
 
@@ -335,12 +336,7 @@ const PortSwitcher = memo<PortSwitcherProps>(({ active, deviceId, topicId, worki
 
   let body: ReactNode;
   if (isLoading) {
-    body = (
-      <div {...stylex.props(styles.state)}>
-        <Icon spin icon={LoaderCircleIcon} />
-        {t('workingPanel.overview.ports.loading')}
-      </div>
-    );
+    body = <SkeletonList compact aria-label={t('workingPanel.overview.ports.loading')} rows={2} />;
   } else if (listFailed) {
     // "We couldn't ask" must not read as "nothing is open".
     body = loadFailedState;

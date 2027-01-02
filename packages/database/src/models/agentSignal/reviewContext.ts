@@ -226,6 +226,7 @@ export class AgentSignalReviewContextModel {
         evidence: operationAnalyses.evidence,
         fault: operationAnalyses.fault,
         judgedAt: operationAnalyses.updatedAt,
+        labels: operationAnalyses.labels,
         reason: operationAnalyses.reason,
         result: operationAnalyses.result,
         targetMessageId: operationAnalyses.targetMessageId,

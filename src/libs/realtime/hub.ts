@@ -25,7 +25,8 @@ const MAX_TRACKED_RUNS = 500;
 export type RealtimeStatus = 'connecting' | 'live' | 'off';
 
 /** What a view listens for. Every subscriber also hears `resync` (see {@link RealtimeHub}). */
-export type RealtimeTopic =
+/** Topics the gateway socket announces. */
+export type GatewayTopic =
   /** A Channel's public view changed; omit `channelId` to hear every Channel. */
   | { channelId?: string; kind: 'channel' }
   /** Something of the user's own changed, named by the server's `notifyUsers(topic)`. */
@@ -35,6 +36,30 @@ export type RealtimeTopic =
    * `topicId`; omit it to hear every run.
    */
   | { kind: 'operation'; topicId?: string };
+
+/**
+ * A resource's change events, from its own SSE stream (`/webapi/resource/events`) rather than the
+ * gateway socket. Narrow it with `events`; omit it to hear every event of the resource.
+ */
+export interface ResourceTopic {
+  events?: string[];
+  id: string;
+  kind: 'resource';
+  type: string;
+}
+
+/** What a view listens for. Every subscriber also hears `resync` (see {@link RealtimeHub}). */
+export type RealtimeTopic = GatewayTopic | ResourceTopic;
+
+export interface RealtimeResourceEvent {
+  actorId?: string;
+  data?: Record<string, unknown>;
+  /** The event name, e.g. `lock.changed`. */
+  event: string;
+  id: string;
+  kind: 'resource';
+  type: string;
+}
 
 export interface RealtimeOperationEvent {
   kind: 'operation';
@@ -47,6 +72,7 @@ export type RealtimeEvent =
   | { channelId: string; kind: 'channel' }
   | { kind: 'user'; topic: string }
   | RealtimeOperationEvent
+  | RealtimeResourceEvent
   /**
    * The socket came up (or back after a drop). Notices are not replayed, so every view re-reads.
    */
@@ -61,7 +87,7 @@ export interface RealtimeMuxSource {
   resolve: () => GatewayMuxClient | undefined;
 }
 
-const matches = (topic: RealtimeTopic, event: RealtimeEvent): boolean => {
+const matches = (topic: GatewayTopic, event: RealtimeEvent): boolean => {
   if (event.kind === 'resync') return true;
   if (topic.kind === 'channel')
     return event.kind === 'channel' && (!topic.channelId || topic.channelId === event.channelId);
@@ -83,8 +109,15 @@ const toStatus = (status: GatewayMuxStatus): RealtimeStatus =>
  */
 export class RealtimeHub {
   #detach: (() => void) | undefined;
-  #handlers = new Set<{ handler: Handler; topic: RealtimeTopic }>();
+  /** Sockets that announce only runs, each with what detaches it. */
+  #followed = new Map<GatewayMuxClient, () => void>();
+  #handlers = new Set<{ handler: Handler; topic: GatewayTopic }>();
   #mux: GatewayMuxClient | undefined;
+  /**
+   * When each kind of notice last arrived, heard or not: a view that was not mounted reads them
+   * through `noticedAt` to tell whether the copy it kept is still current.
+   */
+  #noticedAt = { channel: 0, resync: 0, run: 0, user: new Map<string, number>() };
   #runStatus = new Map<string, MuxOpLifecycleMessage['status']>();
   #settleTimers = new Set<ReturnType<typeof setTimeout>>();
   #status: RealtimeStatus = 'off';
@@ -95,6 +128,56 @@ export class RealtimeHub {
   get status(): RealtimeStatus {
     return this.#status;
   }
+
+  /**
+   * Whether every notice of a run arrives. An engine with a gateway of its own announces its runs
+   * there, so views of runs relax their polling only while that socket is up as well.
+   */
+  get runStatus(): RealtimeStatus {
+    if (this.#status !== 'live') return this.#status;
+    return [...this.#followed.keys()].every(({ status }) => status === 'connected')
+      ? 'live'
+      : 'connecting';
+  }
+
+  /**
+   * Also hear the runs of an engine that announces them on its own gateway. The caller dials the
+   * socket. Idempotent.
+   */
+  follow = (mux: GatewayMuxClient): void => {
+    if (this.#followed.has(mux)) return;
+    const removers = [
+      mux.on('lifecycle', (lifecycle) => this.#onLifecycle(lifecycle)),
+      mux.on('status_changed', (status) => {
+        this.#notifyStatus();
+        // As for the shared socket: what was sent while it was down is lost.
+        if (status === 'connected') this.#emit({ kind: 'resync' }, 'operation');
+      }),
+    ];
+    this.#followed.set(mux, () => removers.forEach((remove) => remove()));
+    this.#notifyStatus();
+  };
+
+  /**
+   * The last moment something of `topics` may have changed: a notice of one of them, or a resync
+   * (notices sent while the socket was down are lost). A copy read after it is current although
+   * no view listened. `undefined` while push is not live: then nothing vouches for any copy.
+   */
+  noticedAt = (topics: readonly GatewayTopic[]): number | undefined => {
+    const runs = topics.some((topic) => topic.kind === 'operation');
+    if ((runs ? this.runStatus : this.#status) !== 'live') return;
+    let at = this.#noticedAt.resync;
+    for (const topic of topics) {
+      const last =
+        topic.kind === 'user'
+          ? (this.#noticedAt.user.get(topic.topic) ?? 0)
+          : topic.kind === 'channel'
+            ? this.#noticedAt.channel
+            : this.#noticedAt.run;
+      at = Math.max(at, last);
+    }
+    return at;
+  };
 
   /** Attach to the current socket (dialing it if needed). Idempotent and cheap. */
   ensure = (): void => {
@@ -134,7 +217,7 @@ export class RealtimeHub {
     });
   };
 
-  subscribe = (topic: RealtimeTopic, handler: Handler): (() => void) => {
+  subscribe = (topic: GatewayTopic, handler: Handler): (() => void) => {
     const entry = { handler, topic };
     this.#handlers.add(entry);
     return () => {
@@ -149,12 +232,14 @@ export class RealtimeHub {
     };
   };
 
-  /** Forget the socket, e.g. after the user-data context was reset. */
+  /** Forget the sockets, e.g. after the user-data context was reset. */
   reset = (): void => {
     this.#detach?.();
     this.#detach = undefined;
     this.#forgetRuns();
     this.#mux = undefined;
+    for (const detach of this.#followed.values()) detach();
+    this.#followed.clear();
     this.#setStatus('off');
   };
 
@@ -202,12 +287,42 @@ export class RealtimeHub {
   #setStatus(status: RealtimeStatus) {
     if (status === this.#status) return;
     this.#status = status;
+    this.#notifyStatus();
+  }
+
+  #notifyStatus() {
     for (const listener of this.#statusListeners) listener();
   }
 
-  #emit(event: RealtimeEvent) {
+  #stamp(event: RealtimeEvent, only?: GatewayTopic['kind']) {
+    const now = Date.now();
+    switch (event.kind) {
+      case 'resync': {
+        // A resync of a run-only socket says nothing about the shared socket's other notices.
+        if (only === 'operation') this.#noticedAt.run = now;
+        else this.#noticedAt.resync = now;
+        break;
+      }
+      case 'user': {
+        this.#noticedAt.user.set(event.topic, now);
+        break;
+      }
+      case 'channel': {
+        this.#noticedAt.channel = now;
+        break;
+      }
+      case 'operation': {
+        this.#noticedAt.run = now;
+        break;
+      }
+    }
+  }
+
+  /** `only` keeps the event from views of another kind. */
+  #emit(event: RealtimeEvent, only?: GatewayTopic['kind']) {
+    this.#stamp(event, only);
     for (const { handler, topic } of this.#handlers) {
-      if (!matches(topic, event)) continue;
+      if (!matches(topic, event) || (only && topic.kind !== only)) continue;
       try {
         handler(event);
       } catch (error) {

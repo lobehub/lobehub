@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildInjectCredsResult } from './injectResult';
+import {
+  buildInjectCredsFailure,
+  buildInjectCredsOutcome,
+  buildInjectCredsResult,
+  CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE,
+  INJECT_CREDENTIALS_FAILED_ERROR_TYPE,
+  isCredentialEnvironmentPermissionError,
+} from './injectResult';
 
 describe('buildInjectCredsResult', () => {
   it('lists the variable names a single key injected, without values', () => {
@@ -65,12 +72,13 @@ describe('buildInjectCredsResult', () => {
 
     expect(result.content).toBe(
       [
-        'Credentials injected successfully: gcp, header.',
+        'Credentials injected successfully: gcp.',
         'Injected per key (variable names only, values are never shown):',
         '- gcp → file ~/.creds/files/sa.json',
         'Not found: missing. Please configure them in Settings > Credentials. Not supported in sandbox: header.',
       ].join('\n'),
     );
+    expect(result.injected).toEqual(['gcp']);
     expect(result.notFound).toEqual(['missing']);
   });
 
@@ -125,5 +133,100 @@ describe('buildInjectCredsResult', () => {
       expect(result.unattributedEnvVars).toEqual([]);
       expect(result.content).toContain('- __proto__ → PROTO_TOKEN');
     });
+  });
+});
+
+describe('buildInjectCredsFailure and buildInjectCredsOutcome', () => {
+  it('classifies credential environment permission errors without claiming keys are missing', () => {
+    const errorMessage = 'Failed to prepare credential environment permissions';
+    expect(isCredentialEnvironmentPermissionError(errorMessage)).toBe(true);
+
+    const failure = buildInjectCredsFailure(new Error(errorMessage), ['DC_CLI_TOKEN']);
+
+    expect(failure.success).toBe(false);
+    expect(failure.error).toEqual({
+      message: errorMessage,
+      type: CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE,
+    });
+    expect(failure.state).toMatchObject({
+      errorType: CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE,
+      failedKeys: ['DC_CLI_TOKEN'],
+      injected: [],
+      notFound: [],
+      success: false,
+    });
+    expect(failure.content).toContain(errorMessage);
+    expect(failure.content).not.toMatch(/not found|missing/i);
+    expect(failure.content).toContain('Do not read, search for, or reuse any local');
+  });
+
+  it('classifies file and directory permission errors as permission errors too', () => {
+    expect(
+      buildInjectCredsFailure(new Error('Failed to create sandbox credential directories'), ['A'])
+        .error?.type,
+    ).toBe(CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE);
+    expect(
+      buildInjectCredsFailure(new Error('Failed to prepare file credential permissions'), ['A'])
+        .error?.type,
+    ).toBe(CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE);
+    expect(buildInjectCredsFailure(new Error('Sandbox network timeout'), ['A']).error?.type).toBe(
+      INJECT_CREDENTIALS_FAILED_ERROR_TYPE,
+    );
+  });
+
+  it('accepts a fresh retry after an initial permission error', () => {
+    const first = buildInjectCredsFailure(
+      new Error('Failed to prepare credential environment permissions'),
+      ['DC_CLI_TOKEN'],
+    );
+    expect(first.success).toBe(false);
+
+    const retry = buildInjectCredsOutcome(['DC_CLI_TOKEN', 'SHEAF_TOKEN'], {
+      credentials: {
+        env: { DC_CLI_TOKEN: 'dc******01', SHEAF_TOKEN: 'sh******02' },
+      },
+      envVarsByKey: {
+        DC_CLI_TOKEN: ['DC_CLI_TOKEN'],
+        SHEAF_TOKEN: ['SHEAF_TOKEN'],
+      },
+      notFound: [],
+      success: true,
+    });
+
+    expect(retry.success).toBe(true);
+    expect(retry.state.success).toBe(true);
+    expect(retry.state.failedKeys).toEqual([]);
+    expect(retry.state.injected).toEqual(['DC_CLI_TOKEN', 'SHEAF_TOKEN']);
+  });
+
+  it('fails closed on partial injection or success:false without notFound', () => {
+    const keys = ['DC_CLI_TOKEN', 'SHEAF_TOKEN'];
+
+    const nonThrowingFailure = buildInjectCredsOutcome(keys, {
+      error: 'Failed to prepare credential environment permissions',
+      success: false,
+    });
+    expect(nonThrowingFailure.success).toBe(false);
+    expect(nonThrowingFailure.error?.type).toBe(CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE);
+    expect(nonThrowingFailure.state.failedKeys).toEqual(keys);
+
+    const partialNotFound = buildInjectCredsOutcome(keys, {
+      credentials: { env: { SHEAF_TOKEN: 'sh******02' } },
+      notFound: ['DC_CLI_TOKEN'],
+      success: true,
+    });
+    expect(partialNotFound.success).toBe(false);
+    expect(partialNotFound.state.injected).toEqual(['SHEAF_TOKEN']);
+    expect(partialNotFound.state.failedKeys).toEqual(['DC_CLI_TOKEN']);
+    expect(partialNotFound.content).toContain('Do not read, search for, or reuse any local');
+
+    const unsupported = buildInjectCredsOutcome(keys, {
+      credentials: { env: { DC_CLI_TOKEN: 'dc******01' } },
+      success: true,
+      unsupportedInSandbox: ['SHEAF_TOKEN'],
+    });
+    expect(unsupported.success).toBe(false);
+    expect(unsupported.state.injected).toEqual(['DC_CLI_TOKEN']);
+    expect(unsupported.state.failedKeys).toEqual(['SHEAF_TOKEN']);
   });
 });

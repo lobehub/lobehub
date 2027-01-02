@@ -14,9 +14,16 @@ export {
   type UserCredsContext,
 } from './helpers';
 export {
+  buildInjectCredsFailure,
+  buildInjectCredsOutcome,
   buildInjectCredsResult,
+  CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE,
+  INJECT_CREDENTIALS_FAILED_ERROR_TYPE,
+  type InjectCredsOutcome,
   type InjectCredsResultInput,
   type InjectCredsResultSummary,
+  isCredentialEnvironmentPermissionError,
+  NO_LOCAL_FALLBACK_INSTRUCTION,
   resolveEnvVarsByKey,
 } from './injectResult';
 export { CredsIdentifier, CredsManifest } from './manifest';

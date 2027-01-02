@@ -13,6 +13,8 @@ import { TASK_RUN_SKIPPED_STATUS } from '@lobechat/types';
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
+import { sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
+
 import { agentOperations } from '../schemas/agentOperations';
 import type { TaskTopicItem } from '../schemas/task';
 import { tasks, taskTopics } from '../schemas/task';
@@ -255,7 +257,7 @@ export class TaskTopicModel {
   async updateHandoff(taskId: string, topicId: string, handoff: TaskTopicHandoff): Promise<void> {
     await this.db
       .update(taskTopics)
-      .set({ handoff })
+      .set({ handoff: sanitizeNullBytes(handoff) })
       .where(and(eq(taskTopics.taskId, taskId), eq(taskTopics.topicId, topicId), this.ownership()));
   }
 
@@ -273,7 +275,7 @@ export class TaskTopicModel {
     await this.db
       .update(taskTopics)
       .set({
-        handoff: sql`jsonb_set(COALESCE(${taskTopics.handoff}, '{}'::jsonb), '{briefDecision}', ${JSON.stringify(decision)}::jsonb)`,
+        handoff: sql`jsonb_set(COALESCE(${taskTopics.handoff}, '{}'::jsonb), '{briefDecision}', ${JSON.stringify(sanitizeNullBytes(decision))}::jsonb)`,
       })
       .where(and(eq(taskTopics.taskId, taskId), eq(taskTopics.topicId, topicId), this.ownership()));
   }
@@ -289,7 +291,7 @@ export class TaskTopicModel {
     await this.db
       .update(taskTopics)
       .set({
-        handoff: sql`jsonb_set(COALESCE(${taskTopics.handoff}, '{}'::jsonb), '{content}', ${JSON.stringify(content)}::jsonb)`,
+        handoff: sql`jsonb_set(COALESCE(${taskTopics.handoff}, '{}'::jsonb), '{content}', ${JSON.stringify(sanitizeNullBytes(content))}::jsonb)`,
       })
       .where(and(eq(taskTopics.taskId, taskId), eq(taskTopics.topicId, topicId), this.ownership()));
   }

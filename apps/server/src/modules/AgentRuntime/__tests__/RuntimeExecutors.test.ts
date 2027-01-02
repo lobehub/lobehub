@@ -121,8 +121,8 @@ vi.mock('@lobechat/model-runtime', async () => {
   const { cacheTTLToSeconds } =
     await import('../../../../../../packages/model-runtime/src/core/protocols/anthropicMessages/resolveCacheTTL');
   const errorCodeSpecs = {
-    RemoteMediaDownloadTimeout: {
-      code: 'RemoteMediaDownloadTimeout',
+    RemoteMediaDownloadFailed: {
+      code: 'RemoteMediaDownloadFailed',
       retryable: false,
     },
   };
@@ -133,12 +133,12 @@ vi.mock('@lobechat/model-runtime', async () => {
     ...refusal,
     // The executor resolves extend params via this helper; an empty result keeps
     // the runtime payload unchanged, matching this suite's pre-existing behavior.
-    applyModelExtendParams: vi.fn(function () {
-      return {};
-    }),
+    applyModelExtendParams: vi.fn(() => ({})),
     resolveEffectiveReasoningChatConfig,
     cacheTTLToSeconds,
     consumeStreamUntilDone: vi.fn().mockResolvedValue(undefined),
+    // Every call that has an id looks here to see whether its answer comes all at once.
+    disableStreamModels: new Set(['o1-pro']),
     // `llmErrorClassification.ts` reads these at module-load time. Keep the
     // terminal media-timeout transport contract available to the executor test below.
     ERROR_CODE_SPECS: errorCodeSpecs,
@@ -3849,10 +3849,9 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     it('should skip message creation when skipCreateToolMessage is true', async () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
-      mockMessageModel.query.mockResolvedValueOnce([
-        { id: 'existing-tool-1', role: 'tool', tool_call_id: 'tool-call-1' },
-        { id: 'existing-tool-2', role: 'tool', tool_call_id: 'tool-call-2' },
-      ]);
+      mockMessageModel.findToolMessageIdByToolCallId
+        .mockResolvedValueOnce('existing-tool-1')
+        .mockResolvedValueOnce('existing-tool-2');
 
       await executors.request_human_approve!(
         {
@@ -3970,7 +3969,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       // Mock query to return messages from database
       mockMessageModel.query = vi.fn().mockResolvedValue([
-        { id: 'msg-1', content: 'Hello', role: 'user' },
+        { id: 'msg-1', metadata: { steer: true, steerOperationId: 'op-123' }, role: 'user' },
         { id: 'msg-2', content: 'Response', role: 'assistant', tool_calls: [] },
         { id: 'tool-msg-1', content: 'Tool result 1', role: 'tool', tool_call_id: 'tool-call-1' },
         { id: 'tool-msg-2', content: 'Tool result 2', role: 'tool', tool_call_id: 'tool-call-2' },
@@ -4164,7 +4163,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       );
     });
 
-    it('should refresh messages from database after batch execution', async () => {
+    it('should read the database after batch execution and keep the unsaved prompt', async () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({ messages: [{ content: 'old', role: 'user' }] });
 
@@ -4182,7 +4181,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         expect.any(Object),
       );
 
-      expect(result.newState.messages).toHaveLength(4);
+      expect(result.newState.messages.map(({ id }) => id)).toEqual([undefined, 'msg-1']);
     });
 
     it('leaves the topic read to the next step entry', async () => {
@@ -4408,9 +4407,8 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       );
     });
 
-    // After DB refresh, state.messages stores raw UIChatMessage[]
-    // and call_llm re-injects context via serverMessagesEngine on each invocation
-    it('should store raw UIChatMessage[] from DB after refresh (context re-injected by call_llm)', async () => {
+    // state.messages stores raw UIChatMessage[]; call_llm re-injects context on each invocation
+    it('should add the raw stored result to the messages of a run with an unsaved prompt', async () => {
       // DB only stores raw user/assistant/tool messages, NOT MessagesEngine injections
       const dbMessages = [
         { id: 'msg-1', content: 'What is quantum computing?', role: 'user' },
@@ -4423,6 +4421,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         {
           id: 'tool-msg-1',
           content: 'Search results...',
+          parentId: 'msg-2',
           role: 'tool',
           tool_call_id: 'tool-call-1',
         },
@@ -4455,17 +4454,17 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const result = await executors.call_tools_batch!(instruction, state);
 
-      // After DB refresh, messages should be full UIChatMessage[] (via parse),
+      // The unsaved prompt stays first; the read only adds the stored tool result,
       // preserving all fields (id, content, role, tool_calls, tool_call_id)
-      expect(result.newState.messages).toHaveLength(3);
-      expect(result.newState.messages[0]).toEqual(
+      expect(result.newState.messages).toHaveLength(4);
+      expect(result.newState.messages[1]).toEqual(
         expect.objectContaining({
           id: 'msg-1',
           role: 'user',
           content: 'What is quantum computing?',
         }),
       );
-      expect(result.newState.messages[2]).toEqual(
+      expect(result.newState.messages[3]).toEqual(
         expect.objectContaining({
           id: 'tool-msg-1',
           role: 'tool',
@@ -5237,15 +5236,14 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     });
 
     it.each(['lobehub', 'azure'])(
-      'should not retry a %s remote media download timeout after routing ends',
+      'should not retry a %s remote media download failure after routing ends',
       async (provider) => {
-        const mediaDownloadTimeout = {
+        const mediaDownloadFailure = {
           error: {
             code: 'invalid_value',
             error: {
               code: 'invalid_value',
-              message:
-                'Unable to download content from the provided URL before the timeout. Check that the URL is publicly accessible and responds promptly, or upload the file and provide a file_id instead.',
+              message: 'Failed to download image from https://files.example.com/a.png',
               param: 'url',
               type: 'invalid_request_error',
             },
@@ -5253,10 +5251,10 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
             status: 400,
             type: 'invalid_request_error',
           },
-          errorType: 'RemoteMediaDownloadTimeout',
+          errorType: 'RemoteMediaDownloadFailed',
           provider: 'azure',
         };
-        const mockChat = vi.fn().mockRejectedValue(mediaDownloadTimeout);
+        const mockChat = vi.fn().mockRejectedValue(mediaDownloadFailure);
 
         vi.mocked(initModelRuntimeFromDB).mockResolvedValue({ chat: mockChat } as any);
 
@@ -5273,7 +5271,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           type: 'call_llm' as const,
         };
 
-        await expect(executors.call_llm!(instruction, state)).rejects.toEqual(mediaDownloadTimeout);
+        await expect(executors.call_llm!(instruction, state)).rejects.toEqual(mediaDownloadFailure);
 
         expect(mockChat).toHaveBeenCalledTimes(1);
         expect(

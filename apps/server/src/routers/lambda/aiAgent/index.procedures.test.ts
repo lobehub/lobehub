@@ -22,6 +22,8 @@ function expected(): Array<[name: string, type: 'mutation' | 'query']> {
   return [
     ['beginLocalHeteroRunFee', 'mutation'],
     ['beginServerDefaultHeterogeneousOperation', 'mutation'],
+    ['cancelLocalHeteroRunWaiter', 'mutation'],
+    ['cancelQueuedRun', 'mutation'],
     ['cancelServerDefaultHeterogeneousOperation', 'mutation'],
     ['cancelWorktreeTurn', 'mutation'],
     ['createClientGroupAgentTaskThread', 'mutation'],

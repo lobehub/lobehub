@@ -1,9 +1,15 @@
-import type { ArtboardCommentThreadView, ArtboardContent, ArtboardPhase } from '@lobechat/types';
+import type {
+  ArtboardCheckStatus,
+  ArtboardCommentThreadView,
+  ArtboardContent,
+  ArtboardPhase,
+} from '@lobechat/types';
 
 export const ArtboardIdentifier = 'builtin-artboard';
 
 export const ArtboardApiName = {
   askArtboardQuestion: 'askArtboardQuestion',
+  checkArtboard: 'checkArtboard',
   createArtboard: 'createArtboard',
   listArtboardComments: 'listArtboardComments',
   listArtboards: 'listArtboards',
@@ -57,6 +63,18 @@ export interface ReadArtboardParams {
   id: string;
 }
 
+export interface CheckArtboardParams {
+  id: string;
+}
+
+export interface ArtboardCheckState {
+  artboardId: string;
+  errors: number;
+  pending: number;
+  status: ArtboardCheckStatus;
+  warnings: number;
+}
+
 export interface ListArtboardCommentsParams {
   id: string;
 }
@@ -99,6 +117,8 @@ export type ArtboardToolWriteOutcome =
   | {
       artboard: ArtboardToolSnapshot;
       changedIds: string[];
+      /** Paths whose content was written or deleted. */
+      changedPaths: string[];
       ok: true;
       task?: { identifier: string } | null;
     }
@@ -113,10 +133,38 @@ export type ArtboardToolReadOutcome =
   | ArtboardToolFailure;
 
 /** Paths written or deleted. */
-export type ArtboardToolFilesOutcome = { ok: true; paths: string[] } | ArtboardToolFailure;
+export type ArtboardToolFilesOutcome =
+  | {
+      artboard: Pick<ArtboardToolSnapshot, 'description' | 'id' | 'projectId' | 'title'>;
+      ok: true;
+      paths: string[];
+    }
+  | ArtboardToolFailure;
+
+/** A stored copy of an image file, in the shape tool results carry images to the model. */
+export interface ArtboardToolImage {
+  fileId: string;
+  mediaType: string;
+  url: string;
+}
+
+export interface ReadArtboardFileState {
+  images?: ArtboardToolImage[];
+  path: string;
+}
 
 export type ArtboardToolFileOutcome =
-  { content: string | null; ok: true; path: string } | ArtboardToolFailure;
+  | {
+      /** Text of the file; null for a binary one. */
+      content: string | null;
+      contentType: string;
+      /** Only for a binary image that could be stored. */
+      image?: ArtboardToolImage;
+      ok: true;
+      path: string;
+      size: number;
+    }
+  | ArtboardToolFailure;
 
 export type ArtboardToolListOutcome =
   | {
@@ -128,7 +176,14 @@ export type ArtboardToolListOutcome =
 export type ArtboardToolCommentsOutcome =
   { ok: true; threads: ArtboardCommentThreadView[] } | ArtboardToolFailure;
 
-export type ArtboardToolCommentOutcome = { commentId: string; ok: true } | ArtboardToolFailure;
+export type ArtboardToolCommentOutcome =
+  | {
+      commentId: string;
+      ok: true;
+      /** Set on a reply that closed the agent's question the user had answered. */
+      resolvedThread?: boolean;
+    }
+  | ArtboardToolFailure;
 
 export interface ArtboardToolService {
   askQuestion: (params: AskArtboardQuestionParams) => Promise<ArtboardToolCommentOutcome>;

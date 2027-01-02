@@ -620,16 +620,17 @@ const SkillList = memo<SkillListProps>(
             <div {...stylex.props(styles.pageSections)}>
               {sections.map(({ items, key, label }) => {
                 const isExpanded = expanded.has(key);
-                // A search shows every hit; otherwise long groups preview their first rows.
-                const searching = !!keyword?.trim();
+                // Custom connectors and search hits always show in full; other long
+                // groups preview their first rows.
+                const showAll = key === 'customConnectors' || !!keyword?.trim();
                 const { hiddenCount, visible } = getVisibleSectionItems(
                   items,
-                  isExpanded || searching,
+                  isExpanded || showAll,
                 );
                 const expandable = isSectionExpandable({
                   expanded: isExpanded,
                   hiddenCount,
-                  searching,
+                  showAll,
                 });
                 const toggleLabel = isExpanded
                   ? t('connectorMarket.section.showLess')

@@ -1,45 +1,44 @@
-import { createStaticStyles, responsive } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import { media } from '@lobehub/ui/stylex/media.stylex';
+import * as stylex from '@stylexjs/stylex';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-export const agentListStyles = createStaticStyles(({ css }) => ({
-  item: css`
-    width: calc(50% - 6px);
+export const agentListStyles = stylex.create({
+  item: {
+    width: {
+      default: 'calc(50% - 6px)',
+      [media.sm]: '100%',
+    },
+  },
+  list: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: densityTokens['--lobe-density-content-gap'],
+    paddingBlockEnd: densityTokens['--lobe-density-card-padding'],
+  },
+});
 
-    ${responsive.sm} {
-      width: 100%;
-    }
-  `,
-  list: css`
-    display: flex;
-    flex-wrap: wrap;
-    gap: ${densityVars.contentGap};
-    padding-block-end: ${densityVars.cardPadding};
-  `,
-}));
-
-export const itemStyles = createStaticStyles(({ css, cssVar }) => ({
-  container: css`
-    position: relative;
-    overflow: hidden;
-    flex: 1;
-    min-width: 0;
-  `,
-  description: css`
-    overflow: hidden;
-
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  title: css`
-    overflow: hidden;
-
-    font-size: ${densityVars.fontSize};
-    font-weight: 500;
-    color: ${cssVar.colorText};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-}));
+export const itemStyles = stylex.create({
+  container: {
+    position: 'relative',
+    overflow: 'hidden',
+    flex: '1',
+    minWidth: 0,
+  },
+  description: {
+    overflow: 'hidden',
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  title: {
+    overflow: 'hidden',
+    fontSize: densityTokens['--lobe-density-font-size'],
+    fontWeight: 500,
+    color: cssVar.colorText,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});

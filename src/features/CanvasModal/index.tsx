@@ -4,6 +4,7 @@ import { createModal, Empty } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import WebPageSketch from '@/components/Skeleton/Sketch/WebPage';
 import CanvasFrame from '@/features/Conversation/WorkingSidebar/Canvas/CanvasFrame';
 import { useClientDataSWR } from '@/libs/swr';
 import { canvasService } from '@/services/canvas';
@@ -27,6 +28,7 @@ const CanvasModalContent = ({ canvasId, version }: CanvasModalProps) => {
       error={error}
       isEmpty={data === null}
       isLoading={isLoading}
+      loading={<WebPageSketch />}
       onRetry={() => {
         void mutate();
       }}

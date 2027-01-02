@@ -1,7 +1,7 @@
 import { Center, Video } from '@lobehub/ui';
 import { memo } from 'react';
 
-import Loading from '@/components/Loading/CircleLoading';
+import VideoSketch from '@/components/Skeleton/Sketch/Video';
 
 import UnsupportedPreview from './UnsupportedPreview';
 import { useLocalVideo } from './useLocalVideo';
@@ -26,7 +26,7 @@ const VideoPreview = memo<VideoPreviewProps>(
 
     if (state.status === 'unplayable')
       return <UnsupportedPreview isLocalFile filePath={filePath} oversized={state.oversized} />;
-    if (!src) return <Loading />;
+    if (!src) return <VideoSketch />;
 
     return (
       <Center height={'100%'} padding={16} width={'100%'}>

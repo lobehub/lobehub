@@ -1,9 +1,7 @@
 'use client';
 
+import { ToolResult, ToolResultText } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Markdown } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import ProposedPlanDecision from './ProposedPlanDecision';
@@ -12,17 +10,6 @@ import ProposedPlanDecision from './ProposedPlanDecision';
 export interface CodexProposedPlanState {
   plan?: { completed?: boolean; text?: string };
 }
-
-const styles = stylex.create({
-  plan: {
-    paddingBlock: '4px',
-    paddingInline: '12px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadius,
-  },
-});
 
 /**
  * A plan Codex proposed in plan mode. `item/plan/delta` streams the text; the
@@ -37,10 +24,12 @@ const ProposedPlanRender = memo<BuiltinRenderProps<unknown, CodexProposedPlanSta
 
     return (
       <>
-        <div data-testid={'codex-proposed-plan'} {...stylex.props(styles.plan)}>
-          <Markdown animated={!completed} variant={'chat'}>
-            {text}
-          </Markdown>
+        <div data-testid={'codex-proposed-plan'}>
+          <ToolResult>
+            <ToolResultText animated={!completed} maxHeight={false}>
+              {text}
+            </ToolResultText>
+          </ToolResult>
         </div>
         {completed && <ProposedPlanDecision messageId={messageId} toolCallId={toolCallId} />}
       </>

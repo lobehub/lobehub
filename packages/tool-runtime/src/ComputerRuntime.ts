@@ -68,6 +68,15 @@ const isDerivedCommandOutput = (result: {
 };
 
 /**
+ * Every result says when its call was the first to land in a new sandbox. The
+ * backend reports that once, and it is as often a file call as a command: an
+ * edit answered only with "File not found" left the model looking for the
+ * missing directory for hundreds of steps.
+ */
+const withRecreation = (result: ServiceResult, content: string) =>
+  formatSandboxRecreation(content, result.sessionExpiredAndRecreated);
+
+/**
  * ComputerRuntime — abstract base for computer operations (file system, shell, search).
  *
  * Subclasses implement `callService` to delegate to their specific backend
@@ -119,7 +128,7 @@ export abstract class ComputerRuntime {
         totalCount,
       });
 
-      return { content, state, success: true };
+      return { content: withRecreation(result, content), state, success: true };
     } catch (error) {
       return this.handleError(error, true);
     }
@@ -162,11 +171,7 @@ export abstract class ComputerRuntime {
           path: args.path,
         };
 
-        return {
-          content: placeholder,
-          state,
-          success: true,
-        };
+        return { content: withRecreation(result, placeholder), state, success: true };
       }
 
       const fileContent = r.content || '';
@@ -235,7 +240,7 @@ export abstract class ComputerRuntime {
         truncated: r.truncated === true,
       });
 
-      return { content, state, success: true };
+      return { content: withRecreation(result, content), state, success: true };
     } catch (error) {
       return this.handleError(error, true);
     }
@@ -257,7 +262,7 @@ export abstract class ComputerRuntime {
 
       const content = formatWriteResult({ path: args.path, success: true });
 
-      return { content, state, success: true };
+      return { content: withRecreation(result, content), state, success: true };
     } catch (error) {
       return this.handleError(error);
     }
@@ -271,12 +276,33 @@ export abstract class ComputerRuntime {
         return this.errorOutput(result, { path: args.path, replacements: 0 });
       }
 
+      const replacements = result.result?.replacements || 0;
+
+      // Some sandbox backends return `success: true` with `replacements: 0`
+      // when the search text did not match anything. Surface that as a failure
+      // so the model re-reads the file instead of assuming the edit applied or
+      // looping on stale text.
+      if (replacements === 0) {
+        const message =
+          (typeof result.result?.error === 'string' && result.result.error.trim()) ||
+          `No occurrences of the search text were found in ${args.path}. Re-read the file to verify the exact content (including whitespace and indentation) before retrying.`;
+
+        return this.errorOutput(
+          {
+            ...result,
+            error: { message },
+            success: false,
+          },
+          { path: args.path, replacements: 0 },
+        );
+      }
+
       const state: EditFileState = {
         diffText: result.result?.diffText,
         linesAdded: result.result?.linesAdded,
         linesDeleted: result.result?.linesDeleted,
         path: args.path,
-        replacements: result.result?.replacements || 0,
+        replacements,
       };
 
       const content = formatEditResult({
@@ -286,7 +312,7 @@ export abstract class ComputerRuntime {
         replacements: state.replacements,
       });
 
-      return { content, state, success: true };
+      return { content: withRecreation(result, content), state, success: true };
     } catch (error) {
       return this.handleError(error);
     }
@@ -311,7 +337,7 @@ export abstract class ComputerRuntime {
         results.map((r: { path: string }) => ({ path: r.path })),
       );
 
-      return { content, state, success: true };
+      return { content: withRecreation(result, content), state, success: true };
     } catch (error) {
       return this.handleError(error, true);
     }
@@ -343,7 +369,7 @@ export abstract class ComputerRuntime {
 
       const content = formatMoveResults(results);
 
-      return { content, state, success: true };
+      return { content: withRecreation(result, content), state, success: true };
     } catch (error) {
       return this.handleError(error);
     }
@@ -356,12 +382,15 @@ export abstract class ComputerRuntime {
       if (!result.success) {
         const errorMsg = result.error?.message || result.result?.error;
         return {
-          content: formatRenameResult({
-            error: errorMsg,
-            newName: args.newName,
-            oldPath: args.oldPath,
-            success: false,
-          }),
+          content: withRecreation(
+            result,
+            formatRenameResult({
+              error: errorMsg,
+              newName: args.newName,
+              oldPath: args.oldPath,
+              success: false,
+            }),
+          ),
           state: {
             error: errorMsg,
             newPath: '',
@@ -386,7 +415,7 @@ export abstract class ComputerRuntime {
         success: true,
       });
 
-      return { content, state, success: true };
+      return { content: withRecreation(result, content), state, success: true };
     } catch (error) {
       return this.handleError(error);
     }
@@ -402,7 +431,7 @@ export abstract class ComputerRuntime {
         : {};
 
       if (!result.success) {
-        const output = this.errorOutput(result, {
+        return this.errorOutput(result, {
           ...sessionState,
           error: result.error?.message,
           exitCode: result.result?.exitCode ?? result.result?.exit_code,
@@ -411,10 +440,6 @@ export abstract class ComputerRuntime {
           stdout: result.result?.stdout,
           success: false,
         });
-        return {
-          ...output,
-          content: formatSandboxRecreation(output.content, result.sessionExpiredAndRecreated),
-        };
       }
 
       const r = result.result || {};
@@ -449,7 +474,7 @@ export abstract class ComputerRuntime {
       });
 
       return {
-        content: formatSandboxRecreation(content, result.sessionExpiredAndRecreated),
+        content: withRecreation(result, content),
         state,
         success: true,
       };
@@ -466,7 +491,7 @@ export abstract class ComputerRuntime {
         : {};
 
       if (!result.success) {
-        const output = this.errorOutput(
+        return this.errorOutput(
           result,
           {
             ...sessionState,
@@ -475,10 +500,6 @@ export abstract class ComputerRuntime {
           },
           true,
         );
-        return {
-          ...output,
-          content: formatSandboxRecreation(output.content, result.sessionExpiredAndRecreated),
-        };
       }
 
       const r = result.result || {};
@@ -523,7 +544,7 @@ export abstract class ComputerRuntime {
       });
 
       return {
-        content: formatSandboxRecreation(content, result.sessionExpiredAndRecreated),
+        content: withRecreation(result, content),
         state,
         success: true,
       };
@@ -559,7 +580,7 @@ export abstract class ComputerRuntime {
         success: killSuccess,
       });
 
-      return { content, state, success: true };
+      return { content: withRecreation(result, content), state, success: true };
     } catch (error) {
       return this.handleError(error);
     }
@@ -595,7 +616,7 @@ export abstract class ComputerRuntime {
 
       const content = formatGrepResults({ matches, totalMatches });
 
-      return { content, state, success: true };
+      return { content: withRecreation(result, content), state, success: true };
     } catch (error) {
       return this.handleError(error, true);
     }
@@ -635,7 +656,7 @@ export abstract class ComputerRuntime {
 
       const content = formatGlobResults({ files, totalFiles: totalCount });
 
-      return { content, state, success: true };
+      return { content: withRecreation(result, content), state, success: true };
     } catch (error) {
       return this.handleError(error, true);
     }
@@ -690,7 +711,7 @@ export abstract class ComputerRuntime {
       '[UNKNOWN_EXEC_ERROR] Tool execution failed';
 
     return {
-      content: errorText,
+      content: withRecreation(result, errorText),
       // `success` is what the tool_end event reports as `isSuccess`, what
       // `UsageCounter.accumulateTool` counts into `usage.tools.byTool[].errors`,
       // and what the trace inspector prints as ✓/✗. Reporting `true` on this

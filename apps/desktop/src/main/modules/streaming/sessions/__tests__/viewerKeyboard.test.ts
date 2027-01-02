@@ -94,4 +94,68 @@ describe('createViewerKeyboard', () => {
     expect(current()).toBe(viewerMenu);
     expect(deps.resumeShortcuts).not.toHaveBeenCalled();
   });
+
+  describe('system keys', () => {
+    const setupSystemKeys = (allowed: () => boolean = () => true) => {
+      const release = vi.fn();
+      const takeSystemKeys = vi.fn(() => (allowed() ? { release } : null));
+      const onSystemKeys = vi.fn();
+      const { deps } = setup();
+      const keyboard = createViewerKeyboard({ ...deps, onSystemKeys, takeSystemKeys });
+      return { keyboard, onSystemKeys, release, takeSystemKeys };
+    };
+
+    it('takes the system keys (⌘Tab, ⌘Space) while a streaming window is focused and lets them go after', () => {
+      const { keyboard, onSystemKeys, release, takeSystemKeys } = setupSystemKeys();
+
+      keyboard.setStreaming(1, true);
+      keyboard.focus(1);
+      expect(takeSystemKeys).toHaveBeenCalledTimes(1);
+      expect(onSystemKeys).toHaveBeenLastCalledWith(1, true);
+      expect(release).not.toHaveBeenCalled();
+
+      keyboard.blur(1);
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells the window the system keys stay with this Mac when they cannot be taken, and tries again on the next focus', () => {
+      let allowed = false;
+      const { keyboard, onSystemKeys, release, takeSystemKeys } = setupSystemKeys(() => allowed);
+
+      keyboard.setStreaming(1, true);
+      keyboard.focus(1);
+      expect(onSystemKeys).toHaveBeenLastCalledWith(1, false);
+      keyboard.blur(1);
+      expect(release).not.toHaveBeenCalled();
+
+      allowed = true;
+      keyboard.focus(1);
+      expect(takeSystemKeys).toHaveBeenCalledTimes(2);
+      expect(onSystemKeys).toHaveBeenLastCalledWith(1, true);
+    });
+
+    it('keeps the system keys across two streaming windows and tells the newly focused one', () => {
+      const { keyboard, onSystemKeys, release, takeSystemKeys } = setupSystemKeys();
+
+      keyboard.setStreaming(1, true);
+      keyboard.setStreaming(2, true);
+      keyboard.focus(1);
+      keyboard.focus(2);
+      expect(takeSystemKeys).toHaveBeenCalledTimes(1);
+      expect(onSystemKeys).toHaveBeenLastCalledWith(2, true);
+      expect(release).not.toHaveBeenCalled();
+
+      keyboard.close(2);
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets the system keys go when the focused window stops streaming', () => {
+      const { keyboard, release } = setupSystemKeys();
+
+      keyboard.focus(1);
+      keyboard.setStreaming(1, true);
+      keyboard.setStreaming(1, false);
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+  });
 });

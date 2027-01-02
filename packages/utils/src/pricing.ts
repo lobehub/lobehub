@@ -138,18 +138,110 @@ export function getWriteCacheInputUnitRate(pricing?: Pricing): number | undefine
   return getUnitRateByName(pricing, 'textInput_cacheWrite');
 }
 
-/** Anthropic bills a 1h cache write at 2x the input price and a 5m one at 1.25x. */
-const ONE_HOUR_CACHE_WRITE_RATIO = 2 / 1.25;
+type CacheWriteUsage = Pick<ModelTokensUsage, 'inputWriteCacheTokens' | 'inputWriteCacheTokens1h'>;
 
-/**
- * Cache-write tokens of a request, counted in 5-minute writes, so that multiplying them by the
- * default cache-write rate also prices its 1-hour writes.
- */
-export const weighCacheWriteTokens = ({
-  inputWriteCacheTokens = 0,
-  inputWriteCacheTokens1h = 0,
-}: Pick<ModelTokensUsage, 'inputWriteCacheTokens' | 'inputWriteCacheTokens1h'>): number =>
-  inputWriteCacheTokens + inputWriteCacheTokens1h * (ONE_HOUR_CACHE_WRITE_RATIO - 1);
+// A 1h write costs 8/5 of a 5m write and is already included once in the total.
+const cacheWriteFifths = (total = 0, oneHour = 0) => total * 5 + oneHour * 3;
+
+/** Cache-write tokens expressed in 5-minute writes. */
+export const weighCacheWriteTokens = (usage: CacheWriteUsage): number =>
+  cacheWriteFifths(usage.inputWriteCacheTokens, usage.inputWriteCacheTokens1h) / 5;
+
+// Preserve the quoted decimal digits, including rates printed in scientific notation.
+const decimalParts = (value: number) => {
+  if (Number.isSafeInteger(value)) return { digits: value, exponent: 0 };
+
+  const text = String(value);
+  const e = text.indexOf('e');
+  const mantissa = e === -1 ? text : text.slice(0, e);
+  const exponent = e === -1 ? 0 : Number(text.slice(e + 1));
+  const dot = mantissa.indexOf('.');
+  if (dot === -1) return { digits: mantissa, exponent };
+
+  return {
+    digits: mantissa.slice(0, dot) + mantissa.slice(dot + 1),
+    exponent: exponent - (mantissa.length - dot - 1),
+  };
+};
+
+/** Unrounded amount for display. Keep the decimal scale until after multiplication. */
+export const computeCacheWriteCredits = (usage: CacheWriteUsage, rate: number): number => {
+  const fifths = cacheWriteFifths(usage.inputWriteCacheTokens, usage.inputWriteCacheTokens1h);
+  if (!Number.isFinite(rate) || !Number.isFinite(fifths)) return (fifths / 5) * rate;
+
+  const { digits, exponent } = decimalParts(rate);
+  const product = fifths * Number(digits);
+  const divisor = 5 * 10 ** -exponent;
+  if (
+    Number.isSafeInteger(fifths) &&
+    Number.isSafeInteger(product) &&
+    Number.isSafeInteger(divisor)
+  )
+    return product / divisor;
+
+  return fifths % 5 === 0 ? (fifths / 5) * rate : (fifths * rate) / 5;
+};
+
+// Keep the 3/5 premium separate from the display weight until settlement.
+const billableQuantity = (quantity: number, oneHour: number) => {
+  if (oneHour === 0) return decimalParts(quantity);
+
+  const tenths = cacheWriteFifths(quantity, oneHour) * 2;
+  if (Number.isInteger(quantity) && Number.isInteger(oneHour) && Number.isSafeInteger(tenths))
+    return { digits: tenths, exponent: -1 };
+
+  const total = decimalParts(quantity);
+  const long = decimalParts(oneHour);
+  const exponent = Math.min(total.exponent, long.exponent);
+  const totalUnits = BigInt(total.digits) * 10n ** BigInt(total.exponent - exponent);
+  const longUnits = BigInt(long.digits) * 10n ** BigInt(long.exponent - exponent);
+  return { digits: totalUnits * 10n + longUnits * 6n, exponent: exponent - 1 };
+};
+
+/** Round one billable portion only after applying the rate and converting to USD. */
+export const ceilUsageCredits = (
+  quantity: number,
+  rate: number,
+  exchange: number,
+  oneHour = 0,
+): number => {
+  if (
+    !Number.isFinite(quantity) ||
+    !Number.isFinite(oneHour) ||
+    !Number.isFinite(rate) ||
+    !Number.isFinite(exchange) ||
+    exchange <= 0
+  )
+    return Math.ceil(((quantity + oneHour * 0.6) * rate) / exchange);
+
+  if ((quantity === 0 && oneHour === 0) || rate === 0) return 0;
+  if (
+    oneHour === 0 &&
+    exchange === 1 &&
+    Number.isSafeInteger(quantity) &&
+    Number.isSafeInteger(rate)
+  )
+    return quantity * rate;
+
+  const amount = billableQuantity(quantity, oneHour);
+  const price = decimalParts(rate);
+  const fx = decimalParts(exchange);
+  const shift = amount.exponent + price.exponent - fx.exponent;
+  // Stay in safe integers for ordinary token counts and rates. Divide only after
+  // removing the remainder so a near-integer quotient cannot hide a fraction.
+  const numerator = Number(amount.digits) * Number(price.digits) * 10 ** Math.max(shift, 0);
+  const denominator = Number(fx.digits) * 10 ** Math.max(-shift, 0);
+  if (Number.isSafeInteger(numerator) && Number.isSafeInteger(denominator)) {
+    const remainder = numerator % denominator;
+    return (numerator - remainder) / denominator + (remainder > 0 ? 1 : 0);
+  }
+
+  const exactNumerator =
+    BigInt(amount.digits) * BigInt(price.digits) * 10n ** BigInt(Math.max(shift, 0));
+  const exactDenominator = BigInt(fx.digits) * 10n ** BigInt(Math.max(-shift, 0));
+  const quotient = exactNumerator / exactDenominator;
+  return Number(exactNumerator % exactDenominator > 0n ? quotient + 1n : quotient);
+};
 
 /**
  * Get cached audio input unit rate from pricing

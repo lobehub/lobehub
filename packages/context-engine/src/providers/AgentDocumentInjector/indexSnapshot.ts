@@ -442,7 +442,8 @@ const CHANGE_PRIORITY: Record<AgentDocumentChangeKind, number> = {
   created: 2,
 };
 
-const listedChanges = (changes: AgentDocumentChange[]): AgentDocumentChange[] =>
+/** The changes a note spells out; the rest are only counted. */
+export const listedChanges = (changes: AgentDocumentChange[]): AgentDocumentChange[] =>
   changes.length <= AGENT_DOCUMENT_NOTE_MAX_ROWS
     ? changes
     : [...changes]

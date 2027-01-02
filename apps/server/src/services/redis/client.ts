@@ -378,8 +378,14 @@ export const getRedisServiceReadClient = async (
 };
 
 /**
- * The private-network Redis at `INTERNAL_REDIS_URL`, a separate instance from the
+ * The private-network Redis at `CONFIG_REDIS_URL`, a separate instance from the
  * `REDIS_URL` one above: its keys carry no `REDIS_PREFIX`, and a read failure throws
  * instead of returning `null`. `null` when the variable is not set.
  */
 export { getInternalRedisClient } from '@/server/modules/Redis/internal';
+
+/**
+ * The Redis of the Go agent engine at `AGENT_RUNTIME_REDIS_URL`, with the same contract. Not
+ * `getAgentRuntimeRedisClient`, which connects to `REDIS_URL`.
+ */
+export { getEngineRedisClient } from '@/server/modules/Redis/engine';

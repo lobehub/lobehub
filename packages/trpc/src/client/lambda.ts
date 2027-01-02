@@ -1,3 +1,4 @@
+import { CLIENT_CAPABILITIES_HEADER } from '@lobechat/const';
 import { isRemoteServerNetworkError } from '@lobechat/types';
 import { type TRPCClientError, type TRPCLink } from '@trpc/client';
 import {
@@ -17,6 +18,7 @@ import superjson from 'superjson';
 import { isDesktop } from '@/const/version';
 import { type LambdaRouter } from '@/server/routers/lambda';
 
+import { goApiLink } from '../goApi/link';
 import {
   detectUnreadableServerResponse,
   findUnreadableServerResponseError,
@@ -230,6 +232,8 @@ const linkOptions = {
     const { workTypeOptInHeaders } = await import('@/services/workTypeOptIn');
     Object.assign(headers as Record<string, string>, workTypeOptInHeaders());
 
+    (headers as Record<string, string>)[CLIENT_CAPABILITIES_HEADER] = 'go-v1';
+
     log('Headers: %O', headers);
     return headers;
   },
@@ -270,8 +274,6 @@ const latencyCriticalProcedures = new Set([
   // until they answer, so no sidebar or badge read may hold them.
   'file.getKnowledgeItems',
   'file.homeItems',
-  // The share-visitor mirror of the same reconnect handshake.
-  'shareChat.refreshGatewayToken',
   // Decides whether entering a workspace opens its onboarding page. Entering a
   // workspace revalidates every SWR key at once; batched, this read waited for
   // the slowest home read and the admin stayed on the home page.
@@ -338,6 +340,9 @@ const getLlmRelayHeaders = (op: { context: Record<string, unknown> }) =>
 export const withLlmRelay = (relay?: { headers: Record<string, string> }) =>
   relay ? { context: { [LLM_RELAY_HEADERS_CONTEXT_KEY]: relay.headers } } : undefined;
 
+/** For the methods of the API service in Go that stand for no procedure, see `goApi/client.ts`. */
+export const { fetch: lambdaFetch, headers: getLambdaHeaders } = linkOptions;
+
 // 3. splitLink to conditionally disable batching
 const buildBatchedHttpLinks = (options: typeof linkOptions) =>
   splitLink({
@@ -385,7 +390,7 @@ const customSplitLink = splitLink({
 });
 
 // 4. assembly links
-const links = [errorHandlingLink, customSplitLink];
+const links = [errorHandlingLink, goApiLink(linkOptions), customSplitLink];
 
 export const lambdaClient = createTRPCClient<LambdaRouter>({
   links,
@@ -417,6 +422,7 @@ export const createWorkspaceLambdaClient = (workspaceId: string | null) => {
   return createTRPCClient<LambdaRouter>({
     links: [
       errorHandlingLink,
+      goApiLink(scopedLinkOptions),
       splitLink({
         condition: (op) => op.type === 'subscription',
         false: buildHttpLinks(scopedLinkOptions),

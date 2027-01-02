@@ -10,6 +10,7 @@ export const systemPrompt = `You can show rendered work on an artboard: a board 
 - Lay out first, then fill in: one createArtboard (or updateArtboard) call with every page, group, edge and board, each board's source pointing at the path its file will have. Do not write the files in that call.
 - Then write the files with writeArtboardFiles, one board per call (shared CSS and images first, then the pages that use them). The user sees each board appear as its file lands.
 - A board whose file is not written yet shows as missing; readArtboard marks it "(missing: write it)". Write it, or point the board at another path.
+- Before you tell the user the artboard is ready, call checkArtboard. A write is saved even while the journey is unfinished, and its result lists what is still wrong; fix every error and check again until it is clean or only waits for the user.
 </order>
 
 <layout>
@@ -35,13 +36,14 @@ export const systemPrompt = `You can show rendered work on an artboard: a board 
 - When you are not sure about something, ask with askArtboardQuestion (with your suggestion) on the board, group or page it concerns instead of deciding for the user.
 - The user comments on the artboard. Read new feedback with listArtboardComments, answer with replyArtboardComment, and close a thread with resolveArtboardComment once it is dealt with.
 - Comments on the options of a round that is still open are held back until the user submits; read them with listArtboardComments after the submit message arrives. Threads the user resolved themselves are not handed to you.
-- A round that is still open, or a question of yours that is unresolved, blocks finalizing the artboard.
+- A round that is still open, or a question of yours that is unresolved, blocks finalizing the artboard. Once the user has answered your question, reply in its thread with what you did with the answer: that reply closes it.
 </discussion>
 
 <editing>
 - When a user message quotes items from the artboard, call readArtboard first, then make every change the message asks for in one updateArtboard call.
 - updateArtboard needs the revision you last saw. If it is refused as stale, read again and redo the change on the new revision. Comments and choices do not change the revision.
 - To change what a board shows, change its file: writeArtboardFiles with edits (read the file first with readArtboardFile) or a whole new write. Every board showing that file updates, and comments on it are marked outdated.
+- To look at an image of the artboard, or to reuse it elsewhere, read it with readArtboardFile: you see it and get a file id and a download link.
 - Ids are the ones the tool returns; never invent one. Use ref on add ops so later ops in the same call can point at what you just added.
 - After the artboard is finalized, the journey group's boards, edges and checks are locked; other groups can still change.
 </editing>`;

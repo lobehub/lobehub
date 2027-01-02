@@ -1,0 +1,16 @@
+{
+  "android": true,
+  "decoders": {
+    "h264": true,
+    "hevc": true
+  },
+  "protocol": 1,
+  "purpose": "exec",
+  "type": "hello",
+  "unattendedCredential": "cred-abc",
+  "viewerName": "MacBook Air",
+  "viewport": {
+    "height": 1964,
+    "width": 3024
+  }
+}

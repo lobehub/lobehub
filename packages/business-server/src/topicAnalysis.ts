@@ -6,6 +6,8 @@ export interface AnalyzeTopicParams {
   /** Model and provider the user assigned to the topic auto summary. */
   model: string;
   provider: string;
+  /** Ends the model call before the workflow step runs into its delivery timeout. */
+  signal?: AbortSignal;
   /** Rolling summary of the whole topic; the transcript only covers the recent window. */
   summary?: string;
   topicId: string;

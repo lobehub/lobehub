@@ -21,6 +21,16 @@ export class TavilyImpl implements SearchServiceImpl {
     return process.env.TAVILY_API_KEY;
   }
 
+  /**
+   * Whether this provider has the credentials it needs. The service asks every
+   * provider before it blames a failed search on the providers themselves: a
+   * deployment with no key configured has to hear that, not "every provider
+   * returned an error".
+   */
+  isConfigured(): boolean {
+    return !!this.apiKey;
+  }
+
   private get baseUrl(): string {
     // Assuming the base URL is consistent with the crawl endpoint
     return 'https://api.tavily.com';
@@ -94,17 +104,15 @@ export class TavilyImpl implements SearchServiceImpl {
 
       log('Parsed Tavily response: %o', tavilyResponse);
 
-      const mappedResults = (tavilyResponse.results || []).map(
-        (result): UniformSearchResult => ({
-          category: body.topic || 'general', // Default category
-          content: result.content || '', // Prioritize content, fallback to snippet
-          engines: ['tavily'], // Use 'tavily' as the engine name
-          parsedUrl: result.url ? new URL(result.url).hostname : '', // Basic URL parsing
-          score: result.score || 0, // Default score to 0 if undefined
-          title: result.title || '',
-          url: result.url,
-        }),
-      );
+      const mappedResults = (tavilyResponse.results || []).map((result): UniformSearchResult => ({
+        category: body.topic || 'general', // Default category
+        content: result.content || '', // Prioritize content, fallback to snippet
+        engines: ['tavily'], // Use 'tavily' as the engine name
+        parsedUrl: result.url ? new URL(result.url).hostname : '', // Basic URL parsing
+        score: result.score || 0, // Default score to 0 if undefined
+        title: result.title || '',
+        url: result.url,
+      }));
 
       log('Mapped %d results to SearchResult format', mappedResults.length);
 

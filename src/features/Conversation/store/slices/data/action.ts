@@ -207,7 +207,7 @@ export const dataSlice: StateCreator<
     const { compressedHistoryPages, context, displayMessages, transcriptSource } = get();
     // Share views read through share-authorized endpoints; the member page is owner-only.
     if (transcriptSource !== 'chat' || !context.topicId) return;
-    if (context.agentShareId || context.topicShareId) return;
+    if (context.topicShareId) return;
     if (get().isLoadingEarlierMessages) return;
     // A gap's failure stays with its group, so the gap (not the top of the
     // list, which pages the oldest group) is where the reader retries it.

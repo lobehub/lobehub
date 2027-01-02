@@ -9,18 +9,12 @@ import type { EnabledProviderWithModels } from '@/types/aiProvider';
 
 import ModelDetailPanel from './ModelDetailPanel';
 
+// StyleX emits `<file>__styles.<key>` class names under test.
+const DESCRIPTION = '[class~="ModelDetailPanel__styles.description"]';
+const ORIGINAL_PRICE = '[class~="ModelDetailPanel__styles.originalPriceText"]';
+
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  createStaticStyles: () => ({
-    actionText: 'actionText',
-    container: 'container',
-    description: 'description',
-    originalPriceText: 'originalPriceText',
-    priceValue: 'priceValue',
-    radarClickable: 'radarClickable',
-    row: 'row',
-    titleText: 'titleText',
-  }),
   cssVar: new Proxy({}, { get: (_, token) => `var(--${String(token)})` }),
 }));
 
@@ -208,7 +202,7 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
-    expect(container.querySelector('.description')).toHaveTextContent(
+    expect(container.querySelector(DESCRIPTION)).toHaveTextContent(
       'Localized LobeHub model description.',
     );
   });
@@ -224,9 +218,7 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
-    expect(container.querySelector('.description')).toHaveTextContent(
-      'Localized model description.',
-    );
+    expect(container.querySelector(DESCRIPTION)).toHaveTextContent('Localized model description.');
   });
 
   it('falls back to the model card description when no locale key exists', () => {
@@ -241,9 +233,7 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
-    expect(container.querySelector('.description')).toHaveTextContent(
-      'Fallback model description.',
-    );
+    expect(container.querySelector(DESCRIPTION)).toHaveTextContent('Fallback model description.');
   });
 
   it('prefers the online config translation over the English fallback key', () => {
@@ -259,7 +249,7 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
-    expect(container.querySelector('.description')).toHaveTextContent('配置里的中文描述');
+    expect(container.querySelector(DESCRIPTION)).toHaveTextContent('配置里的中文描述');
   });
 
   it('matches config translations when the browser reports a raw tag such as zh-Hans-CN', () => {
@@ -277,7 +267,7 @@ describe('ModelDetailPanel pricing', () => {
         />,
       );
 
-      expect(container.querySelector('.description')).toHaveTextContent('配置里的中文描述');
+      expect(container.querySelector(DESCRIPTION)).toHaveTextContent('配置里的中文描述');
     } finally {
       mockLanguage = 'zh-CN';
     }
@@ -295,7 +285,7 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
-    expect(container.querySelector('.description')).toHaveTextContent(
+    expect(container.querySelector(DESCRIPTION)).toHaveTextContent(
       'Localized LobeHub model description.',
     );
   });
@@ -312,7 +302,7 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
-    expect(container.querySelector('.description')).toHaveTextContent(
+    expect(container.querySelector(DESCRIPTION)).toHaveTextContent(
       'Localized LobeHub colon-id model description.',
     );
   });
@@ -344,7 +334,7 @@ describe('ModelDetailPanel pricing', () => {
       );
 
       // Collapsed header: both the struck-through price and the current one carry the `$`
-      expect(container.querySelector('.originalPriceText')).toHaveTextContent('$5.00');
+      expect(container.querySelector(ORIGINAL_PRICE)).toHaveTextContent('$5.00');
       expect(container).toHaveTextContent('$2.50');
     } finally {
       globalState.status.modelDetailPanelExpandedKeys = ['pricing', 'rating'];
@@ -360,7 +350,7 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
-    const originalPrice = container.querySelector('.originalPriceText');
+    const originalPrice = container.querySelector(ORIGINAL_PRICE);
 
     expect(originalPrice).toHaveTextContent('5.00');
     expect(originalPrice).not.toHaveTextContent('/M tokens');

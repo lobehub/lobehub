@@ -8,6 +8,7 @@ import {
   externalAssetByteLimit,
 } from '@lobechat/device-control/file-preview';
 import { getMimeType, resolveMimeType } from '@lobechat/utils/mimeType';
+import { getModelFormat } from '@lobechat/utils/modelPreview';
 import { app, protocol } from 'electron';
 
 import { LOCAL_FILE_PROTOCOL_HOST, LOCAL_FILE_PROTOCOL_SCHEME } from '@/const/protocol';
@@ -212,7 +213,10 @@ export class LocalFileProtocolManager {
 
           if (fileStat.size > MAX_DOCUMENT_PREVIEW_BYTES) {
             const extensionType = getMimeType(realResolvedPath).split(';')[0].trim();
-            if (DOCUMENT_PREVIEW_MIME_TYPES.has(extensionType)) {
+            if (
+              DOCUMENT_PREVIEW_MIME_TYPES.has(extensionType) ||
+              getModelFormat(realResolvedPath)
+            ) {
               const headers = new Headers();
               headers.set('Content-Type', extensionType);
               headers.set(PREVIEW_CONTENT_SIZE_HEADER, String(fileStat.size));

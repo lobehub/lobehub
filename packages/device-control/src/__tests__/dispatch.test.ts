@@ -142,6 +142,14 @@ describe('executeDeviceRpc', () => {
         { ...makeDeps(), agentCredentialRootDir: protectedDir },
       ),
     ).rejects.toThrow();
+
+    await expect(
+      executeDeviceRpc(
+        'readFileForExport',
+        { approvedRoot: root, path: file, workingDirectory: root },
+        { ...makeDeps(), vaultFilesRootDir: protectedDir },
+      ),
+    ).rejects.toThrow();
   });
 
   it('routes Antigravity quota RPCs through the shared host sampler', async () => {
@@ -1031,7 +1039,10 @@ describe('deviceRpcClients', () => {
     'getCliUpdateState',
     'checkCliUpdate',
     'restartCli',
-    'runManagedCredentialCommand',
+    'listVisitorDirectories',
+    'removeVisitorDirectory',
+    'endVisitorSessions',
+    'runVisitorFencedRpc',
   ];
 
   it.each(desktopOnly)('routes %s, which the CLI rejects, to the desktop', (method) => {
@@ -1045,6 +1056,23 @@ describe('deviceRpcClients', () => {
   it('publishes the human-presence keep-alive and answers it without any host handler', async () => {
     expect(DEVICE_RPC_METHODS).toContain('touchActivity');
     await expect(executeDeviceRpc('touchActivity', {}, makeDeps())).resolves.toEqual({ ok: true });
+  });
+
+  it('refuses the visitor RPCs on a client without the fence, and hands them over on one with it', async () => {
+    const fenced = { fence: {}, method: 'prepareSkillDirectory', params: {} };
+    for (const method of [
+      'runVisitorFencedRpc',
+      'listVisitorDirectories',
+      'removeVisitorDirectory',
+      'endVisitorSessions',
+    ])
+      await expect(executeDeviceRpc(method, fenced, makeDeps())).rejects.toThrow('cannot isolate');
+
+    const runVisitorFencedRpc = vi.fn(async () => ({ extractedDir: '/x' }));
+    await expect(
+      executeDeviceRpc('runVisitorFencedRpc', fenced, { ...makeDeps(), runVisitorFencedRpc }),
+    ).resolves.toEqual({ extractedDir: '/x' });
+    expect(runVisitorFencedRpc).toHaveBeenCalledWith(fenced);
   });
 
   // Both clients run MCP servers; the server pins the one it picked per device

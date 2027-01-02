@@ -230,6 +230,12 @@ export class UserPersonaModel {
     this.userId = userId;
   }
 
+  findById = async (id: string) => {
+    return this.db.query.userPersonaDocuments.findFirst({
+      where: and(eq(userPersonaDocuments.id, id), eq(userPersonaDocuments.userId, this.userId)),
+    });
+  };
+
   getLatestPersonaDocument = async (profile = 'default') => {
     return this.db.query.userPersonaDocuments.findFirst({
       orderBy: [desc(userPersonaDocuments.version), desc(userPersonaDocuments.updatedAt)],

@@ -30,14 +30,11 @@ import {
   refreshExpiredConnectorTokens,
   refreshExpiredLinkTokens,
 } from '@/server/services/connector/tokens';
-import { deviceGateway } from '@/server/services/deviceGateway';
 import {
   getRunSelectableDevices,
   getScopedOnlineDevices,
 } from '@/server/services/deviceGateway/scopedDevices';
-import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
-import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
 import type { ExecRunContext } from '../../types';
 import { markDegradedStage, traceDiscoveryStage } from '../discoveryTracing';
@@ -70,6 +67,8 @@ export interface ToolReadsContext {
    * resolution or the stale-tools refresh.
    */
   candidateIds: string[];
+  /** Whether this run can reach any device at all. */
+  deviceGatewayConfigured: boolean;
   disabledPluginIds?: string[];
   exclusivePluginIds?: string[];
   isGoalTurn: boolean;
@@ -301,8 +300,7 @@ const readConnectors = async (
       connectorsMcp,
       hasEventConnector:
         !ctx.shareGate &&
-        hasSupportedEventConnector([...connectorsMcp, ...discoverable.connectorsMcp]) &&
-        (await isWebhookEnabled(deps.userId)),
+        hasSupportedEventConnector([...connectorsMcp, ...discoverable.connectorsMcp]),
       connectorTools,
       discoverableConnectorManifests: discoverable.manifests,
       discoverableConnectorsMcp: discoverable.connectorsMcp,
@@ -379,11 +377,7 @@ const readDiscoverableConnectors = async (
     );
     return {
       connectorsMcp: refreshed,
-      manifests: buildConnectorManifests(
-        refreshed,
-        tools,
-        await isMcpAppsEnabled(deps.userId),
-      ) as LobeToolManifest[],
+      manifests: buildConnectorManifests(refreshed, tools) as LobeToolManifest[],
       tools,
     };
   } catch (error) {
@@ -408,6 +402,7 @@ const readLobehubSkillManifests = async (
       // looks exactly like a user with no connected skills.
       let failureCount = 0;
       const manifests = await marketService.getLobehubSkillManifests({
+        isShareVisitor: !!ctx.shareGate,
         onError: () => {
           failureCount += 1;
         },
@@ -453,7 +448,7 @@ const readDevicePool = async (
   ctx: ToolReadsContext,
 ): Promise<DevicePool> => {
   const { agentConfig, requestedDeviceId } = ctx;
-  if (!deviceGateway.isConfigured) return { online: [], sleepingCloud: [] };
+  if (!ctx.deviceGatewayConfigured) return { online: [], sleepingCloud: [] };
   try {
     // Personal pool ∪ the current workspace pool, DB rows ⊕ gateway online,
     // tagged with `scope` and the user-set `friendlyName` alias (see
@@ -684,6 +679,7 @@ export const startToolReads = (deps: ToolDiscoveryDeps, ctx: ToolReadsContext) =
                 identifiers: ctx.shareGrantedExtensionIds
                   ? [...ctx.shareGrantedExtensionIds]
                   : undefined,
+                isShareVisitor: !!ctx.shareGate,
                 // The wave already read the installed plugins; the legacy
                 // Composio mirrors filter from that same read. A shared
                 // resolution that did not complete (or failed) resolves to
