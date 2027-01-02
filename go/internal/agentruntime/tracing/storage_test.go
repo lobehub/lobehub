@@ -2,6 +2,7 @@ package tracing
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 
 	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing/s3test"
 )
@@ -152,6 +155,34 @@ func TestObjectsAreWrittenOnce(t *testing.T) {
 	for _, wrong := range []string{"files/a.png", pathOf("t"), rootOf("t") + "../a", rootOf("t") + "x.zst", latestName} {
 		if err := objects.Put(f.ctx, wrong, nil); !errors.Is(err, errInvalid) {
 			t.Errorf("%s: %v", wrong, err)
+		}
+	}
+}
+
+// The name of an object is that of its content before it was compressed. Two versions
+// of this program can compress the same content to different bytes, and both can write
+// it: one goes on with what the other began.
+func TestAnotherVersionWroteTheSameObject(t *testing.T) {
+	f := setup(t)
+	recordings := f.service().recordings
+	plain := bytes.Repeat([]byte(`{"role":"user","content":"a step of a turn"}`), 5000)
+	other, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedBestCompression))
+	f.ok(err)
+	theirs, ours := other.EncodeAll(plain, nil), compress(plain)
+	if bytes.Equal(theirs, ours) {
+		t.Fatal("both versions wrote the same bytes")
+	}
+	for name, put := range map[string]func(context.Context, string, []byte) error{"a recording": recordings.Put, "a part of a turn": contents{recordings}.Put} {
+		key := rootOf(name[:3]) + fingerprint(plain) + ".zst"
+		f.ok(put(f.ctx, key, theirs))
+		if err := put(f.ctx, key, ours); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if body := f.s3.Body(key); !bytes.Equal(body, theirs) {
+			t.Errorf("%s was replaced", name)
+		}
+		if err := put(f.ctx, key, compress(plain[1:])); !errors.Is(err, errConflict) {
+			t.Errorf("%s with other content: %v", name, err)
 		}
 	}
 }

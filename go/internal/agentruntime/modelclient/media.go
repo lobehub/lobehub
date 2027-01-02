@@ -300,7 +300,9 @@ func (m *media) head(ctx context.Context, address string) *modelruntime.Head {
 }
 
 func (m *media) ask(ctx context.Context, method, address string, through http.RoundTripper, agent string) (*http.Response, error) {
-	request, err := http.NewRequestWithContext(ctx, method, address, nil)
+	// A connection keeps a piece of the address for as long as it waits for its next
+	// request, and the address is a piece of the conversation.
+	request, err := http.NewRequestWithContext(ctx, method, strings.Clone(address), nil)
 	if err != nil {
 		return nil, plain(err)
 	}

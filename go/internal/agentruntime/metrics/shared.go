@@ -31,7 +31,7 @@ type contract struct {
 
 var (
 	shared contract
-	known  = map[string]map[string]bool{}
+	known  = map[string]map[string]string{}
 )
 
 func init() {
@@ -39,17 +39,19 @@ func init() {
 		panic(err)
 	}
 	for label, values := range shared.Labels {
-		known[label] = map[string]bool{}
+		known[label] = map[string]string{}
 		for _, value := range values {
-			known[label][value] = true
+			known[label][value] = value
 		}
 	}
 }
 
-// among returns the value when its label knows it, and other for the rest.
+// among returns the value when its label knows it, and other for the rest. A series
+// stays for the life of the process, so it gets the string of the label: the caller's
+// can be a piece of a large document.
 func among(label, value string) string {
-	if known[label][value] {
-		return value
+	if own, ok := known[label][value]; ok {
+		return own
 	}
 	return "other"
 }

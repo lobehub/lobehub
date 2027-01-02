@@ -2,6 +2,7 @@ package modelclient
 
 import (
 	"container/list"
+	"strings"
 	"sync"
 )
 
@@ -60,6 +61,8 @@ func (l *lru[V]) add(key string, value V, weight int) {
 	if weight > l.most {
 		return
 	}
+	// A key is often a piece of a whole conversation, which must not stay with it.
+	key = strings.Clone(key)
 	l.items[key] = l.order.PushFront(lruItem[V]{key, value, weight})
 	for l.used += weight; l.used > l.most; {
 		l.drop(l.order.Back())
