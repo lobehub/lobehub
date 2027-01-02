@@ -16,3 +16,33 @@ export const resolveAssistantRunModel = (agentModel: ModelPair, topicModel?: Mod
   topicModel?.model
     ? { model: topicModel.model, provider: topicModel.provider || agentModel.provider }
     : { model: agentModel.model, provider: agentModel.provider };
+
+/** Reuse the detail read for an existing topic whose pin is still missing from the store. */
+export const resolveClientSendModel = ({
+  agentModel,
+  cachedTopicModel,
+  existingTopic,
+  newTopicModel,
+  route,
+}: {
+  agentModel: ModelPair | undefined;
+  cachedTopicModel?: ModelPair;
+  existingTopic?: { model?: string | null; provider?: string | null };
+  newTopicModel?: ModelPair;
+  route: 'direct' | 'existing' | 'new';
+}) => {
+  if (!agentModel) throw new Error('Agent configuration is unavailable');
+
+  const modelOverride =
+    route === 'existing' && !cachedTopicModel && existingTopic?.model && existingTopic.provider
+      ? { model: existingTopic.model, provider: existingTopic.provider }
+      : undefined;
+  const pin =
+    route === 'direct'
+      ? undefined
+      : route === 'new'
+        ? newTopicModel
+        : (cachedTopicModel ?? modelOverride);
+
+  return { modelOverride, persistedModel: resolveAssistantRunModel(agentModel, pin) };
+};

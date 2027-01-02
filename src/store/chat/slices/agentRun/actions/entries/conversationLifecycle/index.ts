@@ -130,7 +130,7 @@ import {
 import { preparePageConversation } from '../pageConversation';
 import { resolveSendResponseMessages } from '../persistedMessages';
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
-import { resolveAssistantRunModel } from './assistantRunModel';
+import { resolveClientSendModel } from './assistantRunModel';
 import { resolveComposerRuntime } from './composerRuntime';
 import { type ContextCompressionOptions, executeContextCompression } from './compression';
 import { getTopicFilter } from './getTopicFilter';
@@ -1696,6 +1696,7 @@ export class ConversationLifecycleActionImpl {
     // A topic may have been upgraded in another session since the last sidebar read.
     let handedOff = false;
     let data: SendMessageServerResponse | undefined;
+    let modelOverride: { model: string; provider: string } | undefined;
     const isCreatedTopicResponse = (response?: SendMessageServerResponse) =>
       Boolean(
         response && (response.isCreateNewTopic || (willCreateNewTopic && !!response.topicId)),
@@ -1703,19 +1704,17 @@ export class ConversationLifecycleActionImpl {
 
     try {
       throwIfSendAborted(signal);
-      const topicId = operationContext.topicId;
-      // Record the model the run executes on; a direct @mention runs the mentioned agent's own.
-      const { model, provider } = resolveAssistantRunModel(
-        agentSelectors.getAgentConfigById(agentId)(getAgentStoreState()),
-        directMentionRoute
-          ? undefined
-          : willCreateNewTopic
-            ? newTopicModel.snapshot
-            : topicId
-              ? topicSelectors.getTopicModelById(topicId)(this.#get())
-              : undefined,
-      );
-
+      const { topicId } = operationContext;
+      const sendModel = resolveClientSendModel({
+        agentModel: agentSelectors.getAgentConfigById(agentId)(getAgentStoreState()),
+        cachedTopicModel: topicId
+          ? topicSelectors.getTopicModelById(topicId)(this.#get())
+          : undefined,
+        existingTopic,
+        newTopicModel: newTopicModel.snapshot,
+        route: directMentionRoute ? 'direct' : willCreateNewTopic ? 'new' : 'existing',
+      });
+      modelOverride = sendModel.modelOverride;
       const persistedContent = buildPersistedSelectionContent({
         history: messages,
         message,
@@ -1782,8 +1781,8 @@ export class ConversationLifecycleActionImpl {
             metadata: operationContext.isSupervisor
               ? { isSupervisor: true, orchestrationRole: 'supervisor' as const }
               : undefined,
-            model,
-            provider: provider!,
+            model: sendModel.persistedModel.model,
+            provider: sendModel.persistedModel.provider!,
           },
         },
         abortController,
@@ -2085,6 +2084,7 @@ export class ConversationLifecycleActionImpl {
             initialContext: mergedAgentRuntimeInitialContext,
             metadata: requestMetadata,
             messages: displayMessages,
+            modelOverride,
             parentMessageId: data.assistantMessageId,
             parentMessageType: 'assistant',
             parentOperationId: operationId,
