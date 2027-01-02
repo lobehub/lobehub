@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 
 import {
@@ -27,6 +26,8 @@ import {
 } from '@lobechat/local-file-shell';
 import { createContentSearchImpl } from '@lobechat/local-file-shell/content-search';
 import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
+
+import { readJsonLines, writeJsonLine } from './jsonLines';
 
 /**
  * `/app/eval-local-system.cjs` of the Docker image: LobeHub's local-system tools for the machine it is
@@ -133,9 +134,9 @@ const systemInfo = async (): Promise<DeviceSystemInfo> => {
 
 export const serveLocalSystem = (input: Readable, output: Writable) => {
   const reply = (id: number, status: number, body: unknown) =>
-    output.write(`${JSON.stringify({ body, id, status })}\n`);
+    writeJsonLine(output, { body, id, status });
 
-  const lines = createInterface({ input }).on('line', async (line) => {
+  const lines = readJsonLines(input, async (line) => {
     const { body, id, path: route } = JSON.parse(line);
     try {
       reply(id, 200, await answer(route, body));
@@ -144,6 +145,6 @@ export const serveLocalSystem = (input: Readable, output: Writable) => {
       reply(id, 200, { content: '', error: message, success: false });
     }
   });
-  output.write('{"ready":true}\n');
+  writeJsonLine(output, { ready: true });
   return lines;
 };
