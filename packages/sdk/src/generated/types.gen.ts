@@ -1519,7 +1519,7 @@ export type GoalGraphEvent = {
     actorType: 'agent' | 'user' | 'system';
     createdAt: string;
     entityId: string;
-    entityType: 'goal' | 'node' | 'edge' | 'decision' | 'task';
+    entityType: 'goal' | 'node' | 'edge' | 'decision' | 'task' | 'note';
     eventType: 'created' | 'updated' | 'activated' | 'resolved' | 'rejected' | 'retired' | 'linked' | 'unlinked';
     goalId: string;
     id: string;
