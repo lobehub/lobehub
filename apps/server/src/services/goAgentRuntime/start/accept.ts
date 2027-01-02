@@ -12,7 +12,6 @@ import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { isFirstRequestLeftToAgentRuntime } from '@/business/server/agent-run/agentRuntimeFirstRequest';
-import { areHostKeysInAgentRuntimeRedis } from '@/business/server/agent-run/agentRuntimeHostStore';
 import {
   agentRuntimeSourceCheck,
   type SourceCheckBy,
@@ -402,16 +401,14 @@ async function accept(
 
   const engineBuildsFirst = await isFirstRequestLeftToAgentRuntime();
   const sourceCheckBy = await agentRuntimeSourceCheck();
-  const keysInEngineRedis = hasEngineRedis() && (await areHostKeysInAgentRuntimeRedis());
 
   let afterCommit: (() => unknown)[] = [];
   let accepted: Accepted | undefined;
   let named: Awaited<ReturnType<typeof nameTurn>> | undefined;
-  // Which turn it is comes before where it has its keys.
-  const store = turnServices(db, deployment).stores.main;
+  const stores = turnServices(db, deployment).stores.all;
   try {
     const turn = await timePart('name', () =>
-      nameTurn(store, command, {
+      nameTurn(stores, command, {
         agentId: resolvedAgentId,
         topicId: topicId ?? params.clientIds?.topicId,
       }),
@@ -427,7 +424,6 @@ async function accept(
           command,
           deployment,
           engineBuildsFirst,
-          keysInEngineRedis,
           named: turn,
           sourceCheckBy,
           starting: { model, provider },
@@ -440,7 +436,7 @@ async function accept(
     // It expires by itself, and what became of the turn does not depend on it. A
     // request that failed leaves the name to the one it has it from.
     if (accepted || named?.isOwn)
-      await forgetName(store, command).catch((error) =>
+      await forgetName(stores, command).catch((error) =>
         console.error('[GoAgentRuntime] The name of a turn could not be given up', error),
       );
     if (fenced === 'held') await redisService.threadStartFence.release(threadId!, fence);
@@ -499,8 +495,6 @@ interface WriteInput extends AcceptInput {
   deployment: GoAgentRuntimeDeployment;
   /** See `AcceptedTurn.firstRequestBy`. */
   engineBuildsFirst: boolean;
-  /** Of a turn without a parent. See `AcceptedTurn.hostStore`. */
-  keysInEngineRedis: boolean;
   /** The turn, and the topic it opens when it has none yet. */
   named: Awaited<ReturnType<typeof nameTurn>>;
   /** See `AcceptedTurn.sourceCheckBy`. */
@@ -733,7 +727,7 @@ const write = async (
       historyRev: branch.historyRev,
       hostStore: child
         ? parent && acceptedTurn(parent)?.hostStore
-        : input.keysInEngineRedis
+        : hasEngineRedis()
           ? ENGINE_REDIS
           : undefined,
       parentDispatchId: child?.dispatchId,

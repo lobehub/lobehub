@@ -52,7 +52,7 @@ beforeEach(async () => {
   await db.insert(users).values({ id: other }).onConflictDoNothing();
   turn = fakeTurn(db);
   registerTurnDeletion(async (tx, scope) => {
-    await noteDeleted(tx, scope, { deploymentId, store: turn.stores.main });
+    await noteDeleted(tx, scope, { deploymentId, store: turn.stores.shared });
   });
 });
 afterEach(async () => {
@@ -133,19 +133,19 @@ it('purges nothing after a deletion that was rolled back', async () => {
   await add();
   await expect(
     db.transaction(async (tx) => {
-      await noteDeleted(tx, { topicIds: [ids.topic] }, { deploymentId, store: turn.stores.main });
+      await noteDeleted(tx, { topicIds: [ids.topic] }, { deploymentId, store: turn.stores.shared });
       await tx.delete(topics).where(eq(topics.id, ids.topic));
       throw new Error('rollback');
     }),
   ).rejects.toThrow('rollback');
   await drainDeleted(turn);
   expect(purged()).toEqual([]);
-  await expect(turn.stores.main.claim('turn:deleted', 1, 1)).resolves.toEqual([]);
+  await expect(turn.stores.shared.claim('turn:deleted', 1, 1)).resolves.toEqual([]);
 });
 
 it('deletes nothing that it cannot note', async () => {
   await add();
-  vi.spyOn(turn.stores.main, 'enqueue').mockRejectedValueOnce(new Error('Redis unavailable'));
+  vi.spyOn(turn.stores.shared, 'enqueue').mockRejectedValueOnce(new Error('Redis unavailable'));
   await expect(model().delete(ids.topic)).rejects.toThrow('Redis unavailable');
   expect((await operation()).topicId).toBe(ids.topic);
 });
@@ -241,7 +241,7 @@ it('reaches the turns of a deleted agent, also in threads of topics that stay', 
   });
   await add();
   await db.transaction(async (tx) => {
-    await noteDeleted(tx, { agentIds: [ids.agent] }, { deploymentId, store: turn.stores.main });
+    await noteDeleted(tx, { agentIds: [ids.agent] }, { deploymentId, store: turn.stores.shared });
     await tx.delete(agents).where(eq(agents.id, ids.agent));
   });
   await drainDeleted(turn);
@@ -265,8 +265,16 @@ describe('while the keys of turns are in two stores', () => {
       for (const id of names) await store.done('turn:deleted', id);
   });
 
+  it('notes what is deleted in the one that stays', async () => {
+    await db.update(agentOperations).set({ topicId: ids.topic });
+    await model().delete(ids.topic);
+    expect(await main.claim('turn:deleted', 10, 1)).toEqual([]);
+    await drainDeleted(turn);
+    expect(purged().sort()).toEqual(names);
+  });
+
   it('cleans up what waits in either', async () => {
-    // A later server notes them there.
+    // Servers of the last version note them there.
     await main.enqueue('turn:deleted', [names[0]]);
     await engine.enqueue('turn:deleted', [names[1]]);
     expect(await drainDeleted(turn)).toBe(false);

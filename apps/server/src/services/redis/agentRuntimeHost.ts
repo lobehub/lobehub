@@ -146,13 +146,19 @@ export const ENGINE_REDIS = 'agent-runtime';
 /**
  * The stores of this server, while the keys move from `REDIS_URL` to the Redis of the agent engine.
  * Each turn says in its row where its keys are, and keeps to it until it ends: with half of them in
- * each, a tool could run twice.
+ * each, a tool could run twice. Every new turn has them in the Redis of the engine, if there is one.
+ * One without a mark began before that, and still ends in the main store.
  */
 export interface HostStores {
-  /** All in use, for what may be in either. */
+  /**
+   * All in use, for what may be in either, and for what both have to agree on during a deployment:
+   * the main one first, which servers of the last version use, and then `shared`.
+   */
   all: HostStore[];
-  /** For keys that belong to no turn: `REDIS_URL`, or process memory without it. */
+  /** The one at `REDIS_URL`, or process memory without it. */
   main: HostStore;
+  /** For keys that belong to no turn: the Redis of the agent engine, or the main store without it. */
+  shared: HostStore;
   /**
    * Where the keys of a turn are. Those about its children are with it as well, not with them.
    *
@@ -207,6 +213,7 @@ export function hostStores(main: HostStore, engine?: HostStore): HostStores {
   return {
     all: engine ? [main, engine] : [main],
     main,
+    shared: engine ?? main,
     storeOf: (turn) => {
       const mark = marked(turn);
       if (mark === undefined) return main;
@@ -226,5 +233,5 @@ export function createHostStores(deploymentId: string): HostStores {
   );
 }
 
-/** Whether this server has a Redis of the agent engine, so that a turn may be marked with it. */
+/** Whether this server has a Redis of the agent engine, which a new turn is marked with then. */
 export const hasEngineRedis = () => !isRedisDisabledByEnv() && !!getEngineRedisUrl();

@@ -76,8 +76,8 @@ async function owned(tx: Transaction, scope: DeletionScope) {
 /**
  * Notes the turns that lose their conversation, in the transaction that deletes
  * it. They are locked until that has committed or rolled back, and the deletion
- * fails when they cannot be noted, since nothing finds them afterwards. So all
- * are noted in the main store, whichever one has the keys of a turn.
+ * fails when they cannot be noted, since nothing finds them afterwards. All are
+ * noted in one store, whichever one has the keys of a turn.
  *
  * @returns whether there are any
  */

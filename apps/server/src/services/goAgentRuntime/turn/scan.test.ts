@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { eq, inArray, sql } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentOperations, messagePlugins, workspaces } from '@/database/schemas';
+import { type HostStores, hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { clean, deployment, ids, seed } from '../host/host.testHelper';
@@ -46,14 +47,11 @@ const ended = (minutesAgo: number): Row => ({
   status: 'interrupted',
 });
 
-const setup = () => {
-  const {
-    report,
-    stores: { main: store },
-  } = fakeTurn(db);
+const setup = (kept?: HostStores) => {
+  const { report, stores } = fakeTurn(db, undefined, kept);
   const restart = vi.fn(async (_turnId: string) => {});
   const tellEnd = vi.fn(async (_end: UntoldEnd) => {});
-  const scan = () => scanTurns({ db, deploymentId, report, restart, store, tellEnd });
+  const scan = () => scanTurns({ db, deploymentId, report, restart, stores, tellEnd });
   return { report, restart, scan, tellEnd };
 };
 
@@ -224,4 +222,66 @@ it('tells again how a child ended, once', async () => {
   expect(tellEnd.mock.calls).toEqual([
     [expect.objectContaining({ bridge: { ...body, operationId: child, reason: 'interrupted' } })],
   ]);
+});
+
+describe('which server scans', () => {
+  /** What the three versions ask, of which two are there during a deployment. */
+  const stores = () => {
+    const [main, engine] = [memoryStore(), memoryStore()];
+    return { last: hostStores(main), next: hostStores(engine), now: hostStores(main, engine) };
+  };
+  type Version = keyof ReturnType<typeof stores>;
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it.each<[Version, Version]>([
+    ['last', 'now'],
+    ['now', 'last'],
+    ['now', 'now'],
+    ['now', 'next'],
+    ['next', 'now'],
+  ])('is one a minute, with one of the version %s before one of %s', async (first, second) => {
+    await add('lost', 5, waiting);
+    const kept = stores();
+    for (let scans = 1; scans <= 3; scans++) {
+      const servers = [setup(kept[first]), setup(kept[second])];
+      for (const { scan } of servers) await scan();
+      expect(servers.map(({ restart }) => restart.mock.calls.length)).toEqual([1, 0]);
+      vi.advanceTimersByTime(minute);
+    }
+  });
+
+  it('is one of this version at once, when the claims of the last scan end one after another', async () => {
+    await add('lost', 5, waiting);
+    const [main, engine] = [memoryStore(), memoryStore()];
+    const late = async (...args: Parameters<typeof engine.setNew>) => {
+      vi.advanceTimersByTime(300);
+      return engine.setNew(...args);
+    };
+    const { restart, scan } = setup(hostStores(main, { ...engine, setNew: late }));
+    await scan();
+    vi.advanceTimersByTime(minute - 300);
+    await scan();
+    expect(restart).toHaveBeenCalledTimes(2);
+  });
+
+  it('is one a minute as well when both are the same Redis', async () => {
+    await add('lost', 5, waiting);
+    const main = memoryStore();
+    for (let scans = 1; scans <= 3; scans++) {
+      const servers = [setup(hostStores(main, main)), setup(hostStores(main, main))];
+      await Promise.all(servers.map(({ scan }) => scan()));
+      expect(servers.map(({ restart }) => restart.mock.calls.length).sort()).toEqual([0, 1]);
+      vi.advanceTimersByTime(minute);
+    }
+  });
+
+  it('is still one when the Redis of the engine does not answer', async () => {
+    await add('lost', 5, waiting);
+    const away = { ...memoryStore(), setNew: () => Promise.reject(new Error('away')) };
+    const main = memoryStore();
+    const servers = [setup(hostStores(main, away)), setup(hostStores(main, away))];
+    for (const { scan } of servers) await scan();
+    expect(servers.map(({ restart }) => restart.mock.calls.length)).toEqual([1, 0]);
+  });
 });
