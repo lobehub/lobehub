@@ -9,6 +9,13 @@ export type DeviceKeyBackend =
   'cng' | 'file' | 'keychain' | 'keyring' | 'secure-enclave' | 'secure-enclave-ml-dsa' | 'tpm';
 
 /**
+ * Where a key to decrypt with lives. Named as above; `secure-enclave-ml-kem` is the post-quantum
+ * ML-KEM-768 in the Secure Enclave of macOS 26 and later.
+ */
+export type AgreementBackend =
+  Exclude<DeviceKeyBackend, 'secure-enclave-ml-dsa'> | 'secure-enclave-ml-kem';
+
+/**
  * The security level, which the apps show as:
  * - `hardware`, high: made in the Secure Enclave or the TPM.
  * - `system`, standard: kept by the keychain, the Windows key store or the keyring.

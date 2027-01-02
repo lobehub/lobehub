@@ -1,5 +1,6 @@
 type Backend =
   'cng' | 'file' | 'keychain' | 'keyring' | 'secure-enclave' | 'secure-enclave-ml-dsa' | 'tpm';
+type AgreementBackend = Exclude<Backend, 'secure-enclave-ml-dsa'> | 'secure-enclave-ml-kem';
 
 /**
  * Rejections carry a `code`: NOT_FOUND, NOT_ENTITLED, LOCKED, UNSUPPORTED or FAILED.
@@ -8,11 +9,18 @@ type Backend =
  */
 interface NativeBinding {
   /**
+   * macOS, Windows. Decrypts: takes an uncompressed point and returns the SHA-256 of the shared
+   * secret, or takes an ML-KEM-768 ciphertext (1088 bytes) and returns the secret in it.
+   */
+  agree: (backend: AgreementBackend, keyId: string, peer: Uint8Array) => Promise<Uint8Array>;
+  /** macOS, Windows. Returns the point, or the ML-KEM-768 public key (1184 bytes). */
+  createAgreementKey: (backend: AgreementBackend, keyId: string) => Promise<Uint8Array>;
+  /**
    * macOS, Windows. Returns the uncompressed public point (65 bytes), or the ML-DSA-65 public key
    * (1952 bytes).
    */
   createKey: (backend: Backend, keyId: string) => Promise<Uint8Array>;
-  deleteKey: (backend: Backend, keyId: string) => Promise<void>;
+  deleteKey: (backend: AgreementBackend | Backend, keyId: string) => Promise<void>;
   /** Linux. */
   deleteSecret: (keyId: string) => Promise<void>;
   /** Linux. */

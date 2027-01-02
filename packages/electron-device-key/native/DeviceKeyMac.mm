@@ -1,16 +1,22 @@
 #include "DeviceKey.h"
 
+#import <CommonCrypto/CommonDigest.h>
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
 
 // Keys live in the data protection keychain, in the access group LobeHub and Lobot are both signed
 // for, so either app can use the key the other made. P-256 keys are `kSecClassKey` items. An ML-DSA
-// key is a generic password with the block that MLDSA.swift explains. The one-time secret identity in
+// or ML-KEM key is a generic password with the block that PostQuantum.swift explains. The one-time secret identity in
 // the same group is a generic password of another service and is never touched here.
 
 extern "C" void *lobehub_ml_dsa_create(void **publicKey, void **error);
 extern "C" void *lobehub_ml_dsa_sign(const void *block, long blockLength, const void *message,
                                      long messageLength, void **error);
+
+extern "C" void *lobehub_ml_kem_create(void **publicKey, void **error);
+extern "C" void *lobehub_ml_kem_decapsulate(const void *block, long blockLength,
+                                            const void *ciphertext, long ciphertextLength,
+                                            void **error);
 
 namespace device_key {
 namespace {
@@ -19,6 +25,7 @@ NSString *const kGroupSuffix = @".com.lobehub.device-secret";
 NSString *const kTagPrefix = @"com.lobehub.device-key.";
 NSString *const kBlockService = @"com.lobehub.device-key";
 const char *const kMLDSA = "secure-enclave-ml-dsa";
+const char *const kMLKEM = "secure-enclave-ml-kem";
 
 // The team prefix comes from this app's own signature, as in electron-mac-keychain.
 NSString *AccessGroup() {
@@ -96,17 +103,17 @@ NSMutableDictionary *BlockQuery(const std::string &keyId, NSString *group) {
   } mutableCopy];
 }
 
-// Nothing from MLDSA.swift: an error, or none when this Mac has no such keys.
-Result NoMLDSA(const char *action, void *error) {
+// Nothing from PostQuantum.swift: an error, or none when this Mac has no such keys.
+Result NoBlock(const char *action, void *error) {
   if (error != NULL) return FromError(action, (CFErrorRef)error);
-  return Result::Error("UNSUPPORTED", "This Mac has no ML-DSA keys in a Secure Enclave");
+  return Result::Error("UNSUPPORTED", "This Mac has no post-quantum keys in a Secure Enclave");
 }
 
-Result CreateMLDSAKey(const std::string &keyId, NSString *group) {
+Result CreateBlock(void *(*create)(void **, void **), const std::string &keyId, NSString *group) {
   void *publicKey = NULL;
   void *error = NULL;
-  void *created = lobehub_ml_dsa_create(&publicKey, &error);
-  if (created == NULL) return NoMLDSA("Creating the key", error);
+  void *created = create(&publicKey, &error);
+  if (created == NULL) return NoBlock("Creating the key", error);
   NSData *block = (__bridge_transfer NSData *)created;
   NSData *key = (__bridge_transfer NSData *)publicKey;
 
@@ -120,7 +127,10 @@ Result CreateMLDSAKey(const std::string &keyId, NSString *group) {
   return Result::Ok(ToBytes((__bridge CFDataRef)key));
 }
 
-Result SignMLDSA(const std::string &keyId, NSString *group, const Bytes &digest) {
+// Signs or decapsulates with the key in the block.
+Result UseBlock(const char *action,
+                void *(*use)(const void *, long, const void *, long, void **),
+                const std::string &keyId, NSString *group, const Bytes &input) {
   NSMutableDictionary *query = BlockQuery(keyId, group);
   query[(__bridge id)kSecReturnData] = @YES;
   query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
@@ -131,11 +141,22 @@ Result SignMLDSA(const std::string &keyId, NSString *group, const Bytes &digest)
 
   NSData *block = (__bridge_transfer NSData *)found;
   void *error = NULL;
-  void *signature =
-      lobehub_ml_dsa_sign(block.bytes, block.length, digest.data(), digest.size(), &error);
-  if (signature == NULL) return NoMLDSA("Signing", error);
-  NSData *bytes = (__bridge_transfer NSData *)signature;
+  void *output = use(block.bytes, block.length, input.data(), input.size(), &error);
+  if (output == NULL) return NoBlock(action, error);
+  NSData *bytes = (__bridge_transfer NSData *)output;
   return Result::Ok(ToBytes((__bridge CFDataRef)bytes));
+}
+
+// The caller releases `key`.
+OSStatus FindKey(const std::string &keyId, NSString *group, SecKeyRef *key) {
+  NSMutableDictionary *query = Query(keyId, group);
+  query[(__bridge id)kSecReturnRef] = @YES;
+  query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
+  CFTypeRef found = NULL;
+  OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &found);
+  if (status == errSecSuccess && found == NULL) status = errSecItemNotFound;
+  *key = (SecKeyRef)found;
+  return status;
 }
 
 }  // namespace
@@ -146,7 +167,7 @@ Result CreateKey(const std::string &backend, const std::string &keyId) {
     if (!enclave && backend != kMLDSA && backend != "keychain") return Result::Unsupported();
     NSString *group = AccessGroup();
     if (group == nil) return NotEntitled();
-    if (backend == kMLDSA) return CreateMLDSAKey(keyId, group);
+    if (backend == kMLDSA) return CreateBlock(lobehub_ml_dsa_create, keyId, group);
 
     NSMutableDictionary *privateAttributes = [@{
       (__bridge id)kSecAttrIsPermanent : @YES,
@@ -194,16 +215,11 @@ Result SignDigest(const std::string &backend, const std::string &keyId, const By
   @autoreleasepool {
     NSString *group = AccessGroup();
     if (group == nil) return NotEntitled();
-    if (backend == kMLDSA) return SignMLDSA(keyId, group, digest);
-    NSMutableDictionary *query = Query(keyId, group);
-    query[(__bridge id)kSecReturnRef] = @YES;
-    query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
-    CFTypeRef found = NULL;
-    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &found);
-    if (status == errSecSuccess && found == NULL) status = errSecItemNotFound;
+    if (backend == kMLDSA) return UseBlock("Signing", lobehub_ml_dsa_sign, keyId, group, digest);
+    SecKeyRef key = NULL;
+    OSStatus status = FindKey(keyId, group, &key);
     if (status != errSecSuccess) return FromStatus("Reading the key", status);
 
-    SecKeyRef key = (SecKeyRef)found;
     NSData *input = [NSData dataWithBytes:digest.data() length:digest.size()];
     CFErrorRef error = NULL;
     CFDataRef signature =
@@ -217,11 +233,58 @@ Result SignDigest(const std::string &backend, const std::string &keyId, const By
   }
 }
 
+// The Security framework's P-256 keys both sign and agree on secrets; each one here does only one.
+Result CreateAgreementKey(const std::string &backend, const std::string &keyId) {
+  if (backend != kMLKEM) return backend == kMLDSA ? Result::Unsupported() : CreateKey(backend, keyId);
+  @autoreleasepool {
+    NSString *group = AccessGroup();
+    if (group == nil) return NotEntitled();
+    return CreateBlock(lobehub_ml_kem_create, keyId, group);
+  }
+}
+
+Result Agree(const std::string &backend, const std::string &keyId, const Bytes &peer) {
+  @autoreleasepool {
+    NSString *group = AccessGroup();
+    if (group == nil) return NotEntitled();
+    if (backend == kMLKEM)
+      return UseBlock("Decapsulating", lobehub_ml_kem_decapsulate, keyId, group, peer);
+
+    CFErrorRef error = NULL;
+    NSDictionary *attributes = @{
+      (__bridge id)kSecAttrKeyType : (__bridge id)kSecAttrKeyTypeECSECPrimeRandom,
+      (__bridge id)kSecAttrKeyClass : (__bridge id)kSecAttrKeyClassPublic,
+    };
+    NSData *point = [NSData dataWithBytes:peer.data() length:peer.size()];
+    SecKeyRef other = SecKeyCreateWithData((__bridge CFDataRef)point,
+                                           (__bridge CFDictionaryRef)attributes, &error);
+    if (other == NULL) return FromError("Reading the other key", error);
+    SecKeyRef key = NULL;
+    OSStatus status = FindKey(keyId, group, &key);
+    if (status != errSecSuccess) {
+      CFRelease(other);
+      return FromStatus("Reading the key", status);
+    }
+    CFDataRef secret =
+        SecKeyCopyKeyExchangeResult(key, kSecKeyAlgorithmECDHKeyExchangeStandard, other,
+                                    (__bridge CFDictionaryRef) @{}, &error);
+    CFRelease(key);
+    CFRelease(other);
+    if (secret == NULL) return FromError("Agreeing on a secret", error);
+    Bytes digest(CC_SHA256_DIGEST_LENGTH);
+    CC_SHA256(CFDataGetBytePtr(secret), static_cast<CC_LONG>(CFDataGetLength(secret)),
+              digest.data());
+    CFRelease(secret);
+    return Result::Ok(std::move(digest));
+  }
+}
+
 Result DeleteKey(const std::string &backend, const std::string &keyId) {
   @autoreleasepool {
     NSString *group = AccessGroup();
     if (group == nil) return NotEntitled();
-    NSDictionary *query = backend == kMLDSA ? BlockQuery(keyId, group) : Query(keyId, group);
+    const bool block = backend == kMLDSA || backend == kMLKEM;
+    NSDictionary *query = block ? BlockQuery(keyId, group) : Query(keyId, group);
     OSStatus status = SecItemDelete((__bridge CFDictionaryRef)query);
     return status == errSecSuccess ? Result::Ok() : FromStatus("Deleting the key", status);
   }

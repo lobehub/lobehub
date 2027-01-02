@@ -2,12 +2,12 @@
  * Exercise the real key store of this machine with a throwaway key:
  *   pnpm build:native && pnpm smoke
  * Linux needs a session bus with a keyring; macOS stores need an app signed for the shared group,
- * so there this only checks that an unsigned process is told so. The ML-DSA keys of macOS are also
+ * so there this only checks that an unsigned process is told so. The post-quantum keys of macOS are also
  * made and used without the keychain, if the Mac has them.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash, randomBytes, randomUUID, webcrypto } from 'node:crypto';
+import { createECDH, createHash, randomBytes, randomUUID, webcrypto } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -53,31 +53,64 @@ const windows = async (backend) => {
   assert(await webcrypto.subtle.verify(algorithm, key, signature, payload));
   await native.deleteKey(backend, keyId);
   assert.equal(await code(native.signDigest(backend, keyId, digest)), 'NOT_FOUND');
+
+  const other = createECDH('prime256v1');
+  other.generateKeys();
+  const own = await native.createAgreementKey(backend, keyId);
+  const expected = createHash('sha256').update(other.computeSecret(own)).digest();
+  const shared = await native.agree(backend, keyId, other.getPublicKey());
+  assert(expected.equals(shared), 'The shared secret differs');
+  const offCurve = Buffer.concat([Buffer.of(4), Buffer.alloc(64, 1)]);
+  assert.equal(await code(native.agree(backend, keyId, offCurve)), 'FAILED');
+  await native.deleteKey(backend, keyId);
+  assert.equal(await code(native.agree(backend, keyId, other.getPublicKey())), 'NOT_FOUND');
   console.info(`${backend}: ok`);
 };
 
-const mac = async (backend) => {
-  assert.equal(await code(native.createKey(backend, randomUUID())), 'NOT_ENTITLED');
+const mac = async (backend, create = native.createKey) => {
+  assert.equal(await code(create(backend, randomUUID())), 'NOT_ENTITLED');
   console.info(`${backend}: refuses an unsigned process`);
 };
 
-const mlDsa = async () => {
+/** ML-KEM of Node checks what the Secure Enclave makes, like ML-DSA below. */
+const mlKem = async (run) => {
+  const [line] = run();
+  const [name, publicKey, block] = line.split(' ');
+  if (name === 'enclave-failed') return console.info(`ML-KEM: ${line}`);
+  const key = await webcrypto.subtle.importKey(
+    'raw-public',
+    Buffer.from(publicKey, 'base64'),
+    'ML-KEM-768',
+    false,
+    ['encapsulateBits'],
+  );
+  const { ciphertext, sharedKey } = await webcrypto.subtle.encapsulateBits('ML-KEM-768', key);
+  assert.deepEqual(run(block, Buffer.from(ciphertext).toString('base64')), [
+    `enclave ${Buffer.from(sharedKey).toString('base64')}`,
+  ]);
+  console.info('ML-KEM enclave: ok');
+};
+
+const postQuantum = async () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'device-key-'));
-  const message = randomBytes(32);
-  let lines;
   try {
-    const sources = ['../native/MLDSA.swift', 'smoke-ml-dsa.swift'].map((file) =>
+    const sources = ['../native/PostQuantum.swift', 'smoke-post-quantum.swift'].map((file) =>
       path.join(import.meta.dirname, file),
     );
     const program = path.join(directory, 'smoke');
     const swiftc = ['--sdk', 'macosx', 'swiftc', '-parse-as-library', '-swift-version', '5'];
     execFileSync('xcrun', [...swiftc, '-o', program, ...sources], { stdio: 'inherit' });
-    lines = execFileSync(program, [message.toString('base64')], { encoding: 'utf8' })
-      .trim()
-      .split('\n');
+    const run = (...args) => execFileSync(program, args, { encoding: 'utf8' }).trim().split('\n');
+    await mlDsa(run);
+    await mlKem(run);
   } finally {
     rmSync(directory, { force: true, recursive: true });
   }
+};
+
+const mlDsa = async (run) => {
+  const message = randomBytes(32);
+  const lines = run(message.toString('base64'));
   for (const line of lines) {
     const [name, ...rest] = line.split(' ');
     assert.notEqual(name, 'old-sdk', 'Xcode 26 or later is needed for ML-DSA');
@@ -100,5 +133,6 @@ if (process.platform === 'linux') await linux();
 if (process.platform === 'win32') for (const backend of ['cng', 'tpm']) await windows(backend);
 if (process.platform === 'darwin') {
   for (const backend of ['secure-enclave-ml-dsa', 'secure-enclave', 'keychain']) await mac(backend);
-  await mlDsa();
+  await mac('secure-enclave-ml-kem', native.createAgreementKey);
+  await postQuantum();
 }

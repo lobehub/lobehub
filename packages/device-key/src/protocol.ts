@@ -2,6 +2,8 @@ import { p256 } from '@noble/curves/nist.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 
+import { encoder, frame } from './frame';
+
 const FINGERPRINT_LABEL = 'lobehub/device-key/fingerprint/v1';
 const SIGNATURE_LABEL = 'lobehub/device-key/signature/v1';
 
@@ -20,25 +22,11 @@ const ML_DSA_65_KEY_LENGTH = 1952;
  */
 export const REGISTER_CONTEXT = 'register';
 
-const encoder = new TextEncoder();
+/** What a signature is for when a device vouches for its encryption key. */
+export const ENCRYPTION_KEY_CONTEXT = 'encryption-key';
 
-const uint32 = (value: number) => {
-  const bytes = new Uint8Array(4);
-  new DataView(bytes.buffer).setUint32(0, value);
-  return bytes;
-};
-
-/** Every part carries its length, so two different lists never give the same bytes. */
-const frame = (...parts: Uint8Array[]) => {
-  const chunks = parts.flatMap((part) => [uint32(part.length), part]);
-  const out = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return out;
-};
+/** What a signature is for when a device gives a device the master key. */
+export const MASTER_KEY_SHARE_CONTEXT = 'master-key-share';
 
 export const toBase64Url = (bytes: Uint8Array): string =>
   btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
@@ -139,3 +127,61 @@ export const verifySignature = (params: {
 /** The Security framework returns DER; signatures travel as r‖s. */
 export const derToCompact = (der: Uint8Array): Uint8Array =>
   p256.Signature.fromBytes(der, 'der').toBytes('compact');
+
+/**
+ * The key that others encrypt to for a device: an uncompressed P-256 point, then an ML-KEM-768 key.
+ * The device's own key can only sign.
+ */
+export const ENCRYPTION_KEY_LENGTH = P256_POINT_LENGTH + 1184;
+
+/** A device's encryption key, as the account's server hands it out. */
+export interface DeviceEncryptionKey {
+  encryptionKey: string;
+  /** By the device's key, for `ENCRYPTION_KEY_CONTEXT`. */
+  encryptionKeySignature: string;
+}
+
+/** Whether the device with the security code of `publicKey` really has this encryption key. */
+export const isEncryptionKeyOf = (
+  publicKey: string,
+  { encryptionKey, encryptionKeySignature }: DeviceEncryptionKey,
+): boolean => {
+  try {
+    const payload = fromBase64Url(encryptionKey);
+    return (
+      payload.length === ENCRYPTION_KEY_LENGTH &&
+      verifySignature({
+        context: ENCRYPTION_KEY_CONTEXT,
+        payload,
+        publicKey,
+        signature: encryptionKeySignature,
+      })
+    );
+  } catch {
+    return false;
+  }
+};
+
+/** The master key of an account, encrypted for one device. All that a server ever has of it. */
+export interface MasterKeyShare {
+  /** Says which master key it is, and nothing about the key. */
+  masterKeyId: string;
+  /** The key of the device that can open it. */
+  publicKey: string;
+  sealed: string;
+  /** The key of the device that made it, the same one or another. */
+  sealedBy: string;
+  signature: string;
+}
+
+/** What `sealedBy` signs. The user is in it, so that a share cannot move to another account. */
+export const masterKeySharePayload = (
+  userId: string,
+  { masterKeyId, publicKey, sealed }: Omit<MasterKeyShare, 'sealedBy' | 'signature'>,
+): Uint8Array =>
+  frame(
+    encoder.encode(userId),
+    encoder.encode(masterKeyId),
+    encoder.encode(publicKey),
+    fromBase64Url(sealed),
+  );

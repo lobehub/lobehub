@@ -22,8 +22,22 @@ service DeviceKeyService {
   rpc RegisterDeviceKey(RegisterDeviceKeyRequest) returns (RegisterDeviceKeyResponse);
   // Returns all keys of the user, the oldest first.
   rpc ListDeviceKeys(ListDeviceKeysRequest) returns (ListDeviceKeysResponse);
-  // Removes a key. Succeeds too when there is none, so it can be repeated.
+  // Removes a key, and what the device has of the master key. The master key is
+  // gone with the last device that has it. Succeeds too when there is no such key,
+  // so it can be repeated.
   rpc RemoveDeviceKey(RemoveDeviceKeyRequest) returns (RemoveDeviceKeyResponse);
+  // Returns the master key of the user, encrypted for each device that has it.
+  // Empty when there is none.
+  rpc GetMasterKey(GetMasterKeyRequest) returns (GetMasterKeyResponse);
+  // Keeps the first share of a new master key. Fails with already_exists when the
+  // user has one.
+  rpc CreateMasterKey(CreateMasterKeyRequest) returns (CreateMasterKeyResponse);
+  // Gives the master key to another device, or again to one that has it. Fails
+  // with failed_precondition when the user has another master key by now.
+  rpc ShareMasterKey(ShareMasterKeyRequest) returns (ShareMasterKeyResponse);
+  // Deletes the master key for every device. Succeeds too when it is gone, but
+  // leaves another one alone.
+  rpc RemoveMasterKey(RemoveMasterKeyRequest) returns (RemoveMasterKeyResponse);
   // Returns how the user wants the tag of a quantum-resistant key to look.
   rpc GetQuantumTagStyle(GetQuantumTagStyleRequest) returns (GetQuantumTagStyleResponse);
   // Keeps that choice, for every app of the user.
@@ -58,6 +72,13 @@ message RegisterDeviceKeyRequest {
   // table `devices`), not the one it has in a workspace. Empty when the app is
   // too old to send it.
   string device_id = 8;
+  // What others encrypt to for this device, as the device's own key only signs:
+  // an uncompressed point on P-256 and an ML-KEM-768 key (1249 bytes). Empty when
+  // the app is too old to send it.
+  string encryption_key = 9;
+  // By public_key, for the purpose "encryption-key". The payload are the bytes of
+  // encryption_key.
+  string encryption_key_signature = 10;
 }
 
 message RegisterDeviceKeyResponse {
@@ -100,4 +121,48 @@ message DeviceKey {
   google.protobuf.Timestamp registered_at = 6;
   // Empty when it was registered without one.
   string device_id = 7;
+  // Empty until the device registers with an app that sends it. Devices check the
+  // signature themselves before they encrypt anything to it.
+  string encryption_key = 8;
+  string encryption_key_signature = 9;
+}
+
+message GetMasterKeyRequest {}
+
+message GetMasterKeyResponse {
+  repeated MasterKeyShare shares = 1;
+}
+
+message CreateMasterKeyRequest {
+  MasterKeyShare share = 1;
+}
+
+message CreateMasterKeyResponse {}
+
+message ShareMasterKeyRequest {
+  MasterKeyShare share = 1;
+}
+
+message ShareMasterKeyResponse {}
+
+message RemoveMasterKeyRequest {
+  string master_key_id = 1;
+}
+
+message RemoveMasterKeyResponse {}
+
+// MasterKeyShare is the master key, encrypted for one device. Only that device can
+// open it: this service never has the master key or anything that opens a share.
+message MasterKeyShare {
+  // Says which master key it is. All shares a user has are of the same one.
+  string master_key_id = 1;
+  // The key of the device it is for.
+  string public_key = 2;
+  // See packages/device-key/src/seal.ts.
+  string sealed = 3;
+  // The key of the device that made the share.
+  string sealed_by = 4;
+  // By sealed_by, for the purpose "master-key-share". masterKeySharePayload in
+  // packages/device-key/src/protocol.ts describes the payload.
+  string signature = 5;
 }

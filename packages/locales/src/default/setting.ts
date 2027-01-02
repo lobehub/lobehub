@@ -78,6 +78,42 @@ export default {
   'advancedSecurity.notice.desc':
     'Each key is kept only on its own device, so there is little our servers can do when something goes wrong. For now this feature is for testing only. Records added here may be deleted several times during the test, and all of them will be deleted when the feature officially launches. You will then need to add your devices again.',
   'advancedSecurity.notice.title': 'This is a test, and records here will be deleted',
+  'deviceSecurity.masterKey.broken':
+    "This computer can't open the master key. Remove it and add it again, then allow it from a device that has the master key. If there is no such device, you will need a new master key.",
+  'deviceSecurity.masterKey.create.action': 'Create master key',
+  'deviceSecurity.masterKey.create.desc':
+    'Keys derived from it will encrypt each of your credentials separately. It is made on this computer and encrypted before it is uploaded, so the server only has the encrypted form.',
+  'deviceSecurity.masterKey.create.title': 'No master key yet',
+  'deviceSecurity.masterKey.device.has': 'Has the master key',
+  'deviceSecurity.masterKey.device.old': "Hasn't asked for the master key",
+  'deviceSecurity.masterKey.device.waits': 'Waiting for the master key',
+  'deviceSecurity.masterKey.loadFailed': "Couldn't load the state of the master key.",
+  'deviceSecurity.masterKey.ready': 'Available',
+  'deviceSecurity.masterKey.readyDesc':
+    'Made on this computer. The server only has the encrypted form, and only devices you allow can open it.',
+  'deviceSecurity.masterKey.request.action': 'Ask for the master key',
+  'deviceSecurity.masterKey.request.desc':
+    'This computer was added with an older app. Ask for the master key, then allow it from a device that has it.',
+  'deviceSecurity.masterKey.reset.action': 'Reset',
+  'deviceSecurity.masterKey.reset.confirm':
+    'The current master key stops working, and credentials encrypted with it can never be opened again. This computer makes a new one, and you have to allow every other device again.',
+  'deviceSecurity.masterKey.reset.confirmTitle': 'Reset the master key?',
+  'deviceSecurity.masterKey.reset.desc':
+    'For when every device that has it is gone, or you think it has leaked.',
+  'deviceSecurity.masterKey.reset.title': 'Reset master key',
+  'deviceSecurity.masterKey.saveFailed': "Couldn't save the master key to your account. Try again.",
+  'deviceSecurity.masterKey.share.action': 'Allow',
+  'deviceSecurity.masterKey.share.confirm':
+    'Look at the security code shown on that device, and only allow it if it is exactly the one below. It will be able to open everything encrypted with the master key.',
+  'deviceSecurity.masterKey.share.confirmAction': 'Codes match, allow',
+  'deviceSecurity.masterKey.share.confirmTitle': 'Give the master key to "{{name}}"?',
+  'deviceSecurity.masterKey.sharedDesc':
+    'Allowed by "{{name}}", whose security code is {{code}}. If that isn\'t your device, reset the master key.',
+  'deviceSecurity.masterKey.status': 'Master key status',
+  'deviceSecurity.masterKey.title': 'Master key',
+  'deviceSecurity.masterKey.waiting': 'Waiting',
+  'deviceSecurity.masterKey.waitingDesc':
+    "Open this page on a device that has the master key, compare this computer's security code, and allow it.",
   'deviceSecurity.problem.appUnsupported':
     "This version of the app can't use this computer's key. Update the app, or open the app that added this computer.",
   'deviceSecurity.problem.keyError':
@@ -108,6 +144,8 @@ export default {
   'deviceSecurity.remove.action': 'Remove',
   'deviceSecurity.remove.confirm':
     'This deletes the registration from your account, and the key for both LobeHub and Lobot on this computer. If you add it again, it gets a new security code.',
+  'deviceSecurity.remove.confirmMasterKey':
+    'Only this computer has the master key. It is deleted too, and credentials encrypted with it can never be opened again.',
   'deviceSecurity.remove.confirmTitle': 'Remove this computer?',
   'deviceSecurity.remove.desc':
     'Deletes the key from this computer and its registration from your account.',

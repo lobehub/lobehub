@@ -9,8 +9,12 @@ import {
   type NativeDeviceKey,
   toDeviceKeyError,
 } from './driver';
+import { EncryptionKeyStore } from './encryptionKey';
 import {
+  type DeviceEncryptionKey,
   encodePublicKey,
+  ENCRYPTION_KEY_CONTEXT,
+  fromBase64Url,
   keyAlgorithm,
   securityCode,
   signatureDigest,
@@ -117,7 +121,11 @@ export interface DeviceKeyStoreOptions {
 export class DeviceKeyStore {
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly options: DeviceKeyStoreOptions) {}
+  private readonly encryption: EncryptionKeyStore;
+
+  constructor(private readonly options: DeviceKeyStoreOptions) {
+    this.encryption = new EncryptionKeyStore(options);
+  }
 
   /** Check the key by signing with it, so what this says is true now. */
   status(): Promise<DeviceKeyStatus> {
@@ -167,18 +175,45 @@ export class DeviceKeyStore {
       // again in that time, the file is now about the new key and has to stay.
       const current = await this.read();
       if (recordId(current) === recordId(record)) await rm(this.recordPath, { force: true });
+      if (publicKey) await this.encryption.remove(publicKey);
       return { keyDeleted };
     });
   }
 
   /** Sign for one purpose (`context`); throws rather than return a signature that does not verify. */
-  sign(context: string, payload: Uint8Array): Promise<string> {
+  async sign(context: string, payload: Uint8Array): Promise<string> {
+    return (await this.signAs(context, payload)).signature;
+  }
+
+  /** `sign`, and the key that did: the other app may have replaced the one known before. */
+  signAs(context: string, payload: Uint8Array): Promise<{ publicKey: string; signature: string }> {
     return this.exclusive(async () => {
-      const record = await this.read();
-      if (!record || record === 'invalid')
-        throw new DeviceKeyError('NOT_FOUND', 'This device is not enrolled');
-      return this.signWith(record, context, payload);
+      const record = await this.enrolled();
+      return {
+        publicKey: record.publicKey,
+        signature: await this.signWith(record, context, payload),
+      };
     });
+  }
+
+  /** The key that others encrypt to for this computer, made on first use, with its proof. */
+  encryptionKey(): Promise<DeviceEncryptionKey & { publicKey: string }> {
+    return this.exclusive(async () => {
+      const record = await this.enrolled();
+      const { backend, publicKey } = record;
+      const encryptionKey = await this.encryption.ensure(publicKey, backend);
+      const payload = fromBase64Url(encryptionKey);
+      return {
+        encryptionKey,
+        encryptionKeySignature: await this.signWith(record, ENCRYPTION_KEY_CONTEXT, payload),
+        publicKey,
+      };
+    });
+  }
+
+  /** Decrypt what was sealed for the computer with this key. */
+  unseal(publicKey: string, info: Uint8Array, sealed: Uint8Array): Promise<Uint8Array> {
+    return this.exclusive(() => this.encryption.unseal(publicKey, info, sealed));
   }
 
   private get recordPath() {
@@ -202,6 +237,13 @@ export class DeviceKeyStore {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw error;
     }
+  }
+
+  private async enrolled(): Promise<DeviceKeyRecord> {
+    const record = await this.read();
+    if (!record || record === 'invalid')
+      throw new DeviceKeyError('NOT_FOUND', 'This device is not enrolled');
+    return record;
   }
 
   private async signWith(
