@@ -1,3 +1,6 @@
+/** An operation and tool call pair names more than one batch, and the caller named none. */
+export const AGENT_INTERVENTION_AMBIGUOUS_CALLBACK = 'AGENT_INTERVENTION_AMBIGUOUS_CALLBACK';
+
 export const AGENT_INTERVENTION_INVALID_REVIEW_TOKEN_HASH =
   'AGENT_INTERVENTION_INVALID_REVIEW_TOKEN_HASH';
 

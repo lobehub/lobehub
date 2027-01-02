@@ -2,7 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { agentInterventionResolutions, agentInterventions } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
-import { HASH_PATTERN, UUID_PATTERN } from './constants';
+import { AGENT_INTERVENTION_AMBIGUOUS_CALLBACK, HASH_PATTERN, UUID_PATTERN } from './constants';
 import { familyFilter, isStandardSource } from './context';
 import type {
   AgentInterventionLocator,
@@ -94,8 +94,7 @@ export const locateByOperationAndToolCall = async (
     )
     .limit(2);
 
-  if (rows.length > 1)
-    throw new Error('Ambiguous intervention callback; batch or callback identity is required');
+  if (rows.length > 1) throw new Error(AGENT_INTERVENTION_AMBIGUOUS_CALLBACK);
   const row = rows[0];
   return row && isStandardSource(row.source) ? { ...row, source: row.source } : undefined;
 };

@@ -19,6 +19,10 @@ import {
  * OSS cannot import them.
  */
 const INTERVENTION_ERROR_CODES: Record<string, { code: TRPCError['code']; message: string }> = {
+  AGENT_INTERVENTION_AMBIGUOUS_CALLBACK: {
+    code: 'CONFLICT',
+    message: 'The request changed since this card was rendered. Reload and try again.',
+  },
   AGENT_INTERVENTION_CUSTOM_CONTEXT_MISSING: {
     code: 'BAD_REQUEST',
     message: 'This interaction is missing the context needed to resolve it.',

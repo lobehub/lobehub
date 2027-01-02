@@ -21,7 +21,9 @@ type card struct {
 // askPeople shows calls that need an answer.
 func (t *turn) askPeople(s *step) {
 	index := t.Step - 1
-	batch := fmt.Sprintf("%s:%d:%s", t.id, index, t.Round.Answer)
+	// A decision starts the count of Step again, and calls that stay open are
+	// asked about once more for the same answer. Steps goes on.
+	batch := fmt.Sprintf("%s:%d:%s", t.id, t.Steps-1, t.Round.Answer)
 	if s.Cards == nil {
 		var rows []store.NewTool
 		for i, call := range s.Calls {

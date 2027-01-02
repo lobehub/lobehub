@@ -2,6 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { TRPCError } from '@trpc/server';
 import { describe, expect, it } from 'vitest';
 
+import { AGENT_INTERVENTION_AMBIGUOUS_CALLBACK } from '@/database/models/agentIntervention';
 import { InterventionContinuationTopicConflictError } from '@/server/services/aiAgent/intervention/errors';
 
 import {
@@ -24,6 +25,12 @@ describe('mapAgentInterventionTRPCError', () => {
     ).toMatchObject({ code: 'CONFLICT' });
     expect(
       mapAgentInterventionTRPCError(new Error('AGENT_INTERVENTION_REVIEW_STALE')),
+    ).toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('maps a tool call found in more than one batch to a conflict', () => {
+    expect(
+      mapAgentInterventionTRPCError(new Error(AGENT_INTERVENTION_AMBIGUOUS_CALLBACK)),
     ).toMatchObject({ code: 'CONFLICT' });
   });
 
