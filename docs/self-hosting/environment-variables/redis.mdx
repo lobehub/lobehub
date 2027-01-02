@@ -95,6 +95,6 @@ Point it at a non-cluster endpoint or a single-shard store; keys are not routed 
 - Default: both are kept in `REDIS_URL`, and in the memory of each server process without that
 - Example: `rediss://lobehub:password@agent-runtime-redis.example.com:6379`
 
-With several server replicas that are updated one after another, update all of them first, and set this variable afterwards. A replica of an older version would look for the running turns of the others in `REDIS_URL`, and a tool could run twice.
+Set, change or remove this variable only while no run of that engine is in progress, and on all server replicas at once: stop all of them, then start them with the new value. The server looks for what it knows about a run only in the Redis that is configured now. During a run, or with replicas that differ, a tool could run twice.
 
 You need it only when you run the Go agent engine and want both to share one Redis. A store in cluster mode works when one address serves every slot, such as Amazon ElastiCache Serverless.
