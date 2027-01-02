@@ -128,6 +128,9 @@ export const getLLMConfig = () => {
       ENABLED_NEBIUS: z.boolean(),
       NEBIUS_API_KEY: z.string().optional(),
 
+      ENABLED_NODECODE: z.boolean(),
+      NODECODE_API_KEY: z.string().optional(),
+
       ENABLED_NOVITA: z.boolean(),
       NOVITA_API_KEY: z.string().optional(),
 
@@ -527,6 +530,9 @@ export const getLLMConfig = () => {
 
       ENABLED_NEBIUS: !!process.env.NEBIUS_API_KEY,
       NEBIUS_API_KEY: process.env.NEBIUS_API_KEY,
+
+      ENABLED_NODECODE: !!process.env.NODECODE_API_KEY,
+      NODECODE_API_KEY: process.env.NODECODE_API_KEY,
 
       ENABLED_CEREBRAS: !!process.env.CEREBRAS_API_KEY,
       CEREBRAS_API_KEY: process.env.CEREBRAS_API_KEY,
