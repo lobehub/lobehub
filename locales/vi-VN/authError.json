@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "Email hoặc mật khẩu không đúng",
   "codes.INVALID_PASSWORD": "Định dạng mật khẩu không hợp lệ",
   "codes.INVALID_TOKEN": "Token không hợp lệ hoặc đã hết hạn",
+  "codes.PASSKEY_NOT_FOUND": "Passkey này đã bị xóa khỏi tài khoản của bạn. Hãy đăng nhập bằng cách khác, sau đó thêm passkey mới trong Cài đặt.",
   "codes.PASSWORD_TOO_LONG": "Mật khẩu quá dài",
   "codes.PASSWORD_TOO_SHORT": "Mật khẩu quá ngắn",
   "codes.PROVIDER_NOT_FOUND": "Không tìm thấy cấu hình nhà cung cấp danh tính",

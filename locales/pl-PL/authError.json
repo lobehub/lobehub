@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "Nieprawidłowy adres e-mail lub hasło",
   "codes.INVALID_PASSWORD": "Nieprawidłowy format hasła",
   "codes.INVALID_TOKEN": "Token jest nieprawidłowy lub wygasł",
+  "codes.PASSKEY_NOT_FOUND": "Ten klucz dostępu został usunięty z Twojego konta. Zaloguj się w inny sposób, a następnie dodaj nowy w Ustawieniach.",
   "codes.PASSWORD_TOO_LONG": "Hasło jest zbyt długie",
   "codes.PASSWORD_TOO_SHORT": "Hasło jest zbyt krótkie",
   "codes.PROVIDER_NOT_FOUND": "Nie znaleziono konfiguracji dostawcy tożsamości",

@@ -15,6 +15,8 @@
   "desktop.showApp.title": "Hoofdvenster Tonen/Verbergen",
   "editMessage.desc": "Ga naar bewerkmodus door Alt ingedrukt te houden en dubbel te klikken op het bericht",
   "editMessage.title": "Bericht Bewerken",
+  "findInTopic.desc": "Doorzoek elk bericht van het huidige onderwerp in een zwevende zoekbalk, of zoek tekst in de geopende taak of pagina",
+  "findInTopic.title": "Zoeken in onderwerp, taak of pagina",
   "navigateToChat.desc": "Schakel naar het tabblad Chat en open Lobe AI",
   "navigateToChat.title": "Schakel naar Standaardchat",
   "nextTab.desc": "Ga naar het volgende browserstijl-tabblad in de Desktop-app; keert terug naar het eerste tabblad aan het einde",

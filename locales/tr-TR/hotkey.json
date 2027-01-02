@@ -15,6 +15,8 @@
   "desktop.showApp.title": "Ana Pencereyi Göster/Gizle",
   "editMessage.desc": "Alt tuşuna basılı tutup mesaja çift tıklayarak düzenleme moduna gir",
   "editMessage.title": "Mesajı Düzenle",
+  "findInTopic.desc": "Geçerli konudaki her mesajı yüzen bir bulma çubuğunda arayın veya açık görevde ya da sayfada metin bulun",
+  "findInTopic.title": "Konuda, görevde veya sayfada bul",
   "navigateToChat.desc": "Sohbet sekmesine geç ve Lobe AI'ye gir",
   "navigateToChat.title": "Varsayılan Sohbete Geç",
   "nextTab.desc": "Masaüstü uygulamasında bir sonraki tarayıcı tarzı sekmeye geç; sonunda ilk sekmeye geri döner",

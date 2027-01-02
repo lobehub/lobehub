@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "E-mail ou mot de passe incorrect",
   "codes.INVALID_PASSWORD": "Format de mot de passe invalide",
   "codes.INVALID_TOKEN": "Le jeton est invalide ou a expiré",
+  "codes.PASSKEY_NOT_FOUND": "Cette clé d'accès a été supprimée de votre compte. Connectez-vous autrement, puis ajoutez-en une nouvelle dans les paramètres.",
   "codes.PASSWORD_TOO_LONG": "Le mot de passe est trop long",
   "codes.PASSWORD_TOO_SHORT": "Le mot de passe est trop court",
   "codes.PROVIDER_NOT_FOUND": "Configuration du fournisseur d'identité introuvable",
