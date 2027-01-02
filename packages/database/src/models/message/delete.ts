@@ -1,12 +1,12 @@
-import type { ChatToolPayload } from '@lobechat/types';
 import { and, eq, inArray, isNull, not, or } from 'drizzle-orm';
 
-import { agentsToSessions, messagePlugins, messages } from '../../schemas';
+import { agentsToSessions, messages } from '../../schemas';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
 import { recomputeTopicUsage } from '../topicUsage';
 import type { MessageBranchSnapshots } from './branchSnapshots';
 import type { MessageScopeArgs } from './scope';
 import { MessageScope } from './scope';
+import { findToolCompanions } from './toolCompanions';
 import type { ShareVisitorWriteOptions } from './types';
 
 export class MessageDeleteMutations extends MessageScope {
@@ -36,9 +36,17 @@ export class MessageDeleteMutations extends MessageScope {
     const scope = includeVisitor ? this.workspaceScope() : this.ownership();
 
     return this.db.transaction(async (tx) => {
-      // 1. Query the complete information of the message to be deleted
+      // 1. Query the message to be deleted
       const message = await tx
-        .select()
+        .select({
+          agentId: messages.agentId,
+          groupId: messages.groupId,
+          id: messages.id,
+          parentId: messages.parentId,
+          sessionId: messages.sessionId,
+          tools: messages.tools,
+          topicId: messages.topicId,
+        })
         .from(messages)
         .where(and(eq(messages.id, id), scope))
         .limit(1);
@@ -51,39 +59,26 @@ export class MessageDeleteMutations extends MessageScope {
         message[0].parentId ? [message[0].parentId] : [],
       );
 
-      // 2. Update child messages' parentId to the current message's parentId
+      // 2. The tool results of this message's own calls go with it. Read them
+      // first: the next step moves them to another parent.
+      const companions = await findToolCompanions(tx, scope, [message[0]]);
+
+      // 3. Update child messages' parentId to the current message's parentId
       // This preserves the tree structure when deleting a node
       await tx
         .update(messages)
         .set({ parentId: message[0].parentId })
         .where(and(eq(messages.parentId, id), scope));
 
-      // 3. Check if the message contains tools
-      const toolCallIds = (message[0].tools as ChatToolPayload[])
-        ?.map((tool) => tool.id)
-        .filter(Boolean);
+      // 4. Merge the list of message ids to be deleted
+      const messageIdsToDelete = [id, ...companions.keys()];
 
-      let relatedMessageIds: string[] = [];
-
-      if (toolCallIds?.length > 0) {
-        // 4. If the message contains tools, query all associated message ids
-        const res = await tx
-          .select({ id: messagePlugins.id })
-          .from(messagePlugins)
-          .where(inArray(messagePlugins.toolCallId, toolCallIds));
-
-        relatedMessageIds = res.map((row) => row.id);
-      }
-
-      // 5. Merge the list of message ids to be deleted
-      const messageIdsToDelete = [id, ...relatedMessageIds];
-
-      // 6. Delete all related messages
+      // 5. Delete all related messages
       await tx.delete(messages).where(and(scope, inArray(messages.id, messageIdsToDelete)));
 
       await this.snapshots.reconcileActiveBranchSnapshots(tx, activeBranchSnapshots);
 
-      // 7. Keep the topic's usage rollup in sync (pure derived — a removed
+      // 6. Keep the topic's usage rollup in sync (pure derived — a removed
       // assistant message must drop out of the topic totals).
       if (message[0].topicId) {
         await recomputeTopicUsage(tx, this.userId, message[0].topicId, this.workspaceId);

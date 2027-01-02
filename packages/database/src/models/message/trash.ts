@@ -1,7 +1,6 @@
-import type { ChatToolPayload } from '@lobechat/types';
 import { and, eq, inArray, isNull, not } from 'drizzle-orm';
 
-import { messagePlugins, messages, topics } from '../../schemas';
+import { messages, topics } from '../../schemas';
 import {
   isTrashed,
   restoreStamp,
@@ -10,10 +9,10 @@ import {
 } from '../../utils/softDelete';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { recomputeTopicUsage } from '../topicUsage';
-import { nonNull } from '../utils/rows';
 import type { MessageBranchSnapshots } from './branchSnapshots';
 import type { MessageScopeArgs } from './scope';
 import { MessageScope } from './scope';
+import { findToolCompanions } from './toolCompanions';
 import type { SoftDeletedMessage } from './types';
 
 export class MessageTrashMutations extends MessageScope {
@@ -41,76 +40,42 @@ export class MessageTrashMutations extends MessageScope {
     if (ids.length === 0) return [];
 
     return this.db.transaction(async (tx) => {
-      const requested = await tx
-        .select({
-          content: messages.content,
-          id: messages.id,
-          parentId: messages.parentId,
-          projectId: topics.projectId,
-          role: messages.role,
-          tools: messages.tools,
-          topicId: messages.topicId,
-        })
-        .from(messages)
-        .leftJoin(
-          topics,
-          and(
-            eq(messages.topicId, topics.id),
-            buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, topics),
-          ),
-        )
-        .where(and(this.ownership(), inArray(messages.id, ids)));
+      const columns = {
+        agentId: messages.agentId,
+        content: messages.content,
+        groupId: messages.groupId,
+        id: messages.id,
+        parentId: messages.parentId,
+        projectId: topics.projectId,
+        role: messages.role,
+        sessionId: messages.sessionId,
+        tools: messages.tools,
+        topicId: messages.topicId,
+      };
+      const selectByIds = (messageIds: string[]) =>
+        tx
+          .select(columns)
+          .from(messages)
+          .leftJoin(
+            topics,
+            and(
+              eq(messages.topicId, topics.id),
+              buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, topics),
+            ),
+          )
+          .where(and(this.ownership(), inArray(messages.id, messageIds)));
+
+      const requested = await selectByIds(ids);
       if (requested.length === 0) return [];
 
       // Tool companions: the tool-result rows of a trashed assistant turn go
-      // with it (same rule as the hard delete).
-      const toolCallIds = requested
-        .flatMap((row) => ((row.tools as ChatToolPayload[]) ?? []).map((tool) => tool.id))
-        .filter(Boolean);
+      // with it (same rule as the hard delete), each attributed to its own turn
+      // rather than to the batch.
       const requestedIds = new Set(requested.map((row) => row.id));
-      // toolCallId → the requested row that issued it, so each companion is
-      // attributed to its own assistant turn rather than to the batch.
-      const toolCallOwner = new Map<string, string>();
-      for (const row of requested) {
-        for (const tool of (row.tools as ChatToolPayload[]) ?? []) {
-          if (tool.id) toolCallOwner.set(tool.id, row.id);
-        }
-      }
-      const companionOwner = new Map<string, string>();
-      let companions: typeof requested = [];
-      if (toolCallIds.length > 0) {
-        const companionRows = await tx
-          .select({ id: messagePlugins.id, toolCallId: messagePlugins.toolCallId })
-          .from(messagePlugins)
-          .where(inArray(messagePlugins.toolCallId, toolCallIds));
-        for (const row of companionRows) {
-          // `inArray(messagePlugins.toolCallId, …)` excludes NULL.
-          const owner = toolCallOwner.get(nonNull(row.toolCallId, 'message_plugins.tool_call_id'));
-          if (owner && !requestedIds.has(row.id)) companionOwner.set(row.id, owner);
-        }
-        const companionIds = [...companionOwner.keys()];
-        if (companionIds.length > 0) {
-          companions = await tx
-            .select({
-              content: messages.content,
-              id: messages.id,
-              parentId: messages.parentId,
-              projectId: topics.projectId,
-              role: messages.role,
-              tools: messages.tools,
-              topicId: messages.topicId,
-            })
-            .from(messages)
-            .leftJoin(
-              topics,
-              and(
-                eq(messages.topicId, topics.id),
-                buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, topics),
-              ),
-            )
-            .where(and(this.ownership(), inArray(messages.id, companionIds)));
-        }
-      }
+      const companionOwner = await findToolCompanions(tx, this.ownership(), requested);
+      for (const id of requestedIds) companionOwner.delete(id);
+      const companions =
+        companionOwner.size > 0 ? await selectByIds([...companionOwner.keys()]) : [];
 
       const toDelete = [...requested, ...companions];
       const deleteIds = toDelete.map((row) => row.id);
