@@ -107,6 +107,10 @@ type world struct {
 	// from before it was asked. lost is what it was asked for.
 	deleted []string
 	lost    []any
+	// judges answers about sources in the worker, nil for a worker that cannot.
+	// checked is what the host was asked instead.
+	judges  Sources
+	checked []any
 
 	// unused are the documents that a long snapshot need not list, nil for a host
 	// from before it was asked. shortened is what it was asked for.
@@ -319,6 +323,7 @@ func (w *world) internal(r *agentruntimev1.ExecuteToolRequest, receive func(*age
 			state.Set("parentId", reply)
 		}
 	case "check_context_sources":
+		w.checked = append(w.checked, arguments.Get("ids"))
 		out := []any{}
 		for _, id := range list(arguments.Get("ids")) {
 			if slices.Contains(w.revoked, str(id)) {
@@ -548,7 +553,7 @@ func (w *world) engine() (leave, kill func()) {
 	}
 	e := New(w.ledger(w.release), Config{
 		After: after,
-		Slots: 4, Memory: w.memory, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Snapshots: w, Viewer: w, Recorder: w.recorder,
+		Slots: 4, Memory: w.memory, Store: &frail{store.New(w.worker), w}, Host: w, Device: w, Models: w, Access: w, Sources: w.judges, Snapshots: w, Viewer: w, Recorder: w.recorder,
 		Outage: w.outage, Recheck: w.recheck, Patience: w.patience, Names: agentruntime.ToolNames{MaxLength: 64}, Mark: func() string { return "mark" },
 		Metrics: w.counted, Log: slog.New(both{
 			slog.NewTextHandler(testLog{w.t}, &slog.HandlerOptions{Level: slog.LevelWarn}), observe.NewLogger(&w.lines, observe.Info{Service: "worker"}).Handler(),

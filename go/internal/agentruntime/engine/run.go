@@ -49,12 +49,15 @@ type worker struct {
 	running map[string]*turn
 	groups  map[string]int
 	work    sync.WaitGroup
+	// comparing has a place for every comparison of two judgements, see
+	// compare.
+	comparing chan struct{}
 }
 
 func newWorker() *worker {
 	return &worker{
 		draining: make(chan struct{}), due: make(chan struct{}, 1), outbox: make(chan struct{}, 1),
-		running: map[string]*turn{}, groups: map[string]int{},
+		running: map[string]*turn{}, groups: map[string]int{}, comparing: make(chan struct{}, mostComparisons),
 	}
 }
 

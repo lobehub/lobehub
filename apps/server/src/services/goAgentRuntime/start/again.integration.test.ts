@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { create, toJsonString } from '@bufbuild/protobuf';
+import { SourceCheck_By } from '@lobechat/proto/agent-runtime/input';
 import {
   GetViewResponseSchema,
   type StartRequest,
@@ -10,6 +11,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as firstRequest from '@/business/server/agent-run/agentRuntimeFirstRequest';
+import * as sourceCheck from '@/business/server/agent-run/agentRuntimeSourceCheck';
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentDocumentModel, PolicyLoad } from '@/database/models/agentDocuments';
 import {
@@ -234,27 +236,27 @@ describe('a turn started again', () => {
     expect(await asked(start.mock.calls[0][0])).toEqual(await asked(request));
   });
 
-  describe('for an engine that builds the first model request', () => {
-    /** The request of a turn that this server collects again, `minutes` after it was accepted. */
-    const again = async (operationId: string, turn?: Partial<AcceptedTurn>) => {
-      const { metadata } = await operationOf(operationId);
-      await db
-        .update(agentOperations)
-        .set({
-          createdAt: new Date(Date.now() - 3 * 60_000),
-          metadata: { ...metadata, turn: { ...(metadata!.turn as AcceptedTurn), ...turn } },
-        })
-        .where(eq(agentOperations.id, operationId));
-      start.mockClear();
-      getView.mockClear();
-      await restart(db, operationId, deployment);
-      expect(start).toHaveBeenCalledOnce();
-      return {
-        reads: getView.mock.calls.filter(([{ snapshotIds }]) => snapshotIds?.length).length,
-        request: start.mock.calls[0][0] as StartRequest,
-      };
+  /** The request of a turn that this server collects again, `minutes` after it was accepted. */
+  const again = async (operationId: string, turn?: Partial<AcceptedTurn>) => {
+    const { metadata } = await operationOf(operationId);
+    await db
+      .update(agentOperations)
+      .set({
+        createdAt: new Date(Date.now() - 3 * 60_000),
+        metadata: { ...metadata, turn: { ...(metadata!.turn as AcceptedTurn), ...turn } },
+      })
+      .where(eq(agentOperations.id, operationId));
+    start.mockClear();
+    getView.mockClear();
+    await restart(db, operationId, deployment);
+    expect(start).toHaveBeenCalledOnce();
+    return {
+      reads: getView.mock.calls.filter(([{ snapshotIds }]) => snapshotIds?.length).length,
+      request: start.mock.calls[0][0] as StartRequest,
     };
+  };
 
+  describe('for an engine that builds the first model request', () => {
     it.each(Object.entries(cases))(
       'has the same to build it from, for %s',
       async (_name, prepare) => {
@@ -331,6 +333,28 @@ describe('a turn started again', () => {
       const { operation, request } = await begin();
       expect(request.context).toMatchObject({ fresh: false });
       expect(operation.metadata!.turn).not.toHaveProperty('firstRequestBy');
+    });
+  });
+
+  describe('judging what a turn may still read', () => {
+    it.each([
+      ['compared', SourceCheck_By.HOST_COMPARED, 'host'],
+      ['engine', SourceCheck_By.ENGINE, 'compared'],
+    ] as const)('stays as it was when the turn was accepted (%s)', async (said, by, later) => {
+      const setting = vi.spyOn(sourceCheck, 'agentRuntimeSourceCheck');
+      setting.mockResolvedValue(said);
+      const { operation, request } = await begin();
+      expect(request.context!.sourceCheck).toMatchObject({ agentId: operation.agentId, by });
+
+      setting.mockResolvedValue(later);
+      expect((await again(operation.id)).request.context!.sourceCheck).toMatchObject({ by });
+      expect(setting).toHaveBeenCalledOnce();
+    });
+
+    it('is left to this server unless somebody says otherwise', async () => {
+      const { operation, request } = await begin();
+      expect(request.context!.sourceCheck).toBeUndefined();
+      expect(operation.metadata!.turn).not.toHaveProperty('sourceCheckBy');
     });
   });
 });

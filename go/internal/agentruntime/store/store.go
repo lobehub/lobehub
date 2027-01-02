@@ -28,7 +28,11 @@ var (
 type Store struct {
 	pool *pgxpool.Pool
 	// lacks remembers which missing rights were already reported.
-	lacks struct{ bans, grants sync.Once }
+	lacks struct {
+		bans, grants sync.Once
+		// sources has the kinds of sources that this account may not judge.
+		sources sync.Map
+	}
 }
 
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }

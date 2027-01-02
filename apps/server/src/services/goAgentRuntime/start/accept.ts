@@ -13,6 +13,10 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { isFirstRequestLeftToAgentRuntime } from '@/business/server/agent-run/agentRuntimeFirstRequest';
 import { areHostKeysInAgentRuntimeRedis } from '@/business/server/agent-run/agentRuntimeHostStore';
+import {
+  agentRuntimeSourceCheck,
+  type SourceCheckBy,
+} from '@/business/server/agent-run/agentRuntimeSourceCheck';
 import { startAgentRunMeter } from '@/business/server/agent-run/runMeter';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
@@ -397,6 +401,7 @@ async function accept(
   );
 
   const engineBuildsFirst = await isFirstRequestLeftToAgentRuntime();
+  const sourceCheckBy = await agentRuntimeSourceCheck();
   const keysInEngineRedis = hasEngineRedis() && (await areHostKeysInAgentRuntimeRedis());
 
   let afterCommit: (() => unknown)[] = [];
@@ -424,6 +429,7 @@ async function accept(
           engineBuildsFirst,
           keysInEngineRedis,
           named: turn,
+          sourceCheckBy,
           starting: { model, provider },
           tookOver,
           topic,
@@ -497,6 +503,8 @@ interface WriteInput extends AcceptInput {
   keysInEngineRedis: boolean;
   /** The turn, and the topic it opens when it has none yet. */
   named: Awaited<ReturnType<typeof nameTurn>>;
+  /** See `AcceptedTurn.sourceCheckBy`. */
+  sourceCheckBy: SourceCheckBy;
   starting: { model: string; provider: string };
   tookOver: boolean;
   topic: Awaited<ReturnType<typeof resolveRunStartingModel>>['topic'];
@@ -729,6 +737,7 @@ const write = async (
           ? ENGINE_REDIS
           : undefined,
       parentDispatchId: child?.dispatchId,
+      ...(input.sourceCheckBy !== 'host' && { sourceCheckBy: input.sourceCheckBy }),
       stopAtMs: child?.stopAtMs,
       tracePolicy: shouldUseAgentS3Tracing() ? 'full' : 'off',
       traceRef: archiveRoot(JSON.stringify([workspaceId ?? null, userId]), turnId),
