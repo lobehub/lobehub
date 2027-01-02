@@ -17,10 +17,10 @@ import {
 
 vi.mock('../../utils/getModelPricing', () => ({ getModelPricing: vi.fn() }));
 
-// 3 CNY per 10k characters, as on the seed-tts-2.0 card
+// $30 USD per 1M characters, as on the seed-tts-2.0 card (BytePlus international pricing)
 const seed20Pricing: Pricing = {
-  currency: 'CNY',
-  units: [{ name: 'textInput', rate: 300, strategy: 'fixed', unit: 'millionCharacters' }],
+  currency: 'USD',
+  units: [{ name: 'textInput', rate: 30, strategy: 'fixed', unit: 'millionCharacters' }],
 };
 
 const options: DoubaoSpeechOptions = {
@@ -186,7 +186,7 @@ describe('createDoubaoSpeech', () => {
     expect(lastRequest(fetchMock).headers['X-Api-Resource-Id']).toBe('seed-tts-2.0');
   });
 
-  it('bills the billed text_words in CNY, converted to USD', async () => {
+  it('bills the billed text_words in USD', async () => {
     const onUsage = vi.fn();
     const result = await createDoubaoSpeech(
       { input: 'Hello', model: 'seed-tts-2.0', voice: VOICE },
@@ -194,11 +194,11 @@ describe('createDoubaoSpeech', () => {
     );
 
     expect(result.usage?.inputCharacters).toBe(7);
-    expect(result.usage?.cost).toBeGreaterThan(0);
+    expect(result.usage?.cost).toBeCloseTo((7 / 1_000_000) * 30, 10);
     expect(onUsage).toHaveBeenCalledWith(result.usage);
   });
 
-  it('falls back to the local character count without usage', async () => {
+  it('falls back to BytePlus character count (2 per Han, 1 per other) without usage', async () => {
     fetchMock.mockResolvedValueOnce(
       streamResponse([
         { code: 0, data: b64([9]) },
@@ -206,12 +206,29 @@ describe('createDoubaoSpeech', () => {
       ]),
     );
 
-    const result = await createDoubaoSpeech(
+    const zhResult = await createDoubaoSpeech(
       { input: '你好呀', model: 'seed-tts-2.0', voice: VOICE },
       options,
     );
 
-    expect(result.usage?.inputCharacters).toBe(3);
+    expect(zhResult.usage?.inputCharacters).toBe(6);
+    expect(zhResult.usage?.cost).toBeCloseTo((6 / 1_000_000) * 30, 10);
+
+    fetchMock.mockResolvedValueOnce(
+      streamResponse([
+        { code: 0, data: b64([9]) },
+        { code: 20_000_000, message: 'ok' },
+      ]),
+    );
+
+    const mixedResult = await createDoubaoSpeech(
+      { input: '你好, Hi!', model: 'seed-tts-2.0', voice: VOICE },
+      options,
+    );
+
+    // 2 Han chars (4) + ', Hi!' (5) = 9 billed characters
+    expect(mixedResult.usage?.inputCharacters).toBe(9);
+    expect(mixedResult.usage?.cost).toBeCloseTo((9 / 1_000_000) * 30, 10);
   });
 
   it('honours the model id mapping and normalizes the base URL', async () => {

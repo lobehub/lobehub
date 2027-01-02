@@ -351,6 +351,32 @@ describe('a turn started again', () => {
       expect(setting).toHaveBeenCalledOnce();
     });
 
+    it.each([true, false])(
+      'hands over what decides for the visitor of a share (memory: %s)',
+      async (allowReadMemory) => {
+        vi.spyOn(sourceCheck, 'agentRuntimeSourceCheck').mockResolvedValue('engine');
+        await db
+          .update(topics)
+          .set({ senderId: userId, trigger: RequestTrigger.AgentShare })
+          .where(eq(topics.id, topicId));
+        const shareConfig = { allowReadMemory, toolGrants: [] };
+        const [{ shareId }] = await db
+          .insert(agentShares)
+          .values({ agentId, shareConfig, visibility: 'link' })
+          .returning({ shareId: agentShares.id });
+        const params = {
+          shareGate: { agentId, canUseDevice: false, shareConfig, shareId, visitorUserId: userId },
+          trigger: RequestTrigger.AgentShare,
+        } as never;
+        const { request } = await begin(params, { enableAgentMode: true }, {}, params);
+        expect(request.context!.sourceCheck).toMatchObject({ agentId, by: SourceCheck_By.ENGINE });
+        expect(request.scope).toMatchObject({
+          topicId,
+          visitor: { agentId, allowReadMemory, shareId, userId },
+        });
+      },
+    );
+
     it('is left to this server unless somebody says otherwise', async () => {
       const { operation, request } = await begin();
       expect(request.context!.sourceCheck).toBeUndefined();

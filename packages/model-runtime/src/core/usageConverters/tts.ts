@@ -14,14 +14,24 @@ export const countTextToSpeechCharacters = (input: string) => [...input].length;
 
 const HAN_PATTERN = /\p{Script=Han}/u;
 
+const countHanAsTwoCharacters = (input: string) =>
+  [...input].reduce((count, char) => count + (HAN_PATTERN.test(char) ? 2 : 1), 0);
+
 /**
  * Billed characters of a MiniMax speech model: a Chinese character counts as 2, every
  * other character (letters, punctuation, spaces, emoji) as 1. Gateways that resell these
  * models (e.g. OpenRouter `minimax/speech-2.8-hd`) bill the same count.
  * @see https://platform.minimaxi.com/docs/guides/pricing-paygo
  */
-export const countMiniMaxSpeechCharacters = (input: string) =>
-  [...input].reduce((count, char) => count + (HAN_PATTERN.test(char) ? 2 : 1), 0);
+export const countMiniMaxSpeechCharacters = (input: string) => countHanAsTwoCharacters(input);
+
+/**
+ * Billed characters of BytePlus Seed Speech (Doubao Speech) TTS 2.0: each Chinese
+ * character counts as 2, and every other character (letters, punctuation, spaces,
+ * line breaks) counts as 1. Used as fallback when upstream omits `usage.text_words`.
+ * @see https://docs.byteplus.com/en/docs/byteplusvoice/TTS_Billing
+ */
+export const countDoubaoSpeechCharacters = (input: string) => countHanAsTwoCharacters(input);
 
 const MINIMAX_SPEECH_MODEL_PATTERN = /^(?:minimax\/)?speech-/i;
 
@@ -39,6 +49,17 @@ const QWEN3_SPEECH_MODEL_PATTERN = /^(?:qwen\/)?qwen3-tts/i;
  */
 export const isQwen3SpeechModel = (model?: string) =>
   !!model && QWEN3_SPEECH_MODEL_PATTERN.test(model);
+
+const QWEN_OMNI_REALTIME_CLONE_MODEL_PATTERN =
+  /^(?:qwen\/)?(?:qwen3(?:\.\d+)?-omni-(?:flash|plus)-realtime|qwen3-tts-vc-realtime)/i;
+
+/**
+ * Whether a model id uses DashScope's native `qwen-voice-enrollment` API
+ * (`POST /api/v1/services/audio/tts/customization`) rather than an OpenAI-compatible
+ * `/v1/voices/clone` worker.
+ */
+export const isQwenOmniRealtimeCloneModel = (model?: string) =>
+  !!model && QWEN_OMNI_REALTIME_CLONE_MODEL_PATTERN.test(model.trim());
 
 /**
  * Fish Audio bills per million UTF-8 bytes, so a Han character costs three times a Latin

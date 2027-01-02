@@ -149,4 +149,52 @@ describe('VerifyStatusService.recompute — errored rollup', () => {
 
     expect(status).toBe('passed');
   });
+
+  /**
+   * Regression: when every check in a confirmed plan had `required: false`,
+   * `recompute` saw zero required items and immediately rolled the run up to
+   * `passed` while all optional checks were still `running` (generating 0/4
+   * reports and firing Goal review prematurely).
+   */
+  it('stays `verifying` while an all-optional plan still has running or pending checks', async () => {
+    runFindByOperation.mockResolvedValue({
+      id: 'run-1',
+      plan: [
+        { id: 'c1', required: false },
+        { id: 'c2', required: false },
+      ],
+      planConfirmedAt: new Date(),
+      status: 'verifying',
+    });
+    resultListByRun.mockResolvedValue([
+      { checkItemId: 'c1', status: 'passed', verdict: 'passed' },
+      { checkItemId: 'c2', status: 'running', verdict: null },
+    ]);
+
+    const status = await new VerifyStatusService(db, 'u1').recompute('op-1');
+
+    expect(status).toBe('verifying');
+    expect(runUpdateStatus).not.toHaveBeenCalled();
+  });
+
+  it('rolls up to `passed` once every check in an all-optional plan settles', async () => {
+    runFindByOperation.mockResolvedValue({
+      id: 'run-1',
+      plan: [
+        { id: 'c1', required: false },
+        { id: 'c2', required: false },
+      ],
+      planConfirmedAt: new Date(),
+      status: 'verifying',
+    });
+    resultListByRun.mockResolvedValue([
+      { checkItemId: 'c1', status: 'passed', verdict: 'passed' },
+      { checkItemId: 'c2', status: 'failed', verdict: 'failed' },
+    ]);
+
+    const status = await new VerifyStatusService(db, 'u1').recompute('op-1');
+
+    expect(status).toBe('passed');
+    expect(runUpdateStatus).toHaveBeenCalledWith('run-1', 'passed');
+  });
 });

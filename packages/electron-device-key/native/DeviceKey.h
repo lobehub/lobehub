@@ -25,6 +25,10 @@ struct Result {
 
 Result CreateKey(const std::string &backend, const std::string &keyId);
 Result SignDigest(const std::string &backend, const std::string &keyId, const Bytes &digest);
+// Keys to decrypt with. `Agree` takes a point of P-256 and returns the SHA-256 of the shared secret,
+// or takes a ciphertext of ML-KEM and returns the secret in it. DeleteKey deletes them too.
+Result CreateAgreementKey(const std::string &backend, const std::string &keyId);
+Result Agree(const std::string &backend, const std::string &keyId, const Bytes &peer);
 Result DeleteKey(const std::string &backend, const std::string &keyId);
 
 Result ReadSecret(const std::string &keyId);

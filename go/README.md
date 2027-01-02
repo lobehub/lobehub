@@ -37,6 +37,7 @@ Both engines have to behave the same. Before changing one, read the [`go-agent-e
 | `pkg/api/server`                                                                                                           | Configuration, start and stop, where the methods are, health checks, metrics                                             |
 | `pkg/api/identity`                                                                                                         | Who sent a request: the token, the account, the workspace                                                                |
 | `pkg/api/devicekey`                                                                                                        | `DeviceKeyService`: the public keys of devices, for advanced security. Not in tRPC                                       |
+| `pkg/api/passkey`                                                                                                          | `PasskeyService`: which passkeys a user has, for the apps. Not in tRPC                                                   |
 | `pkg/api/stats`                                                                                                            | `StatsService`: the numbers of the Stats page                                                                            |
 | `pkg/api/store`                                                                                                            | Queries, the generated code for them, and `grants.sql`                                                                   |
 | **Agent Runtime**                                                                                                          |                                                                                                                          |
@@ -64,7 +65,7 @@ bun run go:generate
 - **Protobuf:** the definitions are in [`proto/`](../proto). `buf` writes Go code to `gen` and TypeScript code to [`packages/proto`](../packages/proto).
 - **Database:** the tables are defined only in Drizzle. `schema.sql` is an export of all of them, and sqlc checks the queries against it. `bun run db:generate` updates the export too. Go never migrates the database.
 
-`schema.sql` is for sqlc and cannot create a database. Which tables a service may touch is decided by its `grants.sql`; the one of the agent engine opens the rows of all tables. That includes what the triggers of the search sync write, as they act with the rights of whoever changes a row. A script installs them instead of a migration, so `triggers.sql` is an export of them, and every test database has them. Defaults that Drizzle fills in from code, such as a new `updated_at` on every update, are not part of the SQL, so a query has to set them itself.
+`schema.sql` is for sqlc and cannot create a database. Which tables a service may touch is decided by its `grants.sql`; the one of the agent engine opens the rows of all tables, and without it runs can stop, see [who judges the sources](internal/agentruntime/README.md#who-judges-the-sources). That includes what the triggers of the search sync write, as they act with the rights of whoever changes a row. A script installs them instead of a migration, so `triggers.sql` is an export of them, and every test database has them. Defaults that Drizzle fills in from code, such as a new `updated_at` on every update, are not part of the SQL, so a query has to set them itself.
 
 ## OIDC service
 
@@ -113,7 +114,7 @@ func main() {
 
 ## API service
 
-Answers some of the tRPC procedures of the main server with [ConnectRPC](https://connectrpc.com). The definitions are in [`proto/lobehub/api`](../proto/lobehub/api/v1). The app asks it once the main server has `GO_API_URL` and the user has chosen it in Labs. `DeviceKeyService` is only here, so the app asks it without that choice.
+Answers some of the tRPC procedures of the main server with [ConnectRPC](https://connectrpc.com). The definitions are in [`proto/lobehub/api`](../proto/lobehub/api/v1). The app asks it once the main server has `GO_API_URL` and the user has chosen it in Labs. `DeviceKeyService` and `PasskeyService` are only here, so the app asks them without that choice.
 
 Each method has two addresses on the same port:
 

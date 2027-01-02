@@ -144,7 +144,7 @@ When designing or reviewing user-facing flows (empty/loading/error states, confi
 ## UI 设计工作指南（lobe-design）
 
 本项目在做界面相关工作（新增页面、改交互、调视觉、统一设计系统、还原设计稿、上线前审查）时，
-走 **lobe-design** 这条单入口 pipeline。安装：`https://github.com/lobehub/lobe-design-skill`（skill 版本 6.3.1）。
+走 **lobe-design** 这条单入口 pipeline。安装：`https://github.com/lobehub/lobe-design-skill`（skill 版本 6.11.0）。
 
 skill 装在本仓库的 `.agents/skills/lobe-design`，下面所有命令都相对它执行：
 
@@ -160,7 +160,7 @@ export LOBE_DESIGN="./.agents/skills/lobe-design"
 **优先级**：本项目 `product.md` 里的平台与适用性（标为「不适用」的规则、按平台限定的规则）优先于 skill 的通用规则；其余冲突以 skill 为准。项目层规则要违背通用原则（可达性、P-xx 原型）时，必须在项目层写明理由。
 
 - `.agents/ux/product.md`：产品画像：平台、产品类型、用户、核心任务、规则适用性、文案 profile（05-init Round 1）
-- `.agents/ux/components.md`：组件盘点：按平台分类（web：薄包装 / 与 lobe-ui 重复 / 业务组件；mobile：项目原子层 / 薄包装 / 业务组件）（05-init Round 2）
+- `.agents/ux/components.md`：组件盘点：按平台分类（web：薄包装 / 与 lobe-ui 重复 / 业务组件；mobile：项目原子层 / 薄包装 / 业务组件，原生按场景对照两端）（05-init Round 2）
 - `.agents/ux/lobe-design-rules.md`：项目层规则：skill 没收录的编号（`C-` / `D-` / `K-` / `E-`）按 id 查，不要整份读
 - **装完或升级 skill 后**：跑 stage `05-init`（或说「初始化 / 升级后刷新」）完成两轮自迭代 ——Round 1 产品画像 → `.agents/ux/product.md`，Round 2 组件盘点 → `.agents/ux/components.md`。可用 `node "$LOBE_DESIGN/scripts/project-scan.mjs" --check` 检查是否缺失或过期。
 - **日常任何 UI 任务**：先读 `.agents/ux/product.md` 与 `.agents/ux/components.md`，再按 stage 加载 skill 规则。
@@ -196,14 +196,14 @@ export LOBE_DESIGN="./.agents/skills/lobe-design"
 ### 3. 自迭代：纠正要沉淀下来
 
 - **何时记**：用户纠正了一次输出；80 审查发现同类问题本轮复发；60 或 lint 扫描发现可机械识别的漂移 ≥ 2 处。
-- **在本项目里记**：写进 `.agents/ux/lobe-design-rules.md`，续编号，删除的编号不复用；新的产品事实写 `product.md`，组件用法写 `components.md`，一次性决定不记。
+- **在本项目里记**：写进 `.agents/ux/lobe-design-rules.md`，续编号，删除的编号不复用；每条一节 `## <ID> — <标题>`，节末写 `Scope: generic | project`、`Layer: structure | lint | rule | style`、`Source:`（有检查时加 `Enforcement:`）；新的产品事实写 `product.md`，组件用法写 `components.md`，一次性决定不记。
   不改 `$LOBE_DESIGN` 下的 skill 文件（重装会覆盖），也不在本项目里 bump skill 版本或写 skill 的 `learnings/LOG.md`。
 - **选层（由强到弱，选当前可行的最强一层）**：`structure > lint > rule > style`
   - 能用「出现了 X」「做了 X 却没有 Y」或数数描述 → **lint**
   - 需要看渲染但要判据可写清 → **rule**（编号规则）
   - 只能主观判断 → **style**，且必须写 `why_not_code`
   - 同一现象第二次出现必须升层，不能停在 style。
-- **通用经验走回流**：去掉项目名之后还成立 → 按第 4 节回流上游；不成立 → 留在项目层。
+- **通用经验走回流**：去掉项目名之后还成立 → 写 `Scope: generic`，按第 4 节回流上游；不成立 → 写 `Scope: project`，留在项目层。
 - **回流落地后（在 skill 仓库里，由维护者执行）**：先写失败用例 → 再写反例 → 加规则（默认 WARN）→ 登记 reference
   → bump 版本 + CHANGELOG → 记账（`learnings/LOG.md`）→ `node tests/run.mjs` 全绿才算完成。
   lint 落地必须有真实规则 id 和回归样例；landed 必须带版本且 CHANGELOG 有该版本。
@@ -214,7 +214,7 @@ export LOBE_DESIGN="./.agents/skills/lobe-design"
 通用经验（不依赖本项目品牌与业务）应该回流到 `https://github.com/lobehub/lobe-design-skill`，见其 `CONTRIBUTING.md`：
 
 - 提之前先自检：去掉项目名之后还成立吗？场景是通用的还是本项目特有的？
-- 本地先跑 `node "$LOBE_DESIGN/scripts/upstream.mjs" --from <你的 learnings/LOG.md>` 提取候选条目。
+- 本地先跑 `node "$LOBE_DESIGN/scripts/upstream.mjs" --from .agents/ux/lobe-design-rules.md` 提取 `Scope: generic` 的候选条目。
 - 回流的是**判据**（可机械校验的规则、可复用的 stage 契约），不是本项目的具体取值。
 
 > 本节由 `$LOBE_DESIGN/scripts/bootstrap.mjs` 维护。块外内容属于项目自己，不会被本脚本改写。

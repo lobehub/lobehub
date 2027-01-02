@@ -105,11 +105,13 @@ func (x *CreateDeviceKeyChallengeResponse) GetChallenge() string {
 type RegisterDeviceKeyRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Challenge string                 `protobuf:"bytes,1,opt,name=challenge,proto3" json:"challenge,omitempty"`
-	// An uncompressed point on P-256.
+	// An uncompressed point on P-256 (65 bytes), or an ML-DSA-65 key (1952
+	// bytes). The length tells which.
 	PublicKey string `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
-	// r and s of ECDSA, 32 bytes each, over the digest that
-	// packages/device-key/src/protocol.ts describes: the purpose is
-	// "register", the payload the bytes of the challenge.
+	// r and s of ECDSA, 32 bytes each, or an ML-DSA-65 signature without a
+	// context, over the digest that packages/device-key/src/protocol.ts
+	// describes: the purpose is "register", the payload the bytes of the
+	// challenge.
 	Signature string `protobuf:"bytes,3,opt,name=signature,proto3" json:"signature,omitempty"`
 	// What follows is what the device says. Nobody can check it.
 	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
@@ -119,8 +121,19 @@ type RegisterDeviceKeyRequest struct {
 	Level string `protobuf:"bytes,6,opt,name=level,proto3" json:"level,omitempty"`
 	// Why the level is not hardware. Empty when it is.
 	DegradedReason string `protobuf:"bytes,7,opt,name=degraded_reason,json=degradedReason,proto3" json:"degraded_reason,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The id the device has in the person's own list of devices (`device_id` in the
+	// table `devices`), not the one it has in a workspace. Empty when the app is
+	// too old to send it.
+	DeviceId string `protobuf:"bytes,8,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	// What others encrypt to for this device, as the device's own key only signs:
+	// an uncompressed point on P-256 and an ML-KEM-768 key (1249 bytes). Empty when
+	// the app is too old to send it.
+	EncryptionKey string `protobuf:"bytes,9,opt,name=encryption_key,json=encryptionKey,proto3" json:"encryption_key,omitempty"`
+	// By public_key, for the purpose "encryption-key". The payload are the bytes of
+	// encryption_key.
+	EncryptionKeySignature string `protobuf:"bytes,10,opt,name=encryption_key_signature,json=encryptionKeySignature,proto3" json:"encryption_key_signature,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *RegisterDeviceKeyRequest) Reset() {
@@ -198,6 +211,27 @@ func (x *RegisterDeviceKeyRequest) GetLevel() string {
 func (x *RegisterDeviceKeyRequest) GetDegradedReason() string {
 	if x != nil {
 		return x.DegradedReason
+	}
+	return ""
+}
+
+func (x *RegisterDeviceKeyRequest) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
+
+func (x *RegisterDeviceKeyRequest) GetEncryptionKey() string {
+	if x != nil {
+		return x.EncryptionKey
+	}
+	return ""
+}
+
+func (x *RegisterDeviceKeyRequest) GetEncryptionKeySignature() string {
+	if x != nil {
+		return x.EncryptionKeySignature
 	}
 	return ""
 }
@@ -406,6 +440,169 @@ func (*RemoveDeviceKeyResponse) Descriptor() ([]byte, []int) {
 	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{7}
 }
 
+type GetQuantumTagStyleRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetQuantumTagStyleRequest) Reset() {
+	*x = GetQuantumTagStyleRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetQuantumTagStyleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetQuantumTagStyleRequest) ProtoMessage() {}
+
+func (x *GetQuantumTagStyleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetQuantumTagStyleRequest.ProtoReflect.Descriptor instead.
+func (*GetQuantumTagStyleRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{8}
+}
+
+type GetQuantumTagStyleResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty when the user has not chosen one. An app that does not know it shows
+	// its default.
+	Style         string `protobuf:"bytes,1,opt,name=style,proto3" json:"style,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetQuantumTagStyleResponse) Reset() {
+	*x = GetQuantumTagStyleResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetQuantumTagStyleResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetQuantumTagStyleResponse) ProtoMessage() {}
+
+func (x *GetQuantumTagStyleResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetQuantumTagStyleResponse.ProtoReflect.Descriptor instead.
+func (*GetQuantumTagStyleResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GetQuantumTagStyleResponse) GetStyle() string {
+	if x != nil {
+		return x.Style
+	}
+	return ""
+}
+
+type SetQuantumTagStyleRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A name such as black-gold. The apps decide which there are.
+	Style         string `protobuf:"bytes,1,opt,name=style,proto3" json:"style,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetQuantumTagStyleRequest) Reset() {
+	*x = SetQuantumTagStyleRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetQuantumTagStyleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetQuantumTagStyleRequest) ProtoMessage() {}
+
+func (x *SetQuantumTagStyleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetQuantumTagStyleRequest.ProtoReflect.Descriptor instead.
+func (*SetQuantumTagStyleRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *SetQuantumTagStyleRequest) GetStyle() string {
+	if x != nil {
+		return x.Style
+	}
+	return ""
+}
+
+type SetQuantumTagStyleResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetQuantumTagStyleResponse) Reset() {
+	*x = SetQuantumTagStyleResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetQuantumTagStyleResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetQuantumTagStyleResponse) ProtoMessage() {}
+
+func (x *SetQuantumTagStyleResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetQuantumTagStyleResponse.ProtoReflect.Descriptor instead.
+func (*SetQuantumTagStyleResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{11}
+}
+
 type DeviceKey struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	PublicKey      string                 `protobuf:"bytes,1,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
@@ -414,13 +611,19 @@ type DeviceKey struct {
 	Level          string                 `protobuf:"bytes,4,opt,name=level,proto3" json:"level,omitempty"`
 	DegradedReason string                 `protobuf:"bytes,5,opt,name=degraded_reason,json=degradedReason,proto3" json:"degraded_reason,omitempty"`
 	RegisteredAt   *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=registered_at,json=registeredAt,proto3" json:"registered_at,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Empty when it was registered without one.
+	DeviceId string `protobuf:"bytes,7,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	// Empty until the device registers with an app that sends it. Devices check the
+	// signature themselves before they encrypt anything to it.
+	EncryptionKey          string `protobuf:"bytes,8,opt,name=encryption_key,json=encryptionKey,proto3" json:"encryption_key,omitempty"`
+	EncryptionKeySignature string `protobuf:"bytes,9,opt,name=encryption_key_signature,json=encryptionKeySignature,proto3" json:"encryption_key_signature,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *DeviceKey) Reset() {
 	*x = DeviceKey{}
-	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[8]
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -432,7 +635,7 @@ func (x *DeviceKey) String() string {
 func (*DeviceKey) ProtoMessage() {}
 
 func (x *DeviceKey) ProtoReflect() protoreflect.Message {
-	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[8]
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -445,7 +648,7 @@ func (x *DeviceKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceKey.ProtoReflect.Descriptor instead.
 func (*DeviceKey) Descriptor() ([]byte, []int) {
-	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{8}
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DeviceKey) GetPublicKey() string {
@@ -490,6 +693,1222 @@ func (x *DeviceKey) GetRegisteredAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *DeviceKey) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
+
+func (x *DeviceKey) GetEncryptionKey() string {
+	if x != nil {
+		return x.EncryptionKey
+	}
+	return ""
+}
+
+func (x *DeviceKey) GetEncryptionKeySignature() string {
+	if x != nil {
+		return x.EncryptionKeySignature
+	}
+	return ""
+}
+
+type GetMasterKeyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMasterKeyRequest) Reset() {
+	*x = GetMasterKeyRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMasterKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMasterKeyRequest) ProtoMessage() {}
+
+func (x *GetMasterKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMasterKeyRequest.ProtoReflect.Descriptor instead.
+func (*GetMasterKeyRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{13}
+}
+
+type GetMasterKeyResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Shares []*MasterKeyShare      `protobuf:"bytes,1,rep,name=shares,proto3" json:"shares,omitempty"`
+	// The oldest first.
+	RecoveryMethods []*MasterKeyRecoveryMethod `protobuf:"bytes,2,rep,name=recovery_methods,json=recoveryMethods,proto3" json:"recovery_methods,omitempty"`
+	// Also there when no device has a share any more.
+	MasterKeyId   string `protobuf:"bytes,3,opt,name=master_key_id,json=masterKeyId,proto3" json:"master_key_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMasterKeyResponse) Reset() {
+	*x = GetMasterKeyResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMasterKeyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMasterKeyResponse) ProtoMessage() {}
+
+func (x *GetMasterKeyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMasterKeyResponse.ProtoReflect.Descriptor instead.
+func (*GetMasterKeyResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *GetMasterKeyResponse) GetShares() []*MasterKeyShare {
+	if x != nil {
+		return x.Shares
+	}
+	return nil
+}
+
+func (x *GetMasterKeyResponse) GetRecoveryMethods() []*MasterKeyRecoveryMethod {
+	if x != nil {
+		return x.RecoveryMethods
+	}
+	return nil
+}
+
+func (x *GetMasterKeyResponse) GetMasterKeyId() string {
+	if x != nil {
+		return x.MasterKeyId
+	}
+	return ""
+}
+
+type CreateMasterKeyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Share         *MasterKeyShare        `protobuf:"bytes,1,opt,name=share,proto3" json:"share,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateMasterKeyRequest) Reset() {
+	*x = CreateMasterKeyRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateMasterKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateMasterKeyRequest) ProtoMessage() {}
+
+func (x *CreateMasterKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateMasterKeyRequest.ProtoReflect.Descriptor instead.
+func (*CreateMasterKeyRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *CreateMasterKeyRequest) GetShare() *MasterKeyShare {
+	if x != nil {
+		return x.Share
+	}
+	return nil
+}
+
+type CreateMasterKeyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateMasterKeyResponse) Reset() {
+	*x = CreateMasterKeyResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateMasterKeyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateMasterKeyResponse) ProtoMessage() {}
+
+func (x *CreateMasterKeyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateMasterKeyResponse.ProtoReflect.Descriptor instead.
+func (*CreateMasterKeyResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{16}
+}
+
+type ShareMasterKeyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Share         *MasterKeyShare        `protobuf:"bytes,1,opt,name=share,proto3" json:"share,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShareMasterKeyRequest) Reset() {
+	*x = ShareMasterKeyRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShareMasterKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShareMasterKeyRequest) ProtoMessage() {}
+
+func (x *ShareMasterKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShareMasterKeyRequest.ProtoReflect.Descriptor instead.
+func (*ShareMasterKeyRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ShareMasterKeyRequest) GetShare() *MasterKeyShare {
+	if x != nil {
+		return x.Share
+	}
+	return nil
+}
+
+type ShareMasterKeyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShareMasterKeyResponse) Reset() {
+	*x = ShareMasterKeyResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShareMasterKeyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShareMasterKeyResponse) ProtoMessage() {}
+
+func (x *ShareMasterKeyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShareMasterKeyResponse.ProtoReflect.Descriptor instead.
+func (*ShareMasterKeyResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{18}
+}
+
+type RemoveMasterKeyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	MasterKeyId   string                 `protobuf:"bytes,1,opt,name=master_key_id,json=masterKeyId,proto3" json:"master_key_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveMasterKeyRequest) Reset() {
+	*x = RemoveMasterKeyRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveMasterKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveMasterKeyRequest) ProtoMessage() {}
+
+func (x *RemoveMasterKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveMasterKeyRequest.ProtoReflect.Descriptor instead.
+func (*RemoveMasterKeyRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *RemoveMasterKeyRequest) GetMasterKeyId() string {
+	if x != nil {
+		return x.MasterKeyId
+	}
+	return ""
+}
+
+type RemoveMasterKeyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveMasterKeyResponse) Reset() {
+	*x = RemoveMasterKeyResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveMasterKeyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveMasterKeyResponse) ProtoMessage() {}
+
+func (x *RemoveMasterKeyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveMasterKeyResponse.ProtoReflect.Descriptor instead.
+func (*RemoveMasterKeyResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{20}
+}
+
+// MasterKeyShare is the master key, encrypted for one device. Only that device can
+// open it: this service never has the master key or anything that opens a share.
+type MasterKeyShare struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Says which master key it is. All shares a user has are of the same one.
+	MasterKeyId string `protobuf:"bytes,1,opt,name=master_key_id,json=masterKeyId,proto3" json:"master_key_id,omitempty"`
+	// The key of the device it is for.
+	PublicKey string `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	// See packages/device-key/src/seal.ts.
+	Sealed string `protobuf:"bytes,3,opt,name=sealed,proto3" json:"sealed,omitempty"`
+	// The key of the device that made the share.
+	SealedBy string `protobuf:"bytes,4,opt,name=sealed_by,json=sealedBy,proto3" json:"sealed_by,omitempty"`
+	// By sealed_by, for the purpose "master-key-share". masterKeySharePayload in
+	// packages/device-key/src/protocol.ts describes the payload.
+	Signature     string `protobuf:"bytes,5,opt,name=signature,proto3" json:"signature,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MasterKeyShare) Reset() {
+	*x = MasterKeyShare{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MasterKeyShare) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MasterKeyShare) ProtoMessage() {}
+
+func (x *MasterKeyShare) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MasterKeyShare.ProtoReflect.Descriptor instead.
+func (*MasterKeyShare) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *MasterKeyShare) GetMasterKeyId() string {
+	if x != nil {
+		return x.MasterKeyId
+	}
+	return ""
+}
+
+func (x *MasterKeyShare) GetPublicKey() string {
+	if x != nil {
+		return x.PublicKey
+	}
+	return ""
+}
+
+func (x *MasterKeyShare) GetSealed() string {
+	if x != nil {
+		return x.Sealed
+	}
+	return ""
+}
+
+func (x *MasterKeyShare) GetSealedBy() string {
+	if x != nil {
+		return x.SealedBy
+	}
+	return ""
+}
+
+func (x *MasterKeyShare) GetSignature() string {
+	if x != nil {
+		return x.Signature
+	}
+	return ""
+}
+
+// MasterKeyRecovery is the master key, encrypted with a secret that a recovery code
+// contains or a passkey derives. This service never has that secret, nor anything to
+// derive it from. packages/device-key/src/recovery.ts describes it.
+type MasterKeyRecovery struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	MasterKeyId string                 `protobuf:"bytes,1,opt,name=master_key_id,json=masterKeyId,proto3" json:"master_key_id,omitempty"`
+	// code or passkey.
+	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	// The credential ID of the passkey, or "code": there is one recovery code at a
+	// time.
+	Id string `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
+	// The SHA-256 of what OpenMasterKeyRecovery asks for.
+	AuthHash string `protobuf:"bytes,4,opt,name=auth_hash,json=authHash,proto3" json:"auth_hash,omitempty"`
+	Sealed   string `protobuf:"bytes,5,opt,name=sealed,proto3" json:"sealed,omitempty"`
+	// The key of the device that made it.
+	SealedBy string `protobuf:"bytes,6,opt,name=sealed_by,json=sealedBy,proto3" json:"sealed_by,omitempty"`
+	// By sealed_by, for the purpose "master-key-recovery". masterKeyRecoveryPayload
+	// describes the payload.
+	Signature string `protobuf:"bytes,7,opt,name=signature,proto3" json:"signature,omitempty"`
+	// The name of the passkey, for the person. It is not signed.
+	Name          string `protobuf:"bytes,8,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MasterKeyRecovery) Reset() {
+	*x = MasterKeyRecovery{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MasterKeyRecovery) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MasterKeyRecovery) ProtoMessage() {}
+
+func (x *MasterKeyRecovery) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MasterKeyRecovery.ProtoReflect.Descriptor instead.
+func (*MasterKeyRecovery) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *MasterKeyRecovery) GetMasterKeyId() string {
+	if x != nil {
+		return x.MasterKeyId
+	}
+	return ""
+}
+
+func (x *MasterKeyRecovery) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *MasterKeyRecovery) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *MasterKeyRecovery) GetAuthHash() string {
+	if x != nil {
+		return x.AuthHash
+	}
+	return ""
+}
+
+func (x *MasterKeyRecovery) GetSealed() string {
+	if x != nil {
+		return x.Sealed
+	}
+	return ""
+}
+
+func (x *MasterKeyRecovery) GetSealedBy() string {
+	if x != nil {
+		return x.SealedBy
+	}
+	return ""
+}
+
+func (x *MasterKeyRecovery) GetSignature() string {
+	if x != nil {
+		return x.Signature
+	}
+	return ""
+}
+
+func (x *MasterKeyRecovery) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+// MasterKeyRecoveryMethod leaves out the ciphertext, which takes more to get.
+type MasterKeyRecoveryMethod struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MasterKeyRecoveryMethod) Reset() {
+	*x = MasterKeyRecoveryMethod{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MasterKeyRecoveryMethod) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MasterKeyRecoveryMethod) ProtoMessage() {}
+
+func (x *MasterKeyRecoveryMethod) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MasterKeyRecoveryMethod.ProtoReflect.Descriptor instead.
+func (*MasterKeyRecoveryMethod) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *MasterKeyRecoveryMethod) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *MasterKeyRecoveryMethod) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *MasterKeyRecoveryMethod) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *MasterKeyRecoveryMethod) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type AddMasterKeyRecoveryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Recovery      *MasterKeyRecovery     `protobuf:"bytes,1,opt,name=recovery,proto3" json:"recovery,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddMasterKeyRecoveryRequest) Reset() {
+	*x = AddMasterKeyRecoveryRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddMasterKeyRecoveryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddMasterKeyRecoveryRequest) ProtoMessage() {}
+
+func (x *AddMasterKeyRecoveryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddMasterKeyRecoveryRequest.ProtoReflect.Descriptor instead.
+func (*AddMasterKeyRecoveryRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *AddMasterKeyRecoveryRequest) GetRecovery() *MasterKeyRecovery {
+	if x != nil {
+		return x.Recovery
+	}
+	return nil
+}
+
+type AddMasterKeyRecoveryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddMasterKeyRecoveryResponse) Reset() {
+	*x = AddMasterKeyRecoveryResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddMasterKeyRecoveryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddMasterKeyRecoveryResponse) ProtoMessage() {}
+
+func (x *AddMasterKeyRecoveryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddMasterKeyRecoveryResponse.ProtoReflect.Descriptor instead.
+func (*AddMasterKeyRecoveryResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{25}
+}
+
+type OpenMasterKeyRecoveryRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Kind  string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Id    string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	// The half of the recovery code that is for this service, or what is derived from
+	// the passkey for it.
+	Auth          string `protobuf:"bytes,3,opt,name=auth,proto3" json:"auth,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenMasterKeyRecoveryRequest) Reset() {
+	*x = OpenMasterKeyRecoveryRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenMasterKeyRecoveryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenMasterKeyRecoveryRequest) ProtoMessage() {}
+
+func (x *OpenMasterKeyRecoveryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenMasterKeyRecoveryRequest.ProtoReflect.Descriptor instead.
+func (*OpenMasterKeyRecoveryRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *OpenMasterKeyRecoveryRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *OpenMasterKeyRecoveryRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *OpenMasterKeyRecoveryRequest) GetAuth() string {
+	if x != nil {
+		return x.Auth
+	}
+	return ""
+}
+
+type OpenMasterKeyRecoveryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	MasterKeyId   string                 `protobuf:"bytes,1,opt,name=master_key_id,json=masterKeyId,proto3" json:"master_key_id,omitempty"`
+	Sealed        string                 `protobuf:"bytes,2,opt,name=sealed,proto3" json:"sealed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenMasterKeyRecoveryResponse) Reset() {
+	*x = OpenMasterKeyRecoveryResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenMasterKeyRecoveryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenMasterKeyRecoveryResponse) ProtoMessage() {}
+
+func (x *OpenMasterKeyRecoveryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenMasterKeyRecoveryResponse.ProtoReflect.Descriptor instead.
+func (*OpenMasterKeyRecoveryResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *OpenMasterKeyRecoveryResponse) GetMasterKeyId() string {
+	if x != nil {
+		return x.MasterKeyId
+	}
+	return ""
+}
+
+func (x *OpenMasterKeyRecoveryResponse) GetSealed() string {
+	if x != nil {
+		return x.Sealed
+	}
+	return ""
+}
+
+type RemoveMasterKeyRecoveryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveMasterKeyRecoveryRequest) Reset() {
+	*x = RemoveMasterKeyRecoveryRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveMasterKeyRecoveryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveMasterKeyRecoveryRequest) ProtoMessage() {}
+
+func (x *RemoveMasterKeyRecoveryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveMasterKeyRecoveryRequest.ProtoReflect.Descriptor instead.
+func (*RemoveMasterKeyRecoveryRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *RemoveMasterKeyRecoveryRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *RemoveMasterKeyRecoveryRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type RemoveMasterKeyRecoveryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveMasterKeyRecoveryResponse) Reset() {
+	*x = RemoveMasterKeyRecoveryResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveMasterKeyRecoveryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveMasterKeyRecoveryResponse) ProtoMessage() {}
+
+func (x *RemoveMasterKeyRecoveryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveMasterKeyRecoveryResponse.ProtoReflect.Descriptor instead.
+func (*RemoveMasterKeyRecoveryResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{29}
+}
+
+type CreatePasskeyRequestRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What the page encrypts its answer to, in the form of a device's encryption key.
+	// The app makes one for each request. The ID of the request is a hash of it, see
+	// packages/device-key/src/passkey.ts.
+	EncryptionKey string `protobuf:"bytes,1,opt,name=encryption_key,json=encryptionKey,proto3" json:"encryption_key,omitempty"`
+	Id            string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	// add, to recover the master key with the passkey later, or recover.
+	Purpose string `protobuf:"bytes,3,opt,name=purpose,proto3" json:"purpose,omitempty"`
+	// The name of the computer that asks, for the person. Nobody can check it.
+	Name          string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreatePasskeyRequestRequest) Reset() {
+	*x = CreatePasskeyRequestRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreatePasskeyRequestRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreatePasskeyRequestRequest) ProtoMessage() {}
+
+func (x *CreatePasskeyRequestRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreatePasskeyRequestRequest.ProtoReflect.Descriptor instead.
+func (*CreatePasskeyRequestRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *CreatePasskeyRequestRequest) GetEncryptionKey() string {
+	if x != nil {
+		return x.EncryptionKey
+	}
+	return ""
+}
+
+func (x *CreatePasskeyRequestRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CreatePasskeyRequestRequest) GetPurpose() string {
+	if x != nil {
+		return x.Purpose
+	}
+	return ""
+}
+
+func (x *CreatePasskeyRequestRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type CreatePasskeyRequestResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreatePasskeyRequestResponse) Reset() {
+	*x = CreatePasskeyRequestResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreatePasskeyRequestResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreatePasskeyRequestResponse) ProtoMessage() {}
+
+func (x *CreatePasskeyRequestResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreatePasskeyRequestResponse.ProtoReflect.Descriptor instead.
+func (*CreatePasskeyRequestResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{31}
+}
+
+type GetPasskeyRequestRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetPasskeyRequestRequest) Reset() {
+	*x = GetPasskeyRequestRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPasskeyRequestRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPasskeyRequestRequest) ProtoMessage() {}
+
+func (x *GetPasskeyRequestRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPasskeyRequestRequest.ProtoReflect.Descriptor instead.
+func (*GetPasskeyRequestRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *GetPasskeyRequestRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type GetPasskeyRequestResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The page checks that the ID is a hash of it.
+	EncryptionKey string `protobuf:"bytes,1,opt,name=encryption_key,json=encryptionKey,proto3" json:"encryption_key,omitempty"`
+	Purpose       string `protobuf:"bytes,2,opt,name=purpose,proto3" json:"purpose,omitempty"`
+	Name          string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// Empty until the page has answered. Only the app can decrypt it.
+	Answer        string `protobuf:"bytes,4,opt,name=answer,proto3" json:"answer,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetPasskeyRequestResponse) Reset() {
+	*x = GetPasskeyRequestResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPasskeyRequestResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPasskeyRequestResponse) ProtoMessage() {}
+
+func (x *GetPasskeyRequestResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPasskeyRequestResponse.ProtoReflect.Descriptor instead.
+func (*GetPasskeyRequestResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *GetPasskeyRequestResponse) GetEncryptionKey() string {
+	if x != nil {
+		return x.EncryptionKey
+	}
+	return ""
+}
+
+func (x *GetPasskeyRequestResponse) GetPurpose() string {
+	if x != nil {
+		return x.Purpose
+	}
+	return ""
+}
+
+func (x *GetPasskeyRequestResponse) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *GetPasskeyRequestResponse) GetAnswer() string {
+	if x != nil {
+		return x.Answer
+	}
+	return ""
+}
+
+type AnswerPasskeyRequestRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Answer        string                 `protobuf:"bytes,2,opt,name=answer,proto3" json:"answer,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AnswerPasskeyRequestRequest) Reset() {
+	*x = AnswerPasskeyRequestRequest{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AnswerPasskeyRequestRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AnswerPasskeyRequestRequest) ProtoMessage() {}
+
+func (x *AnswerPasskeyRequestRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AnswerPasskeyRequestRequest.ProtoReflect.Descriptor instead.
+func (*AnswerPasskeyRequestRequest) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *AnswerPasskeyRequestRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *AnswerPasskeyRequestRequest) GetAnswer() string {
+	if x != nil {
+		return x.Answer
+	}
+	return ""
+}
+
+type AnswerPasskeyRequestResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AnswerPasskeyRequestResponse) Reset() {
+	*x = AnswerPasskeyRequestResponse{}
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AnswerPasskeyRequestResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AnswerPasskeyRequestResponse) ProtoMessage() {}
+
+func (x *AnswerPasskeyRequestResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lobehub_api_v1_device_key_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AnswerPasskeyRequestResponse.ProtoReflect.Descriptor instead.
+func (*AnswerPasskeyRequestResponse) Descriptor() ([]byte, []int) {
+	return file_lobehub_api_v1_device_key_proto_rawDescGZIP(), []int{35}
+}
+
 var File_lobehub_api_v1_device_key_proto protoreflect.FileDescriptor
 
 const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
@@ -497,7 +1916,7 @@ const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
 	"\x1flobehub/api/v1/device_key.proto\x12\x0elobehub.api.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"!\n" +
 	"\x1fCreateDeviceKeyChallengeRequest\"@\n" +
 	" CreateDeviceKeyChallengeResponse\x12\x1c\n" +
-	"\tchallenge\x18\x01 \x01(\tR\tchallenge\"\xe4\x01\n" +
+	"\tchallenge\x18\x01 \x01(\tR\tchallenge\"\xe2\x02\n" +
 	"\x18RegisterDeviceKeyRequest\x12\x1c\n" +
 	"\tchallenge\x18\x01 \x01(\tR\tchallenge\x12\x1d\n" +
 	"\n" +
@@ -506,7 +1925,11 @@ const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x12\x1a\n" +
 	"\bplatform\x18\x05 \x01(\tR\bplatform\x12\x14\n" +
 	"\x05level\x18\x06 \x01(\tR\x05level\x12'\n" +
-	"\x0fdegraded_reason\x18\a \x01(\tR\x0edegradedReason\"H\n" +
+	"\x0fdegraded_reason\x18\a \x01(\tR\x0edegradedReason\x12\x1b\n" +
+	"\tdevice_id\x18\b \x01(\tR\bdeviceId\x12%\n" +
+	"\x0eencryption_key\x18\t \x01(\tR\rencryptionKey\x128\n" +
+	"\x18encryption_key_signature\x18\n" +
+	" \x01(\tR\x16encryptionKeySignature\"H\n" +
 	"\x19RegisterDeviceKeyResponse\x12+\n" +
 	"\x03key\x18\x01 \x01(\v2\x19.lobehub.api.v1.DeviceKeyR\x03key\"\x17\n" +
 	"\x15ListDeviceKeysRequest\"G\n" +
@@ -515,7 +1938,13 @@ const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
 	"\x16RemoveDeviceKeyRequest\x12\x1d\n" +
 	"\n" +
 	"public_key\x18\x01 \x01(\tR\tpublicKey\"\x19\n" +
-	"\x17RemoveDeviceKeyResponse\"\xda\x01\n" +
+	"\x17RemoveDeviceKeyResponse\"\x1b\n" +
+	"\x19GetQuantumTagStyleRequest\"2\n" +
+	"\x1aGetQuantumTagStyleResponse\x12\x14\n" +
+	"\x05style\x18\x01 \x01(\tR\x05style\"1\n" +
+	"\x19SetQuantumTagStyleRequest\x12\x14\n" +
+	"\x05style\x18\x01 \x01(\tR\x05style\"\x1c\n" +
+	"\x1aSetQuantumTagStyleResponse\"\xd8\x02\n" +
 	"\tDeviceKey\x12\x1d\n" +
 	"\n" +
 	"public_key\x18\x01 \x01(\tR\tpublicKey\x12\x12\n" +
@@ -523,12 +1952,94 @@ const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
 	"\bplatform\x18\x03 \x01(\tR\bplatform\x12\x14\n" +
 	"\x05level\x18\x04 \x01(\tR\x05level\x12'\n" +
 	"\x0fdegraded_reason\x18\x05 \x01(\tR\x0edegradedReason\x12?\n" +
-	"\rregistered_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\fregisteredAt2\xc0\x03\n" +
+	"\rregistered_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\fregisteredAt\x12\x1b\n" +
+	"\tdevice_id\x18\a \x01(\tR\bdeviceId\x12%\n" +
+	"\x0eencryption_key\x18\b \x01(\tR\rencryptionKey\x128\n" +
+	"\x18encryption_key_signature\x18\t \x01(\tR\x16encryptionKeySignature\"\x15\n" +
+	"\x13GetMasterKeyRequest\"\xc6\x01\n" +
+	"\x14GetMasterKeyResponse\x126\n" +
+	"\x06shares\x18\x01 \x03(\v2\x1e.lobehub.api.v1.MasterKeyShareR\x06shares\x12R\n" +
+	"\x10recovery_methods\x18\x02 \x03(\v2'.lobehub.api.v1.MasterKeyRecoveryMethodR\x0frecoveryMethods\x12\"\n" +
+	"\rmaster_key_id\x18\x03 \x01(\tR\vmasterKeyId\"N\n" +
+	"\x16CreateMasterKeyRequest\x124\n" +
+	"\x05share\x18\x01 \x01(\v2\x1e.lobehub.api.v1.MasterKeyShareR\x05share\"\x19\n" +
+	"\x17CreateMasterKeyResponse\"M\n" +
+	"\x15ShareMasterKeyRequest\x124\n" +
+	"\x05share\x18\x01 \x01(\v2\x1e.lobehub.api.v1.MasterKeyShareR\x05share\"\x18\n" +
+	"\x16ShareMasterKeyResponse\"<\n" +
+	"\x16RemoveMasterKeyRequest\x12\"\n" +
+	"\rmaster_key_id\x18\x01 \x01(\tR\vmasterKeyId\"\x19\n" +
+	"\x17RemoveMasterKeyResponse\"\xa6\x01\n" +
+	"\x0eMasterKeyShare\x12\"\n" +
+	"\rmaster_key_id\x18\x01 \x01(\tR\vmasterKeyId\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x02 \x01(\tR\tpublicKey\x12\x16\n" +
+	"\x06sealed\x18\x03 \x01(\tR\x06sealed\x12\x1b\n" +
+	"\tsealed_by\x18\x04 \x01(\tR\bsealedBy\x12\x1c\n" +
+	"\tsignature\x18\x05 \x01(\tR\tsignature\"\xdf\x01\n" +
+	"\x11MasterKeyRecovery\x12\"\n" +
+	"\rmaster_key_id\x18\x01 \x01(\tR\vmasterKeyId\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x0e\n" +
+	"\x02id\x18\x03 \x01(\tR\x02id\x12\x1b\n" +
+	"\tauth_hash\x18\x04 \x01(\tR\bauthHash\x12\x16\n" +
+	"\x06sealed\x18\x05 \x01(\tR\x06sealed\x12\x1b\n" +
+	"\tsealed_by\x18\x06 \x01(\tR\bsealedBy\x12\x1c\n" +
+	"\tsignature\x18\a \x01(\tR\tsignature\x12\x12\n" +
+	"\x04name\x18\b \x01(\tR\x04name\"\x8c\x01\n" +
+	"\x17MasterKeyRecoveryMethod\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x129\n" +
+	"\n" +
+	"created_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\"\\\n" +
+	"\x1bAddMasterKeyRecoveryRequest\x12=\n" +
+	"\brecovery\x18\x01 \x01(\v2!.lobehub.api.v1.MasterKeyRecoveryR\brecovery\"\x1e\n" +
+	"\x1cAddMasterKeyRecoveryResponse\"V\n" +
+	"\x1cOpenMasterKeyRecoveryRequest\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +
+	"\x04auth\x18\x03 \x01(\tR\x04auth\"[\n" +
+	"\x1dOpenMasterKeyRecoveryResponse\x12\"\n" +
+	"\rmaster_key_id\x18\x01 \x01(\tR\vmasterKeyId\x12\x16\n" +
+	"\x06sealed\x18\x02 \x01(\tR\x06sealed\"D\n" +
+	"\x1eRemoveMasterKeyRecoveryRequest\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"!\n" +
+	"\x1fRemoveMasterKeyRecoveryResponse\"\x82\x01\n" +
+	"\x1bCreatePasskeyRequestRequest\x12%\n" +
+	"\x0eencryption_key\x18\x01 \x01(\tR\rencryptionKey\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x18\n" +
+	"\apurpose\x18\x03 \x01(\tR\apurpose\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\"\x1e\n" +
+	"\x1cCreatePasskeyRequestResponse\"*\n" +
+	"\x18GetPasskeyRequestRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x88\x01\n" +
+	"\x19GetPasskeyRequestResponse\x12%\n" +
+	"\x0eencryption_key\x18\x01 \x01(\tR\rencryptionKey\x12\x18\n" +
+	"\apurpose\x18\x02 \x01(\tR\apurpose\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x16\n" +
+	"\x06answer\x18\x04 \x01(\tR\x06answer\"E\n" +
+	"\x1bAnswerPasskeyRequestRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06answer\x18\x02 \x01(\tR\x06answer\"\x1e\n" +
+	"\x1cAnswerPasskeyRequestResponse2\xd3\r\n" +
 	"\x10DeviceKeyService\x12}\n" +
 	"\x18CreateDeviceKeyChallenge\x12/.lobehub.api.v1.CreateDeviceKeyChallengeRequest\x1a0.lobehub.api.v1.CreateDeviceKeyChallengeResponse\x12h\n" +
 	"\x11RegisterDeviceKey\x12(.lobehub.api.v1.RegisterDeviceKeyRequest\x1a).lobehub.api.v1.RegisterDeviceKeyResponse\x12_\n" +
 	"\x0eListDeviceKeys\x12%.lobehub.api.v1.ListDeviceKeysRequest\x1a&.lobehub.api.v1.ListDeviceKeysResponse\x12b\n" +
-	"\x0fRemoveDeviceKey\x12&.lobehub.api.v1.RemoveDeviceKeyRequest\x1a'.lobehub.api.v1.RemoveDeviceKeyResponseB\xb6\x01\n" +
+	"\x0fRemoveDeviceKey\x12&.lobehub.api.v1.RemoveDeviceKeyRequest\x1a'.lobehub.api.v1.RemoveDeviceKeyResponse\x12Y\n" +
+	"\fGetMasterKey\x12#.lobehub.api.v1.GetMasterKeyRequest\x1a$.lobehub.api.v1.GetMasterKeyResponse\x12b\n" +
+	"\x0fCreateMasterKey\x12&.lobehub.api.v1.CreateMasterKeyRequest\x1a'.lobehub.api.v1.CreateMasterKeyResponse\x12_\n" +
+	"\x0eShareMasterKey\x12%.lobehub.api.v1.ShareMasterKeyRequest\x1a&.lobehub.api.v1.ShareMasterKeyResponse\x12b\n" +
+	"\x0fRemoveMasterKey\x12&.lobehub.api.v1.RemoveMasterKeyRequest\x1a'.lobehub.api.v1.RemoveMasterKeyResponse\x12q\n" +
+	"\x14AddMasterKeyRecovery\x12+.lobehub.api.v1.AddMasterKeyRecoveryRequest\x1a,.lobehub.api.v1.AddMasterKeyRecoveryResponse\x12t\n" +
+	"\x15OpenMasterKeyRecovery\x12,.lobehub.api.v1.OpenMasterKeyRecoveryRequest\x1a-.lobehub.api.v1.OpenMasterKeyRecoveryResponse\x12z\n" +
+	"\x17RemoveMasterKeyRecovery\x12..lobehub.api.v1.RemoveMasterKeyRecoveryRequest\x1a/.lobehub.api.v1.RemoveMasterKeyRecoveryResponse\x12q\n" +
+	"\x14CreatePasskeyRequest\x12+.lobehub.api.v1.CreatePasskeyRequestRequest\x1a,.lobehub.api.v1.CreatePasskeyRequestResponse\x12h\n" +
+	"\x11GetPasskeyRequest\x12(.lobehub.api.v1.GetPasskeyRequestRequest\x1a).lobehub.api.v1.GetPasskeyRequestResponse\x12q\n" +
+	"\x14AnswerPasskeyRequest\x12+.lobehub.api.v1.AnswerPasskeyRequestRequest\x1a,.lobehub.api.v1.AnswerPasskeyRequestResponse\x12k\n" +
+	"\x12GetQuantumTagStyle\x12).lobehub.api.v1.GetQuantumTagStyleRequest\x1a*.lobehub.api.v1.GetQuantumTagStyleResponse\x12k\n" +
+	"\x12SetQuantumTagStyle\x12).lobehub.api.v1.SetQuantumTagStyleRequest\x1a*.lobehub.api.v1.SetQuantumTagStyleResponseB\xb6\x01\n" +
 	"\x12com.lobehub.api.v1B\x0eDeviceKeyProtoP\x01Z6github.com/lobehub/lobehub/go/gen/lobehub/api/v1;apiv1\xa2\x02\x03LAX\xaa\x02\x0eLobehub.Api.V1\xca\x02\x0eLobehub\\Api\\V1\xe2\x02\x1aLobehub\\Api\\V1\\GPBMetadata\xea\x02\x10Lobehub::Api::V1b\x06proto3"
 
 var (
@@ -543,7 +2054,7 @@ func file_lobehub_api_v1_device_key_proto_rawDescGZIP() []byte {
 	return file_lobehub_api_v1_device_key_proto_rawDescData
 }
 
-var file_lobehub_api_v1_device_key_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_lobehub_api_v1_device_key_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
 var file_lobehub_api_v1_device_key_proto_goTypes = []any{
 	(*CreateDeviceKeyChallengeRequest)(nil),  // 0: lobehub.api.v1.CreateDeviceKeyChallengeRequest
 	(*CreateDeviceKeyChallengeResponse)(nil), // 1: lobehub.api.v1.CreateDeviceKeyChallengeResponse
@@ -553,26 +2064,83 @@ var file_lobehub_api_v1_device_key_proto_goTypes = []any{
 	(*ListDeviceKeysResponse)(nil),           // 5: lobehub.api.v1.ListDeviceKeysResponse
 	(*RemoveDeviceKeyRequest)(nil),           // 6: lobehub.api.v1.RemoveDeviceKeyRequest
 	(*RemoveDeviceKeyResponse)(nil),          // 7: lobehub.api.v1.RemoveDeviceKeyResponse
-	(*DeviceKey)(nil),                        // 8: lobehub.api.v1.DeviceKey
-	(*timestamppb.Timestamp)(nil),            // 9: google.protobuf.Timestamp
+	(*GetQuantumTagStyleRequest)(nil),        // 8: lobehub.api.v1.GetQuantumTagStyleRequest
+	(*GetQuantumTagStyleResponse)(nil),       // 9: lobehub.api.v1.GetQuantumTagStyleResponse
+	(*SetQuantumTagStyleRequest)(nil),        // 10: lobehub.api.v1.SetQuantumTagStyleRequest
+	(*SetQuantumTagStyleResponse)(nil),       // 11: lobehub.api.v1.SetQuantumTagStyleResponse
+	(*DeviceKey)(nil),                        // 12: lobehub.api.v1.DeviceKey
+	(*GetMasterKeyRequest)(nil),              // 13: lobehub.api.v1.GetMasterKeyRequest
+	(*GetMasterKeyResponse)(nil),             // 14: lobehub.api.v1.GetMasterKeyResponse
+	(*CreateMasterKeyRequest)(nil),           // 15: lobehub.api.v1.CreateMasterKeyRequest
+	(*CreateMasterKeyResponse)(nil),          // 16: lobehub.api.v1.CreateMasterKeyResponse
+	(*ShareMasterKeyRequest)(nil),            // 17: lobehub.api.v1.ShareMasterKeyRequest
+	(*ShareMasterKeyResponse)(nil),           // 18: lobehub.api.v1.ShareMasterKeyResponse
+	(*RemoveMasterKeyRequest)(nil),           // 19: lobehub.api.v1.RemoveMasterKeyRequest
+	(*RemoveMasterKeyResponse)(nil),          // 20: lobehub.api.v1.RemoveMasterKeyResponse
+	(*MasterKeyShare)(nil),                   // 21: lobehub.api.v1.MasterKeyShare
+	(*MasterKeyRecovery)(nil),                // 22: lobehub.api.v1.MasterKeyRecovery
+	(*MasterKeyRecoveryMethod)(nil),          // 23: lobehub.api.v1.MasterKeyRecoveryMethod
+	(*AddMasterKeyRecoveryRequest)(nil),      // 24: lobehub.api.v1.AddMasterKeyRecoveryRequest
+	(*AddMasterKeyRecoveryResponse)(nil),     // 25: lobehub.api.v1.AddMasterKeyRecoveryResponse
+	(*OpenMasterKeyRecoveryRequest)(nil),     // 26: lobehub.api.v1.OpenMasterKeyRecoveryRequest
+	(*OpenMasterKeyRecoveryResponse)(nil),    // 27: lobehub.api.v1.OpenMasterKeyRecoveryResponse
+	(*RemoveMasterKeyRecoveryRequest)(nil),   // 28: lobehub.api.v1.RemoveMasterKeyRecoveryRequest
+	(*RemoveMasterKeyRecoveryResponse)(nil),  // 29: lobehub.api.v1.RemoveMasterKeyRecoveryResponse
+	(*CreatePasskeyRequestRequest)(nil),      // 30: lobehub.api.v1.CreatePasskeyRequestRequest
+	(*CreatePasskeyRequestResponse)(nil),     // 31: lobehub.api.v1.CreatePasskeyRequestResponse
+	(*GetPasskeyRequestRequest)(nil),         // 32: lobehub.api.v1.GetPasskeyRequestRequest
+	(*GetPasskeyRequestResponse)(nil),        // 33: lobehub.api.v1.GetPasskeyRequestResponse
+	(*AnswerPasskeyRequestRequest)(nil),      // 34: lobehub.api.v1.AnswerPasskeyRequestRequest
+	(*AnswerPasskeyRequestResponse)(nil),     // 35: lobehub.api.v1.AnswerPasskeyRequestResponse
+	(*timestamppb.Timestamp)(nil),            // 36: google.protobuf.Timestamp
 }
 var file_lobehub_api_v1_device_key_proto_depIdxs = []int32{
-	8, // 0: lobehub.api.v1.RegisterDeviceKeyResponse.key:type_name -> lobehub.api.v1.DeviceKey
-	8, // 1: lobehub.api.v1.ListDeviceKeysResponse.keys:type_name -> lobehub.api.v1.DeviceKey
-	9, // 2: lobehub.api.v1.DeviceKey.registered_at:type_name -> google.protobuf.Timestamp
-	0, // 3: lobehub.api.v1.DeviceKeyService.CreateDeviceKeyChallenge:input_type -> lobehub.api.v1.CreateDeviceKeyChallengeRequest
-	2, // 4: lobehub.api.v1.DeviceKeyService.RegisterDeviceKey:input_type -> lobehub.api.v1.RegisterDeviceKeyRequest
-	4, // 5: lobehub.api.v1.DeviceKeyService.ListDeviceKeys:input_type -> lobehub.api.v1.ListDeviceKeysRequest
-	6, // 6: lobehub.api.v1.DeviceKeyService.RemoveDeviceKey:input_type -> lobehub.api.v1.RemoveDeviceKeyRequest
-	1, // 7: lobehub.api.v1.DeviceKeyService.CreateDeviceKeyChallenge:output_type -> lobehub.api.v1.CreateDeviceKeyChallengeResponse
-	3, // 8: lobehub.api.v1.DeviceKeyService.RegisterDeviceKey:output_type -> lobehub.api.v1.RegisterDeviceKeyResponse
-	5, // 9: lobehub.api.v1.DeviceKeyService.ListDeviceKeys:output_type -> lobehub.api.v1.ListDeviceKeysResponse
-	7, // 10: lobehub.api.v1.DeviceKeyService.RemoveDeviceKey:output_type -> lobehub.api.v1.RemoveDeviceKeyResponse
-	7, // [7:11] is the sub-list for method output_type
-	3, // [3:7] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	12, // 0: lobehub.api.v1.RegisterDeviceKeyResponse.key:type_name -> lobehub.api.v1.DeviceKey
+	12, // 1: lobehub.api.v1.ListDeviceKeysResponse.keys:type_name -> lobehub.api.v1.DeviceKey
+	36, // 2: lobehub.api.v1.DeviceKey.registered_at:type_name -> google.protobuf.Timestamp
+	21, // 3: lobehub.api.v1.GetMasterKeyResponse.shares:type_name -> lobehub.api.v1.MasterKeyShare
+	23, // 4: lobehub.api.v1.GetMasterKeyResponse.recovery_methods:type_name -> lobehub.api.v1.MasterKeyRecoveryMethod
+	21, // 5: lobehub.api.v1.CreateMasterKeyRequest.share:type_name -> lobehub.api.v1.MasterKeyShare
+	21, // 6: lobehub.api.v1.ShareMasterKeyRequest.share:type_name -> lobehub.api.v1.MasterKeyShare
+	36, // 7: lobehub.api.v1.MasterKeyRecoveryMethod.created_at:type_name -> google.protobuf.Timestamp
+	22, // 8: lobehub.api.v1.AddMasterKeyRecoveryRequest.recovery:type_name -> lobehub.api.v1.MasterKeyRecovery
+	0,  // 9: lobehub.api.v1.DeviceKeyService.CreateDeviceKeyChallenge:input_type -> lobehub.api.v1.CreateDeviceKeyChallengeRequest
+	2,  // 10: lobehub.api.v1.DeviceKeyService.RegisterDeviceKey:input_type -> lobehub.api.v1.RegisterDeviceKeyRequest
+	4,  // 11: lobehub.api.v1.DeviceKeyService.ListDeviceKeys:input_type -> lobehub.api.v1.ListDeviceKeysRequest
+	6,  // 12: lobehub.api.v1.DeviceKeyService.RemoveDeviceKey:input_type -> lobehub.api.v1.RemoveDeviceKeyRequest
+	13, // 13: lobehub.api.v1.DeviceKeyService.GetMasterKey:input_type -> lobehub.api.v1.GetMasterKeyRequest
+	15, // 14: lobehub.api.v1.DeviceKeyService.CreateMasterKey:input_type -> lobehub.api.v1.CreateMasterKeyRequest
+	17, // 15: lobehub.api.v1.DeviceKeyService.ShareMasterKey:input_type -> lobehub.api.v1.ShareMasterKeyRequest
+	19, // 16: lobehub.api.v1.DeviceKeyService.RemoveMasterKey:input_type -> lobehub.api.v1.RemoveMasterKeyRequest
+	24, // 17: lobehub.api.v1.DeviceKeyService.AddMasterKeyRecovery:input_type -> lobehub.api.v1.AddMasterKeyRecoveryRequest
+	26, // 18: lobehub.api.v1.DeviceKeyService.OpenMasterKeyRecovery:input_type -> lobehub.api.v1.OpenMasterKeyRecoveryRequest
+	28, // 19: lobehub.api.v1.DeviceKeyService.RemoveMasterKeyRecovery:input_type -> lobehub.api.v1.RemoveMasterKeyRecoveryRequest
+	30, // 20: lobehub.api.v1.DeviceKeyService.CreatePasskeyRequest:input_type -> lobehub.api.v1.CreatePasskeyRequestRequest
+	32, // 21: lobehub.api.v1.DeviceKeyService.GetPasskeyRequest:input_type -> lobehub.api.v1.GetPasskeyRequestRequest
+	34, // 22: lobehub.api.v1.DeviceKeyService.AnswerPasskeyRequest:input_type -> lobehub.api.v1.AnswerPasskeyRequestRequest
+	8,  // 23: lobehub.api.v1.DeviceKeyService.GetQuantumTagStyle:input_type -> lobehub.api.v1.GetQuantumTagStyleRequest
+	10, // 24: lobehub.api.v1.DeviceKeyService.SetQuantumTagStyle:input_type -> lobehub.api.v1.SetQuantumTagStyleRequest
+	1,  // 25: lobehub.api.v1.DeviceKeyService.CreateDeviceKeyChallenge:output_type -> lobehub.api.v1.CreateDeviceKeyChallengeResponse
+	3,  // 26: lobehub.api.v1.DeviceKeyService.RegisterDeviceKey:output_type -> lobehub.api.v1.RegisterDeviceKeyResponse
+	5,  // 27: lobehub.api.v1.DeviceKeyService.ListDeviceKeys:output_type -> lobehub.api.v1.ListDeviceKeysResponse
+	7,  // 28: lobehub.api.v1.DeviceKeyService.RemoveDeviceKey:output_type -> lobehub.api.v1.RemoveDeviceKeyResponse
+	14, // 29: lobehub.api.v1.DeviceKeyService.GetMasterKey:output_type -> lobehub.api.v1.GetMasterKeyResponse
+	16, // 30: lobehub.api.v1.DeviceKeyService.CreateMasterKey:output_type -> lobehub.api.v1.CreateMasterKeyResponse
+	18, // 31: lobehub.api.v1.DeviceKeyService.ShareMasterKey:output_type -> lobehub.api.v1.ShareMasterKeyResponse
+	20, // 32: lobehub.api.v1.DeviceKeyService.RemoveMasterKey:output_type -> lobehub.api.v1.RemoveMasterKeyResponse
+	25, // 33: lobehub.api.v1.DeviceKeyService.AddMasterKeyRecovery:output_type -> lobehub.api.v1.AddMasterKeyRecoveryResponse
+	27, // 34: lobehub.api.v1.DeviceKeyService.OpenMasterKeyRecovery:output_type -> lobehub.api.v1.OpenMasterKeyRecoveryResponse
+	29, // 35: lobehub.api.v1.DeviceKeyService.RemoveMasterKeyRecovery:output_type -> lobehub.api.v1.RemoveMasterKeyRecoveryResponse
+	31, // 36: lobehub.api.v1.DeviceKeyService.CreatePasskeyRequest:output_type -> lobehub.api.v1.CreatePasskeyRequestResponse
+	33, // 37: lobehub.api.v1.DeviceKeyService.GetPasskeyRequest:output_type -> lobehub.api.v1.GetPasskeyRequestResponse
+	35, // 38: lobehub.api.v1.DeviceKeyService.AnswerPasskeyRequest:output_type -> lobehub.api.v1.AnswerPasskeyRequestResponse
+	9,  // 39: lobehub.api.v1.DeviceKeyService.GetQuantumTagStyle:output_type -> lobehub.api.v1.GetQuantumTagStyleResponse
+	11, // 40: lobehub.api.v1.DeviceKeyService.SetQuantumTagStyle:output_type -> lobehub.api.v1.SetQuantumTagStyleResponse
+	25, // [25:41] is the sub-list for method output_type
+	9,  // [9:25] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_lobehub_api_v1_device_key_proto_init() }
@@ -586,7 +2154,7 @@ func file_lobehub_api_v1_device_key_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lobehub_api_v1_device_key_proto_rawDesc), len(file_lobehub_api_v1_device_key_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   36,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

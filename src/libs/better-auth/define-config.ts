@@ -36,6 +36,7 @@ import {
   getTrustedOrigins,
 } from '@/libs/better-auth/utils/config';
 import { expireLegacyHostOnlyCookies } from '@/libs/better-auth/utils/host-only-cookies';
+import { getPasskeyDomains } from '@/libs/better-auth/utils/passkeyDomain';
 import { parseSSOProviders, resolveTrustedSSOProviders } from '@/libs/better-auth/utils/server';
 import { clearMismatchedOIDCSession } from '@/libs/oidc-provider/session-cleanup';
 import { EmailService } from '@/server/services/email';
@@ -82,19 +83,6 @@ if (process.env.NODE_ENV === 'development') {
 // Email verification link expiration time (in seconds)
 // Default is 1 hour (3600 seconds) as per Better Auth documentation
 const VERIFICATION_LINK_EXPIRES_IN = 3600;
-
-/**
- * Safely extract hostname from APP_URL for passkey rpID.
- * Returns undefined if APP_URL is not set (e.g., in e2e tests).
- */
-const getPasskeyRpID = (): string | undefined => {
-  if (!appEnv.APP_URL) return undefined;
-  try {
-    return new URL(appEnv.APP_URL).hostname;
-  } catch {
-    return undefined;
-  }
-};
 
 /**
  * Browsers silently drop a cookie whose `Domain` the current host is not a member of.
@@ -179,6 +167,7 @@ interface CustomBetterAuthOptions {
 export function defineConfig(customOptions: CustomBetterAuthOptions) {
   const cookieDomain = resolveCookieDomain(customOptions.cookieDomain);
   const passkeyRelyingParty = getPasskeyRelyingParty();
+  const passkeyDomains = getPasskeyDomains(passkeyRelyingParty);
 
   const secondaryStorage = createSecondaryStorage();
 
@@ -379,14 +368,14 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
       // Email OTP for mobile email verification and sign-in; an email sign-in method, so off in SSO-only mode
       ...(enableEmailSignIn ? [createEmailOTPPlugin()] : []),
       createPasskeyPlugin({
-        legacyRpID: passkeyRelyingParty?.legacyRpID,
+        legacyRpID: passkeyDomains.legacyRpID,
         // Surfaced by the browser/OS passkey prompt ("Create a passkey for …"),
         // so a hardcoded value leaks the upstream brand into native UI that no
         // amount of in-app theming can reach.
         rpName: BRANDING_NAME,
         // Extract rpID from auth URL (e.g., 'lobehub.com' from 'https://lobehub.com')
         // Returns undefined if AUTH_URL is not set (e.g., in e2e tests)
-        rpID: passkeyRelyingParty?.rpID ?? getPasskeyRpID(),
+        rpID: passkeyDomains.rpID,
         // Keep Android APK origins aligned with the public Digital Asset Links declaration.
         origin: getPasskeyOrigins(passkeyRelyingParty?.origins),
       }),

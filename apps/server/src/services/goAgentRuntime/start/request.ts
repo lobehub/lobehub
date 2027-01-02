@@ -129,6 +129,8 @@ export function scopeOf({ origin, principal }: AgentState, place: TurnPlace) {
     trigger: origin.trigger ?? '',
     userId: origin.userId,
     visitor: visitor && {
+      agentId: visitor.agentId,
+      allowReadMemory: !!visitor.allowReadMemory,
       canUseDevice: mayUseOwnComputers(visitor),
       shareId: visitor.shareId,
       userId: visitor.visitorUserId,

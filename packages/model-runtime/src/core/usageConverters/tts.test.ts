@@ -7,6 +7,7 @@ import { FISH_AUDIO_MODELS } from '../../providers/fishaudio/createSpeech';
 import {
   convertOpenAISpeechTokenUsage,
   convertTextToSpeechUsage,
+  countDoubaoSpeechCharacters,
   countFishAudioBilledBytes,
   countMiniMaxSpeechCharacters,
   countTextToSpeechCharacters,
@@ -99,6 +100,14 @@ describe('countMiniMaxSpeechCharacters', () => {
     expect(countMiniMaxSpeechCharacters('你好，世界')).toBe(9);
     expect(countMiniMaxSpeechCharacters('hello')).toBe(5);
     expect(countMiniMaxSpeechCharacters('hi 👋')).toBe(4);
+  });
+});
+
+describe('countDoubaoSpeechCharacters', () => {
+  it('counts a Chinese character as 2 and everything else as 1 (BytePlus TTS 2.0)', () => {
+    expect(countDoubaoSpeechCharacters('你好，世界')).toBe(9);
+    expect(countDoubaoSpeechCharacters('hello')).toBe(5);
+    expect(countDoubaoSpeechCharacters('hi 👋')).toBe(4);
   });
 });
 

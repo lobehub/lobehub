@@ -1,8 +1,11 @@
 #include <napi.h>
 
+#include <algorithm>
 #include <functional>
+#include <initializer_list>
 
 #include "DeviceKey.h"
+#include "Passkey.h"
 
 using device_key::Bytes;
 using device_key::Result;
@@ -64,13 +67,17 @@ std::string Text(const Napi::CallbackInfo &info, size_t index) {
 }
 
 // The wrapper's types are the contract; this only keeps a wrong call from crashing the app.
-bool Check(const Napi::CallbackInfo &info, size_t strings, bool digest = false) {
-  bool valid = info.Length() >= strings + (digest ? 1 : 0);
+// `lengths` are those allowed for the bytes that follow the strings.
+bool Check(const Napi::CallbackInfo &info, size_t strings,
+           std::initializer_list<size_t> lengths = {}) {
+  const bool bytes = lengths.size() > 0;
+  bool valid = info.Length() >= strings + (bytes ? 1 : 0);
   for (size_t i = 0; valid && i < strings; i++) valid = info[i].IsString();
-  if (valid && digest)
+  if (valid && bytes)
     valid = info[strings].IsTypedArray() &&
             info[strings].As<Napi::TypedArray>().TypedArrayType() == napi_uint8_array &&
-            info[strings].As<Napi::TypedArray>().ByteLength() == 32;
+            std::find(lengths.begin(), lengths.end(),
+                      info[strings].As<Napi::TypedArray>().ByteLength()) != lengths.end();
   if (!valid) Napi::TypeError::New(info.Env(), "Invalid arguments").ThrowAsJavaScriptException();
   return valid;
 }
@@ -83,12 +90,30 @@ Napi::Value CreateKey(const Napi::CallbackInfo &info) {
 }
 
 Napi::Value SignDigest(const Napi::CallbackInfo &info) {
-  if (!Check(info, 2, true)) return info.Env().Undefined();
+  if (!Check(info, 2, {32})) return info.Env().Undefined();
   auto array = info[2].As<Napi::Uint8Array>();
   return Worker::Run(info.Env(), Returns::kBytes,
                      [backend = Text(info, 0), id = Text(info, 1),
                       digest = Bytes(array.Data(), array.Data() + array.ByteLength())] {
                        return device_key::SignDigest(backend, id, digest);
+                     });
+}
+
+Napi::Value CreateAgreementKey(const Napi::CallbackInfo &info) {
+  if (!Check(info, 2)) return info.Env().Undefined();
+  return Worker::Run(info.Env(), Returns::kBytes, [backend = Text(info, 0), id = Text(info, 1)] {
+    return device_key::CreateAgreementKey(backend, id);
+  });
+}
+
+// A point of P-256, or a ciphertext of ML-KEM-768.
+Napi::Value Agree(const Napi::CallbackInfo &info) {
+  if (!Check(info, 2, {65, 1088})) return info.Env().Undefined();
+  auto array = info[2].As<Napi::Uint8Array>();
+  return Worker::Run(info.Env(), Returns::kBytes,
+                     [backend = Text(info, 0), id = Text(info, 1),
+                      peer = Bytes(array.Data(), array.Data() + array.ByteLength())] {
+                       return device_key::Agree(backend, id, peer);
                      });
 }
 
@@ -118,13 +143,51 @@ Napi::Value DeleteSecret(const Napi::CallbackInfo &info) {
                      [id = Text(info, 0)] { return device_key::DeleteSecret(id); });
 }
 
+bool IsBytes(const Napi::Value &value) {
+  return value.IsTypedArray() &&
+         value.As<Napi::TypedArray>().TypedArrayType() == napi_uint8_array;
+}
+
+Bytes ToBytes(const Napi::Value &value) {
+  auto array = value.As<Napi::Uint8Array>();
+  return Bytes(array.Data(), array.Data() + array.ByteLength());
+}
+
+Napi::Value DeriveFromPasskey(const Napi::CallbackInfo &info) {
+  const auto invalid = [&info] {
+    Napi::TypeError::New(info.Env(), "Invalid arguments").ThrowAsJavaScriptException();
+    return info.Env().Undefined();
+  };
+  if (info.Length() < 1 || !info[0].IsObject()) return invalid();
+  auto query = info[0].As<Napi::Object>();
+  const Napi::Value window = query.Get("window"), rpId = query.Get("rpId"),
+                    ids = query.Get("credentialIds"), clientData = query.Get("clientData"),
+                    prfInput = query.Get("prfInput");
+  if (!IsBytes(window) || !rpId.IsString() || !ids.IsArray() || !IsBytes(clientData) ||
+      !IsBytes(prfInput))
+    return invalid();
+  device_key::PasskeyQuery asked = {ToBytes(window), rpId.As<Napi::String>().Utf8Value(), {},
+                                    ToBytes(clientData), ToBytes(prfInput)};
+  auto list = ids.As<Napi::Array>();
+  for (uint32_t i = 0; i < list.Length(); i++) {
+    const Napi::Value id = list.Get(i);
+    if (!IsBytes(id)) return invalid();
+    asked.credentialIds.push_back(ToBytes(id));
+  }
+  return Worker::Run(info.Env(), Returns::kBytes,
+                     [asked = std::move(asked)] { return device_key::DeriveFromPasskey(asked); });
+}
+
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("createKey", Napi::Function::New(env, CreateKey));
   exports.Set("signDigest", Napi::Function::New(env, SignDigest));
+  exports.Set("createAgreementKey", Napi::Function::New(env, CreateAgreementKey));
+  exports.Set("agree", Napi::Function::New(env, Agree));
   exports.Set("deleteKey", Napi::Function::New(env, DeleteKey));
   exports.Set("readSecret", Napi::Function::New(env, ReadSecret));
   exports.Set("writeSecret", Napi::Function::New(env, WriteSecret));
   exports.Set("deleteSecret", Napi::Function::New(env, DeleteSecret));
+  exports.Set("deriveFromPasskey", Napi::Function::New(env, DeriveFromPasskey));
   return exports;
 }
 

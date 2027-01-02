@@ -27,7 +27,7 @@ const (
 	SourceCheck_BY_UNSPECIFIED SourceCheck_By = 0
 	// The host. Go finds it out as well, and only logs where they differ.
 	SourceCheck_BY_HOST_COMPARED SourceCheck_By = 1
-	// Go, from the database.
+	// Go, from the database. It asks the host nothing about sources.
 	SourceCheck_BY_ENGINE SourceCheck_By = 2
 )
 
@@ -296,9 +296,14 @@ type Visitor struct {
 	// Whether the run may use the computers of the owner. False also for a
 	// visitor behind a fence on a cloud machine, which `deviceRun.visitorFence` of
 	// the materials says: a worker that does not know it then runs nothing.
-	CanUseDevice  bool `protobuf:"varint,3,opt,name=can_use_device,json=canUseDevice,proto3" json:"can_use_device,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CanUseDevice bool `protobuf:"varint,3,opt,name=can_use_device,json=canUseDevice,proto3" json:"can_use_device,omitempty"`
+	// The agent that is shared, which need not be the one that runs. Both are only
+	// needed to judge sources, and a host that leaves that to Go sets them.
+	AgentId string `protobuf:"bytes,4,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// Whether the visitor may read what the owner's memory says.
+	AllowReadMemory bool `protobuf:"varint,5,opt,name=allow_read_memory,json=allowReadMemory,proto3" json:"allow_read_memory,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Visitor) Reset() {
@@ -348,6 +353,20 @@ func (x *Visitor) GetShareId() string {
 func (x *Visitor) GetCanUseDevice() bool {
 	if x != nil {
 		return x.CanUseDevice
+	}
+	return false
+}
+
+func (x *Visitor) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *Visitor) GetAllowReadMemory() bool {
+	if x != nil {
+		return x.AllowReadMemory
 	}
 	return false
 }
@@ -440,12 +459,12 @@ func (x *TurnContext) GetSourceCheck() *SourceCheck {
 }
 
 // Who finds out before each model request which sources of the context the turn
-// may still read. Go always leaves those it does not know to the host.
+// may still read.
 type SourceCheck struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	By    SourceCheck_By         `protobuf:"varint,1,opt,name=by,proto3,enum=lobehub.agentruntime.v1.SourceCheck_By" json:"by,omitempty"`
 	// The agent whose documents the conversation has, which need not be the one
-	// that runs.
+	// that runs. Empty when it has none: no document can be read then.
 	AgentId       string `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1344,11 +1363,13 @@ const file_lobehub_agentruntime_v1_input_proto_rawDesc = "" +
 	"\apercent\x18\x03 \x01(\x01H\x01R\apercent\x88\x01\x01B\b\n" +
 	"\x06_shareB\n" +
 	"\n" +
-	"\b_percent\"c\n" +
+	"\b_percent\"\xaa\x01\n" +
 	"\aVisitor\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x19\n" +
 	"\bshare_id\x18\x02 \x01(\tR\ashareId\x12$\n" +
-	"\x0ecan_use_device\x18\x03 \x01(\bR\fcanUseDevice\"\xe5\x02\n" +
+	"\x0ecan_use_device\x18\x03 \x01(\bR\fcanUseDevice\x12\x19\n" +
+	"\bagent_id\x18\x04 \x01(\tR\aagentId\x12*\n" +
+	"\x11allow_read_memory\x18\x05 \x01(\bR\x0fallowReadMemory\"\xe5\x02\n" +
 	"\vTurnContext\x12.\n" +
 	"\x13first_messages_json\x18\x01 \x01(\tR\x11firstMessagesJson\x12%\n" +
 	"\x0ematerials_json\x18\x02 \x01(\tR\rmaterialsJson\x12^\n" +

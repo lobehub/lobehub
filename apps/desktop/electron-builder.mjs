@@ -22,6 +22,7 @@ import {
   verifyComputerUseHelper,
 } from './scripts/computerUseHelper.mjs';
 import { uniquifyAppExecutableUuids } from './scripts/machoUuid.mjs';
+import { profileHasEntitlement } from './scripts/macProvisioningProfile.mjs';
 import { notarizeMacApp } from './scripts/notarizeMacApp.mjs';
 import { packBuiltinCore } from './scripts/packBuiltinCore.mjs';
 import { buildRemoteControlWin, remoteControlBuildEnabled } from './scripts/remoteControlWin.mjs';
@@ -92,6 +93,17 @@ if (macCommunicationEntitlements) {
     path.join(__dirname, 'build', 'entitlements.mac.plist'),
     'utf8',
   );
+  // Passkeys of the website, asked for in the app. Without this the app opens the browser for them.
+  const associatedDomainsKey = 'com.apple.developer.associated-domains';
+  const associatedDomains = profileHasEntitlement(
+    await fs.readFile(macProvisioningProfile),
+    associatedDomainsKey,
+  );
+  console.info(
+    associatedDomains
+      ? '🔑 The provisioning profile has Associated Domains: passkeys work in the app'
+      : '⚠️ The provisioning profile has no Associated Domains: the app opens the browser for passkeys',
+  );
   const communicationKeys = [
     '    <key>com.apple.application-identifier</key>',
     `    <string>${macTeamId}.${appId}</string>`,
@@ -105,6 +117,14 @@ if (macCommunicationEntitlements) {
     '    <array>',
     `      <string>${macTeamId}.com.lobehub.device-secret</string>`,
     '    </array>',
+    ...(associatedDomains
+      ? [
+          `    <key>${associatedDomainsKey}</key>`,
+          '    <array>',
+          '      <string>webcredentials:lobehub.com</string>',
+          '    </array>',
+        ]
+      : []),
     '  </dict>',
   ].join('\n');
   await fs.writeFile(

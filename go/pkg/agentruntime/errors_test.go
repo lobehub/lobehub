@@ -15,7 +15,7 @@ func revive(err any) any {
 	if !fields.Has("name") {
 		fields = fields.With("name", "Error")
 	}
-	return Exception{fields}
+	return Exception{Fields: fields}
 }
 
 func normalized(in *js.Object) (any, error) {

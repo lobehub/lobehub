@@ -88,7 +88,9 @@ const withDevices = (gatewayUrl: string, deviceUrl: string) => {
   return server;
 };
 
-const go = path.resolve(import.meta.dirname, '../../../../../../go');
+/** `AGENT_RUNTIME_INTEROP_GO` is the folder `go` of another version, as during a deployment. */
+const go =
+  process.env.AGENT_RUNTIME_INTEROP_GO ?? path.resolve(import.meta.dirname, '../../../../../../go');
 
 /**
  * The Go engine and its gateway, built from this checkout and run against this process, whose

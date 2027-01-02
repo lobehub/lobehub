@@ -12,11 +12,22 @@
 
 `DeviceKeyService`, the keys of devices for advanced security, has no procedure. Changing it needs no change of tRPC, but these belong together:
 
-| Behavior             | TypeScript                                                                                              | Go                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| What a device signs  | `packages/device-key/src/protocol.ts`, cases in `packages/device-key/src/bothLanguages/signatures.json` | `go/pkg/api/devicekey/signature.go` |
-| Where the keys are   | none: Redis, for as long as the feature is tried out                                                    | `go/pkg/api/devicekey/store.go`     |
-| The calls of the app | `src/services/deviceKey.ts`, with `packages/trpc/src/goApi/client.ts`                                   | `go/pkg/api/devicekey/devicekey.go` |
+| Behavior                  | TypeScript                                                                                                                                                          | Go                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| What a device signs       | `packages/device-key/src/protocol.ts`, cases in `packages/device-key/src/bothLanguages/signatures.json`                                                             | `go/pkg/api/devicekey/signature.go` |
+| The master key, encrypted | `masterKeySharePayload` in `packages/device-key/src/protocol.ts`, `packages/device-key/src/seal.ts`, case in `packages/device-key/src/bothLanguages/masterKey.json` | `go/pkg/api/devicekey/masterkey.go` |
+| Recovering the master key | `packages/device-key/src/recovery.ts`, case in `packages/device-key/src/bothLanguages/masterKeyRecovery.json`                                                       | `go/pkg/api/devicekey/recovery.go`  |
+| Asking for a passkey      | `packages/device-key/src/passkey.ts`                                                                                                                                | `go/pkg/api/devicekey/recovery.go`  |
+| Where the keys are        | none: Redis, for as long as the feature is tried out                                                                                                                | `go/pkg/api/devicekey/store.go`     |
+| The calls of the app      | `src/services/deviceKey.ts`, with `packages/trpc/src/goApi/client.ts`                                                                                               | `go/pkg/api/devicekey/devicekey.go` |
+
+`PasskeyService` has no procedure either. It lists what Better Auth keeps in the table `passkey`, for the apps, which have no session of the website:
+
+| Behavior                   | TypeScript                                                                               | Go                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Which passkeys a user has  | written by `src/libs/better-auth/plugins/passkey.ts`                                     | `go/pkg/api/passkey/passkey.go`, `go/pkg/api/store/queries/passkey.sql` |
+| The domain an app asks for | `passkeyDomain` of the server config, from `src/libs/better-auth/utils/passkeyDomain.ts` | none: each passkey has its own                                          |
+| The calls of the app       | `src/services/passkey.ts`                                                                | `go/pkg/api/passkey/passkey.go`                                         |
 
 ## Which rows a query sees
 

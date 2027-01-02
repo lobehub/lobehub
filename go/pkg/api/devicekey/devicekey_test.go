@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -29,29 +30,37 @@ func TestSignaturesAsInTypeScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	var shared struct {
-		Context, PublicKey string
-		Cases              []struct {
-			Name, Challenge, Signature string
-			Valid                      bool
+		Context string
+		Keys    []struct {
+			Algorithm, PublicKey string
+			Cases                []struct {
+				Name, Challenge, Signature string
+				Valid                      bool
+			}
 		}
 	}
 	if err := json.Unmarshal(raw, &shared); err != nil {
 		t.Fatal(err)
 	}
-	if shared.Context != registering || len(shared.Cases) == 0 {
-		t.Fatalf("the file is for %q and has %d cases", shared.Context, len(shared.Cases))
+	if shared.Context != registering || len(shared.Keys) != 2 {
+		t.Fatalf("the file is for %q and has %d keys", shared.Context, len(shared.Keys))
 	}
-	key, err := parsePublicKey(shared.PublicKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, it := range shared.Cases {
-		challenge, err := encoding.DecodeString(it.Challenge)
+	for _, one := range shared.Keys {
+		key, err := parsePublicKey(one.PublicKey)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := signed(key, registering, challenge, it.Signature); got != it.Valid {
-			t.Errorf("%s: got %v", it.Name, got)
+		if len(one.Cases) == 0 {
+			t.Errorf("%s: no cases", one.Algorithm)
+		}
+		for _, it := range one.Cases {
+			challenge, err := encoding.DecodeString(it.Challenge)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := signed(key, registering, challenge, it.Signature); got != it.Valid {
+				t.Errorf("%s, %s: got %v", one.Algorithm, it.Name, got)
+			}
 		}
 	}
 }
@@ -81,7 +90,7 @@ func (d device) request(t *testing.T, challenge string) *apiv1.RegisterDeviceKey
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, s, err := ecdsa.Sign(rand.Reader, d.private, digest(registering, payload))
+	r, s, err := ecdsa.Sign(rand.Reader, d.private, digest(es256, registering, payload))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +100,36 @@ func (d device) request(t *testing.T, challenge string) *apiv1.RegisterDeviceKey
 	return &apiv1.RegisterDeviceKeyRequest{
 		Challenge: challenge, PublicKey: d.public, Signature: encoding.EncodeToString(signature),
 		Name: "Laptop", Platform: "linux", Level: "system", DegradedReason: "linux",
+		DeviceId: "0a1b2c",
+	}
+}
+
+// An ML-DSA key is much longer than a point, and is kept and listed like one.
+func TestRegisterMLDSA(t *testing.T) {
+	s, _ := open(t)
+	private, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := newDevice(t).request(t, challengeFor(t, s, "ada"))
+	request.PublicKey = encoding.EncodeToString(private.PublicKey().Bytes())
+	_, err = s.RegisterDeviceKey(as(t, "ada"), request)
+	refused(t, "signature of another key", err, connect.CodeInvalidArgument)
+
+	payload, err := encoding.DecodeString(request.Challenge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := private.Sign(nil, digest(mldsa65, registering, payload), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Signature = encoding.EncodeToString(signature)
+	if _, err := s.RegisterDeviceKey(as(t, "ada"), request); err != nil {
+		t.Fatal(err)
+	}
+	if got := keysOf(t, s, "ada"); len(got) != 1 || got[0].PublicKey != request.PublicKey {
+		t.Errorf("got %v", got)
 	}
 }
 
@@ -147,17 +186,19 @@ func TestRegisterListRemove(t *testing.T) {
 	// The same key again is an update, and another account can have it too.
 	again := first.request(t, challengeFor(t, s, "ada"))
 	again.Name, again.Level, again.DegradedReason = " Desk ", levelHardware, ""
+	// As an older app on the same computer does it.
+	again.DeviceId = ""
 	answer, err := s.RegisterDeviceKey(as(t, "ada"), again)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := answer.Key; got.Name != "Desk" || got.Level != levelHardware || got.DegradedReason != "" || got.RegisteredAt.AsTime().Second() != 1 {
+	if got := answer.Key; got.Name != "Desk" || got.Level != levelHardware || got.DegradedReason != "" || got.DeviceId != "0a1b2c" || got.RegisteredAt.AsTime().Second() != 1 {
 		t.Errorf("got %v", got)
 	}
 	if _, err := s.RegisterDeviceKey(as(t, "bob"), first.request(t, challengeFor(t, s, "bob"))); err != nil {
 		t.Fatal(err)
 	}
-	if got := keysOf(t, s, "ada"); len(got) != 2 || got[0].PublicKey != first.public || got[1].DegradedReason != "linux" {
+	if got := keysOf(t, s, "ada"); len(got) != 2 || got[0].PublicKey != first.public || got[1].DegradedReason != "linux" || got[1].DeviceId != "0a1b2c" {
 		t.Errorf("got %v", got)
 	}
 
@@ -288,6 +329,7 @@ func TestWhatIsNotAccepted(t *testing.T) {
 		"no name":             func(r *apiv1.RegisterDeviceKeyRequest) { r.Name = " " },
 		"long name":           func(r *apiv1.RegisterDeviceKeyRequest) { r.Name = strings.Repeat("ö", maxName+1) },
 		"no platform":         func(r *apiv1.RegisterDeviceKeyRequest) { r.Platform = "" },
+		"bad device id":       func(r *apiv1.RegisterDeviceKeyRequest) { r.DeviceId = "a b" },
 		"unknown level":       func(r *apiv1.RegisterDeviceKeyRequest) { r.Level = "best" },
 		"reason for hardware": func(r *apiv1.RegisterDeviceKeyRequest) { r.Level = levelHardware },
 	} {
@@ -298,4 +340,39 @@ func TestWhatIsNotAccepted(t *testing.T) {
 	}
 	_, err := s.RemoveDeviceKey(as(t, "ada"), &apiv1.RemoveDeviceKeyRequest{})
 	refused(t, "remove nothing", err, connect.CodeInvalidArgument)
+}
+
+func TestQuantumTagStyle(t *testing.T) {
+	s, server := open(t)
+	style := func(user string) string {
+		t.Helper()
+		answer, err := s.GetQuantumTagStyle(as(t, user), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return answer.Style
+	}
+	if got := style("ada"); got != "" {
+		t.Errorf("before a choice: got %q", got)
+	}
+	for _, one := range []string{"titanium", "black-gold"} {
+		if _, err := s.SetQuantumTagStyle(as(t, "ada"), &apiv1.SetQuantumTagStyleRequest{Style: one}); err != nil {
+			t.Fatal(err)
+		}
+		if got := style("ada"); got != one {
+			t.Errorf("got %q, not %q", got, one)
+		}
+	}
+	if got := style("bob"); got != "" {
+		t.Errorf("another user has %q", got)
+	}
+	for _, bad := range []string{"", "Black Gold", strings.Repeat("a", 33)} {
+		_, err := s.SetQuantumTagStyle(as(t, "ada"), &apiv1.SetQuantumTagStyleRequest{Style: bad})
+		refused(t, bad, err, connect.CodeInvalidArgument)
+	}
+	for _, key := range server.Keys() {
+		if !strings.HasPrefix(key, prefix) {
+			t.Errorf("%q is not below %q", key, prefix)
+		}
+	}
 }

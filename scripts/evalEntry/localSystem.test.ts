@@ -69,6 +69,20 @@ describe('local-system', () => {
     });
     expect((await ask('/rpc', { method: 'noSuchMethod' })).body.success).toBe(false);
   });
+
+  it('round-trips files containing U+2028 and U+2029 without breaking JSONL framing', async () => {
+    const ask = await open();
+    const file = path.join(cwd, 'unicode-sep.md');
+    const content = 'JSON schema:\u2028\u2028{"ok":true}\u2029tail';
+
+    const written = await ask('/tool-call', tool('writeFile', { content, path: file }));
+    expect(written).toMatchObject({ body: { success: true }, id: 7, status: 200 });
+    expect(readFileSync(file, 'utf8')).toBe(content);
+
+    const read = await ask('/tool-call', tool('readFile', { path: file }));
+    expect(read.body).toMatchObject({ success: true });
+    expect(read.body.content).toContain(content);
+  });
 });
 
 describe('splitLibraries', () => {

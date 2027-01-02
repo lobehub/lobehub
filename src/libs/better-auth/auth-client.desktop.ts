@@ -64,3 +64,8 @@ export const useSession = lazyProp('useSession');
 export const signInWithLegacyPasskey = async (): Promise<never> => {
   throw new Error('Passkeys are not available on desktop');
 };
+
+/** Web only, for the same reason. An app asks a page in the browser instead. */
+export const getPasskeyAssertionOptions = async (): Promise<never> => {
+  throw new Error('Passkeys are not available on desktop');
+};

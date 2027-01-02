@@ -113,6 +113,11 @@ export type IFeatureFlagsState = {
    */
   enableLargeDocument: boolean | undefined;
   /**
+   * LobePet desktop companion guide on personal Agent Character Cards (`lobe_pet`): lets
+   * users download LobePet and copy the Agent ID for binding. Off by default.
+   */
+  enableLobePet: boolean | undefined;
+  /**
    * @deprecated The `voice_dictation` flag is retired: dictation is on wherever
    * business features are. Always equals `ENABLE_BUSINESS_FEATURES` (the value
    * Cloud already served) because released LobeHub Mobile clients still read
@@ -282,6 +287,8 @@ export interface GlobalServerConfig {
    * of the server itself.
    */
   oidcPublicUrl?: string;
+  /** The domain that new passkeys are bound to. An app asks the system for those of this one. */
+  passkeyDomain?: string;
   /**
    * The sandbox the page agent edits pages in: Market (needs the user's Market
    * authorization unless the trusted client is configured), Onlyboxes, or none.

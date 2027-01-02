@@ -82,6 +82,19 @@ describe('a Channel', () => {
     expect(services.signal).not.toHaveBeenCalled();
   });
 
+  it('controls a turn started in its topic only once its caller vouches for it', async () => {
+    const handedOver = { ...channel, startedInTopic: true };
+    await start({});
+    expect(await inspectTurn(db, turnId, handedOver)).toMatchObject({ phase: 'queued' });
+    for (const wrong of [
+      { ...handedOver, topicId: 'other' },
+      { ...handedOver, shareId: 'unrelated' },
+    ])
+      expect(await inspectTurn(db, turnId, wrong)).toBeUndefined();
+    await expect(stopTurn(db, turnId, channel)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(await stopTurn(db, turnId, handedOver)).toMatchObject({ success: true });
+  });
+
   it('keeps the writer for as long as a device may still work', async () => {
     await start(run, { status: 'interrupted' });
     const release = { phase: 'committed', stopRequested: false, unknownDeviceOperation: false };

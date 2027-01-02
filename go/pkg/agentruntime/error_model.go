@@ -16,7 +16,12 @@ import (
 // `stack` if there is one. A name other than JavaScript's own counts as assigned,
 // and is stored in its place among the fields.
 // The rules read less from one than from a plain error object.
-type Exception struct{ Fields *js.Object }
+type Exception struct {
+	Fields *js.Object
+	// Kind tells it from others in a log. It is not a part of the error, so neither
+	// people nor the database see it.
+	Kind string
+}
 
 func fieldsOf(err any) any {
 	if e, ok := err.(Exception); ok {

@@ -15,6 +15,7 @@ import { imageEnv } from '@/envs/image';
 import { knowledgeEnv } from '@/envs/knowledge';
 import { langfuseEnv } from '@/envs/langfuse';
 import { toolsEnv } from '@/envs/tools';
+import { getPasskeyDomains } from '@/libs/better-auth/utils/passkeyDomain';
 import { parseSSOProviders } from '@/libs/better-auth/utils/server';
 import { oidcIssuerUrl } from '@/libs/oidc-provider/issuer';
 import { isTrustedClientEnabled } from '@/libs/trusted-client';
@@ -255,6 +256,7 @@ export const getServerGlobalConfig = async () => {
     ...(authEnv.OIDC_SERVICE_URL && authEnv.OIDC_PUBLIC_URL
       ? { oidcPublicUrl: authEnv.OIDC_PUBLIC_URL }
       : undefined),
+    passkeyDomain: getPasskeyDomains().rpID,
     sandbox: getSandboxDeployment(),
     systemAgent: {
       ...parseSystemAgent(appEnv.SYSTEM_AGENT),

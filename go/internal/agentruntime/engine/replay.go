@@ -111,52 +111,27 @@ func (t *turn) replay(ctx context.Context, messages []any) (*replayed, error) {
 	return out, nil
 }
 
-// mostDocuments is how many documents a snapshot may list before it is worth
-// finding out which of them it need not.
-const mostDocuments = 200
-
 // shorten takes the documents that no request can have shown out of snapshots
 // from when each document of the agent was a source. Losing one of them would
 // cost the whole history. The host does so with what it reads itself, which is
 // not what is stored here when the first request is left to the engine.
 func (t *turn) shorten(ctx context.Context, ids, loaded []string) error {
-	isLong := func(id string) bool {
-		snapshot := t.snapshots[id]
-		if snapshot == nil || js.Truthy(snapshot.Get("injectedSourcesOnly")) {
-			return false
-		}
-		documents := 0
-		for _, source := range list(snapshot.Get("sourceIds")) {
-			if strings.HasPrefix(str(source), "document:") {
-				documents++
-			}
-		}
-		return documents > mostDocuments
-	}
-	if t.trial != nil || !t.plan.start.GetContext().GetFresh() || !slices.ContainsFunc(loaded, isLong) {
+	if t.trial != nil || !t.plan.start.GetContext().GetFresh() {
 		return nil
 	}
-	state, err := t.askNewer(ctx, "find_unused_document_sources", js.Obj("ids", anys(ids)))
-	if err != nil {
+	// The ones from before were asked about with what was loaded then.
+	if !slices.ContainsFunc(loaded, func(id string) bool { return contextengine.ListsTooMany(t.snapshots[id]) }) {
+		return nil
+	}
+	unused, known, err := t.unusedDocuments(ctx, ids)
+	if err != nil || !known {
 		return err
 	}
-	unused, known := js.AsArray(state.Get("unused"))
-	if !known {
-		return nil
-	}
-	used := func(sources any) []any {
-		return slices.DeleteFunc(slices.Clone(list(sources)), func(source any) bool { return slices.Contains(unused, source) })
-	}
 	for _, id := range ids {
-		snapshot := t.snapshots[id]
-		if snapshot == nil || js.Truthy(snapshot.Get("injectedSourcesOnly")) {
+		if !contextengine.ListsAllDocuments(t.snapshots[id]) {
 			continue
 		}
-		changes := []any{}
-		for _, change := range list(snapshot.Get("changes")) {
-			changes = append(changes, obj(change).With("sourceIds", used(obj(change).Get("sourceIds"))))
-		}
-		short := snapshot.With("changes", changes, "injectedSourcesOnly", true, "sourceIds", used(snapshot.Get("sourceIds")))
+		short := contextengine.WithoutDocuments(t.snapshots[id], unused)
 		t.snapshots[id] = short
 		// One that is not stored here stays away.
 		if err := t.Snapshots.Replace(ctx, t.plan.start.GetScope().GetUserId(), id, short); err != nil {

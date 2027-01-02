@@ -22,7 +22,7 @@ export default {
   'connectorMarket.source': 'Source',
   'deviceSecurity.account.action': 'Register',
   'deviceSecurity.account.desc':
-    "Your account has this computer's public key, name and security level.",
+    "Your account has this computer's public key, device ID, name and security level.",
   'deviceSecurity.account.failed':
     "Couldn't check whether this computer is registered with your account.",
   'deviceSecurity.account.missing':
@@ -78,6 +78,42 @@ export default {
   'advancedSecurity.notice.desc':
     'Each key is kept only on its own device, so there is little our servers can do when something goes wrong. For now this feature is for testing only. Records added here may be deleted several times during the test, and all of them will be deleted when the feature officially launches. You will then need to add your devices again.',
   'advancedSecurity.notice.title': 'This is a test, and records here will be deleted',
+  'deviceSecurity.masterKey.broken':
+    "This computer can't open the master key. Remove it and add it again, then allow it from a device that has the master key, or use a way to recover it. Without either, you will need a new master key.",
+  'deviceSecurity.masterKey.create.action': 'Create master key',
+  'deviceSecurity.masterKey.create.desc':
+    'Keys derived from it will encrypt each of your credentials separately. It is made on this computer and encrypted before it is uploaded, so the server only has the encrypted form.',
+  'deviceSecurity.masterKey.create.title': 'No master key yet',
+  'deviceSecurity.masterKey.device.has': 'Has the master key',
+  'deviceSecurity.masterKey.device.old': "Hasn't asked for the master key",
+  'deviceSecurity.masterKey.device.waits': 'Waiting for the master key',
+  'deviceSecurity.masterKey.loadFailed': "Couldn't load the state of the master key.",
+  'deviceSecurity.masterKey.ready': 'Available',
+  'deviceSecurity.masterKey.readyDesc':
+    'Made or recovered on this computer. The server only has the encrypted form, and only devices and ways to recover it that you add can open it.',
+  'deviceSecurity.masterKey.request.action': 'Ask for the master key',
+  'deviceSecurity.masterKey.request.desc':
+    'This computer was added with an older app. Ask for the master key, then allow it from a device that has it.',
+  'deviceSecurity.masterKey.reset.action': 'Reset',
+  'deviceSecurity.masterKey.reset.confirm':
+    'The current master key and every way to recover it stop working, and credentials encrypted with it can never be opened again. This computer makes a new one, and you have to allow every other device and add the ways to recover it again.',
+  'deviceSecurity.masterKey.reset.confirmTitle': 'Reset the master key?',
+  'deviceSecurity.masterKey.reset.desc':
+    'For when nothing can open the master key any more, or you think it has leaked.',
+  'deviceSecurity.masterKey.reset.title': 'Reset master key',
+  'deviceSecurity.masterKey.saveFailed': "Couldn't save the master key to your account. Try again.",
+  'deviceSecurity.masterKey.share.action': 'Allow',
+  'deviceSecurity.masterKey.share.confirm':
+    'Look at the security code shown on that device, and only allow it if it is exactly the one below. It will be able to open everything encrypted with the master key.',
+  'deviceSecurity.masterKey.share.confirmAction': 'Codes match, allow',
+  'deviceSecurity.masterKey.share.confirmTitle': 'Give the master key to "{{name}}"?',
+  'deviceSecurity.masterKey.sharedDesc':
+    'Allowed by "{{name}}", whose security code is {{code}}. If that isn\'t your device, reset the master key.',
+  'deviceSecurity.masterKey.status': 'Master key status',
+  'deviceSecurity.masterKey.title': 'Master key',
+  'deviceSecurity.masterKey.waiting': 'Waiting',
+  'deviceSecurity.masterKey.waitingDesc':
+    "Open this page on a device that has the master key, compare this computer's security code, and allow it.",
   'deviceSecurity.problem.appUnsupported':
     "This version of the app can't use this computer's key. Update the app, or open the app that added this computer.",
   'deviceSecurity.problem.keyError':
@@ -88,9 +124,120 @@ export default {
     'The record of this computer is damaged. Remove this computer and add it again; its security code will change.',
   'deviceSecurity.problem.retry': 'Check again',
   'deviceSecurity.problem.title': "This computer's key can't be used",
+  'deviceSecurity.quantumResistant.chooseStyle': 'Choose a tag style',
+  'deviceSecurity.quantumResistant.desc':
+    'The key signs with ML-DSA-65, which is designed to hold up against future quantum computers too.',
+  'deviceSecurity.quantumResistant.saveFailed': "The tag style wasn't saved. Try again.",
+  'deviceSecurity.quantumResistant.style.aurora': 'Aurora outline',
+  'deviceSecurity.quantumResistant.style.badge': 'Two-part badge',
+  'deviceSecurity.quantumResistant.style.black-gold': 'Black and gold',
+  'deviceSecurity.quantumResistant.style.contrast': 'High contrast',
+  'deviceSecurity.quantumResistant.style.glass': 'Frosted glass',
+  'deviceSecurity.quantumResistant.style.gradient-text': 'Gradient text',
+  'deviceSecurity.quantumResistant.style.holographic': 'Holographic sticker',
+  'deviceSecurity.quantumResistant.style.indigo': 'Solid blue and purple',
+  'deviceSecurity.quantumResistant.style.lattice': 'Lattice',
+  'deviceSecurity.quantumResistant.style.plain': 'Plain tag',
+  'deviceSecurity.quantumResistant.style.seal': 'Gradient seal',
+  'deviceSecurity.quantumResistant.style.titanium': 'Titanium',
+  'deviceSecurity.quantumResistant.title': 'Quantum-resistant algorithm',
+  'deviceSecurity.masterKey.waitingOrRecoverDesc':
+    'Allow this computer from a device that has the master key, or use one of the ways to recover it below.',
+  'deviceSecurity.recovery.title': 'Recovery',
+  'deviceSecurity.recovery.desc':
+    'Gets the master key back when none of your devices has it any more.',
+  'deviceSecurity.recovery.emptyDesc':
+    "There is no way to recover the master key yet. If every device that has it is lost, it can't be brought back.",
+  'deviceSecurity.recovery.recoverDesc':
+    'Use one of these to get the master key on this computer, without another device.',
+  'deviceSecurity.recovery.recover': 'Recover',
+  'deviceSecurity.recovery.done': 'Master key recovered on this computer',
+  'deviceSecurity.recovery.needed': 'Needs recovery',
+  'deviceSecurity.recovery.neededDesc':
+    'No device has the master key any more. Get it back with one of the ways below.',
+  'deviceSecurity.recovery.level.standard': 'Security: standard',
+  'deviceSecurity.recovery.level.low': 'Security: low',
+  'deviceSecurity.recovery.remove.action': 'Delete',
+  'deviceSecurity.recovery.remove.confirm':
+    "It can't recover the master key any more. Devices that have the master key keep it.",
+  'deviceSecurity.recovery.remove.confirmLast':
+    "This is the only way to recover the master key. Without it, the master key can't be brought back once every device that has it is lost.",
+  'deviceSecurity.recovery.remove.confirmTitle': 'Stop recovering with "{{name}}"?',
+  'deviceSecurity.recovery.passkey.title': 'Passkey',
+  'deviceSecurity.recovery.passkey.desc': 'Uses a passkey you sign in with.',
+  'deviceSecurity.recovery.passkey.add': 'Add',
+  'deviceSecurity.recovery.passkey.added': 'Passkey added for recovery',
+  'deviceSecurity.recovery.passkey.addedAt': 'Added for recovery {{date}}',
+  'deviceSecurity.recovery.passkey.unnamed': 'Unnamed passkey',
+  'deviceSecurity.recovery.passkey.mismatch':
+    "This passkey can't open the master key. It may have been deleted from recovery, or the master key was reset.",
+  'deviceSecurity.recovery.passkey.continueTitle': 'Continue in your browser',
+  'deviceSecurity.recovery.passkey.continueDesc':
+    'Check that the page shows the same code, then confirm with your passkey. Sign in there with the same account.',
+  'deviceSecurity.recovery.passkey.confirmCode': 'Code',
+  'deviceSecurity.recovery.passkey.openAgain': 'Open the page again',
+  'deviceSecurity.recovery.passkey.ended': "The passkey wasn't confirmed",
+  'deviceSecurity.recovery.passkey.tryBrowser':
+    'If it is kept in your browser, or on a phone or security key, confirm with it there.',
+  'deviceSecurity.recovery.passkey.openBrowser': 'Open browser',
+  'deviceSecurity.recovery.passkey.expired': 'The request has expired. Start again.',
+  'deviceSecurity.recovery.code.title': 'Recovery code',
+  'deviceSecurity.recovery.code.desc':
+    'Made on your computer. Whoever has it and can sign in to your account gets the master key.',
+  'deviceSecurity.recovery.code.createdAt': 'Made {{date}}.',
+  'deviceSecurity.recovery.code.create': 'Create',
+  'deviceSecurity.recovery.code.replace': 'Replace',
+  'deviceSecurity.recovery.code.newTitle': 'Keep your recovery code',
+  'deviceSecurity.recovery.code.once':
+    'It is shown only this once. Keep it offline or in a password manager. To recover, the first half goes to the server to check it is you, and the second half decrypts on your computer and is never uploaded.',
+  'deviceSecurity.recovery.code.download': 'Save as file',
+  'deviceSecurity.recovery.code.fileName': 'LobeHub recovery code',
+  'deviceSecurity.recovery.code.fileIntro':
+    "Recovery code for the master key of your LobeHub account. Don't share it with anyone.",
+  'deviceSecurity.recovery.code.kept': 'I have kept the recovery code',
+  'deviceSecurity.recovery.code.enable': 'Turn on',
+  'deviceSecurity.recovery.code.enabled': 'Recovery code turned on',
+  'deviceSecurity.recovery.code.enterTitle': 'Recover with the recovery code',
+  'deviceSecurity.recovery.code.enterDesc':
+    "Upper and lower case, spaces and hyphens don't matter.",
+  'deviceSecurity.recovery.code.incomplete':
+    "This isn't a complete recovery code. It has 50 letters and digits.",
+  'deviceSecurity.recovery.code.mismatch':
+    "This recovery code isn't right, or has been replaced by a newer one.",
+  'deviceSecurity.recovery.page.addTitle': 'Recover the master key with a passkey',
+  'deviceSecurity.recovery.page.addDesc':
+    '"{{name}}" wants to add one of your passkeys as a way to recover the master key.',
+  'deviceSecurity.recovery.page.recoverTitle': 'Recover the master key',
+  'deviceSecurity.recovery.page.recoverDesc':
+    '"{{name}}" wants to get the master key with your passkey. It can then open everything encrypted with it.',
+  'deviceSecurity.recovery.page.compare':
+    'Only continue if you started this yourself, and the app shows the same code.',
+  'deviceSecurity.recovery.page.confirm': 'Codes match, use passkey',
+  'deviceSecurity.recovery.page.managePasskeys': 'Manage passkeys',
+  'deviceSecurity.recovery.page.done': 'Done, go back to the app',
+  'deviceSecurity.recovery.page.doneDesc': 'The app finishes the rest. You can close this page.',
+  'deviceSecurity.recovery.page.gone': "This request can't be used",
+  'deviceSecurity.recovery.page.goneDesc':
+    'It has expired, was already answered, or was made by an app signed in to another account. Start again in the app.',
+  'deviceSecurity.recovery.page.ended': "The passkey wasn't confirmed. Try again.",
+  'deviceSecurity.recovery.page.failed': "That didn't work. Try again.",
+  'deviceSecurity.recovery.page.unsupported': "This passkey can't be used for recovery",
+  'deviceSecurity.recovery.page.unsupportedDesc':
+    "You can still sign in with it, but where it is kept doesn't support decryption. Nothing was added. Use a passkey kept in iCloud Keychain, Google Password Manager or 1Password, or update your system and try again.",
+  'deviceSecurity.recovery.page.noBrowserSupport':
+    "This browser doesn't support passkeys. Open this page in an up-to-date browser.",
+  'deviceSecurity.recovery.page.none':
+    'Your account has no passkey that can be used here. Add one first.',
+  'deviceSecurity.recovery.page.allAdded':
+    'All your passkeys are added already. To add another, create it first.',
+  'deviceSecurity.recovery.page.noneToRecover': 'None of your passkeys was added for recovery.',
+  'deviceSecurity.remove.confirmRecoverable':
+    'Only this computer has the master key. Once it is removed, you need one of the ways to recover it.',
   'deviceSecurity.remove.action': 'Remove',
   'deviceSecurity.remove.confirm':
     'This deletes the registration from your account, and the key for both LobeHub and Lobot on this computer. If you add it again, it gets a new security code.',
+  'deviceSecurity.remove.confirmMasterKey':
+    'Only this computer has the master key. It is deleted too, and credentials encrypted with it can never be opened again.',
   'deviceSecurity.remove.confirmTitle': 'Remove this computer?',
   'deviceSecurity.remove.desc':
     'Deletes the key from this computer and its registration from your account.',
@@ -100,34 +247,6 @@ export default {
   'advancedSecurity.unsupported.desc':
     "The server you are connected to doesn't have the service that registers device keys.",
   'advancedSecurity.unsupported.title': "Advanced security isn't available right now",
-  'devices.addDevice.button': 'Add device',
-  'devices.addDevice.cli.desc': 'For servers and machines without a screen',
-  'devices.addDevice.cli.title': 'Command line',
-  'devices.addDevice.cloud.desc': 'Keeps working while your computers are off',
-  'devices.addDevice.cloud.title': 'Cloud machine',
-  'devices.addDevice.desktop.desc': 'Sign in to LobeHub on another computer',
-  'devices.addDevice.desktop.title': 'Desktop app',
-  'devices.addDevice.upgrade': 'Upgrade',
-  'devices.detail.agentsCard': 'Agents',
-  'devices.detail.apps': 'Apps on this device',
-  'devices.detail.copyId': 'Copy device ID',
-  'devices.detail.details': 'Connection details',
-  'devices.detail.deviceId': 'Device ID',
-  'devices.detail.facts': 'About this device',
-  'devices.detail.hardware': 'Hardware',
-  'devices.detail.hardwareDisk': '{{size}} disk',
-  'devices.detail.hardwareMemory': '{{size}} memory',
-  'devices.detail.system': 'System',
-  'devices.detail.tabs.monitoring': 'Monitoring',
-  'devices.groups.offline': 'Offline · {{count}}',
-  'devices.groups.online': 'Online · {{count}}',
-  'devices.healthSummary.busy': 'Busy right now',
-  'devices.healthSummary.busyPeriods_one':
-    'Busy once in the last {{hours}} hours, for about {{minutes}} minutes',
-  'devices.healthSummary.busyPeriods_other':
-    'Busy {{count}} times in the last {{hours}} hours, about {{minutes}} minutes in all',
-  'devices.healthSummary.calm': 'Running normally',
-  'devices.healthSummary.neverBusy': 'Not busy in the last {{hours}} hours',
   'devices.managed.create.fundsExhausted':
     'No cloud machine runtime left. Check your balance and spending settings.',
   'systemAgent.channelRouting.title': 'Channel decision model',
@@ -168,7 +287,6 @@ export default {
   'devices.keepAwake.desc':
     'Prevent automatic sleep while this computer is connected as a device, so it stays reachable. The display can still turn off; closing a laptop lid without an external display still puts it to sleep.',
   'devices.keepAwake.title': 'Keep awake while connected',
-  'devices.share.badge_one': 'Shared to {{count}} workspace',
   'devices.thisComputer': 'This computer',
   'devices.titleBarIndicator.desc':
     "Show this computer's connection status and on/off switch in the top-right corner. It always appears while the connection is failing.",
@@ -1224,6 +1342,7 @@ export default {
     'Wakes automatically when a new task starts without consuming runtime while asleep.',
   'devices.card.sleepingTitle': 'Sleeping while idle',
   'devices.card.workingDir': 'Working directory',
+  'devices.connectWizard.button': 'Connect device',
   'devices.connectWizard.cli.connectDesc':
     'Start the background daemon to keep the device online and listening for remote operations.',
   'devices.connectWizard.cli.connectTitle': 'Start the daemon',
@@ -1458,10 +1577,6 @@ export default {
   'devices.privateBlock.publicAgentDesc':
     'Other members use {{agent}} too. “{{device}}” is private, so their runs would fail on it.',
   'devices.privateBlock.title': "{{agent}} can't use this private device",
-  'devices.remoteApp.desc':
-    'Open the desktop or a single app of your other computers, each in its own Mac window.',
-  'devices.remoteApp.openFailed': "LobeHub Remote couldn't open. Restart LobeHub and try again.",
-  'devices.remoteApp.title': 'LobeHub Remote',
   'devices.remove.blockedTitle': 'This device can’t be removed yet',
   'devices.remove.confirm': 'Remove this device?',
   'devices.remove.confirmDesc':
@@ -1893,6 +2008,14 @@ export default {
   'settingAgent.slug.placeholder': 'url-identifier',
   'settingAgent.slug.openWith': 'Open it directly with /agent/{{slug}}',
   'settingAgent.slug.tooltip': 'The agent’s url identifier — open it with /agent/<slug>',
+  'settingAgent.lobePet.agentId': 'ID',
+  'settingAgent.lobePet.badge': 'LobePet',
+  'settingAgent.lobePet.bubble': 'Ready on your desktop~',
+  'settingAgent.lobePet.download.action': 'Download LobePet',
+  'settingAgent.lobePet.download.desc':
+    'Sign in to LobePet with the same account to bind — supports Live2D, Studio, and VRM.',
+  'settingAgent.lobePet.download.platforms': 'macOS · Windows',
+  'settingAgent.lobePet.download.title': 'Bring this agent to your desktop',
   'settingAgent.profile.activity.title': 'Token activity',
   'settingAgent.profile.activity.tooltip': '{{count}} tokens on {{date}}',
   'settingAgent.profile.activity.total': '{{count}} tokens in the past year',

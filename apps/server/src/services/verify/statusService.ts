@@ -62,18 +62,32 @@ export class VerifyStatusService {
     let anyPending = false;
     let anyFailed = false;
     let anyErrored = false;
-    for (const item of requiredItems) {
-      const result = byItem.get(item.id);
-      // A panel upheld the builder's dispute that this check is invalid: it no
-      // longer gates the round, whatever the verifier said about it.
-      if (result && isCheckWaivedByDispute(result.metadata)) continue;
-      // A required item without a result yet is still pending.
-      if (!result || result.status === 'pending' || result.status === 'running') {
-        anyPending = true;
-        continue;
+    if (requiredItems.length === 0) {
+      // An all-optional plan still has to finish executing before settling to
+      // `passed`; otherwise `recompute` marks the run passed while every check
+      // is still `pending` or `running`.
+      for (const item of plan) {
+        const result = byItem.get(item.id);
+        if (result && isCheckWaivedByDispute(result.metadata)) continue;
+        if (!result || result.status === 'pending' || result.status === 'running') {
+          anyPending = true;
+          break;
+        }
       }
-      if (result.status === 'failed' || result.verdict === 'failed') anyFailed = true;
-      else if (result.status === 'errored' || result.status === 'skipped') anyErrored = true;
+    } else {
+      for (const item of requiredItems) {
+        const result = byItem.get(item.id);
+        // A panel upheld the builder's dispute that this check is invalid: it no
+        // longer gates the round, whatever the verifier said about it.
+        if (result && isCheckWaivedByDispute(result.metadata)) continue;
+        // A required item without a result yet is still pending.
+        if (!result || result.status === 'pending' || result.status === 'running') {
+          anyPending = true;
+          continue;
+        }
+        if (result.status === 'failed' || result.verdict === 'failed') anyFailed = true;
+        else if (result.status === 'errored' || result.status === 'skipped') anyErrored = true;
+      }
     }
 
     const status: VerifyRunStatus = anyPending

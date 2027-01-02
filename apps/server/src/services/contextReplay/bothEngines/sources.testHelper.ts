@@ -6,8 +6,18 @@
 type Row = Record<string, unknown>;
 
 export interface Asker {
-  agentId: string;
+  /** Whose documents the conversation has. */
+  agentId?: string;
   name: string;
+  /** Who talks to a shared agent. The user is its creator then. */
+  shareVisitor?: {
+    /** The agent that is shared. */
+    agentId: string;
+    allowReadMemory?: boolean;
+    shareId: string;
+    visitorUserId: string;
+  };
+  topicId?: string;
   userId: string;
   workspaceId?: string;
 }
@@ -57,13 +67,11 @@ export function buildSources() {
   const tables: Record<string, Row[]> = {};
   const sources: string[] = [];
   const named: string[] = [];
-  /** Sources that only LobeHub Server judges, see `Sources` of the engine in Go. */
-  const left: string[] = [];
   const add = (table: string, row: Row) => void (tables[table] ??= []).push(row);
   const workspaceOf = (scope: string) => (scope === 'personal' ? null : scope);
 
   const people = [...new Set([...Object.keys(MEMBERS), ...OUTSIDERS])];
-  for (const id of people) add('users', { id });
+  for (const id of [...people, 'v', 'w']) add('users', { id });
   for (const id of ['team', 'other'])
     add('workspaces', {
       id,
@@ -212,16 +220,32 @@ export function buildSources() {
     named.push(id);
   };
   for (const { name, row } of places) file(`file_${name}`, row);
+  /** What the visitor `v` of the share `s` made in the topic `t`, and what others did. */
+  const shares = {
+    'visitor': { agentShare: { shareId: 's', topicId: 't', visitorUserId: 'v' } },
+    'visitor-elsewhere': { agentShare: { shareId: 's', topicId: 'u', visitorUserId: 'v' } },
+    'visitor-nowhere': { agentShare: { shareId: 's', visitorUserId: 'v' } },
+    'visitor-without-topic': { agentShare: { shareId: 's', topicId: '', visitorUserId: 'v' } },
+    'of-another-share': { agentShare: { shareId: 'z', topicId: 't', visitorUserId: 'v' } },
+    'of-another-visitor': { agentShare: { shareId: 's', topicId: 't', visitorUserId: 'w' } },
+  };
   for (const [name, metadata] of Object.entries({
     empty: {},
     null: { agentShare: null },
-    visitor: { agentShare: { shareId: 's', visitorUserId: 'v' } },
+    ...shares,
   }))
     for (const [scope, row] of Object.entries({
       personal: { ...mine, workspace_id: null },
       team: mine,
     }))
       file(`file_share-${name}-${scope}`, row, metadata);
+  // The visitor of a shared agent sees nothing of it that is private to a colleague.
+  for (const [name, row] of Object.entries({
+    closed,
+    foreign: { ...shared, workspace_id: 'other' },
+    trashed: { ...mine, is_deleted: true },
+  }))
+    file(`file_share-visitor-${name}`, row, shares.visitor);
 
   // A file with the id of a document is not one.
   file('docs_of-a-file', mine);
@@ -303,6 +327,19 @@ export function buildSources() {
     visibility: 'owner',
   });
   topic('of-a-visitor', { ...mine, sender_id: 'peer' });
+  const sent = { ...mine, agent_id: AGENT, sender_id: 'v' };
+  for (const [name, more] of Object.entries({
+    '': {},
+    '-closed': { user_id: 'peer', visibility: 'private' },
+    '-of-another': { sender_id: 'w' },
+    '-of-closed-agent': { agent_id: 'agt_peer-team-private' },
+    '-personal': { workspace_id: null },
+    '-trashed': { is_deleted: true },
+    '-with-another-agent': { agent_id: 'agt_another' },
+    '-with-nobody': { agent_id: null },
+    '-without-visibility': { user_id: 'peer', visibility: null },
+  }))
+    topic(`visited${name}`, { ...sent, ...more });
   // Members of a group follow it as well, unless they also exist on their own.
   const member = (name: string, groupId: string, row: Row, virtual: boolean, scope = 'team') => {
     agent(`agt_${name}`, row, virtual);
@@ -335,11 +372,16 @@ export function buildSources() {
   });
   member('on-its-own-of-closed-group', 'cg_peer-team-private', shared, false);
   member('linked-elsewhere', 'cg_peer-team-private', shared, true, 'other');
-  // Topics from before they named their agent.
+  // Topics from before they named their agent, whose session has one, several or none.
   for (const [name, agentId] of Object.entries({
     closed: 'agt_peer-team-private',
+    foreign: 'agt_peer-other-private',
+    level: 'agt_level-unheard',
+    member: 'agt_of-closed-group',
     nobody: undefined,
     open: 'agt_peer-team-public',
+    several: 'agt_peer-team-public',
+    trashed: 'agt_peer-team-private-trashed',
   })) {
     add('sessions', { id: `ssn_${name}`, slug: name, user_id: 'peer', workspace_id: 'team' });
     if (agentId)
@@ -349,13 +391,20 @@ export function buildSources() {
         user_id: 'peer',
         workspace_id: 'team',
       });
-    left.push(topic(`session-${name}`, { session_id: `ssn_${name}` }));
+    topic(`session-${name}`, { session_id: `ssn_${name}` });
     topic(`session-${name}-with-agent`, {
       agent_id: 'agt_peer-team-public',
       session_id: `ssn_${name}`,
     });
     topic(`session-${name}-public`, { session_id: `ssn_${name}`, visibility: 'public' });
   }
+  add('agents_to_sessions', {
+    agent_id: 'agt_peer-team-private',
+    session_id: 'ssn_several',
+    user_id: 'peer',
+    workspace_id: 'team',
+  });
+  topic('session-with-group', { group_id: 'cg_peer-team-public', session_id: 'ssn_closed' });
   topic('personal-session', {
     ...mine,
     session_id: 'ssn_closed',
@@ -425,10 +474,17 @@ export function buildSources() {
     'in-library-by-file': { file_id: 'file_peer-team-public' },
     'share-empty': { metadata: {} },
     'share-null': { metadata: { agentShare: null } },
-    'share-visitor': {
+    'share-unfinished': {
       file_id: 'file_me-team-private',
       metadata: { agentShare: { shareId: 's' } },
     },
+    ...Object.fromEntries(
+      Object.entries(shares).map(([name, metadata]) => [
+        `share-${name}`,
+        { file_id: 'file_me-team-private', metadata },
+      ]),
+    ),
+    'share-folder': { file_type: 'custom/folder', metadata: shares.visitor },
   };
   add('knowledge_base_files', {
     file_id: 'file_peer-team-public',
@@ -444,6 +500,10 @@ export function buildSources() {
     bind(`docs_${name}-removed`, mine, deleted);
     document(`docs_${name}-paused`, mine, more);
     bind(`docs_${name}-paused`, mine, { access_self: 0 });
+  }
+  for (const [name, row] of Object.entries({ closed, personal: { ...mine, workspace_id: null } })) {
+    document(`docs_share-visitor-${name}`, row, { metadata: shares.visitor });
+    bind(`docs_share-visitor-${name}`, row);
   }
   document('docs_of-another-agent', mine, { file_id: 'file_me-team-private' });
   bind('docs_of-another-agent', mine, { agent_id: 'agt_another' });
@@ -534,7 +594,11 @@ export function buildSources() {
   }
   // An id of another type, and types nobody knows.
   sources.push('memory:contexts:activities_me-alone', 'memory:activities:contexts_me-alone');
-  left.push('memory:experiences:x', 'memory:Activities:activities_me-alone', 'memory::x');
+  sources.push(
+    ...['experiences', 'Activities', '', 'constructor', 'toString', '__proto__'].map(
+      (type) => `memory:${type}:activities_me-alone`,
+    ),
+  );
 
   // Nobody else in the workspace has a persona of the default profile: theirs was deleted, or they
   // only have another one. Once it was named by the SHA-256 of its text.
@@ -575,9 +639,8 @@ export function buildSources() {
     ].map((id) => `memory-persona:${id}`),
   );
 
-  // These are only known by LobeHub Server.
-  left.push('video:x', ':x', 'memory');
-  sources.push(...left.filter((source) => !source.startsWith('topic:')));
+  // Kinds that nobody knows.
+  sources.push('video:x', 'Tool:x', ' tool:x', 'tool :x', ':x');
 
   const odd = [
     '',
@@ -590,10 +653,14 @@ export function buildSources() {
     'dddddddd-0000-4000-8000-00000000000d',
     'dddddddd-0000-4000-8000-00000000000',
     '{dddddddd-0000-4000-8000-00000000000d}',
-    ...tables.agent_documents.slice(0, 48).map(({ id }) => String(id).toUpperCase()),
     'FILE_ME-TEAM-PUBLIC',
+    // No text of the database, but a model can write them as the id of what it reads.
+    'zero\0',
+    'half \uD83D',
   ];
-  named.push(...odd);
+  const capitals = tables.agent_documents.slice(0, 48).map(({ id }) => String(id).toUpperCase());
+  for (const id of capitals) sources.push(`document:${id}`, `document-read:${id}`);
+  named.push(...odd, ...capitals);
   for (const kind of [
     'document',
     'document-read',
@@ -601,16 +668,22 @@ export function buildSources() {
     'goal',
     'knowledgeBase',
     'project',
+    'memory',
+    'memory-persona',
     'skill',
     'task',
     'tool',
     'topic',
-  ])
+    'unverified-memory',
+  ]) {
     sources.push(...odd.map((id) => `${kind}:${id}`));
-  for (const id of odd) {
-    sources.push(`memory:${id}`);
-    left.push(`memory:${id}`);
+    // Without a colon the last character ends the kind, and the id is all of it.
+    sources.push(kind, `${kind}x`, `${kind}😀`, `${kind} `);
   }
+  file('filez', mine);
+  library('knowledgeBasez', mine);
+  persona('memory-personaz', 'me', 'without-colon');
+  sources.push('filez', 'knowledgeBasez', 'memory-personaz', 'documentz', '', '😀');
   sources.push(...sources.slice(0, 3));
 
   const askers: Asker[] = [
@@ -628,8 +701,43 @@ export function buildSources() {
       userId,
       workspaceId: 'team',
     })),
+    { name: 'without an agent', userId: 'me' },
+    { name: 'without an agent in the workspace', userId: 'me', workspaceId: 'team' },
+    { agentId: AGENT, name: 'without a user', userId: '' },
+    { agentId: AGENT, name: 'without a user in the workspace', userId: '', workspaceId: 'team' },
+    { agentId: AGENT, name: 'with an empty workspace', userId: 'me', workspaceId: '' },
+    { agentId: AGENT, name: 'with a blank workspace', userId: 'me', workspaceId: ' \n' },
+    {
+      agentId: AGENT,
+      name: 'with space around the workspace',
+      userId: 'me',
+      workspaceId: ' team ',
+    },
   ];
-  return { askers, left, named, sources, tables: inOrder(tables) };
+  const visitor = { agentId: AGENT, allowReadMemory: true, shareId: 's', visitorUserId: 'v' };
+  const visit = (name: string, more: Partial<Asker>, who: Partial<typeof visitor> = {}) =>
+    askers.push({
+      agentId: AGENT,
+      name: `a visitor ${name}`,
+      shareVisitor: { ...visitor, ...who },
+      topicId: 't',
+      userId: 'me',
+      ...more,
+    });
+  const team = { workspaceId: 'team' };
+  visit('in the personal space', {});
+  visit('in the workspace', team);
+  visit('who reads no memory', {}, { allowReadMemory: false });
+  visit('who reads no memory in the workspace', team, { allowReadMemory: undefined });
+  visit('in another topic', { ...team, topicId: 'u' });
+  visit('without a topic', { ...team, topicId: undefined });
+  visit('of another share', team, { shareId: 'z' });
+  visit('who is somebody else', team, { visitorUserId: 'w' });
+  visit('of another agent', { ...team, agentId: 'agt_another' });
+  visit('of another shared agent', team, { agentId: 'agt_another' });
+  visit('without an agent', { ...team, agentId: undefined });
+  visit('of what a removed colleague shared', { ...team, userId: 'removed' });
+  return { askers, named, sources, tables: inOrder(tables) };
 }
 
 /** Parents come first, and every row of a table has the same columns. */

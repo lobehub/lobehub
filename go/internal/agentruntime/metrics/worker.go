@@ -63,7 +63,7 @@ func build(to, worker prometheus.Registerer, prefix string) *Metrics {
 		redis:    histogram(to, "redis_seconds", "Commands and pipelines sent to Redis.", quick, "outcome"),
 		database: histogram(to, "database_seconds", "Statements sent to PostgreSQL.", quick, "outcome"),
 		calls:    histogram(worker, "host_rpc_seconds", "Calls to LobeHub Server, by method and code of ConnectRPC. A tool call lasts as long as its tool, and a relayed model call as long as its answer.", slow, "method", "code"),
-		checks:   histogram(worker, "source_check_seconds", "How long a turn waited to know what of its context it may still read. Question is revoked, held or deleted. By is host (LobeHub Server), engine (this process, from the database) or both (the engine left some of it to the host).", quick, "question", "by"),
+		checks:   histogram(worker, "source_check_seconds", "How long a turn waited to know what of its context it may still read. Question is revoked, held, deleted or unused. By is host (LobeHub Server) or engine (this process, from the database).", quick, "question", "by"),
 		stored:   histogram(worker, "trace_seconds", "How long successful work on a trace took.", slow, "work"),
 	}
 	m.comparisons = counter(worker, "source_comparisons_total", "Answers of LobeHub Server about sources that the engine compared with its own: same, settled (they only differed for a moment), different, unanswered (one of both did not answer), nothing (the engine has no rule for any of them) or skipped (too many at once).", "question", "outcome")

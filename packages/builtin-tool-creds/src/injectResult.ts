@@ -233,18 +233,14 @@ export const buildInjectCredsOutcome = (
   keys: string[],
   input: InjectCredsResultInput & { error?: unknown; success?: boolean },
 ): InjectCredsOutcome => {
-  if (input.success === false && !input.notFound?.length && !input.unsupportedInSandbox?.length) {
-    return buildInjectCredsFailure(input.error ?? 'Failed to inject credentials', keys);
-  }
-
   const summary = buildInjectCredsResult(keys, input);
-  const failedKeys = unique(keys.filter((k) => !summary.injected.includes(k)));
-  const success =
-    input.success !== false &&
-    summary.notFound.length === 0 &&
-    summary.unsupportedInSandbox.length === 0;
+  const skipped = new Set([...summary.notFound, ...summary.unsupportedInSandbox]);
+  const nonSkippedKeys = unique(keys.filter((k) => !skipped.has(k)));
+  const hasInjectionFailure =
+    (input.success === false && (input.error !== undefined || nonSkippedKeys.length > 0)) ||
+    (input.success === undefined && input.error !== undefined);
 
-  if (success) {
+  if (!hasInjectionFailure) {
     return {
       content: summary.content,
       state: {
@@ -253,36 +249,35 @@ export const buildInjectCredsOutcome = (
         failedKeys: [],
         injected: summary.injected,
         notFound: summary.notFound,
-        success: true,
+        success: summary.notFound.length === 0 && summary.unsupportedInSandbox.length === 0,
         unsupportedInSandbox: summary.unsupportedInSandbox,
       },
       success: true,
     };
   }
 
-  const rawError = input.error
-    ? extractErrorMessage(input.error, summary.content)
-    : summary.content;
-  const errorType = isCredentialEnvironmentPermissionError(rawError)
-    ? CREDENTIAL_ENVIRONMENT_PERMISSION_ERROR_TYPE
-    : INJECT_CREDENTIALS_FAILED_ERROR_TYPE;
+  const failedKeys = nonSkippedKeys.length > 0 ? nonSkippedKeys : unique(keys);
+  const failure = buildInjectCredsFailure(
+    input.error ?? 'Failed to inject credentials',
+    failedKeys,
+  );
+  const notes: string[] = [];
+  if (summary.notFound.length > 0) {
+    notes.push(
+      `Not found: ${summary.notFound.join(', ')}. Please configure them in Settings > Credentials.`,
+    );
+  }
+  if (summary.unsupportedInSandbox.length > 0) {
+    notes.push(`Not supported in sandbox: ${summary.unsupportedInSandbox.join(', ')}.`);
+  }
 
   return {
-    content: [summary.content, NO_LOCAL_FALLBACK_INSTRUCTION].filter(Boolean).join('\n'),
-    error: {
-      message: rawError || 'Failed to inject credentials',
-      type: errorType,
-    },
+    ...failure,
+    content: [failure.content, ...notes].join('\n'),
     state: {
-      credentials: summary.credentials,
-      envVarsByKey: summary.envVarsByKey,
-      errorType,
-      failedKeys: failedKeys.length > 0 ? failedKeys : unique(keys),
-      injected: summary.injected,
+      ...failure.state,
       notFound: summary.notFound,
-      success: false,
       unsupportedInSandbox: summary.unsupportedInSandbox,
     },
-    success: false,
   };
 };

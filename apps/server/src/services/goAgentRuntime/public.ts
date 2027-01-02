@@ -49,7 +49,15 @@ export const runsOnGo = (operationId: string) =>
 export const decideForVisitor = (db: LobeChatDatabase, params: VisitorDecisionParams) =>
   decideTurnForVisitor(turnServices(db), params);
 
-type Reservation = { shareId?: string; topicId: string };
+type Reservation = {
+  shareId?: string;
+  /**
+   * The turn was started in its topic by a person and answers a Channel all the same. It carries
+   * no dispatcher's mark (`readChannelRun`), so the caller must have checked that itself.
+   */
+  startedInTopic?: boolean;
+  topicId: string;
+};
 type StopCaller =
   | { kind: 'visitor'; actorId: string; shareId: string; topicId: string }
   | (Reservation & {
@@ -60,7 +68,7 @@ type StopCaller =
     });
 
 const matchesReservation = (operation: HostOperation, reservation: Reservation) =>
-  !!readChannelRun(operation.metadata) &&
+  (reservation.startedInTopic || !!readChannelRun(operation.metadata)) &&
   operation.topicId === reservation.topicId &&
   visitorOf(operation)?.shareId === reservation.shareId;
 

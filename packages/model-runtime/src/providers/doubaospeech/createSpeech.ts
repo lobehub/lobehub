@@ -11,6 +11,7 @@ import doubaoSpeechModels from 'model-bank/doubaospeech';
 
 import {
   convertTextToSpeechUsage,
+  countDoubaoSpeechCharacters,
   countTextToSpeechCharacters,
 } from '../../core/usageConverters/tts';
 import type { ILobeAgentRuntimeErrorType } from '../../types/error';
@@ -371,8 +372,9 @@ const hashUid = async (user?: string) => {
 /**
  * Synthesize speech with Doubao Speech's V3 `POST /api/v3/tts/unidirectional`. The model id
  * is the `X-Api-Resource-Id`; usage is the billed `usage.text_words` when the final frame
- * reports it, otherwise the input character count (Doubao bills one per character).
- * @see https://www.volcengine.com/docs/6561/2528925
+ * reports it, otherwise the BytePlus TTS 2.0 character count (2 per Chinese character, 1 per
+ * other character).
+ * @see https://docs.byteplus.com/en/docs/byteplusvoice/TTS_Billing
  */
 export async function createDoubaoSpeech(
   request: TextToSpeechPayload,
@@ -476,11 +478,10 @@ export async function createDoubaoSpeech(
 
     log('tts done: %d bytes, text_words=%s, logid=%s', audio.byteLength, textWords, logId);
 
-    const usage = convertTextToSpeechUsage(
-      payload.input,
-      pricing,
-      textWords === undefined ? undefined : { inputCharacters: textWords },
-    );
+    const usage = convertTextToSpeechUsage(payload.input, pricing, {
+      inputCharacters:
+        textWords === undefined ? countDoubaoSpeechCharacters(payload.input) : textWords,
+    });
 
     result = { audio, format, usage };
   } catch (error) {

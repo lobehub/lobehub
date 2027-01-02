@@ -18,6 +18,7 @@ import (
 	"github.com/lobehub/lobehub/go/gen/lobehub/api/v1/apiv1connect"
 	"github.com/lobehub/lobehub/go/pkg/api/devicekey"
 	"github.com/lobehub/lobehub/go/pkg/api/identity"
+	"github.com/lobehub/lobehub/go/pkg/api/passkey"
 	"github.com/lobehub/lobehub/go/pkg/api/stats"
 	"github.com/lobehub/lobehub/go/pkg/shutdown"
 )
@@ -145,6 +146,7 @@ func New(pool *pgxpool.Pool, devices *redis.Client, who *identity.Interceptor, m
 	}
 	services := http.NewServeMux()
 	services.Handle(apiv1connect.NewDeviceKeyServiceHandler(devicekey.New(devices, now), options...))
+	services.Handle(apiv1connect.NewPasskeyServiceHandler(passkey.New(pool), options...))
 	services.Handle(apiv1connect.NewStatsServiceHandler(stats.New(pool, now), options...))
 
 	mux := http.NewServeMux()

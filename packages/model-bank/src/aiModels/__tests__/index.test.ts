@@ -588,3 +588,87 @@ describe('reasoning effort declarations', () => {
     expect(model?.settings?.reasoningEffort?.default).toBe('max');
   });
 });
+
+describe('Gemini 3.6–3.8 Flash standard pricing (effective 2027-01-01)', () => {
+  const expectedStandardUnits = [
+    { name: 'textInput_cacheRead', rate: 0.15, strategy: 'fixed', unit: 'millionTokens' },
+    { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+    { name: 'imageInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+    { name: 'videoInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+    { name: 'audioInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+    { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
+    {
+      lookup: { prices: { '1h': 1 }, pricingParams: ['ttl'] },
+      name: 'textInput_cacheWrite',
+      strategy: 'lookup',
+      unit: 'millionTokens',
+    },
+  ];
+
+  it.each([
+    ['google', 'gemini-3.8-flash'],
+    ['google', 'gemini-3.7-flash'],
+    ['google', 'gemini-3.6-flash'],
+    ['google', 'gemini-flash-latest'],
+    ['vertexai', 'gemini-3.8-flash'],
+    ['vertexai', 'gemini-3.7-flash'],
+    ['vertexai', 'gemini-3.6-flash'],
+    ['lobebase', 'gemini-3.8-flash'],
+  ])('%s/%s uses standard post-introductory pricing', (providerId, id) => {
+    const model = LOBE_DEFAULT_MODEL_LIST.find(
+      (entry) => entry.providerId === providerId && entry.id === id,
+    );
+    expect(model?.pricing?.units).toEqual(expectedStandardUnits);
+  });
+});
+
+describe('GPT-5.6 Sol official tiered pricing', () => {
+  const expectedTieredUnits = [
+    {
+      name: 'textInput',
+      strategy: 'tiered',
+      tiers: [
+        { rate: 5, upTo: 272_000 },
+        { rate: 10, upTo: 'infinity' },
+      ],
+      unit: 'millionTokens',
+    },
+    {
+      name: 'textInput_cacheRead',
+      strategy: 'tiered',
+      tiers: [
+        { rate: 0.5, upTo: 272_000 },
+        { rate: 1, upTo: 'infinity' },
+      ],
+      unit: 'millionTokens',
+    },
+    {
+      name: 'textInput_cacheWrite',
+      strategy: 'tiered',
+      tiers: [
+        { rate: 6.25, upTo: 272_000 },
+        { rate: 12.5, upTo: 'infinity' },
+      ],
+      unit: 'millionTokens',
+    },
+    {
+      name: 'textOutput',
+      strategy: 'tiered',
+      tiers: [
+        { rate: 30, upTo: 272_000 },
+        { rate: 45, upTo: 'infinity' },
+      ],
+      unit: 'millionTokens',
+    },
+  ];
+
+  it.each([
+    ['openai', 'gpt-5.6-sol'],
+    ['lobebase', 'gpt-5.6-sol'],
+  ])('%s/%s matches OpenAI Standard short and >272K long-context rates', (providerId, id) => {
+    const model = LOBE_DEFAULT_MODEL_LIST.find(
+      (entry) => entry.providerId === providerId && entry.id === id,
+    );
+    expect(model?.pricing?.units).toEqual(expectedTieredUnits);
+  });
+});

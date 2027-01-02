@@ -5,6 +5,7 @@ import useSWR from 'swr';
 import { deviceKeyService } from '@/services/deviceKey';
 import { deviceSecurityService } from '@/services/electron/deviceSecurity';
 
+import { useMasterKeyShares } from './useMasterKeyShares';
 import { useRegisteredDevices } from './useRegisteredDevices';
 
 const STATUS_KEY = 'desktop-device-security';
@@ -55,6 +56,7 @@ export const useDeviceSecurity = () => {
   const publicKey = publicKeyOf(local.data);
   // Another account on this computer shares the key, and has to register it too.
   const account = useRegisteredDevices();
+  const masterKey = useMasterKeyShares();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<ActionFailure>();
 
@@ -121,7 +123,8 @@ export const useDeviceSecurity = () => {
           } catch (error) {
             throw new ActionError('unregister', error);
           }
-          await account.mutate();
+          // The server took the master key from this computer as well.
+          await Promise.all([account.mutate(), masterKey.mutate()]);
         }
         await change(() => deviceSecurityService.remove(publicKey));
       }),

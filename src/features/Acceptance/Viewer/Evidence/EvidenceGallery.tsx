@@ -1,8 +1,10 @@
 'use client';
 
+import { ActionIcon, Image, PreviewGroup } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { memo, type ReactNode, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 
@@ -11,6 +13,7 @@ import { useOptionalAcceptanceScope } from '../AcceptanceScope';
 import type { AcceptanceEvidence } from '../Checks/types';
 import { commentIdFromHash } from '../Comments/anchor';
 import { EvidenceImageStage, type EvidenceStageSize } from './EvidenceImageStage';
+import { subscribeGalleryKeys } from './galleryKeys';
 import type { EvidenceOverlayMap } from './overlay';
 
 const styles = stylex.create({
@@ -104,6 +107,12 @@ const styles = stylex.create({
     textAlign: 'center',
     whiteSpace: 'normal',
   },
+  // Hidden peer <Image> elements keep every screenshot in the case registered
+  // in DOM order inside PreviewGroup so opening the fullscreen lightbox shows
+  // previous/next buttons, counter and arrow-key navigation across the whole case.
+  previewPeers: {
+    display: 'none',
+  },
 });
 
 interface EvidenceGalleryProps {
@@ -129,6 +138,9 @@ export const EvidenceGallery = memo<EvidenceGalleryProps>(({ action, items, over
     : undefined;
   const [activeId, setActiveId] = useState(items[0]?.id);
   const [handled, setHandled] = useState<string>();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const thumbsRef = useRef<HTMLDivElement>(null);
+  const hoveredRef = useRef(false);
 
   if (addressedId && addressed !== handled) {
     setHandled(addressed);
@@ -139,31 +151,102 @@ export const EvidenceGallery = memo<EvidenceGalleryProps>(({ action, items, over
     items.findIndex((item) => item.id === activeId),
     0,
   );
+  const several = items.length > 1;
+
+  const select = (index: number) => {
+    const next = items[Math.min(Math.max(index, 0), items.length - 1)];
+    if (next) setActiveId(next.id);
+  };
+  const stepRef = useRef<(direction: number) => void>(() => {});
+  stepRef.current = (direction: number) => select(activeIndex + direction);
+
+  // ←/→ flip through the case's pictures. Several galleries can be on one page,
+  // so focus ownership wins across galleries before falling back to hover.
+  useEffect(() => {
+    if (!several) return;
+    return subscribeGalleryKeys({
+      isHovered: () => hoveredRef.current,
+      root: () => rootRef.current,
+      step: (direction) => stepRef.current(direction),
+    });
+  }, [several]);
+
+  // Keep the picked thumbnail in sight when the keys walk past the strip's edge.
+  // Only the strip scrolls sideways: scrollIntoView would also drag the page to
+  // a gallery mounting below the fold.
+  useEffect(() => {
+    const strip = thumbsRef.current;
+    const thumb = strip?.children[activeIndex];
+    if (!strip || !thumb) return;
+    const bounds = strip.getBoundingClientRect();
+    const rect = thumb.getBoundingClientRect();
+    if (rect.left < bounds.left) strip.scrollLeft -= bounds.left - rect.left;
+    else if (rect.right > bounds.right) strip.scrollLeft += rect.right - bounds.right;
+  }, [activeIndex]);
+
   const active = items[activeIndex];
   if (!active?.fileUrl) return null;
 
   const description = meaningfulEvidenceCaption(active.description);
-  const several = items.length > 1;
   const position = t('acceptance.stage.imagePosition', {
     current: activeIndex + 1,
     total: items.length,
   });
 
   return (
-    <div {...stylex.props(styles.root, size === 'fill' && styles.rootFill)}>
-      <EvidenceImageStage
-        action={action?.(active)}
-        alt={altOf(active)}
-        annotations={overlays?.get(active.id)}
-        fileHeight={active.fileHeight}
-        fileWidth={active.fileWidth}
-        key={active.id}
-        size={size}
-        src={active.fileUrl}
-      />
+    <div
+      ref={rootRef}
+      {...stylex.props(styles.root, size === 'fill' && styles.rootFill)}
+      onPointerEnter={() => {
+        hoveredRef.current = true;
+      }}
+      onPointerLeave={() => {
+        hoveredRef.current = false;
+      }}
+    >
+      <PreviewGroup enable={several}>
+        {several && (
+          <div aria-hidden {...stylex.props(styles.previewPeers)}>
+            {items
+              .slice(0, activeIndex)
+              .map(
+                (item) =>
+                  item.fileUrl && <Image alt={altOf(item)} key={item.id} src={item.fileUrl} />,
+              )}
+          </div>
+        )}
+        <EvidenceImageStage
+          action={action?.(active)}
+          alt={altOf(active)}
+          annotations={overlays?.get(active.id)}
+          fileHeight={active.fileHeight}
+          fileWidth={active.fileWidth}
+          key={active.id}
+          size={size}
+          src={active.fileUrl}
+        />
+        {several && (
+          <div aria-hidden {...stylex.props(styles.previewPeers)}>
+            {items
+              .slice(activeIndex + 1)
+              .map(
+                (item) =>
+                  item.fileUrl && <Image alt={altOf(item)} key={item.id} src={item.fileUrl} />,
+              )}
+          </div>
+        )}
+      </PreviewGroup>
       {several && (
         <div {...stylex.props(styles.strip)}>
-          <div {...stylex.props(styles.thumbs)}>
+          <ActionIcon
+            aria-label={t('acceptance.review.previousImage')}
+            disabled={activeIndex <= 0}
+            icon={ChevronLeft}
+            size={'small'}
+            title={t('acceptance.review.previousImage')}
+            onClick={() => select(activeIndex - 1)}
+          />
+          <div ref={thumbsRef} {...stylex.props(styles.thumbs)}>
             {items.map((item, index) => {
               const open =
                 overlays?.get(item.id)?.filter((note) => note.comment && !note.resolved).length ??
@@ -194,6 +277,14 @@ export const EvidenceGallery = memo<EvidenceGalleryProps>(({ action, items, over
               );
             })}
           </div>
+          <ActionIcon
+            aria-label={t('acceptance.review.nextImage')}
+            disabled={activeIndex >= items.length - 1}
+            icon={ChevronRight}
+            size={'small'}
+            title={t('acceptance.review.nextImage')}
+            onClick={() => select(activeIndex + 1)}
+          />
           <span {...stylex.props(styles.caption)}>
             {description ? `${position} · ${description}` : position}
           </span>

@@ -45,6 +45,42 @@ const (
 	// DeviceKeyServiceRemoveDeviceKeyProcedure is the fully-qualified name of the DeviceKeyService's
 	// RemoveDeviceKey RPC.
 	DeviceKeyServiceRemoveDeviceKeyProcedure = "/lobehub.api.v1.DeviceKeyService/RemoveDeviceKey"
+	// DeviceKeyServiceGetMasterKeyProcedure is the fully-qualified name of the DeviceKeyService's
+	// GetMasterKey RPC.
+	DeviceKeyServiceGetMasterKeyProcedure = "/lobehub.api.v1.DeviceKeyService/GetMasterKey"
+	// DeviceKeyServiceCreateMasterKeyProcedure is the fully-qualified name of the DeviceKeyService's
+	// CreateMasterKey RPC.
+	DeviceKeyServiceCreateMasterKeyProcedure = "/lobehub.api.v1.DeviceKeyService/CreateMasterKey"
+	// DeviceKeyServiceShareMasterKeyProcedure is the fully-qualified name of the DeviceKeyService's
+	// ShareMasterKey RPC.
+	DeviceKeyServiceShareMasterKeyProcedure = "/lobehub.api.v1.DeviceKeyService/ShareMasterKey"
+	// DeviceKeyServiceRemoveMasterKeyProcedure is the fully-qualified name of the DeviceKeyService's
+	// RemoveMasterKey RPC.
+	DeviceKeyServiceRemoveMasterKeyProcedure = "/lobehub.api.v1.DeviceKeyService/RemoveMasterKey"
+	// DeviceKeyServiceAddMasterKeyRecoveryProcedure is the fully-qualified name of the
+	// DeviceKeyService's AddMasterKeyRecovery RPC.
+	DeviceKeyServiceAddMasterKeyRecoveryProcedure = "/lobehub.api.v1.DeviceKeyService/AddMasterKeyRecovery"
+	// DeviceKeyServiceOpenMasterKeyRecoveryProcedure is the fully-qualified name of the
+	// DeviceKeyService's OpenMasterKeyRecovery RPC.
+	DeviceKeyServiceOpenMasterKeyRecoveryProcedure = "/lobehub.api.v1.DeviceKeyService/OpenMasterKeyRecovery"
+	// DeviceKeyServiceRemoveMasterKeyRecoveryProcedure is the fully-qualified name of the
+	// DeviceKeyService's RemoveMasterKeyRecovery RPC.
+	DeviceKeyServiceRemoveMasterKeyRecoveryProcedure = "/lobehub.api.v1.DeviceKeyService/RemoveMasterKeyRecovery"
+	// DeviceKeyServiceCreatePasskeyRequestProcedure is the fully-qualified name of the
+	// DeviceKeyService's CreatePasskeyRequest RPC.
+	DeviceKeyServiceCreatePasskeyRequestProcedure = "/lobehub.api.v1.DeviceKeyService/CreatePasskeyRequest"
+	// DeviceKeyServiceGetPasskeyRequestProcedure is the fully-qualified name of the DeviceKeyService's
+	// GetPasskeyRequest RPC.
+	DeviceKeyServiceGetPasskeyRequestProcedure = "/lobehub.api.v1.DeviceKeyService/GetPasskeyRequest"
+	// DeviceKeyServiceAnswerPasskeyRequestProcedure is the fully-qualified name of the
+	// DeviceKeyService's AnswerPasskeyRequest RPC.
+	DeviceKeyServiceAnswerPasskeyRequestProcedure = "/lobehub.api.v1.DeviceKeyService/AnswerPasskeyRequest"
+	// DeviceKeyServiceGetQuantumTagStyleProcedure is the fully-qualified name of the DeviceKeyService's
+	// GetQuantumTagStyle RPC.
+	DeviceKeyServiceGetQuantumTagStyleProcedure = "/lobehub.api.v1.DeviceKeyService/GetQuantumTagStyle"
+	// DeviceKeyServiceSetQuantumTagStyleProcedure is the fully-qualified name of the DeviceKeyService's
+	// SetQuantumTagStyle RPC.
+	DeviceKeyServiceSetQuantumTagStyleProcedure = "/lobehub.api.v1.DeviceKeyService/SetQuantumTagStyle"
 )
 
 // DeviceKeyServiceClient is a client for the lobehub.api.v1.DeviceKeyService service.
@@ -58,8 +94,45 @@ type DeviceKeyServiceClient interface {
 	RegisterDeviceKey(context.Context, *v1.RegisterDeviceKeyRequest) (*v1.RegisterDeviceKeyResponse, error)
 	// Returns all keys of the user, the oldest first.
 	ListDeviceKeys(context.Context, *v1.ListDeviceKeysRequest) (*v1.ListDeviceKeysResponse, error)
-	// Removes a key. Succeeds too when there is none, so it can be repeated.
+	// Removes a key, and what the device has of the master key. The master key is
+	// gone with the last device that has it, unless there is a way to recover it. Succeeds too when there is no such key,
+	// so it can be repeated.
 	RemoveDeviceKey(context.Context, *v1.RemoveDeviceKeyRequest) (*v1.RemoveDeviceKeyResponse, error)
+	// Returns the master key of the user, encrypted for each device that has it, and
+	// which ways there are to recover it. Both are empty when there is none.
+	GetMasterKey(context.Context, *v1.GetMasterKeyRequest) (*v1.GetMasterKeyResponse, error)
+	// Keeps the first share of a new master key. Fails with already_exists when the
+	// user has one.
+	CreateMasterKey(context.Context, *v1.CreateMasterKeyRequest) (*v1.CreateMasterKeyResponse, error)
+	// Gives the master key to another device, or again to one that has it. Fails
+	// with failed_precondition when the user has another master key by now.
+	ShareMasterKey(context.Context, *v1.ShareMasterKeyRequest) (*v1.ShareMasterKeyResponse, error)
+	// Deletes the master key for every device, and the ways to recover it. Succeeds too when it is gone, but
+	// leaves another one alone.
+	RemoveMasterKey(context.Context, *v1.RemoveMasterKeyRequest) (*v1.RemoveMasterKeyResponse, error)
+	// Keeps the master key for a way to recover it, in place of what was kept for the
+	// same one. Fails with failed_precondition when the device that made it does not
+	// have the master key, or the user has another one by now.
+	AddMasterKeyRecovery(context.Context, *v1.AddMasterKeyRecoveryRequest) (*v1.AddMasterKeyRecoveryResponse, error)
+	// Returns the encrypted master key to who proves to have the recovery code or the
+	// passkey. Fails with permission_denied when auth is wrong, and with not_found
+	// when there is no such way.
+	OpenMasterKeyRecovery(context.Context, *v1.OpenMasterKeyRecoveryRequest) (*v1.OpenMasterKeyRecoveryResponse, error)
+	// Removes a way to recover the master key. Succeeds too when there is no such
+	// one.
+	RemoveMasterKeyRecovery(context.Context, *v1.RemoveMasterKeyRecoveryRequest) (*v1.RemoveMasterKeyRecoveryResponse, error)
+	// Keeps what an app, which cannot use passkeys, asks of a page in the browser. It
+	// replaces the one before, and is gone after a few minutes.
+	CreatePasskeyRequest(context.Context, *v1.CreatePasskeyRequestRequest) (*v1.CreatePasskeyRequestResponse, error)
+	// Returns it, with the answer once there is one. Fails with not_found when it is
+	// gone, or is of another user.
+	GetPasskeyRequest(context.Context, *v1.GetPasskeyRequestRequest) (*v1.GetPasskeyRequestResponse, error)
+	// Answers it. Fails with failed_precondition when it has an answer or is gone.
+	AnswerPasskeyRequest(context.Context, *v1.AnswerPasskeyRequestRequest) (*v1.AnswerPasskeyRequestResponse, error)
+	// Returns how the user wants the tag of a quantum-resistant key to look.
+	GetQuantumTagStyle(context.Context, *v1.GetQuantumTagStyleRequest) (*v1.GetQuantumTagStyleResponse, error)
+	// Keeps that choice, for every app of the user.
+	SetQuantumTagStyle(context.Context, *v1.SetQuantumTagStyleRequest) (*v1.SetQuantumTagStyleResponse, error)
 }
 
 // NewDeviceKeyServiceClient constructs a client for the lobehub.api.v1.DeviceKeyService service. By
@@ -97,6 +170,78 @@ func NewDeviceKeyServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(deviceKeyServiceMethods.ByName("RemoveDeviceKey")),
 			connect.WithClientOptions(opts...),
 		),
+		getMasterKey: connect.NewClient[v1.GetMasterKeyRequest, v1.GetMasterKeyResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceGetMasterKeyProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("GetMasterKey")),
+			connect.WithClientOptions(opts...),
+		),
+		createMasterKey: connect.NewClient[v1.CreateMasterKeyRequest, v1.CreateMasterKeyResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceCreateMasterKeyProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("CreateMasterKey")),
+			connect.WithClientOptions(opts...),
+		),
+		shareMasterKey: connect.NewClient[v1.ShareMasterKeyRequest, v1.ShareMasterKeyResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceShareMasterKeyProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("ShareMasterKey")),
+			connect.WithClientOptions(opts...),
+		),
+		removeMasterKey: connect.NewClient[v1.RemoveMasterKeyRequest, v1.RemoveMasterKeyResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceRemoveMasterKeyProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("RemoveMasterKey")),
+			connect.WithClientOptions(opts...),
+		),
+		addMasterKeyRecovery: connect.NewClient[v1.AddMasterKeyRecoveryRequest, v1.AddMasterKeyRecoveryResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceAddMasterKeyRecoveryProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("AddMasterKeyRecovery")),
+			connect.WithClientOptions(opts...),
+		),
+		openMasterKeyRecovery: connect.NewClient[v1.OpenMasterKeyRecoveryRequest, v1.OpenMasterKeyRecoveryResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceOpenMasterKeyRecoveryProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("OpenMasterKeyRecovery")),
+			connect.WithClientOptions(opts...),
+		),
+		removeMasterKeyRecovery: connect.NewClient[v1.RemoveMasterKeyRecoveryRequest, v1.RemoveMasterKeyRecoveryResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceRemoveMasterKeyRecoveryProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("RemoveMasterKeyRecovery")),
+			connect.WithClientOptions(opts...),
+		),
+		createPasskeyRequest: connect.NewClient[v1.CreatePasskeyRequestRequest, v1.CreatePasskeyRequestResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceCreatePasskeyRequestProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("CreatePasskeyRequest")),
+			connect.WithClientOptions(opts...),
+		),
+		getPasskeyRequest: connect.NewClient[v1.GetPasskeyRequestRequest, v1.GetPasskeyRequestResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceGetPasskeyRequestProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("GetPasskeyRequest")),
+			connect.WithClientOptions(opts...),
+		),
+		answerPasskeyRequest: connect.NewClient[v1.AnswerPasskeyRequestRequest, v1.AnswerPasskeyRequestResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceAnswerPasskeyRequestProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("AnswerPasskeyRequest")),
+			connect.WithClientOptions(opts...),
+		),
+		getQuantumTagStyle: connect.NewClient[v1.GetQuantumTagStyleRequest, v1.GetQuantumTagStyleResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceGetQuantumTagStyleProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("GetQuantumTagStyle")),
+			connect.WithClientOptions(opts...),
+		),
+		setQuantumTagStyle: connect.NewClient[v1.SetQuantumTagStyleRequest, v1.SetQuantumTagStyleResponse](
+			httpClient,
+			baseURL+DeviceKeyServiceSetQuantumTagStyleProcedure,
+			connect.WithSchema(deviceKeyServiceMethods.ByName("SetQuantumTagStyle")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -106,6 +251,18 @@ type deviceKeyServiceClient struct {
 	registerDeviceKey        *connect.Client[v1.RegisterDeviceKeyRequest, v1.RegisterDeviceKeyResponse]
 	listDeviceKeys           *connect.Client[v1.ListDeviceKeysRequest, v1.ListDeviceKeysResponse]
 	removeDeviceKey          *connect.Client[v1.RemoveDeviceKeyRequest, v1.RemoveDeviceKeyResponse]
+	getMasterKey             *connect.Client[v1.GetMasterKeyRequest, v1.GetMasterKeyResponse]
+	createMasterKey          *connect.Client[v1.CreateMasterKeyRequest, v1.CreateMasterKeyResponse]
+	shareMasterKey           *connect.Client[v1.ShareMasterKeyRequest, v1.ShareMasterKeyResponse]
+	removeMasterKey          *connect.Client[v1.RemoveMasterKeyRequest, v1.RemoveMasterKeyResponse]
+	addMasterKeyRecovery     *connect.Client[v1.AddMasterKeyRecoveryRequest, v1.AddMasterKeyRecoveryResponse]
+	openMasterKeyRecovery    *connect.Client[v1.OpenMasterKeyRecoveryRequest, v1.OpenMasterKeyRecoveryResponse]
+	removeMasterKeyRecovery  *connect.Client[v1.RemoveMasterKeyRecoveryRequest, v1.RemoveMasterKeyRecoveryResponse]
+	createPasskeyRequest     *connect.Client[v1.CreatePasskeyRequestRequest, v1.CreatePasskeyRequestResponse]
+	getPasskeyRequest        *connect.Client[v1.GetPasskeyRequestRequest, v1.GetPasskeyRequestResponse]
+	answerPasskeyRequest     *connect.Client[v1.AnswerPasskeyRequestRequest, v1.AnswerPasskeyRequestResponse]
+	getQuantumTagStyle       *connect.Client[v1.GetQuantumTagStyleRequest, v1.GetQuantumTagStyleResponse]
+	setQuantumTagStyle       *connect.Client[v1.SetQuantumTagStyleRequest, v1.SetQuantumTagStyleResponse]
 }
 
 // CreateDeviceKeyChallenge calls lobehub.api.v1.DeviceKeyService.CreateDeviceKeyChallenge.
@@ -144,6 +301,114 @@ func (c *deviceKeyServiceClient) RemoveDeviceKey(ctx context.Context, req *v1.Re
 	return nil, err
 }
 
+// GetMasterKey calls lobehub.api.v1.DeviceKeyService.GetMasterKey.
+func (c *deviceKeyServiceClient) GetMasterKey(ctx context.Context, req *v1.GetMasterKeyRequest) (*v1.GetMasterKeyResponse, error) {
+	response, err := c.getMasterKey.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// CreateMasterKey calls lobehub.api.v1.DeviceKeyService.CreateMasterKey.
+func (c *deviceKeyServiceClient) CreateMasterKey(ctx context.Context, req *v1.CreateMasterKeyRequest) (*v1.CreateMasterKeyResponse, error) {
+	response, err := c.createMasterKey.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ShareMasterKey calls lobehub.api.v1.DeviceKeyService.ShareMasterKey.
+func (c *deviceKeyServiceClient) ShareMasterKey(ctx context.Context, req *v1.ShareMasterKeyRequest) (*v1.ShareMasterKeyResponse, error) {
+	response, err := c.shareMasterKey.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// RemoveMasterKey calls lobehub.api.v1.DeviceKeyService.RemoveMasterKey.
+func (c *deviceKeyServiceClient) RemoveMasterKey(ctx context.Context, req *v1.RemoveMasterKeyRequest) (*v1.RemoveMasterKeyResponse, error) {
+	response, err := c.removeMasterKey.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// AddMasterKeyRecovery calls lobehub.api.v1.DeviceKeyService.AddMasterKeyRecovery.
+func (c *deviceKeyServiceClient) AddMasterKeyRecovery(ctx context.Context, req *v1.AddMasterKeyRecoveryRequest) (*v1.AddMasterKeyRecoveryResponse, error) {
+	response, err := c.addMasterKeyRecovery.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// OpenMasterKeyRecovery calls lobehub.api.v1.DeviceKeyService.OpenMasterKeyRecovery.
+func (c *deviceKeyServiceClient) OpenMasterKeyRecovery(ctx context.Context, req *v1.OpenMasterKeyRecoveryRequest) (*v1.OpenMasterKeyRecoveryResponse, error) {
+	response, err := c.openMasterKeyRecovery.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// RemoveMasterKeyRecovery calls lobehub.api.v1.DeviceKeyService.RemoveMasterKeyRecovery.
+func (c *deviceKeyServiceClient) RemoveMasterKeyRecovery(ctx context.Context, req *v1.RemoveMasterKeyRecoveryRequest) (*v1.RemoveMasterKeyRecoveryResponse, error) {
+	response, err := c.removeMasterKeyRecovery.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// CreatePasskeyRequest calls lobehub.api.v1.DeviceKeyService.CreatePasskeyRequest.
+func (c *deviceKeyServiceClient) CreatePasskeyRequest(ctx context.Context, req *v1.CreatePasskeyRequestRequest) (*v1.CreatePasskeyRequestResponse, error) {
+	response, err := c.createPasskeyRequest.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetPasskeyRequest calls lobehub.api.v1.DeviceKeyService.GetPasskeyRequest.
+func (c *deviceKeyServiceClient) GetPasskeyRequest(ctx context.Context, req *v1.GetPasskeyRequestRequest) (*v1.GetPasskeyRequestResponse, error) {
+	response, err := c.getPasskeyRequest.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// AnswerPasskeyRequest calls lobehub.api.v1.DeviceKeyService.AnswerPasskeyRequest.
+func (c *deviceKeyServiceClient) AnswerPasskeyRequest(ctx context.Context, req *v1.AnswerPasskeyRequestRequest) (*v1.AnswerPasskeyRequestResponse, error) {
+	response, err := c.answerPasskeyRequest.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetQuantumTagStyle calls lobehub.api.v1.DeviceKeyService.GetQuantumTagStyle.
+func (c *deviceKeyServiceClient) GetQuantumTagStyle(ctx context.Context, req *v1.GetQuantumTagStyleRequest) (*v1.GetQuantumTagStyleResponse, error) {
+	response, err := c.getQuantumTagStyle.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// SetQuantumTagStyle calls lobehub.api.v1.DeviceKeyService.SetQuantumTagStyle.
+func (c *deviceKeyServiceClient) SetQuantumTagStyle(ctx context.Context, req *v1.SetQuantumTagStyleRequest) (*v1.SetQuantumTagStyleResponse, error) {
+	response, err := c.setQuantumTagStyle.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // DeviceKeyServiceHandler is an implementation of the lobehub.api.v1.DeviceKeyService service.
 type DeviceKeyServiceHandler interface {
 	// Returns what a device has to sign to register its key. It is valid once, for
@@ -155,8 +420,45 @@ type DeviceKeyServiceHandler interface {
 	RegisterDeviceKey(context.Context, *v1.RegisterDeviceKeyRequest) (*v1.RegisterDeviceKeyResponse, error)
 	// Returns all keys of the user, the oldest first.
 	ListDeviceKeys(context.Context, *v1.ListDeviceKeysRequest) (*v1.ListDeviceKeysResponse, error)
-	// Removes a key. Succeeds too when there is none, so it can be repeated.
+	// Removes a key, and what the device has of the master key. The master key is
+	// gone with the last device that has it, unless there is a way to recover it. Succeeds too when there is no such key,
+	// so it can be repeated.
 	RemoveDeviceKey(context.Context, *v1.RemoveDeviceKeyRequest) (*v1.RemoveDeviceKeyResponse, error)
+	// Returns the master key of the user, encrypted for each device that has it, and
+	// which ways there are to recover it. Both are empty when there is none.
+	GetMasterKey(context.Context, *v1.GetMasterKeyRequest) (*v1.GetMasterKeyResponse, error)
+	// Keeps the first share of a new master key. Fails with already_exists when the
+	// user has one.
+	CreateMasterKey(context.Context, *v1.CreateMasterKeyRequest) (*v1.CreateMasterKeyResponse, error)
+	// Gives the master key to another device, or again to one that has it. Fails
+	// with failed_precondition when the user has another master key by now.
+	ShareMasterKey(context.Context, *v1.ShareMasterKeyRequest) (*v1.ShareMasterKeyResponse, error)
+	// Deletes the master key for every device, and the ways to recover it. Succeeds too when it is gone, but
+	// leaves another one alone.
+	RemoveMasterKey(context.Context, *v1.RemoveMasterKeyRequest) (*v1.RemoveMasterKeyResponse, error)
+	// Keeps the master key for a way to recover it, in place of what was kept for the
+	// same one. Fails with failed_precondition when the device that made it does not
+	// have the master key, or the user has another one by now.
+	AddMasterKeyRecovery(context.Context, *v1.AddMasterKeyRecoveryRequest) (*v1.AddMasterKeyRecoveryResponse, error)
+	// Returns the encrypted master key to who proves to have the recovery code or the
+	// passkey. Fails with permission_denied when auth is wrong, and with not_found
+	// when there is no such way.
+	OpenMasterKeyRecovery(context.Context, *v1.OpenMasterKeyRecoveryRequest) (*v1.OpenMasterKeyRecoveryResponse, error)
+	// Removes a way to recover the master key. Succeeds too when there is no such
+	// one.
+	RemoveMasterKeyRecovery(context.Context, *v1.RemoveMasterKeyRecoveryRequest) (*v1.RemoveMasterKeyRecoveryResponse, error)
+	// Keeps what an app, which cannot use passkeys, asks of a page in the browser. It
+	// replaces the one before, and is gone after a few minutes.
+	CreatePasskeyRequest(context.Context, *v1.CreatePasskeyRequestRequest) (*v1.CreatePasskeyRequestResponse, error)
+	// Returns it, with the answer once there is one. Fails with not_found when it is
+	// gone, or is of another user.
+	GetPasskeyRequest(context.Context, *v1.GetPasskeyRequestRequest) (*v1.GetPasskeyRequestResponse, error)
+	// Answers it. Fails with failed_precondition when it has an answer or is gone.
+	AnswerPasskeyRequest(context.Context, *v1.AnswerPasskeyRequestRequest) (*v1.AnswerPasskeyRequestResponse, error)
+	// Returns how the user wants the tag of a quantum-resistant key to look.
+	GetQuantumTagStyle(context.Context, *v1.GetQuantumTagStyleRequest) (*v1.GetQuantumTagStyleResponse, error)
+	// Keeps that choice, for every app of the user.
+	SetQuantumTagStyle(context.Context, *v1.SetQuantumTagStyleRequest) (*v1.SetQuantumTagStyleResponse, error)
 }
 
 // NewDeviceKeyServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -190,6 +492,78 @@ func NewDeviceKeyServiceHandler(svc DeviceKeyServiceHandler, opts ...connect.Han
 		connect.WithSchema(deviceKeyServiceMethods.ByName("RemoveDeviceKey")),
 		connect.WithHandlerOptions(opts...),
 	)
+	deviceKeyServiceGetMasterKeyHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceGetMasterKeyProcedure,
+		svc.GetMasterKey,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("GetMasterKey")),
+		connect.WithHandlerOptions(opts...),
+	)
+	deviceKeyServiceCreateMasterKeyHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceCreateMasterKeyProcedure,
+		svc.CreateMasterKey,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("CreateMasterKey")),
+		connect.WithHandlerOptions(opts...),
+	)
+	deviceKeyServiceShareMasterKeyHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceShareMasterKeyProcedure,
+		svc.ShareMasterKey,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("ShareMasterKey")),
+		connect.WithHandlerOptions(opts...),
+	)
+	deviceKeyServiceRemoveMasterKeyHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceRemoveMasterKeyProcedure,
+		svc.RemoveMasterKey,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("RemoveMasterKey")),
+		connect.WithHandlerOptions(opts...),
+	)
+	deviceKeyServiceAddMasterKeyRecoveryHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceAddMasterKeyRecoveryProcedure,
+		svc.AddMasterKeyRecovery,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("AddMasterKeyRecovery")),
+		connect.WithHandlerOptions(opts...),
+	)
+	deviceKeyServiceOpenMasterKeyRecoveryHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceOpenMasterKeyRecoveryProcedure,
+		svc.OpenMasterKeyRecovery,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("OpenMasterKeyRecovery")),
+		connect.WithHandlerOptions(opts...),
+	)
+	deviceKeyServiceRemoveMasterKeyRecoveryHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceRemoveMasterKeyRecoveryProcedure,
+		svc.RemoveMasterKeyRecovery,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("RemoveMasterKeyRecovery")),
+		connect.WithHandlerOptions(opts...),
+	)
+	deviceKeyServiceCreatePasskeyRequestHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceCreatePasskeyRequestProcedure,
+		svc.CreatePasskeyRequest,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("CreatePasskeyRequest")),
+		connect.WithHandlerOptions(opts...),
+	)
+	deviceKeyServiceGetPasskeyRequestHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceGetPasskeyRequestProcedure,
+		svc.GetPasskeyRequest,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("GetPasskeyRequest")),
+		connect.WithHandlerOptions(opts...),
+	)
+	deviceKeyServiceAnswerPasskeyRequestHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceAnswerPasskeyRequestProcedure,
+		svc.AnswerPasskeyRequest,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("AnswerPasskeyRequest")),
+		connect.WithHandlerOptions(opts...),
+	)
+	deviceKeyServiceGetQuantumTagStyleHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceGetQuantumTagStyleProcedure,
+		svc.GetQuantumTagStyle,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("GetQuantumTagStyle")),
+		connect.WithHandlerOptions(opts...),
+	)
+	deviceKeyServiceSetQuantumTagStyleHandler := connect.NewUnaryHandlerSimple(
+		DeviceKeyServiceSetQuantumTagStyleProcedure,
+		svc.SetQuantumTagStyle,
+		connect.WithSchema(deviceKeyServiceMethods.ByName("SetQuantumTagStyle")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lobehub.api.v1.DeviceKeyService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DeviceKeyServiceCreateDeviceKeyChallengeProcedure:
@@ -200,6 +574,30 @@ func NewDeviceKeyServiceHandler(svc DeviceKeyServiceHandler, opts ...connect.Han
 			deviceKeyServiceListDeviceKeysHandler.ServeHTTP(w, r)
 		case DeviceKeyServiceRemoveDeviceKeyProcedure:
 			deviceKeyServiceRemoveDeviceKeyHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceGetMasterKeyProcedure:
+			deviceKeyServiceGetMasterKeyHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceCreateMasterKeyProcedure:
+			deviceKeyServiceCreateMasterKeyHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceShareMasterKeyProcedure:
+			deviceKeyServiceShareMasterKeyHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceRemoveMasterKeyProcedure:
+			deviceKeyServiceRemoveMasterKeyHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceAddMasterKeyRecoveryProcedure:
+			deviceKeyServiceAddMasterKeyRecoveryHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceOpenMasterKeyRecoveryProcedure:
+			deviceKeyServiceOpenMasterKeyRecoveryHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceRemoveMasterKeyRecoveryProcedure:
+			deviceKeyServiceRemoveMasterKeyRecoveryHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceCreatePasskeyRequestProcedure:
+			deviceKeyServiceCreatePasskeyRequestHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceGetPasskeyRequestProcedure:
+			deviceKeyServiceGetPasskeyRequestHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceAnswerPasskeyRequestProcedure:
+			deviceKeyServiceAnswerPasskeyRequestHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceGetQuantumTagStyleProcedure:
+			deviceKeyServiceGetQuantumTagStyleHandler.ServeHTTP(w, r)
+		case DeviceKeyServiceSetQuantumTagStyleProcedure:
+			deviceKeyServiceSetQuantumTagStyleHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -223,4 +621,52 @@ func (UnimplementedDeviceKeyServiceHandler) ListDeviceKeys(context.Context, *v1.
 
 func (UnimplementedDeviceKeyServiceHandler) RemoveDeviceKey(context.Context, *v1.RemoveDeviceKeyRequest) (*v1.RemoveDeviceKeyResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.RemoveDeviceKey is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) GetMasterKey(context.Context, *v1.GetMasterKeyRequest) (*v1.GetMasterKeyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.GetMasterKey is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) CreateMasterKey(context.Context, *v1.CreateMasterKeyRequest) (*v1.CreateMasterKeyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.CreateMasterKey is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) ShareMasterKey(context.Context, *v1.ShareMasterKeyRequest) (*v1.ShareMasterKeyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.ShareMasterKey is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) RemoveMasterKey(context.Context, *v1.RemoveMasterKeyRequest) (*v1.RemoveMasterKeyResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.RemoveMasterKey is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) AddMasterKeyRecovery(context.Context, *v1.AddMasterKeyRecoveryRequest) (*v1.AddMasterKeyRecoveryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.AddMasterKeyRecovery is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) OpenMasterKeyRecovery(context.Context, *v1.OpenMasterKeyRecoveryRequest) (*v1.OpenMasterKeyRecoveryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.OpenMasterKeyRecovery is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) RemoveMasterKeyRecovery(context.Context, *v1.RemoveMasterKeyRecoveryRequest) (*v1.RemoveMasterKeyRecoveryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.RemoveMasterKeyRecovery is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) CreatePasskeyRequest(context.Context, *v1.CreatePasskeyRequestRequest) (*v1.CreatePasskeyRequestResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.CreatePasskeyRequest is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) GetPasskeyRequest(context.Context, *v1.GetPasskeyRequestRequest) (*v1.GetPasskeyRequestResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.GetPasskeyRequest is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) AnswerPasskeyRequest(context.Context, *v1.AnswerPasskeyRequestRequest) (*v1.AnswerPasskeyRequestResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.AnswerPasskeyRequest is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) GetQuantumTagStyle(context.Context, *v1.GetQuantumTagStyleRequest) (*v1.GetQuantumTagStyleResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.GetQuantumTagStyle is not implemented"))
+}
+
+func (UnimplementedDeviceKeyServiceHandler) SetQuantumTagStyle(context.Context, *v1.SetQuantumTagStyleRequest) (*v1.SetQuantumTagStyleResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lobehub.api.v1.DeviceKeyService.SetQuantumTagStyle is not implemented"))
 }

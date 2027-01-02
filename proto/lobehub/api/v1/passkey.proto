@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package lobehub.api.v1;
+
+// PasskeyService lists the passkeys that the signed-in user signs in with, for an
+// app to ask the system for. Better Auth adds and removes them, and lists them
+// only to a session of the website, which an app does not have.
+//
+// It has no counterpart in tRPC.
+service PasskeyService {
+  // Returns all passkeys of the user, the oldest first.
+  rpc ListPasskeys(ListPasskeysRequest) returns (ListPasskeysResponse);
+}
+
+message ListPasskeysRequest {}
+
+message ListPasskeysResponse {
+  repeated Passkey passkeys = 1;
+}
+
+message Passkey {
+  // The credential ID, in base64url.
+  string id = 1;
+  // Empty when the user gave it none.
+  string name = 2;
+  // The domain it is bound to: nothing else can ask for it. Empty when it was added
+  // before LobeHub kept that.
+  string rp_id = 3;
+}
