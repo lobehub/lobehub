@@ -159,7 +159,18 @@ describe('MenuManager', () => {
   });
 
   describe('refreshMenus', () => {
+    it('leaves the menus alone until they are initialized', () => {
+      expect(menuManager.refreshMenus()).toEqual({ success: true });
+      expect(mockRefresh).not.toHaveBeenCalled();
+
+      menuManager.initialize();
+      menuManager.refreshMenus();
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+    });
+
     it('should refresh all menus without options', () => {
+      menuManager.initialize();
+
       const result = menuManager.refreshMenus();
 
       expect(mockRefresh).toHaveBeenCalledWith(undefined);
@@ -168,6 +179,7 @@ describe('MenuManager', () => {
 
     it('should refresh all menus with options', () => {
       const options = { showDevItems: false };
+      menuManager.initialize();
 
       const result = menuManager.refreshMenus(options);
 
