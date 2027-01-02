@@ -25,7 +25,7 @@ const failureOf = (error: unknown): DeviceSecurityFailure => {
 };
 
 /**
- * This computer's device key, for enhanced account security. LobeHub and Lobot share the key and
+ * This computer's device key, for advanced security. LobeHub and Lobot share the key and
  * this directory, so joining or removing in one shows in the other.
  *
  * The page registers the public key with the account, and only asks here for the signature. No
@@ -102,7 +102,7 @@ export default class DeviceSecuritySrv extends ServiceModule {
     try {
       await run();
     } catch (error) {
-      logger.error(`${action} enhanced account security failed:`, error);
+      logger.error(`${action} advanced security failed:`, error);
       failure = failureOf(error);
     }
     return { failure, status: await this.store.status() };

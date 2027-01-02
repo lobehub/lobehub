@@ -20,7 +20,7 @@ export const SETTINGS_TAB_TITLE_KEYS: Partial<Record<SettingsTabs, TitleKey>> = 
   [SettingsTabs.Conversation]: ['setting', 'tab.conversation'],
   [SettingsTabs.Creds]: ['setting', 'tab.creds'],
   [SettingsTabs.Credits]: ['subscription', 'tab.credits'],
-  [SettingsTabs.EnhancedSecurity]: ['setting', 'enhancedSecurity.title'],
+  [SettingsTabs.AdvancedSecurity]: ['setting', 'advancedSecurity.title'],
   [SettingsTabs.Devices]: ['setting', 'devices.title'],
   [SettingsTabs.Environments]: ['setting', 'tab.environmentsAndCreds'],
   [SettingsTabs.SubscriptionAccounts]: ['setting', 'tab.subscriptionAccounts'],

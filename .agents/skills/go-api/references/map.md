@@ -10,7 +10,7 @@
 
 ## Only in Go
 
-`DeviceKeyService`, the keys of devices for enhanced account security, has no procedure. Changing it needs no change of tRPC, but these belong together:
+`DeviceKeyService`, the keys of devices for advanced security, has no procedure. Changing it needs no change of tRPC, but these belong together:
 
 | Behavior             | TypeScript                                                                                              | Go                                  |
 | -------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------- |

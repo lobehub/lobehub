@@ -5,20 +5,20 @@ import { Alert, Flexbox } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router';
 
-import { EnhancedSecurityFormSkeleton } from '@/components/Skeleton/Settings/tabs/EnhancedSecurity';
+import { AdvancedSecurityFormSkeleton } from '@/components/Skeleton/Settings/tabs/AdvancedSecurity';
 import SettingHeader from '@/features/Settings/features/SettingHeader';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import DeviceSecurity from './DeviceSecurity';
-import { useEnhancedSecurityFeature } from './useEnhancedSecurityFeature';
+import { useAdvancedSecurityFeature } from './useAdvancedSecurityFeature';
 
 const Page = ({ showSettingHeader = true }: { showSettingHeader?: boolean }) => {
   const { t } = useTranslation('setting');
-  const { enabled, ready } = useEnhancedSecurityFeature();
+  const { enabled, ready } = useAdvancedSecurityFeature();
   // Keys are registered with the API service in Go, whichever API is chosen in Labs.
   const available = useServerConfigStore(serverConfigSelectors.enableGoApi);
 
-  if (!ready) return <EnhancedSecurityFormSkeleton />;
+  if (!ready) return <AdvancedSecurityFormSkeleton />;
   // A saved link opens the settings home while the flag is off.
   if (!enabled) return <Navigate replace to={'/settings'} />;
 
@@ -36,15 +36,15 @@ const Page = ({ showSettingHeader = true }: { showSettingHeader?: boolean }) => 
 
   return (
     <>
-      {showSettingHeader && <SettingHeader title={t('enhancedSecurity.title')} />}
+      {showSettingHeader && <SettingHeader title={t('advancedSecurity.title')} />}
       <Flexbox gap={16}>
         {available ? (
           <>
             <Alert
               showIcon
-              description={t('enhancedSecurity.notice.desc')}
-              title={t('enhancedSecurity.notice.title')}
-              type={'info'}
+              description={t('advancedSecurity.notice.desc')}
+              title={t('advancedSecurity.notice.title')}
+              type={'warning'}
               variant={'filled'}
             />
             {content}
@@ -52,8 +52,8 @@ const Page = ({ showSettingHeader = true }: { showSettingHeader?: boolean }) => 
         ) : (
           <Alert
             showIcon
-            description={t('enhancedSecurity.unsupported.desc')}
-            title={t('enhancedSecurity.unsupported.title')}
+            description={t('advancedSecurity.unsupported.desc')}
+            title={t('advancedSecurity.unsupported.title')}
             type={'warning'}
             variant={'filled'}
           />

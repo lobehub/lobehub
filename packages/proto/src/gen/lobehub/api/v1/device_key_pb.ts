@@ -226,7 +226,7 @@ export const DeviceKeySchema: GenMessage<DeviceKey> = /*@__PURE__*/
 
 /**
  * DeviceKeyService keeps the public keys of the devices that were added
- * for enhanced account security. Keys belong to the signed-in user, in every
+ * for advanced security. Keys belong to the signed-in user, in every
  * workspace.
  *
  * Binary values are base64url without padding, as the apps store and show them.

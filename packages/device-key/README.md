@@ -1,6 +1,6 @@
 # @lobechat/device-key
 
-One identity key per computer, for enhanced account security. LobeHub and Lobot share it: the same
+One identity key per computer, for advanced security. LobeHub and Lobot share it: the same
 key, the same security code. It is not the identity of one-time secrets (`secret-channel`).
 
 - `.` runs anywhere: the security code, the signed message and signature verification.

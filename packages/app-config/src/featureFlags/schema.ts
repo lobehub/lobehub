@@ -126,11 +126,11 @@ export const FeatureFlagsSchema = z.object({
   subscription_account_workspaces: FeatureFlagValue.optional(),
 
   /**
-   * Enhanced account security: the settings page that gives this computer a key of its own and a
+   * Advanced security: the settings page that gives this computer a key of its own and a
    * security code (LobeHub and Lobot desktop). Off: no entry, and the page does not open. Array
    * values are user ids.
    */
-  enhanced_account_security: FeatureFlagValue.optional(),
+  advanced_security: FeatureFlagValue.optional(),
 
   topic_preview: FeatureFlagValue.optional(),
 
@@ -256,7 +256,7 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   subscription_account_workspaces: false,
 
   // Off until an admin publishes a user allowlist or flips it to true.
-  enhanced_account_security: false,
+  advanced_security: false,
 
   // Off until the backend replaces the preview read; allowlist first.
   topic_preview: false,
@@ -331,10 +331,10 @@ export const mapFeatureFlagsEnvToState = (
     enableChannels: evaluateFeatureFlag(config.channel, userId, 'channel'),
     // Deprecated compatibility field for released desktop clients; see IFeatureFlagsState.
     enableManagedCloudDevice: ENABLE_BUSINESS_FEATURES,
-    enableEnhancedAccountSecurity: evaluateFeatureFlag(
-      config.enhanced_account_security,
+    enableAdvancedSecurity: evaluateFeatureFlag(
+      config.advanced_security,
       userId,
-      'enhanced_account_security',
+      'advanced_security',
     ),
     enableTopicPreview: evaluateFeatureFlag(config.topic_preview, userId, 'topic_preview'),
     enableLargeDocument: evaluateFeatureFlag(config.large_document, userId, 'large_document'),

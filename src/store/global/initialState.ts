@@ -80,6 +80,7 @@ export const DEFAULT_RESOURCE_MANAGER_COLUMN_WIDTHS = {
 export enum SettingsTabs {
   About = 'about',
   Advanced = 'advanced',
+  AdvancedSecurity = 'advanced-security',
   /** @deprecated Use ServiceModel instead */
   Agent = 'agent',
   APIKey = 'apikey',
@@ -98,7 +99,6 @@ export enum SettingsTabs {
   Credits = 'credits',
   Creds = 'credential',
   Devices = 'devices',
-  EnhancedSecurity = 'enhanced-security',
   Environments = 'environments',
   Hotkey = 'hotkey',
   /** @deprecated Use ServiceModel instead */

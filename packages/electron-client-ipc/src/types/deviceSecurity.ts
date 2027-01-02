@@ -19,7 +19,7 @@ export type DeviceSecurityFailure =
   /** The system's key store is locked, or the person dismissed the prompt to unlock it. */
   | 'locked';
 
-/** What Settings → Enhanced account security shows after an action. */
+/** What Settings → Trusted devices shows after an action. */
 export interface DeviceSecurityResult {
   failure?: DeviceSecurityFailure;
   status: DeviceKeyStatus;

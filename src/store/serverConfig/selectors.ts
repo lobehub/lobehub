@@ -21,9 +21,8 @@ export const serverConfigSelectors = {
   enableGatewayMode: (s: ServerConfigStore) => s.serverConfig.enableGatewayMode || false,
   /** Whether this deployment has the API service in Go, which Labs then offers. */
   enableGoApi: (s: ServerConfigStore) => s.serverConfig.enableGoApi || false,
-  /** Runtime flag `enhanced_account_security`: the settings page for this computer's key. */
-  enableEnhancedAccountSecurity: (s: ServerConfigStore) =>
-    s.featureFlags.enableEnhancedAccountSecurity === true,
+  /** Runtime flag `advanced_security`: the settings page for this computer's key. */
+  enableAdvancedSecurity: (s: ServerConfigStore) => s.featureFlags.enableAdvancedSecurity === true,
   /** Runtime flag `large_document`: long-page virtualization and the single-writer room fallback. */
   enableLargeDocument: (s: ServerConfigStore) => s.featureFlags.enableLargeDocument === true,
   /** Runtime flag `next_message_suggestion`: the predicted next message in the empty input. */

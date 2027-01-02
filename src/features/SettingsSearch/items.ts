@@ -102,7 +102,9 @@ export const TAB_SEARCH_EN_KEYWORDS: Partial<Record<string, string[]>> = {
   [SettingsTabs.Webhooks]: ['webhooks', 'webhook url', 'callback', 'http trigger'],
   [SettingsTabs.Credits]: ['credits', 'balance', 'top up', 'recharge', 'buy credits'],
   [SettingsTabs.Creds]: ['credentials', 'secrets', 'oauth'],
-  [SettingsTabs.EnhancedSecurity]: [
+  [SettingsTabs.AdvancedSecurity]: [
+    'advanced security',
+    'trusted devices',
     'device security',
     'device protection',
     'security code',
@@ -242,7 +244,7 @@ export const TAB_SEARCH_KEYWORDS_KEYS: Partial<Record<string, string>> = {
   [SettingsTabs.Conversation]: 'settingsSearch.tabKeywords.conversation',
   [SettingsTabs.Credits]: 'settingsSearch.tabKeywords.credits',
   [SettingsTabs.Creds]: 'settingsSearch.tabKeywords.creds',
-  [SettingsTabs.EnhancedSecurity]: 'settingsSearch.tabKeywords.enhancedSecurity',
+  [SettingsTabs.AdvancedSecurity]: 'settingsSearch.tabKeywords.advancedSecurity',
   [SettingsTabs.Devices]: 'settingsSearch.tabKeywords.devices',
   [SettingsTabs.Labels]: 'settingsSearch.tabKeywords.labels',
   [SettingsTabs.Hotkey]: 'settingsSearch.tabKeywords.hotkey',

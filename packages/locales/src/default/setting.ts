@@ -62,9 +62,9 @@ export default {
     "The key was made in this computer's security chip and can't be exported.",
   'deviceSecurity.level.system': 'Degraded: kept by the system',
   'deviceSecurity.level.title': 'Key protection',
-  'enhancedSecurity.notice.desc':
-    'We are building end-to-end encryption, a chain of trust and similar techniques to keep your devices and credentials safe even if your account is stolen. For now you can create a key for each computer, one at a time, and register it with your account. That protection is not in effect yet.',
-  'enhancedSecurity.notice.title':
+  'advancedSecurity.notice.desc':
+    "This feature is for testing only for now. Because we can't effectively resolve problems related to it, all data from this test will be wiped: every trust record added here will be deleted at the official launch.",
+  'advancedSecurity.notice.title':
     'In development: it does not block any connection or command yet',
   'deviceSecurity.problem.appUnsupported':
     "This version of the app can't use this computer's key. Update the app, or open the app that added this computer.",
@@ -84,10 +84,10 @@ export default {
     'Deletes the key from this computer and its registration from your account.',
   'deviceSecurity.remove.title': 'Remove this computer',
   'deviceSecurity.title': 'Device security',
-  'enhancedSecurity.title': 'Enhanced account security',
-  'enhancedSecurity.unsupported.desc':
+  'advancedSecurity.title': 'Trusted devices',
+  'advancedSecurity.unsupported.desc':
     "The server you are connected to doesn't have the service that registers device keys.",
-  'enhancedSecurity.unsupported.title': "Enhanced account security isn't available right now",
+  'advancedSecurity.unsupported.title': "Advanced security isn't available right now",
   'devices.addDevice.button': 'Add device',
   'devices.addDevice.cli.desc': 'For servers and machines without a screen',
   'devices.addDevice.cli.title': 'Command line',
@@ -2586,8 +2586,8 @@ export default {
     'conversation, chat, reply language, send key, enter to send, voice message, follow-up suggestions, input suggestions, autocomplete, font size, code highlight, mermaid',
   'settingsSearch.tabKeywords.credits': 'usage, balance, top up, recharge, buy top-up pack',
   'settingsSearch.tabKeywords.creds': 'credentials, secrets, oauth',
-  'settingsSearch.tabKeywords.enhancedSecurity':
-    'device security, device protection, security code, secure enclave, tpm, fingerprint',
+  'settingsSearch.tabKeywords.advancedSecurity':
+    'advanced security, trusted devices, device security, device protection, security code, secure enclave, tpm, fingerprint',
   'settingsSearch.tabKeywords.devices': 'devices, sessions, logged in devices',
   'settingsSearch.tabKeywords.hotkey': 'hotkey, shortcut, keyboard',
   'settingsSearch.tabKeywords.invoices': 'invoices, billing, receipt, payment history, transaction',

@@ -9,13 +9,13 @@ import { SettingsTabs } from '@/store/global/initialState';
 
 import About from '../about';
 import Advanced from '../advanced';
+import AdvancedSecurity from '../advanced-security';
 import APIKey from '../apikey';
 import Appearance from '../appearance';
 import Automations from '../automations';
 import Conversation from '../conversation';
 import Creds from '../creds';
 import Devices from '../devices';
-import EnhancedSecurity from '../enhanced-security';
 import Environments from '../environments';
 import Hotkey from '../hotkey';
 import Labels from '../labels';
@@ -51,7 +51,7 @@ export const componentMap = {
   [SettingsTabs.SystemTools]: SystemTools,
   [SettingsTabs.Storage]: Storage,
   [SettingsTabs.Trash]: Trash,
-  [SettingsTabs.EnhancedSecurity]: EnhancedSecurity,
+  [SettingsTabs.AdvancedSecurity]: AdvancedSecurity,
   [SettingsTabs.Devices]: Devices,
   [SettingsTabs.Environments]: Environments,
   [SettingsTabs.SubscriptionAccounts]: SubscriptionAccounts,

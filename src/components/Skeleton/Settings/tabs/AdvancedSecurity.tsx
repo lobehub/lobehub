@@ -5,7 +5,7 @@ import { useSkeletonText } from '../useSkeletonText';
 import type { SettingsTabSkeleton } from './types';
 
 /** One group whose rows depend on whether this computer was added, so only one is drawn. */
-export const EnhancedSecurityFormSkeleton = () => {
+export const AdvancedSecurityFormSkeleton = () => {
   const text = useSkeletonText('setting');
 
   return (
@@ -21,6 +21,6 @@ export const EnhancedSecurityFormSkeleton = () => {
   );
 };
 
-const EnhancedSecuritySkeleton: SettingsTabSkeleton = { Body: EnhancedSecurityFormSkeleton };
+const AdvancedSecuritySkeleton: SettingsTabSkeleton = { Body: AdvancedSecurityFormSkeleton };
 
-export default EnhancedSecuritySkeleton;
+export default AdvancedSecuritySkeleton;

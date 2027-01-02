@@ -10,7 +10,7 @@ import { Form, type FormFieldProps, useForm } from '@lobehub/ui/form';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
-import { EnhancedSecurityFormSkeleton } from '@/components/Skeleton/Settings/tabs/EnhancedSecurity';
+import { AdvancedSecurityFormSkeleton } from '@/components/Skeleton/Settings/tabs/AdvancedSecurity';
 import { FORM_STYLE } from '@/const/layoutTokens';
 
 import { type ActionFailure, useDeviceSecurity } from './useDeviceSecurity';
@@ -66,7 +66,7 @@ const DeviceSecurity = () => {
       return (
         <AsyncError error={error} retrying={checking} variant={'block'} onRetry={() => refresh()} />
       );
-    return <EnhancedSecurityFormSkeleton />;
+    return <AdvancedSecurityFormSkeleton />;
   }
 
   const confirmRemove = () =>
