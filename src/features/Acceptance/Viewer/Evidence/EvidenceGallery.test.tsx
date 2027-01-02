@@ -75,4 +75,35 @@ describe('EvidenceGallery', () => {
     fireEvent.keyDown(thumb, { key: 'ArrowRight' });
     expect(stage()).toBe('shot b');
   });
+
+  it('prioritizes the focused gallery over an earlier hovered gallery', () => {
+    const firstItems = [shot('a1'), shot('a2')];
+    const secondItems = [shot('b1'), shot('b2')];
+
+    const { container } = render(
+      <MemoryRouter>
+        <div>
+          <EvidenceGallery items={firstItems} />
+          <EvidenceGallery items={secondItems} />
+        </div>
+      </MemoryRouter>,
+    );
+
+    const wrapper = container.firstElementChild!;
+    const [firstRoot, secondRoot] = Array.from(wrapper.children);
+    const stages = () => screen.getAllByTestId('stage').map((node) => node.textContent);
+
+    // Leave the pointer over the earlier-mounted gallery A, then Tab into gallery B.
+    fireEvent.pointerEnter(firstRoot!);
+    const secondThumb = secondRoot!.querySelector('button[aria-pressed="true"]') as HTMLElement;
+    secondThumb.focus();
+
+    fireEvent.keyDown(secondThumb, { key: 'ArrowRight' });
+    expect(stages()).toEqual(['shot a1', 'shot b2']);
+
+    // Once focus leaves gallery B, the hovered gallery A takes arrow keys again.
+    secondThumb.blur();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(stages()).toEqual(['shot a2', 'shot b2']);
+  });
 });

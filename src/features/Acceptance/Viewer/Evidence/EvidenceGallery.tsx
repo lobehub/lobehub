@@ -13,7 +13,7 @@ import { useOptionalAcceptanceScope } from '../AcceptanceScope';
 import type { AcceptanceEvidence } from '../Checks/types';
 import { commentIdFromHash } from '../Comments/anchor';
 import { EvidenceImageStage, type EvidenceStageSize } from './EvidenceImageStage';
-import { galleryStep } from './galleryKeys';
+import { subscribeGalleryKeys } from './galleryKeys';
 import type { EvidenceOverlayMap } from './overlay';
 
 const styles = stylex.create({
@@ -155,19 +155,14 @@ export const EvidenceGallery = memo<EvidenceGalleryProps>(({ action, items, over
   stepRef.current = (direction: number) => select(activeIndex + direction);
 
   // ←/→ flip through the case's pictures. Several galleries can be on one page,
-  // so only the one under the pointer or holding focus listens.
+  // so focus ownership wins across galleries before falling back to hover.
   useEffect(() => {
     if (!several) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      const root = rootRef.current;
-      if (!root || (!hoveredRef.current && !root.contains(document.activeElement))) return;
-      const direction = galleryStep(event);
-      if (direction === 0) return;
-      event.preventDefault();
-      stepRef.current(direction);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return subscribeGalleryKeys({
+      isHovered: () => hoveredRef.current,
+      root: () => rootRef.current,
+      step: (direction) => stepRef.current(direction),
+    });
   }, [several]);
 
   // Keep the picked thumbnail in sight when the keys walk past the strip's edge.
