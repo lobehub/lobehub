@@ -57,7 +57,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   /// A switch to UDP from the weak-network hint, till its tunnel carries the picture.
   var rdpUdpSwitching = false
   /// The weak-network hints: the readings and which were given (RemoteWindow+NetworkHint).
-  var networkWatch = NetworkWatch()
+  var hintWatch = HintWatch()
   var networkTimer: Timer?
   var hintPopover: NSPopover?
   /// The PC opened the rdp-udp track for this session (asked for in the hello).

@@ -77,7 +77,7 @@ struct NetworkHintTests {
   }
 
   @Test func eachHintAtMostOncePerWindowAndARunStartsOverInAnotherMode() {
-    var watch = NetworkWatch()
+    var watch = HintWatch()
     let slow = reading(rtt: 300, share: 0.1)
     let feed = { (hint: NetworkHint?, times: Int) in (0..<times).map { _ in watch.feed(slow, hint: hint) } }
     #expect(feed(.qualityAuto, 4) == [nil, nil, nil, nil])
@@ -92,7 +92,7 @@ struct NetworkHintTests {
   }
 
   @Test func aTickWithoutFreshStatsCountsHowLongThePongIsLate() {
-    var watch = NetworkWatch()
+    var watch = HintWatch()
     let first = watch.take(now: 10)
     #expect(first == nil)
     watch.stats(rttMs: 80, encoderShare: 0.5, now: 10)

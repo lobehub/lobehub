@@ -14,15 +14,15 @@ extension RemoteWindow: NSPopoverDelegate {
     let share = rdp == nil ? encoder.flatMap { report in
       report.ceiling.flatMap { $0 > 0 ? Double(report.bitrate) / Double($0) : nil }
     } : nil
-    networkWatch.stats(rttMs: message.rttMs, encoderShare: share, now: ProcessInfo.processInfo.systemUptime)
+    hintWatch.stats(rttMs: message.rttMs, encoderShare: share, now: ProcessInfo.processInfo.systemUptime)
   }
 
   private func readNetwork() {
-    let reading = networkWatch.take(now: ProcessInfo.processInfo.systemUptime)
+    let reading = hintWatch.take(now: ProcessInfo.processInfo.systemUptime)
     if let reading {
       Self.log.debug("network: rtt \(reading.rttMs ?? -1, privacy: .public) late \(reading.sincePong ?? 0, privacy: .public) encoder \(reading.encoderShare ?? -1, privacy: .public)")
     }
-    guard let hint = networkWatch.feed(reading, hint: hintThatHelps) else { return }
+    guard let hint = hintWatch.feed(reading, hint: hintThatHelps) else { return }
     Self.log.notice("network: slow, hinting \(String(describing: hint), privacy: .public)")
     show(hint)
   }
