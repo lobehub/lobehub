@@ -126,6 +126,68 @@ describe('browserless', () => {
     ]);
   });
 
+  it.each([
+    'https://www.gov.cn/yaowen/liebiao/202612/content_7089122.htm',
+    'https://www.weather.com.cn/weather/101190403.shtml',
+    'https://github.com/anthropics/claude-code/releases/tag/v2.1.349',
+    'https://arxiv.org/abs/2609.22259',
+    'https://example.com/api/v1.2?format=json',
+  ])(
+    'should not send rejectRequestPattern when it would block the page itself: %s',
+    async (url) => {
+      process.env.BROWSERLESS_TOKEN = 'test-token';
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: vi.fn().mockResolvedValue('<html><title>Test</title></html>'),
+      });
+      global.fetch = fetchMock;
+
+      await browserless(url, { filterOptions: {} });
+
+      const requestPayload = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(requestPayload.url).toBe(url);
+      expect(requestPayload).not.toHaveProperty('rejectRequestPattern');
+    },
+  );
+
+  it.each(['https://example.com/docs/getting-started', 'https://example.com/page.html#v1.2'])(
+    'should keep rejectRequestPattern for page URLs it does not match: %s',
+    async (url) => {
+      process.env.BROWSERLESS_TOKEN = 'test-token';
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: vi.fn().mockResolvedValue('<html><title>Test</title></html>'),
+      });
+      global.fetch = fetchMock;
+
+      await browserless(url, { filterOptions: {} });
+
+      const requestPayload = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(requestPayload.rejectRequestPattern).toHaveLength(1);
+    },
+  );
+
+  it('should check long page URLs without slow regex backtracking', async () => {
+    process.env.BROWSERLESS_TOKEN = 'test-token';
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: vi.fn().mockResolvedValue('<html><title>Test</title></html>'),
+    });
+    global.fetch = fetchMock;
+
+    // Testing REJECT_REQUEST_PATTERN itself against this URL takes tens of seconds
+    await browserless(`https://example.com/${'a'.repeat(200_000)}`, { filterOptions: {} });
+
+    const requestPayload = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(requestPayload.rejectRequestPattern).toHaveLength(1);
+  });
+
   it('should allow requests to permitted file types', async () => {
     const allowedExtensions = ['html', 'css', 'js', 'json', 'xml', 'webmanifest', 'txt', 'md'];
     const pattern = /.*\.(?!(html|css|js|json|xml|webmanifest|txt|md)(\?|#|$))[\w-]+(?:[?#].*)?$/;
