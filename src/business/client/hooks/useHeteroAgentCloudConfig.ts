@@ -50,7 +50,7 @@ export const useHeteroAgentCloudConfig = (agentId: string): HeteroAgentCloudConf
 
   const goToConfig = () => {
     if (agentId) {
-      router.push(urlJoin('/agent', agentId, 'profile'));
+      router.push(urlJoin('/agent', agentId, 'environment'));
     }
   };
 

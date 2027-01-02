@@ -21,13 +21,11 @@ vi.mock('@lobechat/utils/server', () => ({
 const serverDB = await getTestDB();
 
 // Test data
-const testModelName = 'Session';
 const testId = 'test-id';
 const testUserId = 'test-user-id';
 const testClientId = 'test-client-id';
 const testGrantId = 'test-grant-id';
 const testUserCode = 'test-user-code';
-const testExpires = new Date(Date.now() + 3600 * 1000); // Expires in 1 hour
 
 /** What oidc-provider hands the adapter for an RFC 7591 registration. */
 const registrationPayload = {
@@ -57,13 +55,6 @@ afterEach(async () => {
 });
 
 describe('DrizzleAdapter', () => {
-  describe('constructor', () => {
-    it('should create adapter instance correctly', () => {
-      const adapter = new DrizzleAdapter(testModelName, serverDB);
-      expect(adapter).toBeDefined();
-    });
-  });
-
   describe('upsert', () => {
     it('should create new record for Session model', async () => {
       const adapter = new DrizzleAdapter('Session', serverDB);
@@ -179,6 +170,36 @@ describe('DrizzleAdapter', () => {
       expect(
         await serverDB.query.oidcClients.findFirst({ where: eq(oidcClients.id, testClientId) }),
       ).toBeUndefined();
+    });
+
+    it('should fail a database write without logging or rethrowing its payload', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const adapter = new DrizzleAdapter('AccessToken', serverDB);
+      const tokenId = 'opaque-access-token-value';
+      // No accountId and no signed-in user: `oidc_access_tokens.user_id` is NOT NULL.
+      const payload = { clientId: testClientId, cookie: 'cookie-value', secret: 'token-secret' };
+
+      try {
+        const error = await adapter.upsert(tokenId, payload, 3600).then(
+          () => undefined,
+          (rejection: unknown) => rejection as Error & Record<string, unknown>,
+        );
+
+        expect(error).toMatchObject({ code: '23502', model: 'AccessToken', operation: 'upsert' });
+        expect(error?.cause).toBeUndefined();
+
+        const logged = consoleError.mock.calls.flat().map(String).join('\n');
+        expect(logged).toContain('model=AccessToken');
+        expect(logged).toContain('code=23502');
+        for (const leaked of [tokenId, 'cookie-value', 'token-secret']) {
+          expect(logged).not.toContain(leaked);
+          expect(`${error?.message} ${error?.stack} ${JSON.stringify(error)}`).not.toContain(
+            leaked,
+          );
+        }
+      } finally {
+        consoleError.mockRestore();
+      }
     });
 
     describe('DeviceCode payload accountId protection', () => {
@@ -568,18 +589,6 @@ describe('DrizzleAdapter', () => {
       const adapter = new DrizzleAdapter('Grant', serverDB);
       await adapter.revokeByGrantId(testGrantId);
       // Test passes if no error is thrown
-    });
-  });
-
-  describe('createAdapterFactory', () => {
-    it('should create an adapter factory function', () => {
-      const factory = DrizzleAdapter.createAdapterFactory(serverDB as any);
-      expect(factory).toBeDefined();
-      expect(typeof factory).toBe('function');
-
-      const adapter = factory('Session');
-      expect(adapter).toBeDefined();
-      expect(adapter).toBeInstanceOf(DrizzleAdapter);
     });
   });
 

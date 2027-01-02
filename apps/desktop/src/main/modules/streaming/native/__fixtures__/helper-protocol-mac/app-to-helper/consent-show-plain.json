@@ -1,0 +1,27 @@
+{
+  "content": {
+    "actions": [
+      {
+        "choice": "allow",
+        "label": "Allow Once",
+        "tone": "primary"
+      },
+      {
+        "choice": "deny",
+        "label": "Deny",
+        "tone": "quiet"
+      }
+    ],
+    "detail": "They will see and use only the Simulators.",
+    "expiresAt": 1767225630000,
+    "eyebrow": "LobeHub Remote View",
+    "here": "smartphone",
+    "message": "Old Mac wants to view and control this Mac’s Simulators",
+    "platform": "mac",
+    "timer": "Declined in {s} s",
+    "viewerChanged": false,
+    "windowTitle": "LobeHub · Remote View Request"
+  },
+  "requestId": 4,
+  "type": "consent-show"
+}

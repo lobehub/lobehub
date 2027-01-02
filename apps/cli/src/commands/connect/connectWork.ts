@@ -1,12 +1,16 @@
 import { isProcessAlive } from '../../daemon/manager';
 import { listTasks } from '../../daemon/taskRegistry';
 import { WorkQueue } from '../../daemon/workQueue';
+import { visitorFences } from '../../device/visitorFence';
 import { getUndeliveredTaskCount } from '../../tools/heteroTask';
 import { getActiveShellCount } from '../../tools/shell';
 
 interface TunnelConnection {
   readonly activeTunnelCount: number;
 }
+
+/** Interactive shell I/O within this window keeps a managed cloud machine awake. */
+export const TERMINAL_ACTIVITY_IDLE_MS = 15 * 60 * 1000;
 
 /** The work queue of one `lh connect` process, shared by every gateway connection it owns. */
 export const createWork = ({
@@ -22,7 +26,7 @@ export const createWork = ({
   new WorkQueue({
     'agent run': () =>
       listTasks().filter((task) => isProcessAlive(task.pid)).length + getUndeliveredTaskCount(),
-    'shell': () => getActiveShellCount(),
+    'shell': () => getActiveShellCount() + visitorFences.busyCount,
     'terminal': () => terminals.liveCount,
     'tunnel': () =>
       [...shares()].reduce(
@@ -30,3 +34,16 @@ export const createWork = ({
         client.activeTunnelCount,
       ),
   });
+
+export const isManagedDeviceBusy = ({
+  client,
+  terminals,
+  work,
+}: {
+  client: TunnelConnection;
+  terminals: { getActiveSessionCount: (maxIdleMs?: number) => number };
+  work: WorkQueue;
+}) =>
+  work.count('agent run', 'completion report', 'exec session', 'request', 'shell') > 0 ||
+  client.activeTunnelCount > 0 ||
+  terminals.getActiveSessionCount(TERMINAL_ACTIVITY_IDLE_MS) > 0;

@@ -1,7 +1,6 @@
 import {
   Block,
   cssVar,
-  cx,
   DropdownMenuPopup,
   DropdownMenuPortal,
   DropdownMenuPositioner,
@@ -11,11 +10,13 @@ import {
   Icon,
   menuSharedStyles,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { LucideArrowRight } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { sx } from '@/styles/sx';
 
 import { styles } from '../../styles';
 import { type ListItem } from '../../types';
@@ -83,7 +84,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
           <Block
             clickable
             horizontal
-            className={styles.menuItem}
+            className={stylex.props(styles.menuItem).className}
             gap={8}
             key="no-provider"
             style={{ color: cssVar.colorTextTertiary }}
@@ -115,12 +116,12 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
               <DropdownMenuSubmenuTrigger
                 aria-description={disabledReason}
                 aria-disabled={disabledReason ? true : undefined}
-                className={cx(
-                  menuSharedStyles.item,
+                {...sx(
                   styles.rowTrigger,
-                  FAVORITE_ROW_MARKER,
                   isActive && styles.menuItemActive,
-                  disabledReason && styles.rowDisabled,
+                  !!disabledReason && styles.rowDisabled,
+                  menuSharedStyles.item,
+                  FAVORITE_ROW_MARKER,
                 )}
                 onClick={(e) => {
                   e.preventDefault();
@@ -153,7 +154,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
               </DropdownMenuSubmenuTrigger>
               <DropdownMenuPortal>
                 <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={12}>
-                  <DropdownMenuPopup className={styles.detailPopup}>
+                  <DropdownMenuPopup className={stylex.props(styles.detailPopup).className}>
                     {disabledReason && <DisabledModelReason reason={disabledReason} />}
                     <ModelDetailPanel model={item.model.id} provider={item.provider.id} />
                   </DropdownMenuPopup>
@@ -181,12 +182,12 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
               <DropdownMenuSubmenuTrigger
                 aria-description={disabledReason}
                 aria-disabled={disabledReason ? true : undefined}
-                className={cx(
-                  menuSharedStyles.item,
+                {...sx(
                   styles.rowTrigger,
-                  FAVORITE_ROW_MARKER,
                   isActive && styles.menuItemActive,
-                  disabledReason && styles.rowDisabled,
+                  !!disabledReason && styles.rowDisabled,
+                  menuSharedStyles.item,
+                  FAVORITE_ROW_MARKER,
                 )}
                 onClick={(e) => {
                   e.preventDefault();
@@ -219,7 +220,7 @@ export const ListItemRenderer = memo<ListItemRendererProps>(
               </DropdownMenuSubmenuTrigger>
               <DropdownMenuPortal>
                 <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={16}>
-                  <DropdownMenuPopup className={styles.detailPopup}>
+                  <DropdownMenuPopup className={stylex.props(styles.detailPopup).className}>
                     {disabledReason && <DisabledModelReason reason={disabledReason} />}
                     <ModelDetailPanel model={item.data.model.id} provider={singleProvider.id} />
                   </DropdownMenuPopup>

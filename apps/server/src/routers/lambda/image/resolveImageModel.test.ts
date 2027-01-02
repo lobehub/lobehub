@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   chargeBeforeGenerate: vi.fn(),
   getAiProviderModelList: vi.fn(),
   getAiProviderRuntimeState: vi.fn(),
+  getHiddenBuiltinModelsForUser: vi.fn(),
+  findTopicById: vi.fn(),
   insertValues: [] as unknown[],
   isLobeHubModelAvailable: vi.fn(),
   loadModels: vi.fn(),
@@ -32,7 +34,7 @@ vi.mock('@/database/models/asyncTask', () => ({
 
 vi.mock('@/database/models/generationTopic', () => ({
   GenerationTopicModel: class {
-    findById = vi.fn().mockResolvedValue({ id: 'topic-1', userId: 'user-1' });
+    findById = mocks.findTopicById;
   },
 }));
 
@@ -86,6 +88,11 @@ vi.mock('@lobechat/business-model-runtime', async (importOriginal) => ({
     mocks.resolveBusinessModelMapping(...args),
 }));
 
+vi.mock('@/business/server/aiProvider', () => ({
+  getHiddenBuiltinModelsForUser: (...args: unknown[]) =>
+    mocks.getHiddenBuiltinModelsForUser(...args),
+}));
+
 vi.mock('@lobechat/business-model-bank/model-config', () => ({
   isLobeHubModelAvailable: (...args: unknown[]) => mocks.isLobeHubModelAvailable(...args),
   loadModels: (...args: unknown[]) => mocks.loadModels(...args),
@@ -108,6 +115,8 @@ describe('imageRouter.createImage business image model resolution', () => {
     mocks.asyncCreateImage.mockReset().mockResolvedValue(undefined);
     mocks.chargeBeforeGenerate.mockReset().mockResolvedValue(undefined);
     mocks.isLobeHubModelAvailable.mockReset().mockResolvedValue(true);
+    mocks.getHiddenBuiltinModelsForUser.mockReset().mockResolvedValue([]);
+    mocks.findTopicById.mockReset().mockResolvedValue({ id: 'topic-1', userId: 'user-1' });
     mocks.loadModels.mockReset().mockResolvedValue([]);
     mocks.resolveBusinessImageModel.mockReset().mockResolvedValue(undefined);
     mocks.resolveBusinessModelMapping
@@ -202,6 +211,105 @@ describe('imageRouter.createImage business image model resolution', () => {
     expect(mocks.insertValues[2]).toMatchObject({
       metadata: { requestedModelId: 'virtual-model' },
     });
+  });
+
+  it('passes the user request and reference count to routing and applies its override params', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue({
+      model: 'gpt-image-2.5-sunburst',
+      overrideParams: { quality: 'low' },
+      provider: 'lobehub',
+      requestedModelId: 'virtual-model',
+    });
+    mocks.getAiProviderModelList.mockResolvedValue([
+      {
+        id: 'gpt-image-2.5-sunburst',
+        parameters: {
+          imageUrls: { default: [] },
+          prompt: { default: '' },
+          quality: { default: 'auto', enum: ['auto', 'low', 'high'] },
+        },
+      },
+    ]);
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      params: {
+        imageUrl: 'files/a.png',
+        imageUrls: ['files/a.png', 'files/b.png', ' '],
+        prompt: 'Cinematic editorial photograph merging both photos',
+        quality: 'high',
+      },
+      userRequest: '  merge these two photos ',
+    });
+
+    expect(mocks.resolveBusinessImageModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hasReferenceImage: true,
+        prompt: 'Cinematic editorial photograph merging both photos',
+        referenceImageCount: 2,
+        userRequest: 'merge these two photos',
+      }),
+    );
+    // The routed model's pinned params replace the caller's, so `quality: 'high'` cannot raise cost.
+    expect(mocks.asyncCreateImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        params: expect.objectContaining({ quality: 'low' }),
+      }),
+    );
+    // The user request only informs routing and is not stored on the batch config.
+    expect(JSON.stringify(mocks.insertValues)).not.toContain('merge these two photos');
+  });
+
+  it('exposes each model reference image limit to routing', async () => {
+    mocks.getAiProviderRuntimeState.mockResolvedValue({
+      enabledAiModels: [
+        {
+          id: 'gpt-image-2.5-flare',
+          parameters: { imageUrls: { default: [], maxCount: 1 }, prompt: { default: '' } },
+          providerId: 'lobehub',
+          type: 'image',
+        },
+        {
+          id: 'single-ref',
+          parameters: { imageUrl: { default: null }, prompt: { default: '' } },
+          providerId: 'lobehub',
+          type: 'image',
+        },
+        {
+          id: 'text-only',
+          parameters: { prompt: { default: '' } },
+          providerId: 'lobehub',
+          type: 'image',
+        },
+        {
+          id: 'multi-ref',
+          parameters: { imageUrls: { default: [] }, prompt: { default: '' } },
+          providerId: 'lobehub',
+          type: 'image',
+        },
+      ],
+      enabledImageAiProviders: [{ id: 'lobehub' }],
+    });
+    mocks.resolveBusinessImageModel.mockImplementation(
+      async ({ getEnabledProviderModels }: any) => {
+        expect((await getEnabledProviderModels())[0].children).toEqual([
+          { id: 'gpt-image-2.5-flare', maxReferenceImages: 1 },
+          { id: 'single-ref', maxReferenceImages: 1 },
+          { id: 'text-only', maxReferenceImages: 0 },
+          { id: 'multi-ref' },
+        ]);
+        return { model: 'gpt-image-2.5-sunburst', provider: 'lobehub' };
+      },
+    );
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      params: { prompt: 'a cat' },
+    });
+
+    expect(mocks.resolveBusinessImageModel).toHaveBeenCalledOnce();
   });
 
   it('normalizes single-image imageUrl into imageUrls when the dynamically routed model declares imageUrls', async () => {
@@ -500,5 +608,266 @@ describe('imageRouter.createImage business image model resolution', () => {
     expect(mocks.insertValues[0]).toMatchObject({
       config: { prompt: 'a red apple' },
     });
+  });
+
+  it('forwards validated sizing params to resolveBusinessImageModel', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue({
+      model: 'gpt-image-2.5-sunburst',
+      provider: 'lobehub',
+      requestedModelId: 'virtual-model',
+    });
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      params: { prompt: 'a cat' },
+    });
+    expect(mocks.resolveBusinessImageModel.mock.calls.at(-1)?.[0]).not.toHaveProperty(
+      'imageParams',
+    );
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      params: { prompt: 'a cat', size: ' auto ' },
+    });
+    expect(mocks.resolveBusinessImageModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({ imageParams: { size: 'auto' } }),
+    );
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      params: { aspectRatio: '16:9', prompt: 'a banner', resolution: '2K', size: '2048x1152' },
+    });
+    expect(mocks.resolveBusinessImageModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        imageParams: { aspectRatio: '16:9', resolution: '2K', size: '2048x1152' },
+      }),
+    );
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      params: { height: 1080, prompt: 'a wallpaper', width: 1920 },
+    });
+    expect(mocks.resolveBusinessImageModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({ imageParams: { height: 1080, width: 1920 } }),
+    );
+  });
+
+  it('resolves hidden enabled catalog model cards for dynamically routed requests', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue({
+      model: 'hidden-routed-image-model',
+      provider: 'lobehub',
+      requestedModelId: 'virtual-model',
+    });
+    mocks.getAiProviderModelList.mockResolvedValue([]);
+    mocks.loadModels.mockResolvedValue([
+      {
+        enabled: true,
+        id: 'hidden-routed-image-model',
+        parameters: {
+          imageUrls: { default: [], maxCount: 1 },
+          prompt: { default: '' },
+          quality: { default: 'low', enum: ['low', 'medium'] },
+        },
+        providerId: 'lobehub',
+        type: 'image',
+        visible: false,
+      },
+    ]);
+
+    await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      params: {
+        aspectRatio: '16:9',
+        imageUrl: 'files/ref.png',
+        prompt: 'a stylized cat',
+      },
+    });
+
+    expect(mocks.asyncCreateImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'hidden-routed-image-model',
+        params: {
+          imageUrls: ['files/ref.png'],
+          prompt: 'a stylized cat',
+        },
+      }),
+    );
+
+    await expect(
+      createCaller().createImage({
+        generationTopicId: 'topic-1',
+        imageNum: 1,
+        params: {
+          imageUrls: ['files/a.png', 'files/b.png'],
+          prompt: 'merge two cats',
+        },
+      }),
+    ).rejects.toThrow(
+      /Too many reference images for hidden-routed-image-model: received 2, maximum supported is 1/,
+    );
+  });
+
+  it('allows dynamically routed hidden models for visitors while keeping non-routed hidden selection forbidden', async () => {
+    const createVisitorCaller = () =>
+      imageRouter.createCaller({
+        generationShareScope: { topicId: 'topic-1', type: 'image' },
+        serverDB: mocks.serverDB as any,
+        spendOrigin: {
+          visitorShare: {
+            agentId: 'agent-1',
+            shareId: 'share-1',
+            visitorUserId: 'user-1',
+            workspaceId: null,
+          },
+        },
+        userId: 'user-1',
+      } as any);
+
+    mocks.findTopicById.mockResolvedValue({
+      id: 'topic-1',
+      type: 'image',
+      userId: 'user-1',
+      workspaceId: null,
+    });
+    mocks.loadModels.mockResolvedValue([
+      {
+        enabled: true,
+        id: 'hidden-routed-image-model',
+        parameters: {
+          prompt: { default: '' },
+          quality: { default: 'low', enum: ['low', 'medium'] },
+        },
+        providerId: 'lobehub',
+        type: 'image',
+        visible: false,
+      },
+    ]);
+
+    mocks.resolveBusinessImageModel.mockResolvedValue({
+      model: 'hidden-routed-image-model',
+      overrideParams: { quality: 'low' },
+      provider: 'lobehub',
+      requestedModelId: 'virtual-model',
+    });
+
+    const result = await createVisitorCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      params: { prompt: 'a sunny park' },
+      provider: 'lobehub',
+    });
+    expect(result.data.batch).toMatchObject({
+      model: 'hidden-routed-image-model',
+      provider: 'lobehub',
+    });
+
+    // A user-hidden builtin model must still be blocked for dynamically routed visitor calls.
+    mocks.getHiddenBuiltinModelsForUser.mockResolvedValue([
+      { id: 'hidden-routed-image-model', providerId: 'lobehub' },
+    ]);
+    await expect(
+      createVisitorCaller().createImage({
+        generationTopicId: 'topic-1',
+        imageNum: 1,
+        params: { prompt: 'a sunny park' },
+        provider: 'lobehub',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    // Non-routed explicit selection of a hidden model remains forbidden for visitors.
+    mocks.getHiddenBuiltinModelsForUser.mockResolvedValue([]);
+    mocks.resolveBusinessImageModel.mockResolvedValue(undefined);
+    await expect(
+      createVisitorCaller().createImage({
+        generationTopicId: 'topic-1',
+        imageNum: 1,
+        model: 'hidden-routed-image-model',
+        params: { prompt: 'a sunny park' },
+        provider: 'lobehub',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('validates direct selection of hidden catalog models against their parameter schema without blocking them', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue(undefined);
+    mocks.getAiProviderModelList.mockResolvedValue([]);
+    mocks.loadModels.mockResolvedValue([
+      {
+        enabled: true,
+        id: 'hidden-routed-image-model',
+        parameters: {
+          imageUrls: { default: [], maxCount: 1 },
+          prompt: { default: '' },
+          quality: { default: 'low', enum: ['low', 'medium'] },
+        },
+        providerId: 'lobehub',
+        type: 'image',
+        visible: false,
+      },
+    ]);
+
+    const result = await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      model: 'hidden-routed-image-model',
+      params: { prompt: 'a sunny park', quality: 'medium' },
+      provider: 'lobehub',
+    });
+
+    expect(result.data.batch).toMatchObject({
+      model: 'hidden-routed-image-model',
+      provider: 'lobehub',
+    });
+    expect(mocks.chargeBeforeGenerate).toHaveBeenCalledOnce();
+    expect(mocks.asyncCreateImage).toHaveBeenCalledOnce();
+
+    // Hidden card schema still rejects undeclared params and excess reference images on direct calls.
+    await expect(
+      createCaller().createImage({
+        generationTopicId: 'topic-1',
+        imageNum: 1,
+        model: 'hidden-routed-image-model',
+        params: { aspectRatio: '16:9', prompt: 'a sunny park' },
+        provider: 'lobehub',
+      }),
+    ).rejects.toThrow(/Unsupported parameters for hidden-routed-image-model: aspectRatio/);
+
+    await expect(
+      createCaller().createImage({
+        generationTopicId: 'topic-1',
+        imageNum: 1,
+        model: 'hidden-routed-image-model',
+        params: { imageUrls: ['files/a.png', 'files/b.png'], prompt: 'merge two cats' },
+        provider: 'lobehub',
+      }),
+    ).rejects.toThrow(
+      /Too many reference images for hidden-routed-image-model: received 2, maximum supported is 1/,
+    );
+  });
+
+  it('allows explicit direct selection of unlisted custom model ids for normal users', async () => {
+    mocks.resolveBusinessImageModel.mockResolvedValue(undefined);
+    mocks.getAiProviderModelList.mockResolvedValue([]);
+    mocks.loadModels.mockResolvedValue([]);
+
+    const result = await createCaller().createImage({
+      generationTopicId: 'topic-1',
+      imageNum: 1,
+      model: 'custom-user-image-model',
+      params: { prompt: 'a sunny park' },
+      provider: 'lobehub',
+    });
+
+    expect(result.data.batch).toMatchObject({
+      model: 'custom-user-image-model',
+      provider: 'lobehub',
+    });
+    expect(mocks.chargeBeforeGenerate).toHaveBeenCalledOnce();
+    expect(mocks.asyncCreateImage).toHaveBeenCalledOnce();
   });
 });

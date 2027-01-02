@@ -44,8 +44,15 @@ import {
   QuotaCostSource,
   QuotaCredentialMode,
 } from '@/database/types/agentQuota';
+import { publishResourceEvent } from '@/server/services/resourceEvents';
 
 import { claudeModelPrice, codexModelPrice } from './pricing';
+import {
+  canReadQuotaAccount,
+  type QuotaReadScope,
+  type ReadableQuotaAccount,
+  resolveReadableQuotaAccount,
+} from './readAccess';
 import { resolveDeviceRowId } from './resolveDeviceRowId';
 
 const log = debug('lobe-server:agent-quota');
@@ -191,6 +198,8 @@ export class AgentQuotaService {
    * caller can wire bindings / show it in the switcher.
    */
   ingestSnapshot = async (params: {
+    /** Custom CLI profile dir (e.g. `CLAUDE_CONFIG_DIR`) on `deviceId`; `null` = default profile. */
+    configDir?: string | null;
     credentialRef?: QuotaAccountCredentialRef;
     deviceId?: string;
     extraUsage?: KimiCodeExtraUsage | null;
@@ -208,20 +217,41 @@ export class AgentQuotaService {
     if (!account) return undefined;
     // A sample read on a device proves the account is signed in there.
     if (params.deviceId) await this.logins.record(account.id, params.deviceId);
-    // The wallet is not a limit reading, so it can't ride the snapshots table —
-    // keep the latest sample on the account row or the persisted view loses the
-    // Extra Usage section between live samples.
+    // The wallet and per-device profile dir are not limit readings, so keep
+    // them on the account row's metadata without a schema migration.
+    const nextMetadata: Record<string, unknown> = { ...account.metadata };
+    let metadataChanged = false;
     if (params.extraUsage !== undefined) {
-      await this.accounts.update(account.id, {
-        metadata: { ...account.metadata, extraUsage: params.extraUsage },
-      });
+      nextMetadata.extraUsage = params.extraUsage;
+      metadataChanged = true;
+    }
+    if (params.deviceId && params.configDir !== undefined) {
+      const prevDirs =
+        account.metadata?.deviceConfigDirs &&
+        typeof account.metadata.deviceConfigDirs === 'object' &&
+        !Array.isArray(account.metadata.deviceConfigDirs)
+          ? (account.metadata.deviceConfigDirs as Record<string, string | null>)
+          : {};
+      if (prevDirs[params.deviceId] !== params.configDir) {
+        nextMetadata.deviceConfigDirs = { ...prevDirs, [params.deviceId]: params.configDir };
+        metadataChanged = true;
+      }
+    }
+    if (metadataChanged) {
+      await this.accounts.update(account.id, { metadata: nextMetadata });
     }
     const readings = await this.dropStoredReadings(account.id, params.readings);
     await this.ingestReadings(account.id, readings, params.deviceId);
     // Ingestion is the only moment new evidence arrives, so it is also the only
     // sensible calibration trigger. Cheap and self-guarding: without enough clean
     // windows `recalibrate` writes nothing rather than guessing.
-    if (readings.length > 0) await this.recalibrate(account.id);
+    if (readings.length > 0) {
+      await this.recalibrate(account.id);
+      void publishResourceEvent(
+        { id: account.id, type: 'quotaAccount' },
+        { actorId: this.userId, type: 'quota.updated' },
+      );
+    }
     return account;
   };
 
@@ -527,9 +557,9 @@ export class AgentQuotaService {
           const buckets = await this.listLatestReadings(accountId);
           const scopedWeeklyUtil: Record<string, number> = {};
           const scopedWeeklyResetsAt: Record<string, number | null> = {};
-          let sessionUtil = 0;
+          let sessionUtil: number | undefined;
           let sessionResetsAt: number | null = null;
-          let weeklyUtil = 0;
+          let weeklyUtil: number | undefined;
           let weeklyResetsAt: number | null = null;
           let rateLimitedUntil: number | null = null;
 
@@ -548,7 +578,10 @@ export class AgentQuotaService {
             } else if (isScopedWeeklyLimit(b)) {
               scopedWeeklyUtil[b.scopeKey] = utilization;
               scopedWeeklyResetsAt[b.scopeKey] = b.resetsAt ?? null;
-            } else if (isWeeklyAllLimit(b) && utilization >= weeklyUtil) {
+            } else if (
+              isWeeklyAllLimit(b) &&
+              (weeklyUtil === undefined || utilization >= weeklyUtil)
+            ) {
               // The fullest weekly window decides when the account frees up.
               weeklyUtil = utilization;
               weeklyResetsAt = b.resetsAt ?? null;
@@ -578,6 +611,27 @@ export class AgentQuotaService {
   /** `devices.id` of a device known by its gateway id; see `resolveDeviceRowId`. */
   resolveDeviceRowId = (gatewayDeviceId?: string): Promise<string | undefined> =>
     resolveDeviceRowId(this.devices, this.workspaceId, gatewayDeviceId);
+
+  /** Read-only authorization check for an account via visibility or device/agent access. */
+  canReadAccount = (accountId: string, scope?: QuotaReadScope): Promise<boolean> =>
+    canReadQuotaAccount(this.readAccessDeps(), accountId, scope);
+
+  /** Resolve a read-only account handle for a provider via visibility or device/agent access. */
+  resolveReadableAccount = (
+    params: QuotaReadScope & { externalAccountId?: string; provider: string },
+  ): Promise<ReadableQuotaAccount | null> =>
+    resolveReadableQuotaAccount(this.readAccessDeps(), params);
+
+  private readAccessDeps = () => ({
+    accounts: this.accounts,
+    bindings: this.bindings,
+    db: this.db,
+    deviceBindings: this.deviceBindings,
+    devices: this.devices,
+    logins: this.logins,
+    userId: this.userId,
+    workspaceId: this.workspaceId,
+  });
 
   /**
    * Pick the account an agent should run on, in this order:

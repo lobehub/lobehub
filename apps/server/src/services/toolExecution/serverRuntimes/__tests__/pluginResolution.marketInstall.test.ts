@@ -269,6 +269,9 @@ describe('resolveOrInstallMarketPlugin — server-side marketplace install', () 
       { description: 'Tool B', inputSchema: { type: 'object' }, name: 'B' },
       { description: 'Tool C', inputSchema: { type: 'object' }, name: 'C' },
     ]);
+    const capability = vi
+      .spyOn(mcpService, 'getEventsCapability')
+      .mockResolvedValue({ supported: false });
     try {
       await syncConnectorToolsById(
         connector.id,
@@ -288,6 +291,7 @@ describe('resolveOrInstallMarketPlugin — server-side marketplace install', () 
       ).toEqual([`${IDENTIFIER}____B____mcp`, `${IDENTIFIER}____C____mcp`]);
     } finally {
       listing.mockRestore();
+      capability.mockRestore();
     }
   });
 

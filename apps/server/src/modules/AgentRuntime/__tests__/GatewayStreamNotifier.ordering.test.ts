@@ -138,4 +138,39 @@ describe('GatewayStreamNotifier stream_start ordering', () => {
 
     expect(order).toEqual(['stream_chunk']);
   });
+
+  it('orders stream_retry after failed-attempt chunks and before replacement-attempt chunks', async () => {
+    const { order, release } = recordPushes(['stream_chunk', 'stream_retry']);
+
+    await notifier.publishStreamChunk('op-1', 0, {
+      chunkType: 'text',
+      content: 'partial',
+    } as StreamChunkData);
+    await notifier.publishStreamEvent('op-1', {
+      data: { attempt: 2, errorType: 'ProviderStreamInterrupted', kind: 'retry' },
+      stepIndex: 0,
+      type: 'stream_retry',
+    });
+    await notifier.publishStreamChunk('op-1', 0, {
+      chunkType: 'text',
+      content: 'fresh',
+    } as StreamChunkData);
+
+    await flush();
+    expect(order).toEqual([]);
+
+    // Releasing the failed-attempt chunk allows stream_retry to dispatch, but
+    // the replacement chunk must stay behind stream_retry.
+    release('stream_chunk');
+    await flush();
+    expect(order).toEqual(['stream_chunk']);
+
+    release('stream_retry');
+    await flush();
+    expect(order).toEqual(['stream_chunk', 'stream_retry']);
+
+    release('stream_chunk');
+    await notifier.drainPushes('op-1');
+    expect(order).toEqual(['stream_chunk', 'stream_retry', 'stream_chunk']);
+  });
 });

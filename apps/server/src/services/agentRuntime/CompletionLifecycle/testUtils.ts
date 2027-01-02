@@ -18,6 +18,7 @@ export const mockNotifyAgentInterventionRequired = vi.fn(async () => {});
 export const mockNotifyAgentRunCompleted = vi.fn(async () => {});
 export const mockExistsWork = vi.fn(async (): Promise<boolean> => false);
 export const mockSettleRunningOperation = vi.fn(async () => ({ status: 'settled' as const }));
+export const mockClearRunUnread = vi.fn(async () => true);
 
 export const workModelModule = () => ({
   WorkModel: vi.fn(function () {
@@ -26,13 +27,15 @@ export const workModelModule = () => ({
 });
 
 // `TopicModel.settleRunningOperation` is a class FIELD (bound per instance, not
-// on the prototype), so observing it means swapping the class. This is the only
-// TopicModel use in the lifecycle, and the tests assert both that it runs for a
+// on the prototype), so observing it means swapping the class. The tests assert both that it runs for a
 // finished run and that it is deliberately skipped otherwise.
 export const topicModelModule = () => ({
-  TopicModel: vi.fn(function () {
-    return { settleRunningOperation: mockSettleRunningOperation };
-  }),
+  TopicModel: Object.assign(
+    vi.fn(function () {
+      return { settleRunningOperation: mockSettleRunningOperation };
+    }),
+    { clearRunUnread: mockClearRunUnread },
+  ),
 });
 
 export const agentInterventionReviewModule = () => ({

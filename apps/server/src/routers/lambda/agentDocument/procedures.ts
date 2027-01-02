@@ -1,3 +1,4 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
 import { TRPCError } from '@trpc/server';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
@@ -12,6 +13,7 @@ import { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { createDocumentWorkRegistrar } from '@/server/services/agentDocuments/documentWork';
 import { AgentDocumentVfsService } from '@/server/services/agentDocumentVfs';
 import { AgentDocumentVfsError } from '@/server/services/agentDocumentVfs/errors';
+import { emitChange, scopeRecipients } from '@/server/services/realtime';
 import { SkillManagementService } from '@/server/services/skillManagement';
 import { SystemAgentService } from '@/server/services/systemAgent';
 
@@ -55,11 +57,17 @@ export const handleAgentDocumentVfsError = (error: unknown): never => {
   throw error;
 };
 
+/** Mutations that write no agent document: a chat topic lookup and an LLM-written skill summary. */
+const NON_DOCUMENT_WRITES: Record<string, true> = {
+  generateSkillMeta: true,
+  getOrCreateChatTopic: true,
+};
+
 export const agentDocumentProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   const wsId = ctx.workspaceId ?? undefined;
 
-  return opts.next({
+  const result = await opts.next({
     ctx: {
       agentDocumentModel: new AgentDocumentModel(ctx.serverDB, ctx.userId, wsId),
       agentDocumentService: new AgentDocumentsService(ctx.serverDB, ctx.userId, wsId),
@@ -76,6 +84,13 @@ export const agentDocumentProcedure = wsCompatProcedure.use(serverDatabase).use(
       topicDocumentModel: new TopicDocumentModel(ctx.serverDB, ctx.userId, wsId),
     },
   });
+  // Other devices and workspace members may list these documents; tell them to read them again.
+  if (result.ok && opts.type === 'mutation' && !NON_DOCUMENT_WRITES[opts.path.split('.').at(-1)!])
+    emitChange(
+      REALTIME_USER_TOPICS.agentDocs,
+      scopeRecipients({ db: ctx.serverDB, userId: ctx.userId, workspaceId: wsId }),
+    );
+  return result;
 });
 
 // Write variant gates viewers out of every agent-document mutation

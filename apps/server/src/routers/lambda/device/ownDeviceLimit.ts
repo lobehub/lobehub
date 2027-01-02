@@ -28,7 +28,7 @@ const assertRoom = async (
     cause: { data: { code: OWN_DEVICE_LIMIT_REACHED, count, limit, scope: pool } },
     code: 'FORBIDDEN',
     message: scope.workspaceId
-      ? `This workspace already has ${count} of the ${limit} devices its plan allows. Remove a device or upgrade the workspace plan to add another.`
+      ? `This workspace already has ${count} of the ${limit} shared public devices its plan allows. Make a device private, remove one, or upgrade the workspace plan to add another.`
       : `You already have ${count} of the ${limit} devices your plan allows. Remove a device or upgrade your plan to add another.`,
   });
 };

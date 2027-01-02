@@ -1,0 +1,10 @@
+{
+  "codec": "hevc",
+  "height": 1600,
+  "source": {
+    "kind": "window",
+    "windowId": 4242
+  },
+  "type": "selected",
+  "width": 2560
+}

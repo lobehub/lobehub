@@ -1,6 +1,7 @@
 'use client';
 
 import { Avatar, Button, cssVar, Flexbox, Icon, Text, Tooltip, useModalContext } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { SquareArrowOutUpRight } from 'lucide-react';
 import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -108,14 +109,14 @@ const Header = memo<HeaderProps>(({ type }) => {
     <Flexbox
       horizontal
       align="center"
-      className={styles.header}
+      className={stylex.props(styles.header).className}
       justify="space-between"
       style={{ flexWrap: 'nowrap' }}
     >
       <Flexbox horizontal align="center" gap={16}>
-        <div className={styles.icon}>{renderIcon()}</div>
+        <div {...stylex.props(styles.icon)}>{renderIcon()}</div>
         <Flexbox gap={4}>
-          <span className={styles.title}>{label}</span>
+          <span {...stylex.props(styles.title)}>{label}</span>
           <Text style={{ fontSize: 14 }} type="secondary">
             {localizedDescription}
           </Text>

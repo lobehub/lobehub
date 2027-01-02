@@ -51,6 +51,24 @@ beforeEach(async () => {
       title: 'Check to verify',
       userId,
     },
+    {
+      id: 'kw-verify-triggered',
+      title: 'Triggered verifier',
+      trigger: 'verify',
+      userId,
+    },
+    {
+      id: 'kw-signal',
+      title: 'Nightly review',
+      trigger: 'agent_signal',
+      userId,
+    },
+    {
+      id: 'kw-onboarding',
+      title: 'Onboarding metadata',
+      trigger: 'onboarding',
+      userId,
+    },
     // A plain chat that happens to have no trigger stays searchable.
     { id: 'kw-legacy', title: 'Legacy chat', userId },
   ]);
@@ -252,6 +270,48 @@ describe('MessageModel.searchByKeyword', () => {
         userId,
       },
       {
+        content: 'verify latency report prompt',
+        id: 'kw-verify-triggered-prompt',
+        role: 'user',
+        topicId: 'kw-verify-triggered',
+        userId,
+      },
+      {
+        content: 'verify latency report reply',
+        id: 'kw-verify-triggered-reply',
+        role: 'assistant',
+        topicId: 'kw-verify-triggered',
+        userId,
+      },
+      {
+        content: 'signal latency report prompt',
+        id: 'kw-signal-prompt',
+        role: 'user',
+        topicId: 'kw-signal',
+        userId,
+      },
+      {
+        content: 'signal latency report reply',
+        id: 'kw-signal-reply',
+        role: 'assistant',
+        topicId: 'kw-signal',
+        userId,
+      },
+      {
+        content: 'onboarding latency report prompt',
+        id: 'kw-onboarding-prompt',
+        role: 'user',
+        topicId: 'kw-onboarding',
+        userId,
+      },
+      {
+        content: 'onboarding latency report reply',
+        id: 'kw-onboarding-reply',
+        role: 'assistant',
+        topicId: 'kw-onboarding',
+        userId,
+      },
+      {
         content: 'my latency report idea',
         id: 'kw-doc-prompt',
         role: 'user',
@@ -266,13 +326,14 @@ describe('MessageModel.searchByKeyword', () => {
       'kw-doc-prompt',
       'kw-no-topic',
       'kw-task-reply',
+      'kw-verify-triggered-reply',
     ]);
 
     const all = await messageModel.searchByKeyword({
       includeAutomatedPrompts: true,
       keyword: 'latency report',
     });
-    expect(all.items).toHaveLength(5);
+    expect(all.items).toHaveLength(11);
   });
 
   it('matches case-sensitively in exact mode', async () => {

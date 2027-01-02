@@ -1,4 +1,3 @@
-import { isDesktop } from '@lobechat/const';
 import {
   getMcpAppEntrypoints,
   getMcpServerFingerprint,
@@ -55,6 +54,7 @@ import {
   toMcpResultState,
 } from './contentProcessor';
 import { mcpSystemDepsCheckService } from './deps';
+import { canSpawnStdioMcp } from './stdioAccess';
 
 const log = debug('lobe-mcp:service');
 
@@ -266,7 +266,7 @@ export class MCPService {
   async listRawTools(
     params: MCPClientParams,
     /**
-     * List on a session that announces MCP Apps (the user's `mcp_apps` flag):
+     * List on a session that announces MCP Apps:
      * a server may list the tools only its views call just to such a client.
      */
     {
@@ -409,9 +409,9 @@ export class MCPService {
     fromApp?: boolean;
     fromEntrypoint?: boolean;
     /**
-     * Runtime flag `mcp_apps` for the calling user. On: the session advertises
-     * MCP Apps and the result carries the tool's `ui://` view. Off: the call
-     * runs as it did before MCP Apps, with no capability and no tool lookup.
+     * Whether the call runs on a session with MCP Apps. On: the session advertises
+     * MCP Apps and the result carries the tool's `ui://` view. Off: no
+     * capability is advertised and no view is looked up.
      */
     mcpApps?: boolean;
     /** The account the call runs for; its MCP session is never shared with another. */
@@ -550,7 +550,7 @@ export class MCPService {
   ): Promise<MCPClient> {
     // Every server caller (including connector sync and agent tool execution)
     // must enforce the same Desktop-only stdio boundary, even for cached clients.
-    if (params.type === 'stdio' && !isDesktop) {
+    if (params.type === 'stdio' && !canSpawnStdioMcp()) {
       throw new TRPCError({
         cause: { data: { code: ConnectorErrorCode.StdioDesktopOnly } },
         code: 'BAD_REQUEST',

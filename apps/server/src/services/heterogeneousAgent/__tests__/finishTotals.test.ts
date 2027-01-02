@@ -7,6 +7,12 @@ import { HeterogeneousAgentService } from '..';
 
 const backfill = vi.hoisted(() => vi.fn(async () => true));
 
+const finishAgentRunMeter = vi.hoisted(() => vi.fn(async () => {}));
+
+vi.mock('@/business/server/agent-run/runMeter', () => ({
+  finishAgentRunMeter,
+  signalAgentRunMeter: vi.fn(async () => {}),
+}));
 vi.mock('@/database/models/agentOperationTotals', () => ({
   AgentOperationTotalsModel: vi.fn().mockImplementation(function () {
     return { backfill };
@@ -126,7 +132,7 @@ describe('HeterogeneousAgentService.heteroFinish — operation totals', () => {
     );
   });
 
-  it('writes the trace of a finish that lost its topic to a newer run', async () => {
+  it('writes the trace and ends the run time of a finish that lost its topic to a newer run', async () => {
     const { finish, store } = setup({
       rowStatus: 'running',
       settle: { activeOperationId: 'op-newer', status: 'conflict' },
@@ -136,5 +142,8 @@ describe('HeterogeneousAgentService.heteroFinish — operation totals', () => {
 
     expect(store.save).toHaveBeenCalledTimes(1);
     expect(backfill).toHaveBeenCalledWith(OPERATION_ID, fullTotals);
+    expect(finishAgentRunMeter).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: OPERATION_ID, reason: 'done' }),
+    );
   });
 });

@@ -12,6 +12,7 @@ import {
   Icon,
   stopPropagation,
 } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { t as translate } from 'i18next';
 import { MoreHorizontalIcon, Plus, Trash2 } from 'lucide-react';
@@ -156,7 +157,7 @@ const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier }) => 
   };
 
   return (
-    <Flexbox className={styles.container} gap={0}>
+    <Flexbox className={stylex.props(styles.container).className} gap={0}>
       <Block
         clickable
         horizontal
@@ -171,10 +172,10 @@ const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier }) => 
         <PluginAvatar avatar={icon} size={40} />
         <Flexbox flex={1} gap={4} style={{ minWidth: 0, overflow: 'hidden' }}>
           <Flexbox horizontal align="center" gap={8}>
-            <span className={styles.title}>{name}</span>
+            <span {...stylex.props(styles.title)}>{name}</span>
             <MCPTag showText={false} />
           </Flexbox>
-          {description && <span className={styles.description}>{description}</span>}
+          {description && <span {...stylex.props(styles.description)}>{description}</span>}
         </Flexbox>
         <div onClick={stopPropagation}>{renderAction()}</div>
       </Block>

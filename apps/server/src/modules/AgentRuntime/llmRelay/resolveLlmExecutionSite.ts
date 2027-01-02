@@ -1,4 +1,4 @@
-import type { AgentState } from '@lobechat/agent-runtime';
+import type { AgentRunLlmExecutor, AgentState } from '@lobechat/agent-runtime';
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import debug from 'debug';
 import { ModelProvider } from 'model-bank';
@@ -79,6 +79,18 @@ export const resolveProviderRelay = async ({
 };
 
 /**
+ * Whether the client that declared itself can run a call to `provider`, for a run of either engine.
+ * The gateway leaves out a connection that would drop the call, see `not_delivered`.
+ */
+export const canExecuteLlmCall = (
+  executor: AgentRunLlmExecutor | undefined,
+  provider: string,
+): executor is AgentRunLlmExecutor =>
+  !!executor?.clientId &&
+  executor.capabilities.includes(LLM_RELAY_CAPABILITY) &&
+  executor.providers.includes(provider);
+
+/**
  * Where one LLM call of a run executes (T-540 §2.1). The server is the
  * authority — the client only declares that it *can* execute
  * (`state.host.llmExecutor`).
@@ -105,11 +117,7 @@ export const resolveLlmExecutionSite = async ({
   if (!relay) return SERVER;
 
   const executor = state?.host?.llmExecutor;
-  const canExecute =
-    !!executor?.clientId &&
-    executor.capabilities.includes(LLM_RELAY_CAPABILITY) &&
-    executor.providers.includes(provider);
-  if (!canExecute) return { reason: 'no_executor', site: 'unavailable' };
+  if (!canExecuteLlmCall(executor, provider)) return { reason: 'no_executor', site: 'unavailable' };
 
   return {
     ...(executor.channelOperationId && { channelOperationId: executor.channelOperationId }),

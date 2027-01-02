@@ -75,7 +75,6 @@ describe('mobile settings useCategory', () => {
     const keys = result.current.flatMap((group) => group.items.map((item) => item.key));
 
     expect(provider).toBeDefined();
-    expect(keys).not.toContain(SettingsTabs.OAuthApps);
 
     provider?.onClick?.();
 
@@ -92,21 +91,16 @@ describe('mobile settings useCategory', () => {
     expect(keys).not.toContain(SettingsTabs.Provider);
   });
 
-  it('shows OAuth Apps when the Labs preference is enabled', () => {
-    useUserStore.setState({
-      preference: {
-        ...initialUserStoreState.preference,
-        lab: { ...initialUserStoreState.preference.lab, enableOAuthApps: true },
-      },
-    });
-
+  it('always shows API Key and OAuth Apps', () => {
     const { result } = renderHook(() => useCategory(), {
       wrapper: createWrapper(true),
     });
 
     const systemGroup = result.current.find((group) => group.key === SettingsGroupKey.System);
+    const systemKeys = systemGroup?.items.map((item) => item.key);
 
-    expect(systemGroup?.items.map((item) => item.key)).toContain(SettingsTabs.OAuthApps);
+    expect(systemKeys).toContain(SettingsTabs.APIKey);
+    expect(systemKeys).toContain(SettingsTabs.OAuthApps);
   });
 
   it('lists Coding Plans right after Plans, only where the slot supplies it', () => {
@@ -120,5 +114,8 @@ describe('mobile settings useCategory', () => {
     mocks.codingPlans = true;
     const keys = subscriptionKeys() ?? [];
     expect(keys.indexOf(SettingsTabs.CodingPlans)).toBe(keys.indexOf(SettingsTabs.Plans) + 1);
+    expect(keys).toContain(SettingsTabs.Referral);
+    expect(keys).not.toContain(SettingsTabs.Invoices);
+    expect(keys).not.toContain(SettingsTabs.Billing);
   });
 });

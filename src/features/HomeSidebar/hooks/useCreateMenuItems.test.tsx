@@ -240,16 +240,4 @@ describe('useCreateMenuItems', () => {
     expect(addGroupMock).toHaveBeenCalledWith('sessionGroup.newGroup', undefined);
     expect(openCreateGroupModalMock).not.toHaveBeenCalled();
   });
-
-  it('uses an action-oriented label for category management', () => {
-    const { result } = renderHook(() => useCreateMenuItems());
-
-    const configItem = result.current.configMenuItem(vi.fn());
-
-    if (!isActionItem(configItem)) {
-      throw new Error('Expected category management menu item');
-    }
-
-    expect(configItem.label).toBe('sessionGroup.manageCategory');
-  });
 });

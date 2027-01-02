@@ -34,7 +34,6 @@ vi.mock('@/hooks/useInitAgentConfig', () => ({
 vi.mock('@/routes/(main)/agent/_layout/useAgentIdStoreSync', () => ({
   useAgentIdStoreSync: vi.fn(),
 }));
-vi.mock('@/features/Artboard', () => ({ useRegisterArtboardTool: vi.fn() }));
 vi.mock('@/features/Conversation/Workspace', () => ({
   default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));

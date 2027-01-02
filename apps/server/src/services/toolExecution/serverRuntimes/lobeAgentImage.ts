@@ -50,7 +50,13 @@ const transcodeImage = async (buffer: Buffer, targetMimeType: MultimodalImageMim
   return image.toFormat(SHARP_FORMAT_BY_MIME_TYPE[targetMimeType]).toBuffer();
 };
 
-/** Convert only image formats that the configured visual fallback does not accept. */
+/**
+ * Convert only image formats that the configured visual fallback does not accept.
+ *
+ * A URL without a file extension (every LobeHub file link) counts as an image
+ * until its bytes are read; one that turns out to be audio or video keeps its
+ * URL and gets its real type.
+ */
 export const normalizeMultimodalImageItems = async (
   items: MediaFileItem[],
   supportedFormats: MultimodalImageMimeType[],
@@ -74,6 +80,12 @@ export const normalizeMultimodalImageItems = async (
     }
 
     const source = await readImage(item.uri);
+    const actualType = source.mimeType?.split('/')[0];
+    if (actualType === 'audio' || actualType === 'video') {
+      normalizedItems.push({ ...item, type: actualType });
+      continue;
+    }
+
     if (
       !declaredMimeType &&
       source.mimeType &&

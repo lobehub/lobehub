@@ -84,6 +84,7 @@ describe('extract module surface', () => {
     expect(functionMembers(MemoryExtractionExecutor)).toEqual(['create']);
     expect(functionMembers(MemoryExtractionWorkflowService)).toEqual([
       'getClient',
+      'triggerAutoUser',
       'triggerConsolidation',
       'triggerHourly',
       'triggerHourlyTracked',

@@ -1,8 +1,6 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Progress, Spin, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui';
+import { cssVar, Flexbox, Progress, Spin, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -37,18 +35,18 @@ export const GenerationProgress = memo<GenerationProgressProps>(
     return (
       <Flexbox align={'center'} gap={8}>
         {progress === null ? (
-          <Spin size="large" />
+          <Spin size="large" variant="network" />
         ) : (
           <Progress percent={progress} size={56} type={'circle'} />
         )}
         <Text as={'span'} color={cssVar.colorTextSecondary} fontSize={12}>
           {progress === MAX_ESTIMATED_PROGRESS
-            ? t('builtins.lobe-video-generation.render.progress.longer')
-            : t('builtins.lobe-video-generation.render.progress.generating')}
+            ? t('builtins.builtin-video-generation.render.progress.longer')
+            : t('builtins.builtin-video-generation.render.progress.generating')}
         </Text>
         {estimatedDurationMs && (
           <Text as={'span'} color={cssVar.colorTextSecondary} fontSize={12}>
-            {t('builtins.lobe-video-generation.render.averageDuration', {
+            {t('builtins.builtin-video-generation.render.averageDuration', {
               duration: formatDuration(estimatedDurationMs),
             })}
           </Text>

@@ -3,16 +3,12 @@
 Import `redisService` from `@/server/services/redis`. Domains expose business operations;
 callers do not choose a provider, prefix, key, SET options or claim lifetime.
 
-- `agentAvailability`: what the dispatch layer reads to tell whether an Agent can take work —
-  device presence per principal pool (30 seconds) and each agent's quota verdict per caller, agent
-  and device (a minute, or until a spent agent's reset, at most ten minutes). Batched reads; a miss or no Redis reads
-  as unknown and the caller does the live read.
 - `agentStats.rememberProfile`: an agent's lifetime profile figures (tokens, delivered tasks,
   mean task time and tokens, daily tokens over the last year) per user, data scope and agent, five
   minutes. A miss or no Redis runs the aggregate over `agent_operations` directly.
 - `deviceSystemInfo.remember`: principal/device scoped answers, three minute default freshness;
   callers may request a freshness bound through the existing gateway API.
-- `edgeConfig.read`: Edge Config items in the private-network Redis at `INTERNAL_REDIS_URL`, one
+- `edgeConfig.read`: Edge Config items in the private-network Redis at `CONFIG_REDIS_URL`, one
   `edge-config:<item>` key of JSON per item (no `REDIS_PREFIX`), read with one MGET. A missing
   key or invalid JSON reads as not set; a failed read throws, and the
   store is skipped for five seconds after it. Server code reads it through `EdgeConfig` from
@@ -34,10 +30,22 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
   written, then deleted (a day after the last append at most). Its own `agentTrace` scope, so
   its circuit never touches the run leases. Every method throws without Redis; the recorder then
   keeps that batch in the snapshot store's partial instead.
+- `modelWait`: that a model keeps a run of the previous engine waiting right now, per operation, so a
+  window that joins or reloads can show it. Deleted once the model answers or the request is over;
+  the process renews it every minute, and it is gone 150 seconds after that process.
 - `openapi`: the public REST API's per-caller rate-limit windows (fixed, epoch-aligned) and
   `Idempotency-Key` records — a five minute in-flight claim, then the first response for 24 hours,
   per user and hashed key. Every method returns `undefined` without Redis; the REST layer then
   admits the request (fail open).
+- `agentRuntimeHost`: what the replicas share about the tools they run for the Go agent engine — who runs a
+  call, its reply for one hour, answers on their way to the process that waits for them, and
+  cancellations as pub/sub messages. It takes the agent-runtime connection, because pub/sub needs
+  one of its own. A server without Redis uses process memory. Its keys are moving to the Redis of the
+  Go agent engine, turn by turn: `metadata.turn.hostStore` of a turn says where its keys are, and
+  `storeOf(turn)` is the only way to them. A turn that cannot reach its Redis fails with `Unavailable`
+  and is tried again; it never falls back to `REDIS_URL` or memory. Keys that belong to no turn stay
+  in `stores.main`. The connection is `getEngineHostRedisClient()`: values may be megabytes, so it
+  waits longer than `getEngineRedisClient()` does.
 - `linear`: single-use OAuth state for "Connect Linear" (ten minutes, deleted on first read).
 - `managedCredentialCommand`: a command and its credential reference (never the resolved env),
   bound to one device and principal for at most 60 seconds. Atomic `GETDEL` requires Redis 6.2+;
@@ -58,13 +66,21 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
 - `pageCollab`: a digest of the body each page's last room projection wrote, for a day, so the
   next projection can tell that something wrote the body outside the room. `null` without Redis.
 - `agentSignal`: spend bounds for background self-iteration — classifier calls per user per UTC
-  day, self-feedback declaration slots per topic, manual triggers per user per hour, and the
-  distinct topics one nightly review may cover. Its keys live in the `agent-signal` namespace
+  day, Skill Curator runs the nightly review starts per user per UTC day, self-feedback
+  declaration slots per topic, manual triggers per user per hour, and the distinct topics one
+  nightly review may cover. Its keys live in the `agent-signal` namespace
   next to the Agent Signal runtime stores. Each count returns `undefined` without Redis; the
   Agent Signal caller decides whether that fails open or closed.
 - `taskRunDelivery`: one settle per operation for a Task run's `onComplete` redeliveries — a
   ten minute lease while settling, a three day marker once settled. `unavailable` without Redis;
   the webhook then settles anyway.
+- `topicSummaryLease`: one background summary at a time per topic, for ten minutes at most, so a step
+  QStash delivers again does not call the model while the first delivery still waits for it. Without
+  Redis every run goes on; the write fence in the database then keeps the first summary.
+- `topicSummaryBreaker`: stops the background topic summary from calling a model that keeps failing,
+  per user, workspace, provider and model. Three failed calls in a row open it for 30 minutes; then
+  one call goes through, and a failure doubles the pause, up to 24 hours. Closed without Redis; the
+  retry limit each topic keeps in its metadata still bounds the calls.
 - `agentIdentity`: replay claims on agent-account provider webhooks, one per provider event
   id, in the `agent-identity` namespace. `releaseWebhookEvent` gives a claim back when the
   delivery failed after it was claimed. Without Redis the claim falls back to a process-local one.
@@ -94,7 +110,10 @@ per-scope overrides. A read with a safe answer without Redis (`[]`, `0`, unknown
 A read whose caller must not take "no Redis" for "empty" uses `getPatientRedisServiceClient(scope)`,
 which reads through an open circuit. Add a separate connection only for a
 transport requirement such as pub/sub or blocking commands, or for another Redis instance:
-`getInternalRedisClient()` is the `INTERNAL_REDIS_URL` connection, with no scope prefix; its one domain, `edgeConfig`, keeps its own cooldown. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
+`getInternalRedisClient()` is the `CONFIG_REDIS_URL` connection, with no scope prefix; its one domain, `edgeConfig`, keeps its own cooldown. `getEngineRedisClient()` (`modules/Redis/engine.ts`) is the
+`AGENT_RUNTIME_REDIS_URL` connection, to the Redis of the Go agent engine: no scope prefix either, one key
+per command (it may run in cluster mode), and tuned for small commands on request paths. It is not
+`getAgentRuntimeRedisClient()`, which connects to `REDIS_URL` for the previous engine. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
 The service composes this infrastructure through domain methods.
 `cache.ts` holds the generic cache/claim policy (read-through caching, the atomic claim with its
 process-local fallback) internal to this directory: it is not re-exported, so callers cannot reach
@@ -117,6 +136,8 @@ This foundation does not migrate existing runtime, bot or OAuth stores.
   state is written under both the channel and a Discord thread key. Every read returns
   `undefined` without Redis; the caller waits for nothing and falls back to its existing wake.
 
-- `inboundWebhook`: delivery replay claims (24 hours), wake debounce (10 seconds), manual checks
+- `inboundWebhook`: delivery replay claims (24 hours), wake debounce (10 seconds), merge windows of a
+  generic webhook's threads (10 seconds, in the Redis at `AGENT_RUNTIME_REDIS_URL` when that is set, over
+  `getEngineRedisClient()`, else in the main one), manual checks
   (30 seconds), maintenance/sweep slots (one minute). Claims fall back to a process-local map;
   durable signal uniqueness remains the event deduplication boundary across instances.

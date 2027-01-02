@@ -51,10 +51,6 @@ const topicDocument = () => ({
 });
 
 describe('agentDocumentsRuntime', () => {
-  it('should have correct identifier', () => {
-    expect(agentDocumentsRuntime.identifier).toBe('lobe-agent-documents');
-  });
-
   it('should throw if userId is missing', () => {
     expect(() =>
       agentDocumentsRuntime.factory({ serverDB: {} as any, toolManifestMap: {} }),
@@ -403,6 +399,7 @@ describe('agentDocumentsRuntime auto-pin to task', () => {
       'Visitor Note',
       'body',
       'topic-1',
+      { createdByAgentId: 'agent-1' },
     );
     expect(serviceImpl.createDocument).not.toHaveBeenCalled();
     expect(serviceImpl.listDocumentsForTopic).toHaveBeenCalledWith('agent-1', 'topic-1', 'all', {

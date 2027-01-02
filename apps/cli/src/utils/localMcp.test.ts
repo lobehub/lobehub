@@ -30,7 +30,6 @@ describe('listLocalMcpTools', () => {
     ]);
   });
 
-  // The server keeps it only while the user's `mcp_apps` flag is on
   it("reports each tool's MCP Apps metadata, so its thread entrypoint syncs", async () => {
     mockListTools.mockResolvedValue({
       tools: [

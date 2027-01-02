@@ -1,4 +1,5 @@
 import type {
+  AgentSteerCapability,
   ExternalAgentDescriptor,
   ExternalAgentInvocation,
   ExternalAgentListing,
@@ -6,8 +7,10 @@ import type {
   ExternalAgentRegistration,
   ExternalAgentType,
   HeterogeneousAgentDescriptor,
+  HeterogeneousAgentInstallDescriptor,
   HeterogeneousAgentMenuLabelKey,
   HeterogeneousAgentType,
+  HeterogeneousAgentUpdateDescriptor,
   LocalHeterogeneousAgentDescriptor,
   LocalHeterogeneousAgentType,
   LocalRuntimeHeterogeneousAgentDescriptor,
@@ -48,8 +51,10 @@ export type {
   ExternalAgentRegistration,
   ExternalAgentType,
   HeterogeneousAgentDescriptor,
+  HeterogeneousAgentInstallDescriptor,
   HeterogeneousAgentMenuLabelKey,
   HeterogeneousAgentType,
+  HeterogeneousAgentUpdateDescriptor,
   LocalHeterogeneousAgentDescriptor,
   LocalHeterogeneousAgentType,
   LocalRuntimeHeterogeneousAgentDescriptor,
@@ -111,6 +116,35 @@ export const usesHeterogeneousSessionInitialModel = (type: string): boolean =>
  */
 export const usesHeterogeneousAgentSystemRole = (type: string | undefined): boolean =>
   !!type && !!getHarnessDefinition(type)?.appendsSystemPrompt;
+
+/**
+ * Whether a server-dispatched run of this heterogeneous agent type accepts
+ * follow-up messages mid-run (`HarnessDefinition.steer`). Harnesses that omit
+ * `steer` — as well as external/platform agents — take no input mid-run.
+ */
+export const getHeterogeneousAgentSteerCapability = (
+  type: string | null | undefined,
+): AgentSteerCapability => {
+  if (!type) return 'supported';
+  return getHarnessDefinition(type)?.steer ?? 'unsupported';
+};
+
+/** The one command a device may run by itself to install an agent's CLI, when it has one. */
+export const getHeterogeneousAgentRemoteInstall = (
+  type: string,
+): HeterogeneousAgentInstallDescriptor['remote'] => {
+  const install: HeterogeneousAgentInstallDescriptor | undefined =
+    getHeterogeneousAgentConfig(type)?.install;
+  return install?.remote;
+};
+
+/** How an agent's CLI updates, or `undefined` when it offers no update. */
+export const getHeterogeneousAgentUpdate = (
+  type: string,
+): HeterogeneousAgentUpdateDescriptor | undefined => {
+  const config = getHeterogeneousAgentConfig(type);
+  return config && 'update' in config ? config.update : undefined;
+};
 
 export const resolveHeterogeneousAgentCommand = (type: string, command?: string): string => {
   const configuredCommand = command?.trim();

@@ -7,7 +7,8 @@ import { ChevronRight, FileText } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import Loading from '@/components/Loading/BrandTextLoading';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
+import CodeSketch from '@/components/Skeleton/Sketch/Code';
 import { useTextFileLoader } from '@/features/FileViewer/hooks/useTextFileLoader';
 import { getLanguageFromFilename } from '@/utils/fileLanguage';
 
@@ -287,10 +288,10 @@ export const DocumentViewer = memo<{ fileName?: string | null; markdown?: boolea
     const { fileData, loading, error } = useTextFileLoader(url);
 
     if (loading)
-      return (
-        <Center flex={1} height={'100%'}>
-          <Loading debugId="verify-document-viewer" />
-        </Center>
+      return markdown ? (
+        <ArticleSketch style={{ paddingBlock: 12, paddingInline: 16 }} />
+      ) : (
+        <CodeSketch style={{ paddingBlock: 12, paddingInline: 16 }} />
       );
 
     if (error || fileData === null)

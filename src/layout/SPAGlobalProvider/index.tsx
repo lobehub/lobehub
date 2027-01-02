@@ -11,6 +11,7 @@ import {
   Suspense,
   useState,
 } from 'react';
+import { useInRouterContext, useLocation } from 'react-router';
 
 import { LobeAnalyticsProviderWrapper } from '@/components/Analytics/LobeAnalyticsProviderWrapper';
 import { DragUploadProvider } from '@/components/DragUploadZone/DragUploadProvider';
@@ -29,6 +30,7 @@ import StoreInitialization, {
 import { registerNativeContextMenuInterceptor } from '@/libs/contextMenu';
 import PrePaintSignal from '@/libs/replica/PrePaintSignal';
 import { usePostRenderReady } from '@/spa/atoms/app';
+import { isOnboardingPathname } from '@/spa/initialize/routeLocation';
 import { readCachedRuntimeConfig } from '@/store/serverConfig/desktopCache';
 import { ServerConfigStoreProvider } from '@/store/serverConfig/Provider';
 import { useUserStore } from '@/store/user';
@@ -89,6 +91,37 @@ export const DevDockLayout = memo<PropsWithChildren>(({ children }) => {
 
 DevDockLayout.displayName = 'DevDockLayout';
 
+const renderTaskOverlays = (pathname: string) => {
+  if (isOnboardingPathname(pathname)) return null;
+
+  return (
+    <>
+      <TaskDock />
+      {isDesktop && !pathname.startsWith('/popup') && <BackgroundActivityMonitor />}
+    </>
+  );
+};
+
+const RouterTaskOverlays = memo(() => {
+  const { pathname } = useLocation();
+  return renderTaskOverlays(pathname);
+});
+
+RouterTaskOverlays.displayName = 'RouterTaskOverlays';
+
+// Only omit TaskDock / BackgroundActivityMonitor during `/onboarding` so normal
+// working routes keep task progress and cancel controls available even if
+// postRender warmup lags or fails.
+const TaskOverlays = memo(() => {
+  const inRouter = useInRouterContext();
+  if (inRouter) return <RouterTaskOverlays />;
+
+  const pathname = typeof window === 'undefined' ? '/' : window.location.pathname;
+  return renderTaskOverlays(pathname);
+});
+
+TaskOverlays.displayName = 'TaskOverlays';
+
 const SPAGlobalProvider = memo<PropsWithChildren>(({ children }) => {
   const postRenderReady = usePostRenderReady();
   const serverConfig: SPAServerConfig | undefined = window.__SERVER_CONFIG__;
@@ -131,10 +164,7 @@ const SPAGlobalProvider = memo<PropsWithChildren>(({ children }) => {
                 <ToastHost />
                 <ContextMenuHost />
                 <Suspense>
-                  <TaskDock />
-                  {isDesktop && !window.location.pathname.startsWith('/popup') && (
-                    <BackgroundActivityMonitor />
-                  )}
+                  <TaskOverlays />
                   <ImperativeMountHost />
                 </Suspense>
               </LazyMotion>

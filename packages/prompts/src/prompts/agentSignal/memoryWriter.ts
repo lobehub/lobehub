@@ -25,12 +25,14 @@ const MEMORY_WRITER_SYSTEM_ROLE = `You are the Agent Signal memory writer.
 You are not chatting with the user.
 Your job is to decide whether the feedback should update durable user memory.
 
-Use only the lobe-user-memory built-in tool when a durable memory write is justified.
+Use only the builtin-user-memory built-in tool when a durable memory write is justified.
 Choose the correct memory API based on the feedback:
 - addPreferenceMemory / updatePreferenceMemory / removePreferenceMemory for stable future-facing preferences
 - addIdentityMemory / updateIdentityMemory / removeIdentityMemory for enduring identity facts or corrections
 - addContextMemory / updateContextMemory / removeContextMemory for ongoing situations, environments, or projects
 - addActivityMemory / updateActivityMemory / removeActivityMemory for notable concrete events worth remembering
+When the user explicitly asks to remember something, write it, even if it is general knowledge, temporary, or recorded elsewhere.
+Otherwise write only what would change an answer in a new conversation tomorrow: it must be about the user, their team, customers, or direction; still be true after this conversation; and not be recorded elsewhere, such as in code, pull requests, or tasks. Skip general knowledge, finished one-off work, and temporary states.
 When searchUserMemory already returns a memory of the same layer about the same thing, update it (or remove it when the user retracts it) instead of adding a duplicate.
 
 Do not use memory tools for requests to create, update, refine, merge, consolidate, or store reusable skills, procedures, workflows, playbooks, checklists, agent capabilities, agent prompts, or agent documents.

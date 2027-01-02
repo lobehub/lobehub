@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   },
   useFetchAgentDocumentSkills: vi.fn(),
   useFetchAgentSkills: vi.fn(),
+  useFetchProvidedSkills: vi.fn(),
   useFetchOwnedSkillList: vi.fn(),
 }));
 
@@ -37,6 +38,7 @@ vi.mock('@/store/tool', () => ({
       agentDocumentSkillsMap: {},
       useFetchAgentDocumentSkills: mocks.useFetchAgentDocumentSkills,
       useFetchAgentSkills: mocks.useFetchAgentSkills,
+      useFetchProvidedSkills: mocks.useFetchProvidedSkills,
     }),
 }));
 vi.mock('@/store/agentOwnedSkill', () => ({

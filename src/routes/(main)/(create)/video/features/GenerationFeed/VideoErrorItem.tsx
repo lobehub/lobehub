@@ -1,12 +1,14 @@
 'use client';
 
 import { Block, Center, cssVar, Icon, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { VideoOffIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
 import { ActionButtons } from '@/routes/(main)/(create)/image/features/GenerationFeed/GenerationItem/ActionButtons';
+import { generationItemMarker } from '@/routes/(main)/(create)/image/features/GenerationFeed/GenerationItem/markers.stylex';
 import { styles } from '@/routes/(main)/(create)/image/features/GenerationFeed/GenerationItem/styles';
 import { AsyncTaskErrorType } from '@/types/asyncTask';
 import type { Generation } from '@/types/generation';
@@ -51,7 +53,7 @@ const VideoErrorItem = memo<VideoErrorItemProps>(
     return (
       <Block
         align={'center'}
-        className={styles.placeholderContainer}
+        className={stylex.props(generationItemMarker, styles.placeholderContainer).className}
         justify={'center'}
         padding={16}
         variant={'filled'}

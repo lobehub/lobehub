@@ -6,6 +6,7 @@ import { useChatStore } from '@/store/chat';
 import { openBoardPanel } from './Conversation/openBoardPanel';
 import { mutateArtboard } from './data/useArtboard';
 import { loadArtboardTool } from './loadArtboardTool';
+import { artboardActions } from './store';
 import { isArtboardEnabled } from './useArtboardFeature';
 
 export const artboardOpensInPanel = (pathname: string, topicId: string | null | undefined) =>
@@ -25,6 +26,8 @@ const conversationTopicOf = async (artboardId: string) => {
 };
 
 interface OpenArtboardOptions {
+  /** Open the artboard at this board instead of showing the whole page. */
+  boardId?: string;
   /**
    * The surface renders portal views beside itself (a Channel, any agent
    * conversation): a board from elsewhere opens there instead of covering the
@@ -33,9 +36,13 @@ interface OpenArtboardOptions {
   portal?: boolean;
 }
 
-export const openArtboard = async (artboardId: string, { portal }: OpenArtboardOptions = {}) => {
+export const openArtboard = async (
+  artboardId: string,
+  { boardId, portal }: OpenArtboardOptions = {},
+) => {
   if (!isArtboardEnabled()) return;
   const topicId = await conversationTopicOf(artboardId);
+  if (boardId) artboardActions.requestBoard(artboardId, boardId);
   if (artboardOpensInPanel(window.location.pathname, topicId)) {
     await loadArtboardTool();
     openBoardPanel(artboardId);

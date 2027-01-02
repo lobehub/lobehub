@@ -7,6 +7,8 @@ import { Check, MoveHorizontal, MoveVertical } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import SketchOverlay from '@/components/Skeleton/Sketch/Overlay';
+import PictureSketch from '@/components/Skeleton/Sketch/Picture';
 import { ICON_SIZE } from '@/const/iconSize';
 import { sx } from '@/styles/sx';
 
@@ -16,6 +18,7 @@ import { floatingActionHostMarker } from '../markers.stylex';
 import { AnnotationFace, OverlayNoteContent, OverlayRect } from './EvidenceOverlays';
 import { type EvidenceOverlay, overlayColor } from './overlay';
 import { resolveStageFit, stageContentBox, type StageSize } from './stageFit';
+import { useImagePending } from './useImagePending';
 import { useImageThreads } from './useImageThreads';
 import { useMeasuredWidth } from './useMeasuredWidth';
 
@@ -63,6 +66,8 @@ const styles = stylex.create({
     maxHeight: '100%',
     margin: 'auto',
   },
+  /** Loading, with the placeholder in its stead. */
+  unseen: { opacity: 0 },
   clip: {
     overflow: 'hidden',
     width: '100%',
@@ -133,6 +138,7 @@ export const EvidenceImageStage = memo<EvidenceImageStageProps>(
   ({ action, alt, annotations, fileHeight, fileWidth, size = 'capped', src }) => {
     const { t } = useTranslation('verify');
     const { height, ref, width } = useMeasuredWidth<HTMLDivElement>();
+    const { pending, settle } = useImagePending(src);
     const [loaded, setLoaded] = useState<StageSize>();
     const [fitHeight, setFitHeight] = useState(false);
     const scope = useOptionalAcceptanceScope();
@@ -144,6 +150,11 @@ export const EvidenceImageStage = memo<EvidenceImageStageProps>(
       natural,
       stage: stageContentBox({ height, width }, STAGE_PADDING),
     });
+    const placeholder = pending && (
+      <SketchOverlay>
+        <PictureSketch bare />
+      </SketchOverlay>
+    );
     const numbered =
       (annotations?.length ?? 0) > 1 || annotations?.some((item) => item.label !== undefined);
     const opened = openedNote === undefined ? undefined : annotations?.[openedNote];
@@ -177,8 +188,11 @@ export const EvidenceImageStage = memo<EvidenceImageStageProps>(
                     image: { height: '100%', width: '100%' },
                     wrapper: { height: '100%', width: '100%' },
                   }}
+                  onError={settle}
+                  onLoad={settle}
                 />
               </div>
+              {placeholder}
               {annotations?.map((annotation, index) => (
                 <OverlayRect
                   annotation={annotation}
@@ -216,7 +230,7 @@ export const EvidenceImageStage = memo<EvidenceImageStageProps>(
                 )}
             </div>
           ) : (
-            <div {...stylex.props(styles.pendingBox)}>
+            <div {...stylex.props(styles.pendingBox, pending && styles.unseen)}>
               <Image
                 alt={alt}
                 loading={'lazy'}
@@ -224,16 +238,19 @@ export const EvidenceImageStage = memo<EvidenceImageStageProps>(
                 src={src}
                 style={{ borderRadius: 0, maxHeight: '100%', maxWidth: '100%' }}
                 variant={'borderless'}
-                onLoad={(event) =>
+                onError={settle}
+                onLoad={(event) => {
+                  settle();
                   setLoaded({
                     height: event.currentTarget.naturalHeight,
                     width: event.currentTarget.naturalWidth,
-                  })
-                }
+                  });
+                }}
               />
             </div>
           )}
         </div>
+        {!fit && placeholder}
         {fit?.mode === 'scroll' && <span {...stylex.props(styles.fade)} />}
         {opened && (
           <div

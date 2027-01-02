@@ -77,6 +77,7 @@ export const reattachUntrackedHeteroRun = (get: Get, context: ConversationContex
       agentId: context.agentId,
       assistantMessageId: marker.assistantMessageId,
       heteroType: marker.heteroType,
+      liveSteer: marker.liveSteer,
       operationId: marker.operationId,
       scope: marker.scope,
       startedAt: marker.startedAt,

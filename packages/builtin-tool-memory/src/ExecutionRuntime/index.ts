@@ -10,13 +10,15 @@ import {
   UpdateIdentityToolInputSchema,
   UpdatePreferenceToolInputSchema,
 } from '@lobechat/memory-user-memory/schemas';
-import { formatMemorySearchResults } from '@lobechat/prompts';
+import { formatMemoryListResults, formatMemorySearchResults } from '@lobechat/prompts';
 import type {
   AddActivityMemoryResult,
   AddContextMemoryResult,
   AddIdentityMemoryResult,
   AddPreferenceMemoryResult,
   BuiltinServerRuntimeOutput,
+  ListMemoriesParams,
+  ListMemoriesResult,
   QueryTaxonomyOptionsParams,
   QueryTaxonomyOptionsResult,
   RemoveActivityMemoryResult,
@@ -30,7 +32,10 @@ import type {
   UpdateIdentityMemoryResult,
   UpdatePreferenceMemoryResult,
 } from '@lobechat/types';
+import { listMemoriesSchema } from '@lobechat/types';
 import type { z } from 'zod';
+
+export { mapQueryMemoriesToListResult, type QueryMemoriesPageLike } from './mapListResult';
 
 export interface MemoryRuntimeService {
   addActivityMemory: (
@@ -45,6 +50,7 @@ export interface MemoryRuntimeService {
   addPreferenceMemory: (
     params: z.infer<typeof PreferenceMemoryItemSchema>,
   ) => Promise<AddPreferenceMemoryResult>;
+  listMemories: (params: ListMemoriesParams) => Promise<ListMemoriesResult>;
   queryTaxonomyOptions: (params: QueryTaxonomyOptionsParams) => Promise<QueryTaxonomyOptionsResult>;
   removeActivityMemory: (
     params: z.infer<typeof RemoveMemoryActionSchema>,
@@ -116,6 +122,24 @@ export class MemoryExecutionRuntime {
     } catch (e) {
       return {
         content: `searchUserMemory with error detail: ${(e as Error).message}`,
+        success: false,
+      };
+    }
+  }
+
+  async listUserMemories(params: ListMemoriesParams): Promise<BuiltinServerRuntimeOutput> {
+    try {
+      const input = listMemoriesSchema.parse(params);
+      const result = await this.service.listMemories(input);
+
+      return {
+        content: formatMemoryListResults(result),
+        state: result,
+        success: true,
+      };
+    } catch (e) {
+      return {
+        content: `listUserMemories with error detail: ${(e as Error).message}`,
         success: false,
       };
     }

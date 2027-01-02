@@ -16,6 +16,7 @@ import pMap from 'p-map';
 
 import { channelOriginOfRun } from '@/business/server/channel/runDelivery';
 import { resolveDefaultChannelDelivery } from '@/business/server/channel/webhookDeliveryTargets';
+import { getInboundWebhookLimits } from '@/business/server/inboundWebhookLimits';
 import { AgentModel } from '@/database/models/agent';
 import type { DecryptedConnector } from '@/database/models/connector';
 import { ConnectorModel } from '@/database/models/connector';
@@ -30,7 +31,6 @@ import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { resolveConnectorAccount } from '@/server/services/connector/links';
 import { connectorSessionOwner } from '@/server/services/connector/sessionOwner';
 import { buildConnectorMcpParams } from '@/server/services/connector/sync';
-import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { mcpService } from '@/server/services/mcp';
 import { isPublicHttpsUrl } from '@/server/utils/publicHttpsUrl';
 
@@ -57,8 +57,6 @@ export class McpEventsService {
     topicId?: string,
     channelOrigin?: { operationId?: string },
   ) {
-    if (!(await isWebhookEnabled(this.userId)))
-      throw new McpEventsServiceError('feature_disabled', 'MCP Events is disabled.');
     if (!(await new AgentModel(this.db, this.userId, this.workspaceId).existsById(agentId)))
       throw new McpEventsServiceError('forbidden', 'This agent is not available.');
     let channel: { channelId: string; threadId: string | null } | undefined;
@@ -298,28 +296,31 @@ export class McpEventsService {
     const secret = `whsec_${randomBytes(32).toString('base64')}`;
     let row: InboundWebhookViewOf<'mcp_events'>;
     try {
-      row = (await model.createWithLimits({
-        agentId: input.agentId,
-        config: {
-          arguments: args,
-          ...(delivery && { delivery }),
-          eventName: input.name,
-          ...(linkId && { linkId }),
+      row = (await model.createWithLimits(
+        {
+          agentId: input.agentId,
+          config: {
+            arguments: args,
+            ...(delivery && { delivery }),
+            eventName: input.name,
+            ...(linkId && { linkId }),
+          },
+          connectorId: connector.id,
+          dedupeKey,
+          instructions: input.instructions,
+          kind: 'mcp_events',
+          // How lists show it: the user's name for it, else the event it follows.
+          name: input.title?.trim().slice(0, 100) || input.name,
+          secret,
+          status: 'pending',
+          topicId: input.topicId,
+          verification: { scheme: 'standard_webhooks' },
         },
-        connectorId: connector.id,
-        dedupeKey,
-        instructions: input.instructions,
-        kind: 'mcp_events',
-        // How lists show it: the user's name for it, else the event it follows.
-        name: input.title?.trim().slice(0, 100) || input.name,
-        secret,
-        status: 'pending',
-        topicId: input.topicId,
-        verification: { scheme: 'standard_webhooks' },
-      })) as InboundWebhookViewOf<'mcp_events'>;
+        await getInboundWebhookLimits(scope),
+      )) as InboundWebhookViewOf<'mcp_events'>;
     } catch (error) {
       if (error instanceof InboundWebhookLimitError)
-        throw new McpEventsServiceError('limit_reached', error.message);
+        throw new McpEventsServiceError(error.code, error.message);
       throw error;
     }
     try {

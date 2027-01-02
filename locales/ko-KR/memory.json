@@ -393,11 +393,9 @@
   "tab.contexts": "상황",
   "tab.home": "홈",
   "tab.identities": "정체성",
-  "tab.overview": "개요",
   "tab.preferences": "선호",
   "tab.rules": "자체 진화",
   "tab.search": "검색",
-  "tab.settings": "설정",
   "viewMode.masonry": "격자 보기",
   "viewMode.timeline": "타임라인"
 }

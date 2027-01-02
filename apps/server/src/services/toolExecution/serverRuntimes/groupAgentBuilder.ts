@@ -4,7 +4,7 @@
  * The client counterpart (`packages/builtin-tool-group-agent-builder/src/ExecutionRuntime`)
  * drives zustand stores and only runs under the legacy client runtime. Cloud runs
  * gateway mode, where every builtin tool executes here, so without this runtime
- * `toolExecution/builtin.ts` throws `Builtin tool "lobe-group-agent-builder" is
+ * `toolExecution/builtin.ts` throws `Builtin tool "builtin-group-agent-builder" is
  * not implemented` and *every* member/config mutation fails — the model then
  * falls back to generic agent creation, which spawns standalone agents outside
  * the group — built-in group agents were missing from the member list.
@@ -60,6 +60,7 @@ import { AgentGroupRepository } from '@/database/repositories/agentGroup';
 import { DEFAULT_RESOURCE_ACCESS_LEVELS } from '@/database/schemas';
 import type { ChatGroupConfig } from '@/database/types/chatGroup';
 import { getResourceConfigAccess } from '@/server/routers/lambda/_helpers/resourceConfigGuard';
+import { toolAgentCreator } from '@/server/services/agent/creator';
 import { AgentGroupService } from '@/server/services/agentGroup';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 
@@ -396,17 +397,20 @@ export const groupAgentBuilderRuntime: ServerRuntimeRegistration = {
 
           await assertGroupEditable(groupId);
 
-          const [agent] = await agentModel.batchCreate([
-            {
-              avatar: params.avatar,
-              description: params.description,
-              plugins: params.tools,
-              systemRole: params.systemRole,
-              title: params.title,
-              virtual: true,
-              ...(group.visibility ? { visibility: group.visibility } : {}),
-            },
-          ]);
+          const [agent] = await agentModel.batchCreate(
+            [
+              {
+                avatar: params.avatar,
+                description: params.description,
+                plugins: params.tools,
+                systemRole: params.systemRole,
+                title: params.title,
+                virtual: true,
+                ...(group.visibility ? { visibility: group.visibility } : {}),
+              },
+            ],
+            toolAgentCreator(ctx),
+          );
 
           await chatGroupModel.addAgentsToGroup(groupId, [agent.id]);
           await inheritGroupAccessLevel(groupId, [agent]);
@@ -451,6 +455,7 @@ export const groupAgentBuilderRuntime: ServerRuntimeRegistration = {
               virtual: true,
               ...(group.visibility ? { visibility: group.visibility } : {}),
             })),
+            toolAgentCreator(ctx),
           );
 
           await chatGroupModel.addAgentsToGroup(

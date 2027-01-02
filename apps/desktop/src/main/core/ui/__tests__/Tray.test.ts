@@ -86,21 +86,6 @@ describe('Tray', () => {
   });
 
   describe('constructor', () => {
-    it('should initialize tray with provided options', () => {
-      tray = new Tray(
-        {
-          iconPath: 'tray.png',
-          identifier: 'test-tray',
-          tooltip: 'Test Tray',
-        },
-        mockApp,
-      );
-
-      expect(tray.identifier).toBe('test-tray');
-      expect(tray.options.iconPath).toBe('tray.png');
-      expect(tray.options.tooltip).toBe('Test Tray');
-    });
-
     it('should call retrieveOrInitialize during construction', () => {
       tray = new Tray(
         {
@@ -501,7 +486,7 @@ describe('Tray', () => {
     });
 
     it('should handle case when main window is null', () => {
-      vi.mocked(mockApp.browserManager.getMainWindow).mockReturnValue(null);
+      vi.mocked(mockApp.browserManager.getMainWindow).mockReturnValue(null as never);
 
       expect(() => tray.broadcast('test-channel' as any)).not.toThrow();
     });

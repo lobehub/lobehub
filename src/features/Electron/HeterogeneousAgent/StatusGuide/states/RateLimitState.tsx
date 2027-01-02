@@ -22,7 +22,10 @@ const RateLimitState = ({
 }: HeterogeneousAgentGuideStateProps) => {
   const { t, i18n } = useTranslation('chat');
   const [collapsed, setCollapsed] = useState(false);
-  const quotaContext = readHeterogeneousErrorContext({ type: 'AgentRuntimeError', body: error });
+  const quotaContext = readHeterogeneousErrorContext({
+    type: 'HeteroAgentRuntimeError',
+    body: error,
+  });
   const dateLocale = i18n.resolvedLanguage || i18n.language || undefined;
   // Prefer the persisted scheduled reset time so the "已安排" copy stays stable
   // even if the live error payload is missing it on reload.

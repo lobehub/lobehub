@@ -17,7 +17,12 @@ import * as electronIs from '@/utils/platform';
 import type { GuidePhase } from './guideState';
 import { buildGuideState } from './guideState';
 import type { GuidedPermission } from './settingsPanes';
-import { getAppBundlePath, getSettingsPaneUrl, getSettingsSidebarWidth } from './settingsPanes';
+import {
+  getAppBundlePath,
+  getSettingsPaneUrl,
+  getSettingsSidebarWidth,
+  usesPermissionPicker,
+} from './settingsPanes';
 
 const logger = createLogger('modules:permissionGuide');
 
@@ -39,11 +44,18 @@ const STATUS_READERS: Record<GuidedPermission, () => PermissionStatus> = {
 // Screen Recording only takes effect in a fresh process.
 const RELAUNCH_REQUIRED = new Set<GuidedPermission>(['screen']);
 
-const AWAITING_USER = new Set<GuidePhase>(['confirming', 'offPane', 'retry', 'waiting']);
-const ACCEPTS_DROP = new Set<GuidePhase>(['retry', 'waiting']);
+const AWAITING_USER = new Set<GuidePhase>([
+  'confirming',
+  'offPane',
+  'overview',
+  'retry',
+  'waiting',
+]);
+const WAITING_FOR_INPUT = new Set<GuidePhase>(['retry', 'waiting']);
 
 interface ActiveGuide {
   appPath: string;
+  expectedTitle?: string;
   granted: boolean;
   lastTitle?: string;
   launchOrigin: { x: number; y: number };
@@ -51,7 +63,9 @@ interface ActiveGuide {
   permission: GuidedPermission;
   phase: GuidePhase;
   promptVisible: boolean;
+  relaunch: boolean;
   titleSettled: boolean;
+  usePicker: boolean;
 }
 
 export class PermissionGuide {
@@ -65,7 +79,8 @@ export class PermissionGuide {
   constructor(private readonly app: App) {}
 
   // `false` means the guide can't run here and the caller keeps its old flow.
-  async open(permission: GuidedPermission): Promise<boolean> {
+  // `relaunch: false`: what needs the permission picks it up in a new process of its own.
+  async open(permission: GuidedPermission, options: { relaunch?: boolean } = {}): Promise<boolean> {
     if (!electronIs.macOS()) return false;
     if (this.isGranted(permission)) return true;
 
@@ -81,7 +96,9 @@ export class PermissionGuide {
       permission,
       phase: 'waiting',
       promptVisible: false,
+      relaunch: (options.relaunch ?? true) && RELAUNCH_REQUIRED.has(permission),
       titleSettled: false,
+      usePicker: usesPermissionPicker(process.getSystemVersion()),
     };
     this.unsubscribe = addon.onGuideEvent((event) => this.handleEvent(event));
     this.pollTimer = setInterval(() => this.poll(), POLL_INTERVAL_MS);
@@ -134,17 +151,28 @@ export class PermissionGuide {
   }
 
   private async openSettings(permission: GuidedPermission) {
-    await shell.openExternal(getSettingsPaneUrl(permission));
+    const active = this.active;
+    if (!active) return;
+    const retry = active.usePicker && (active.phase === 'overview' || active.phase === 'offPane');
+    await shell.openExternal(getSettingsPaneUrl(permission, retry));
+    if (this.active !== active) return;
     this.addon?.activateSettings();
-
-    // The deep link needs a moment to switch panes; the title seen after that
-    // is the one the user must stay on.
+    active.titleSettled = false;
     clearTimeout(this.titleTimer);
-    if (this.active) this.active.titleSettled = false;
+
+    // Settings can stop at the privacy overview. Only learn the observed title
+    // on systems where the localized target title is unavailable.
     this.titleTimer = setTimeout(() => {
-      if (!this.active) return;
-      this.active.titleSettled = true;
-      this.active.paneTitle = this.active.lastTitle;
+      if (this.active !== active) return;
+      active.titleSettled = true;
+      active.paneTitle = active.expectedTitle ?? active.lastTitle;
+      if (
+        active.lastTitle &&
+        active.paneTitle !== active.lastTitle &&
+        WAITING_FOR_INPUT.has(active.phase)
+      ) {
+        this.setPhase('overview');
+      }
     }, TITLE_SETTLE_MS);
   }
 
@@ -172,7 +200,7 @@ export class PermissionGuide {
     this.notify(active.permission, 'granted');
     logger.info(`[PermissionGuide] ${active.permission} granted`);
 
-    if (RELAUNCH_REQUIRED.has(active.permission)) {
+    if (active.relaunch) {
       this.setPhase('relaunch');
       return;
     }
@@ -207,7 +235,7 @@ export class PermissionGuide {
         return;
       }
       case 'dragEnded': {
-        if (!event.dropped || !ACCEPTS_DROP.has(active.phase)) return;
+        if (active.usePicker || !event.dropped || !WAITING_FOR_INPUT.has(active.phase)) return;
         this.setPhase('confirming');
         // Dropping an app that is already listed, or onto the wrong spot,
         // raises no prompt; return to the drag state instead of spinning.
@@ -230,20 +258,24 @@ export class PermissionGuide {
       }
       case 'windowTitle': {
         active.lastTitle = event.title;
+        if (event.expectedTitle) {
+          active.expectedTitle = event.expectedTitle;
+          active.paneTitle = event.expectedTitle;
+        }
         if (!active.titleSettled) return;
         if (!active.paneTitle) {
           active.paneTitle = event.title;
           return;
         }
         if (event.title === active.paneTitle) {
-          if (active.phase === 'offPane') this.setPhase('waiting');
-        } else if (ACCEPTS_DROP.has(active.phase)) {
+          if (active.phase === 'offPane' || active.phase === 'overview') this.setPhase('waiting');
+        } else if (WAITING_FOR_INPUT.has(active.phase)) {
           this.setPhase('offPane');
         }
         return;
       }
       case 'navigationClicked': {
-        if (active.lastTitle === undefined && ACCEPTS_DROP.has(active.phase)) {
+        if (active.lastTitle === undefined && WAITING_FOR_INPUT.has(active.phase)) {
           this.setPhase('offPane');
         }
         return;
@@ -271,6 +303,7 @@ export class PermissionGuide {
         void this.openSettings(active.permission);
         return;
       }
+      case 'overview':
       case 'offPane': {
         void this.openSettings(active.permission);
         this.setPhase('waiting');
@@ -298,6 +331,7 @@ export class PermissionGuide {
         phase: this.active.phase,
         sidebarWidth: getSettingsSidebarWidth(process.getSystemVersion()),
         t: this.app.i18n.ns('dialog'),
+        usePicker: this.active.usePicker,
       }),
     );
   }

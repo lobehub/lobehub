@@ -8,7 +8,14 @@ export const DEFAULT_AI_IMAGE_MODEL = 'gemini-3.1-flash-image:image';
  * Both the client store's `enabledImageModelList` and the server runtime state can produce it.
  */
 export interface EnabledImageProviderModels {
-  children: { id: string }[];
+  children: {
+    id: string;
+    /**
+     * Most reference images the model accepts, read from its parameter schema: `imageUrls.maxCount`,
+     * 1 for a single `imageUrl`, 0 when it declares neither. `undefined` means unlimited or unknown.
+     */
+    maxReferenceImages?: number;
+  }[];
   id: string;
 }
 

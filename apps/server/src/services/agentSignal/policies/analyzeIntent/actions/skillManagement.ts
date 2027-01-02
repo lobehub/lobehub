@@ -121,6 +121,8 @@ export const buildSkillFeedbackPrompt = (input: {
   message: string;
   reason?: string;
   serializedContext?: string;
+  /** Existing skills the request is about: refine it, or merge them when several are named. */
+  skillDocumentIds?: string[];
   sourceId: string;
   sources?: AgentSignalSkillSourceRef[];
   userId: string;
@@ -129,7 +131,7 @@ export const buildSkillFeedbackPrompt = (input: {
     `Agent id: ${input.agentId}`,
     `User id: ${input.userId}`,
     `Source id: ${input.sourceId}`,
-    input.sources?.length
+    input.sources?.length || input.skillDocumentIds?.length
       ? 'Request (a reusable procedure to capture as a managed skill):'
       : 'User feedback (already routed to the skill domain — a reusable procedure to capture as a managed skill):',
     input.message,
@@ -139,6 +141,11 @@ export const buildSkillFeedbackPrompt = (input: {
           'Source conversations — read each in full with `lh topic view <topicId>` (page with --from / --limit until no messages are left):',
           ...input.sources.map(renderSourceRef),
         ].join('\n')
+      : undefined,
+    input.skillDocumentIds?.length
+      ? `Existing skills this is about — read each with getManagedSkill before writing${
+          input.skillDocumentIds.length > 1 ? ', and merge them into the first one' : ''
+        }: ${input.skillDocumentIds.join(', ')}`
       : undefined,
     input.serializedContext ? `Turn context: ${input.serializedContext}` : undefined,
     input.evidence?.length ? `Evidence: ${JSON.stringify(input.evidence)}` : undefined,
@@ -156,14 +163,19 @@ export interface DispatchSkillManagementRunInput {
   message: string;
   reason?: string;
   serializedContext?: string;
+  /** Existing skills the run should refine or merge, read before it writes. */
+  skillDocumentIds?: string[];
   sourceId: string;
   sources?: AgentSignalSkillSourceRef[];
   /** Title of the thread a visible run works in. */
   threadTitle?: string;
   /** The user's topic the skill came from; receipts attach to it. */
   topicId?: string;
-  /** `'user'` when the user asked for this run explicitly (Save as skill). */
-  trigger?: 'user';
+  /**
+   * `'user'` when the user asked for this run explicitly (Save as skill), `'nightly-review'`
+   * when the nightly review started it. Either lets its completion through without Labs.
+   */
+  trigger?: AgentSignalOperationMarker['trigger'];
   triggerMessageId?: string;
   userId: string;
   /**
@@ -186,7 +198,7 @@ export interface DispatchSkillManagementRunInput {
  * inbound dispatch) the run stays in an isolation thread under the triggering
  * message, as before.
  *
- * A run with `sources` executes under the Skill Curator (`skill-curator`: its own
+ * A run with `sources` (or `skillDocumentIds`) executes under the Skill Curator (`skill-curator`: its own
  * prompt, the skill-curation skill, `lh` through the cloud sandbox, DeepSeek flash);
  * one without stays with `skill-management`.
  */
@@ -197,6 +209,7 @@ export const dispatchSkillManagementRun = async (input: DispatchSkillManagementR
     message: input.message,
     reason: input.reason,
     serializedContext: input.serializedContext,
+    skillDocumentIds: input.skillDocumentIds,
     sourceId: input.sourceId,
     sources: input.sources,
     userId: input.userId,
@@ -218,7 +231,7 @@ export const dispatchSkillManagementRun = async (input: DispatchSkillManagementR
 
   // Runs that read their sources themselves belong to the Skill Curator; same-turn feedback
   // with an embedded transcript stays with skill-management and its stored model.
-  const curated = Boolean(input.sources?.length);
+  const curated = Boolean(input.sources?.length || input.skillDocumentIds?.length);
   const ownTopic = curated && !input.visible;
   // Keep child-thread isolation separate from receipt anchoring. The fallback
   // here prevents legacy inbound skill-management messages from flattening into

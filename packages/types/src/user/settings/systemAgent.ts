@@ -21,6 +21,11 @@ export interface UserSystemAgentConfig {
   /** Decision model selecting which Channel members should respond to an unmentioned message. */
   channelRouting: SystemAgentItem;
   /**
+   * Model that sums up a Channel conversation for the person who asks. Follows
+   * the Flash tier.
+   */
+  channelSummary: SystemAgentItem;
+  /**
    * Model that rewrites the conversation history into a summary when context
    * compression finds the prompt cache cold. A warm cache keeps the run's own
    * model, which reuses the cached prefix instead. Follows the Flash tier.
@@ -40,6 +45,12 @@ export interface UserSystemAgentConfig {
   /** Model used to turn a persistent goal into its standing acceptance criteria. */
   goal: SystemAgentItem;
   inputCompletion: SystemAgentItem;
+  /**
+   * Predicts the user's next message once a reply finishes and shows it in the
+   * empty input. One call per finished reply, unlike `inputCompletion`, which
+   * continues a draft while the user types.
+   */
+  nextMessageSuggestion: SystemAgentItem;
   /** Model used to turn onboarding evidence into background-safe task recommendations. */
   onboardingTaskRecommender: SystemAgentItem;
   /** Model used to synthesize connector evidence into the onboarding understanding. */
@@ -98,6 +109,7 @@ export type UserServiceModelConfigKey = keyof UserServiceModelConfig;
  * `systemAgent`, which requires workspace settings permission there.
  */
 export const PERSONAL_SYSTEM_AGENT_KEYS = [
+  'nextMessageSuggestion',
   'followUpAction',
   'inputCompletion',
 ] as const satisfies readonly UserSystemAgentConfigKey[];

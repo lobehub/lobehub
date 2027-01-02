@@ -42,6 +42,8 @@ export interface SourceManagerDeps {
     simulator: SimulatorEntry | undefined,
     signal: AbortSignal,
   ) => ActiveSource | Promise<ActiveSource>;
+  /** `process.platform` of this publisher, told to the viewer with the sources. */
+  platform?: string;
   sendControl: (message: ControlMessage) => void;
 }
 
@@ -106,10 +108,12 @@ export class SourceManager {
     this.deps.sendControl({
       display: this.deps.display(),
       quality: true,
+      scale: true,
       simulators: simulators.list,
       ...('reason' in simulators && { simulatorsUnavailableReason: simulators.reason }),
       ...(android && { android: android.list }),
       ...(android && 'reason' in android && { androidUnavailableReason: android.reason }),
+      ...(this.deps.platform && { platform: this.deps.platform }),
       type: 'sources',
     });
   }

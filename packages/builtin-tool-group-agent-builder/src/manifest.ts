@@ -114,7 +114,8 @@ export const GroupAgentBuilderManifest: BuiltinToolManifest = {
             type: 'string',
           },
           openingQuestions: {
-            description: 'Suggested opening questions for the new group.',
+            description:
+              'Suggested opening questions for the new group. Mark a part the user must fill in as [[hint]], at most two per question, e.g. "Plan a launch campaign for [[product]]".',
             items: { type: 'string' },
             type: 'array',
           },
@@ -412,7 +413,7 @@ export const GroupAgentBuilderManifest: BuiltinToolManifest = {
               },
               openingQuestions: {
                 description:
-                  'Array of suggested opening questions to help users get started. Set to empty array to remove all.',
+                  'Array of suggested opening questions to help users get started. Mark a part the user must fill in as [[hint]], at most two per question, e.g. "Plan a launch campaign for [[product]]". Set to empty array to remove all.',
                 items: { type: 'string' },
                 type: 'array',
               },

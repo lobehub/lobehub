@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { lazy, Suspense, useState } from 'react';
 import { useLocation } from 'react-router';
 
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
 import { sx } from '@/styles/sx';
 
 import { useAcceptanceScope } from './AcceptanceScope';
@@ -19,9 +20,8 @@ import { countDiscussionMessages } from './Comments/discussionTimeline';
 import { useAcceptanceComments } from './Comments/hooks';
 import ReviewerApprovalBar from './Comments/ReviewerApprovalBar';
 import AcceptanceOriginTopic from './Conversation/AcceptanceOriginTopic';
-import DeferredFallback from './DeferredFallback';
 import AcceptanceResources from './Evidence/AcceptanceResources';
-import { collectResources } from './Evidence/resources';
+import { collectResources, filterResources } from './Evidence/resources';
 import { getFlowNodeCount, resolveAcceptanceTab } from './Flow/flowNavigation';
 import AcceptanceEnterFocus from './Focus/AcceptanceEnterFocus';
 import AcceptanceGoal from './Header/AcceptanceGoal';
@@ -35,6 +35,7 @@ import { acceptanceReadingColumnMaxWidth, getAcceptanceBodyMaxWidth } from './la
 import { flowPlanPhase } from './Plan/planReview';
 import AcceptanceDecision from './Review/AcceptanceDecision';
 import { AcceptanceRepair } from './Review/AcceptanceRepair';
+import FlowSketch from './Skeleton/Flow';
 import { checksForTurn } from './turnChecks';
 import { useAcceptanceBundle } from './useAcceptanceBundle';
 import { useAcceptanceTurn } from './useAcceptanceTurn';
@@ -75,7 +76,7 @@ export const AcceptanceOverview = ({
   const { acceptanceId, embedded } = useAcceptanceScope();
   const { turn } = useAcceptanceTurn(embedded);
   const { data } = useAcceptanceBundle(acceptanceId);
-  const { items, threads } = useAcceptanceComments(acceptanceId);
+  const { isLoading: commentsLoading, items, threads } = useAcceptanceComments(acceptanceId);
   const [requestedTab, setTab] = useState<AcceptanceTabKey>();
   // A link to one comment has to land on the tab that shows it. The reader can
   // still leave: their own tab choice, once made, outranks the fragment.
@@ -92,7 +93,10 @@ export const AcceptanceOverview = ({
   // A Goal decision gate reviews its own frozen dossier, not a checklist.
   const gateDossier =
     data?.subject.type === 'goal_gate' ? rounds.at(-1)?.run.metadata?.releaseGate : undefined;
-  const resourceCount = collectResources(data?.checks ?? []).length;
+  const resourceCount = filterResources(collectResources(data?.checks ?? []), {
+    kind: 'all',
+    round: turn,
+  }).length;
   const bodyMaxWidth = tab === 'flow' ? 1500 : getAcceptanceBodyMaxWidth(tab);
   const decisionDocked = tab === 'flow' || (tab === 'checks' && !gateDossier);
 
@@ -137,13 +141,18 @@ export const AcceptanceOverview = ({
               checkCount={checks.length}
               flowCount={md ? flowCount : 0}
               resourceCount={resourceCount}
-              discussionCount={countDiscussionMessages({
-                approvals: [],
-                checks: data?.checks,
-                items,
-                rounds: rounds.map(({ run }) => run),
-                threads,
-              })}
+              discussionCount={
+                // A count is a claim: none until the comments are in.
+                commentsLoading
+                  ? undefined
+                  : countDiscussionMessages({
+                      approvals: [],
+                      checks: data?.checks,
+                      items,
+                      rounds: rounds.map(({ run }) => run),
+                      threads,
+                    })
+              }
               onChange={setTab}
             />
           </Flexbox>
@@ -160,11 +169,11 @@ export const AcceptanceOverview = ({
         {tab === 'discussion' ? (
           <AcceptanceDiscussion onOpenChecks={() => setTab('checks')} />
         ) : tab === 'flow' ? (
-          <Suspense fallback={<DeferredFallback />}>
+          <Suspense fallback={<FlowSketch />}>
             <AcceptanceFlow />
           </Suspense>
         ) : tab === 'checks' && gateDossier ? (
-          <Suspense fallback={<DeferredFallback />}>
+          <Suspense fallback={<ArticleSketch style={{ padding: 0 }} />}>
             <GateReview dossier={gateDossier} />
           </Suspense>
         ) : tab === 'checks' ? (

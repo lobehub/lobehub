@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createCallerFactory } from '@/libs/trpc/lambda';
 import { createContextInner } from '@/libs/trpc/lambda/context';
+import { TrustedClientUnavailableError } from '@/libs/trusted-client/errors';
 
 import { trpc } from '../lambda/init';
 import { toUpstreamTRPCError, upstreamError } from './upstreamError';
@@ -28,6 +29,22 @@ const callWith = async (thrown: unknown) => {
 };
 
 describe('upstreamError middleware', () => {
+  // Not UNAUTHORIZED: that would ask the user to sign in again, which cannot help.
+  it('answers "temporarily unavailable" when no trusted client token can be issued', async () => {
+    const cause = new TrustedClientUnavailableError(new Error('connect ECONNREFUSED 10.0.0.1'));
+
+    for (const thrown of [
+      cause,
+      new TRPCError({ cause, code: 'INTERNAL_SERVER_ERROR', message: 'Failed to fork agent' }),
+    ]) {
+      const error = await callWith(thrown);
+
+      expect(error.code).toBe('SERVICE_UNAVAILABLE');
+      expect(error.message).toBe(cause.message);
+      expect(error.message).not.toContain('10.0.0.1');
+    }
+  });
+
   it('tags an upstream 5xx (R2 HeadObject 500) as UPSTREAM_ERROR', async () => {
     const cause = sdkError({ $fault: 'server', name: 'UnknownError' }, { httpStatusCode: 500 });
 

@@ -1,3 +1,8 @@
+import {
+  redeemOwnCredentialCommand,
+  redeemOwnRunCredentials,
+} from '@lobechat/device-control/run-credentials';
+
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
 /**
@@ -5,7 +10,7 @@ import { setDesktopUserAgentHeader } from '@/utils/user-agent';
  * behalf, over the desktop's own OIDC token (the device has no tRPC client).
  */
 
-interface ServerAuth {
+export interface ServerAuth {
   serverUrl: string;
   token: string;
 }
@@ -47,6 +52,20 @@ export const postAgentNotify = async (
     headers: authedHeaders(token, workspaceId),
     method: 'POST',
   });
+};
+
+/** One approved credential command for the signed-in person on this computer. */
+export const redeemCredentialCommand = (ticket: string, { serverUrl, token }: ServerAuth) => {
+  const headers: Record<string, string> = {};
+  setDesktopUserAgentHeader(headers);
+  return redeemOwnCredentialCommand({ headers, serverUrl, ticket, token });
+};
+
+/** The saved keys the signed-in person allowed a run on this computer to use. */
+export const redeemRunCredentials = (ticket: string, { serverUrl, token }: ServerAuth) => {
+  const headers: Record<string, string> = {};
+  setDesktopUserAgentHeader(headers);
+  return redeemOwnRunCredentials({ headers, serverUrl, ticket, token });
 };
 
 /** `errorData.code` the server sends when the plan's own-device slots are all taken. */
@@ -164,4 +183,98 @@ export const callLambdaMutation = async <T>(
   const response = await fetchLambdaMutation(procedure, input, auth, workspaceId, 30_000);
   const payload = (await response.json()) as { result?: { data?: { json?: T } } };
   return payload.result?.data?.json;
+};
+
+/**
+ * Mint a workspace-device connect token via `device.mintWorkspaceConnectToken`.
+ */
+export const mintWorkspaceConnectToken = async (
+  workspaceId: string,
+  { serverUrl, token }: ServerAuth,
+): Promise<string | null> => {
+  const res = await fetch(`${serverUrl}/trpc/lambda/device.mintWorkspaceConnectToken`, {
+    // The mutation takes no input; `{json: null}` is the superjson-encoded
+    // empty payload the tRPC HTTP handler expects.
+    body: JSON.stringify({ json: null }),
+    headers: authedHeaders(token, workspaceId),
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(`mintWorkspaceConnectToken failed: HTTP ${res.status}`);
+
+  const payload = (await res.json()) as { result?: { data?: { json?: { token?: unknown } } } };
+  const minted = payload?.result?.data?.json?.token;
+  return typeof minted === 'string' ? minted : null;
+};
+
+/**
+ * Probe whether a workspace-scoped deviceId still has a registered row via
+ * `device.listDevices`, and who enrolled it. Returns `undefined` on any
+ * failure so callers do not clear local state off an inconclusive check.
+ */
+export const checkWorkspaceDeviceRegistered = async (
+  workspaceId: string,
+  deviceId: string,
+  { serverUrl, token }: ServerAuth,
+): Promise<{ enrollerUserId?: string; registered: boolean } | undefined> => {
+  try {
+    const res = await fetch(`${serverUrl}/trpc/lambda/device.listDevices`, {
+      headers: authedHeaders(token, workspaceId),
+    });
+    if (!res.ok) return undefined;
+
+    const payload = (await res.json()) as { result?: { data?: { json?: unknown } } };
+    const devices = payload?.result?.data?.json;
+    if (!Array.isArray(devices)) return undefined;
+
+    const row = devices.find(
+      (d: { deviceId?: unknown; registered?: unknown }) =>
+        d?.deviceId === deviceId && d?.registered === true,
+    ) as { enroller?: { userId?: unknown } | null } | undefined;
+    if (!row) return { registered: false };
+
+    const enrollerUserId = row.enroller?.userId;
+    return typeof enrollerUserId === 'string'
+      ? { enrollerUserId, registered: true }
+      : { registered: true };
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Read the workspace ids the server has recorded as shared from this personal
+ * device (`sharedWorkspaces` on the personal `device.listDevices` row).
+ * Returns `undefined` on any failure so local enrollments stay intact.
+ */
+export const listPersonalSharedWorkspaces = async (
+  personalDeviceId: string,
+  { serverUrl, token }: ServerAuth,
+): Promise<string[] | undefined> => {
+  try {
+    const res = await fetch(`${serverUrl}/trpc/lambda/device.listDevices`, {
+      headers: authedHeaders(token),
+    });
+    if (!res.ok) return undefined;
+
+    const payload = (await res.json()) as { result?: { data?: { json?: unknown } } };
+    const devices = payload?.result?.data?.json;
+    if (!Array.isArray(devices)) return undefined;
+
+    const row = devices.find(
+      (d: { deviceId?: unknown; scope?: unknown }) =>
+        d?.deviceId === personalDeviceId && (d?.scope === undefined || d?.scope === 'personal'),
+    ) as { sharedWorkspaces?: Array<{ workspaceId?: unknown }> } | undefined;
+
+    if (!row || !Array.isArray(row.sharedWorkspaces)) return [];
+
+    const workspaceIds = new Set<string>();
+    for (const share of row.sharedWorkspaces) {
+      if (typeof share?.workspaceId === 'string' && share.workspaceId.length > 0) {
+        workspaceIds.add(share.workspaceId);
+      }
+    }
+    return [...workspaceIds];
+  } catch {
+    return undefined;
+  }
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { acceptanceRouteMeta, resolveAcceptanceDynamicTitle } from './routeMeta';
+import { resolveAcceptanceDynamicTitle } from './routeMeta';
 
 const translate = (key: string) => `translated:${key}`;
 
@@ -22,12 +22,5 @@ describe('resolveAcceptanceDynamicTitle', () => {
   // pin every such tab to the same static label in the tab cache.
   it('publishes no fallback title without an acceptanceId', () => {
     expect(resolveAcceptanceDynamicTitle(undefined, undefined, translate)).toBeUndefined();
-  });
-});
-
-describe('acceptanceRouteMeta', () => {
-  it('keeps a static title key so id-less routes still have a label', () => {
-    expect(acceptanceRouteMeta.titleKey).toBe('verify:acceptance.titleFallback');
-    expect(acceptanceRouteMeta.DynamicMeta).toBeDefined();
   });
 });

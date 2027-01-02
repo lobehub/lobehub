@@ -254,6 +254,28 @@ describe('AgentOperationModel recovery lookups', () => {
     });
   });
 
+  describe('settleAsyncToolWait', () => {
+    it('ends a stopped run that is still parked', async () => {
+      await park('async-stopped', 'waiting_for_async_tool');
+
+      expect(await model().settleAsyncToolWait('async-stopped')).toBe(true);
+      expect(await model().findById('async-stopped')).toMatchObject({
+        completionReason: 'interrupted',
+        status: 'interrupted',
+      });
+    });
+
+    it('never settles a run its tool result already resumed, nor another owner', async () => {
+      await park('async-resumed', 'waiting_for_async_tool');
+      await park('async-foreign', 'waiting_for_async_tool');
+      expect(await model().tryResumeFromAsyncTool('async-resumed')).toBe(true);
+
+      expect(await model().settleAsyncToolWait('async-resumed')).toBe(false);
+      expect(await model(otherUserId).settleAsyncToolWait('async-foreign')).toBe(false);
+      expect((await model().findById('async-foreign'))?.status).toBe('waiting_for_async_tool');
+    });
+  });
+
   describe('settleClientWait', () => {
     it('retires a client wait with the default outcome', async () => {
       await park('wait-default', 'waiting_for_client');
@@ -350,6 +372,10 @@ describe('AgentOperationModel recovery lookups', () => {
       expect(await model().settleUnconfirmedRunning('op-unconfirmed', dispatchedAt)).toBe(true);
       expect(await model().findById('op-unconfirmed')).toMatchObject({
         completionReason: 'error',
+        error: {
+          message: expect.stringContaining('confirmation window'),
+          type: 'AgentRuntimeError',
+        },
         status: 'error',
       });
       // The completion lifecycle then persists onto the same status.
@@ -359,6 +385,28 @@ describe('AgentOperationModel recovery lookups', () => {
           status: 'error',
         }),
       ).toBeDefined();
+    });
+
+    it('persists a caller-provided structured error payload on unconfirmed runs', async () => {
+      const dispatchedAt = new Date(Date.now() - 60_000);
+      await startBefore('op-unconfirmed-custom-err', dispatchedAt);
+
+      expect(
+        await model().settleUnconfirmedRunning('op-unconfirmed-custom-err', dispatchedAt, {
+          body: { deviceRoute: 'cloud', dispatchCode: 'dispatch_unconfirmed' },
+          message: 'Cloud sandbox did not confirm dispatch',
+          type: 'ServerAgentRuntimeError',
+        }),
+      ).toBe(true);
+      expect(await model().findById('op-unconfirmed-custom-err')).toMatchObject({
+        completionReason: 'error',
+        error: {
+          body: { deviceRoute: 'cloud', dispatchCode: 'dispatch_unconfirmed' },
+          message: 'Cloud sandbox did not confirm dispatch',
+          type: 'ServerAgentRuntimeError',
+        },
+        status: 'error',
+      });
     });
 
     it('leaves a run alone once an ingest refreshed it after dispatch', async () => {

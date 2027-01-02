@@ -4,6 +4,7 @@ import React, { memo, Suspense } from 'react';
 import DragUploadZone, { useUploadFiles } from '@/components/DragUploadZone';
 import ConversationSegmentSkeleton from '@/components/Skeleton/Conversation/Segment';
 import { delayed } from '@/components/Skeleton/Delayed';
+import { useRegisterArtboardTool } from '@/features/Artboard';
 import { useAgentContext } from '@/features/Conversation/useAgentContext';
 import { useLocalPathReference } from '@/features/Conversation/useLocalPathReference';
 import { useResourceAccess } from '@/features/ResourcePermission/useResourceAccess';
@@ -21,6 +22,7 @@ const wrapperStyle: React.CSSProperties = {
 };
 
 const ChatConversation = memo(() => {
+  useRegisterArtboardTool();
   const context = useAgentContext();
   const { agentId, topicId } = context;
   const model = useAgentStore(agentByIdSelectors.getAgentModelById(agentId));
@@ -37,13 +39,14 @@ const ChatConversation = memo(() => {
     agentId && agentId !== inboxAgentId && agentVisibility !== 'private' ? agentId : undefined;
   const { canUseResource } = useResourceAccess('agent', gatedResourceId);
 
-  const { handleUploadFiles } = useUploadFiles({
+  const { canUploadImage, handleUploadFiles } = useUploadFiles({
     agentId,
     contextKey: messageMapKey(context),
     model,
     provider,
   });
-  const { enableLocalPathReference, handleLocalPaths } = useLocalPathReference(agentId, topicId);
+  const { enableLocalPathReference, folderUnsupportedReason, handleLocalPaths } =
+    useLocalPathReference(agentId, topicId);
 
   const content = (
     <Flexbox flex={1} height={'100%'} style={{ minWidth: 0 }}>
@@ -58,7 +61,9 @@ const ChatConversation = memo(() => {
       {canUseResource ? (
         <DragUploadZone
           enableLocalPathReference={enableLocalPathReference}
+          folderUnsupportedReason={folderUnsupportedReason}
           style={wrapperStyle}
+          uploadImagesDirectly={canUploadImage}
           onLocalPaths={enableLocalPathReference ? handleLocalPaths : undefined}
           onUploadFiles={handleUploadFiles}
         >

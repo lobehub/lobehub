@@ -54,7 +54,7 @@ Add the generated environment variable to your deployment configuration.
 
 <Callout>`OIDC_JWKS_KEY` has been renamed to `JWKS_KEY`. If your deployment still has `OIDC_JWKS_KEY` set, you need to manually rename it to `JWKS_KEY` — there is no automatic fallback.</Callout>
 
-If you are deploying LobeHub using one-click deployment methods (such as Zeabur, Sealos, or RepoCloud), you need to:
+If you are deploying LobeHub using one-click deployment methods (such as Sealos, RepoCloud, or Dokploy), you need to:
 
 1. Add the above environment variables to the environment variable configuration of your deployment platform.
 2. Ensure that the `APP_URL` environment variable is set to your domain URL, which is crucial for correctly handling authentication callbacks.
@@ -110,9 +110,9 @@ proxy_buffers       8 16k;
 proxy_busy_buffers_size 32k;
 ```
 
-### invalid\_redirect\_uri Error
+### invalid_redirect_uri Error
 
-**Issue:** Encountering the error "redirect\_uri did not match any of the client's registered redirect\_uris" during the authorization process.
+**Issue:** Encountering the error "redirect_uri did not match any of the client's registered redirect_uris" during the authorization process.
 
 **Solution:**
 

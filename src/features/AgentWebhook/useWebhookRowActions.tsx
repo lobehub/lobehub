@@ -7,10 +7,8 @@ import { useTranslation } from 'react-i18next';
 
 import { inboundWebhookService } from '@/services/inboundWebhook';
 
-import { openWebhookDeliveriesModal } from './DeliveryLog';
 import { openWebhookKeyModal } from './KeyReveal';
 import { openWebhookDetailsModal } from './WebhookDetails';
-import { openWebhookFormModal } from './WebhookFormModal';
 
 export interface WebhookRowCallbacks {
   /** The agent the rows belong to, when the page is one agent's; otherwise each row's own. */
@@ -21,7 +19,7 @@ export interface WebhookRowCallbacks {
 
 /**
  * Everything a webhook row can do, behind its "…" menu. The list keeps one line per
- * webhook; the URL, the task, the routes and how to call it open in a modal on request.
+ * webhook; clicking the row or choosing configure/calls opens the unified panel on the matching tab.
  */
 export const useWebhookRowActions = (
   item: InboundWebhookItem,
@@ -48,8 +46,18 @@ export const useWebhookRowActions = (
     }
   };
 
-  const openDeliveries = () =>
-    openWebhookDeliveriesModal({ agentId, title: name, webhookId: item.id });
+  const openDetails = () =>
+    openWebhookDetailsModal({ agentId, defaultTab: 'config', item, onChange, title: name });
+
+  const openDeliveries = (testDeliveryId?: string) =>
+    openWebhookDetailsModal({
+      agentId,
+      defaultTab: 'calls',
+      item,
+      onChange,
+      testDeliveryId,
+      title: name,
+    });
 
   const sendTest = async () => {
     setTesting(true);
@@ -57,8 +65,7 @@ export const useWebhookRowActions = (
       const result = await inboundWebhookService.sendTest(item.id);
       if (result.accepted) {
         toast.success(t('webhook.test.sent'));
-        // The call it made is the first thing to look at.
-        openDeliveries();
+        openDeliveries(result.deliveryId);
       } else toast.error(t(result.status === 409 ? 'webhook.test.paused' : 'webhook.test.failed'));
     } catch {
       toast.error(t('webhook.test.failed'));
@@ -76,10 +83,6 @@ export const useWebhookRowActions = (
       toast.error(t('copyFail', { ns: 'common' }));
     }
   };
-
-  const openDetails = () => openWebhookDetailsModal({ agentId, item, onChange, title: name });
-
-  const edit = () => openWebhookFormModal({ agentId, item, onSaved: onChange });
 
   const rotate = () =>
     confirmModal({
@@ -120,8 +123,8 @@ export const useWebhookRowActions = (
 
   return {
     copyEndpoint,
-    edit,
-    openDeliveries,
+    edit: openDetails,
+    openDeliveries: () => openDeliveries(),
     openDetails,
     remove,
     rotate,

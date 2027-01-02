@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import ActionPopover from '../components/ActionPopover';
 import TokenDetails from './TokenDetails';
+import { useShowContextUsage } from './useShowContextUsage';
 import { useTokenBreakdown } from './useTokenBreakdown';
 
 const Token = memo(() => {
@@ -11,10 +12,10 @@ const Token = memo(() => {
 
   const breakdown = useTokenBreakdown();
   const { maxTokens, totalToken } = breakdown;
+  const showUsage = useShowContextUsage(totalToken, maxTokens);
   const content = useMemo(() => <TokenDetails breakdown={breakdown} />, [breakdown]);
 
-  // Keep the composer quiet until context pressure is real.
-  if (maxTokens > 0 && totalToken / maxTokens <= 0.5) return null;
+  if (!showUsage) return null;
 
   return (
     <ActionPopover content={content}>

@@ -10,7 +10,12 @@ import type {
   UpdateIdentityToolInputSchema,
   UpdatePreferenceToolInputSchema,
 } from '@lobechat/memory-user-memory/schemas';
-import type { QueryTaxonomyOptionsResult, SearchMemoryResult } from '@lobechat/types';
+import type {
+  ListMemoriesParams,
+  ListMemoriesResult,
+  QueryTaxonomyOptionsResult,
+  SearchMemoryResult,
+} from '@lobechat/types';
 import type { z } from 'zod';
 
 export const MemoryApiName = {
@@ -18,6 +23,7 @@ export const MemoryApiName = {
   addContextMemory: 'addContextMemory',
   addIdentityMemory: 'addIdentityMemory',
   addPreferenceMemory: 'addPreferenceMemory',
+  listUserMemories: 'listUserMemories',
   queryTaxonomyOptions: 'queryTaxonomyOptions',
   removeActivityMemory: 'removeActivityMemory',
   removeContextMemory: 'removeContextMemory',
@@ -34,6 +40,7 @@ export type MemoryApiNameType = (typeof MemoryApiName)[keyof typeof MemoryApiNam
 
 /** APIs available to an Agent Share visitor when the creator grants read access. */
 export const MEMORY_READ_API_NAMES: ReadonlySet<MemoryApiNameType> = new Set([
+  MemoryApiName.listUserMemories,
   MemoryApiName.queryTaxonomyOptions,
   MemoryApiName.searchUserMemory,
 ]);
@@ -73,6 +80,12 @@ export type SearchUserMemoryState = SearchMemoryResult & {
    * drops them. The collapsed chip shows only this number; the card itself
    * hydrates the real buckets when the row is expanded.
    */
+  resultCount?: number;
+};
+
+export type ListUserMemoriesParams = ListMemoriesParams;
+export type ListUserMemoriesState = ListMemoriesResult & {
+  /** Pinned item count on projected read-path payloads where `items` is dropped until expansion. */
   resultCount?: number;
 };
 export type QueryTaxonomyOptionsState = QueryTaxonomyOptionsResult;
@@ -152,6 +165,10 @@ export interface RemoveActivityMemoryState {
 }
 
 export {
+  type ListMemoriesParams,
+  type ListMemoriesResult,
+  type ListMemoryItem,
+  type ListMemoryLayer,
   type QueryTaxonomyOptionsParams,
   type QueryTaxonomyOptionsResult,
   type SearchMemoryParams,

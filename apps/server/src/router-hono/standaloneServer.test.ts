@@ -4,11 +4,14 @@ import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { afterResponse as after, requestScope } from '../utils/requestScope';
+import { isStopping } from '../utils/shutdown';
 import {
   createStandaloneServer,
   resolveStandaloneOptions,
   type StandaloneOptions,
 } from './standaloneServer';
+
+vi.mock('../utils/shutdown', () => ({ isStopping: vi.fn(() => false) }));
 
 const baseOptions: StandaloneOptions = {
   host: '127.0.0.1',
@@ -73,6 +76,14 @@ describe('createStandaloneServer', () => {
     expect(response.headers.get('keep-alive')).toBe('timeout=70');
   });
 
+  it('sends its callers elsewhere from the start of the shutdown, before it closes', async () => {
+    const { url } = await start(new Hono().get('/', (c) => c.text('ok')));
+    expect((await fetch(`${url}/`)).headers.get('connection')).toBe('keep-alive');
+
+    vi.mocked(isStopping).mockReturnValueOnce(true);
+    expect((await fetch(`${url}/`)).headers.get('connection')).toBe('close');
+  });
+
   it('fills x-forwarded-for from the socket only when the proxy did not set it', async () => {
     const app = new Hono().get('/ip', (c) => c.text(c.req.header('x-forwarded-for') ?? 'none'));
     const { url } = await start(app);
@@ -111,6 +122,21 @@ describe('createStandaloneServer', () => {
     await closing;
     expect(finished).toBe(true);
     expect(result).toBe('closed');
+  });
+
+  it('close() bounds what runs after the drain by the same timeout', async () => {
+    const app = new Hono().get('/', (c) => c.text('ok'));
+    const onDrained = vi.fn(async () => {});
+    const { close } = await start(app, { onDrained });
+    await expect(close()).resolves.toBe('closed');
+    expect(onDrained).toHaveBeenCalledTimes(1);
+
+    const stuck = await start(app, {
+      logger: { error: () => {}, info: () => {} },
+      onDrained: () => new Promise(() => {}),
+      shutdownTimeoutMs: 100,
+    });
+    await expect(stuck.close()).resolves.toBe('timeout');
   });
 
   it('close() logs how many after() tasks it drains, while and once they finish', async () => {
@@ -204,6 +230,42 @@ describe('createStandaloneServer', () => {
     await expect(close()).resolves.toBe('timeout');
     // Pending after() work is process-wide; left pending, it would hold every later drain.
     stuck.resolve();
+  });
+
+  it('close() lets an answer finish, cuts subscriptions, and then ends at once', async () => {
+    const answer = Promise.withResolvers<void>();
+    const stream = (rest: Promise<void>) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start: async (controller) => {
+            controller.enqueue(new TextEncoder().encode('half '));
+            await rest;
+            controller.enqueue(new TextEncoder().encode('done'));
+            controller.close();
+          },
+        }),
+      );
+    const app = new Hono()
+      .get('/model', () => stream(answer.promise))
+      .get('/webapi/document/events', () => stream(new Promise(() => {})));
+    const { close, url } = await start(app, { shutdownTimeoutMs: undefined });
+    const model = await fetch(`${url}/model`);
+    const subscription = await fetch(`${url}/webapi/document/events?documentId=doc`);
+    const text = model.text();
+
+    let result: string | undefined;
+    const closing = close().then((r) => (result = r));
+    try {
+      await expect(subscription.text()).rejects.toThrow();
+      expect(result).toBeUndefined();
+    } finally {
+      answer.resolve();
+    }
+    expect(await text).toBe('half done');
+    // The kept connection must not hold the exit until its idle timeout.
+    const finishedAt = Date.now();
+    await closing;
+    expect(Date.now() - finishedAt).toBeLessThan(2000);
   });
 
   // Under the Kubernetes lifecycle its watchdog (SHUTDOWN_TIMEOUT_MS) is the only bound.

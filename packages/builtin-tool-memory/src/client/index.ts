@@ -5,6 +5,7 @@ export {
   AddContextMemoryInspector,
   AddIdentityMemoryInspector,
   AddPreferenceMemoryInspector,
+  ListUserMemoriesInspector,
   QueryTaxonomyOptionsInspector,
   RemoveIdentityMemoryInspector,
   SearchUserMemoryInspector,
@@ -38,5 +39,10 @@ export {
 } from './components';
 
 // Re-export types and manifest for convenience
-export { MemoryManifest } from '../manifest';
+export {
+  isMemoryIdentifier,
+  LegacyMemoryIdentifier,
+  MemoryIdentifier,
+  MemoryManifest,
+} from '../manifest';
 export * from '../types';

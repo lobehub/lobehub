@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { shouldInlineTimeInActions } from './timePlacement';
 
 const userTimeOnly = {
-  compact: true,
   hasHeaderAddon: false,
   isUser: true,
   showAvatar: false,
@@ -11,12 +10,8 @@ const userTimeOnly = {
 };
 
 describe('shouldInlineTimeInActions', () => {
-  it('moves a time-only user header into the actions row in compact', () => {
+  it('moves a time-only user header into the actions row', () => {
     expect(shouldInlineTimeInActions(userTimeOnly)).toBe(true);
-  });
-
-  it('keeps the header in loose', () => {
-    expect(shouldInlineTimeInActions({ ...userTimeOnly, compact: false })).toBe(false);
   });
 
   it('keeps the header for assistant messages', () => {

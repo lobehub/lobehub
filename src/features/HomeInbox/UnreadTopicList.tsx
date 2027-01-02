@@ -1,16 +1,9 @@
 import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
 import type { ConversationContext } from '@lobechat/types';
 import { agentDisplayName } from '@lobechat/types';
-import {
-  Button,
-  createStaticStyles,
-  cssVar,
-  cx,
-  Flexbox,
-  Icon,
-  stopPropagation,
-  Text,
-} from '@lobehub/ui';
+import { Button, Flexbox, Icon, stopPropagation, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon, ChevronRightIcon, MessageSquarePlus } from 'lucide-react';
 import { lazy, memo, Suspense, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +17,7 @@ import { homeType } from '@/features/Home/components/homeType';
 import Time from '@/features/Home/components/Time';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useChatStore } from '@/store/chat';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { sanitizeInboxPreview } from './sanitizeInboxPreview';
 import { type InboxTopic } from './useHomeInboxTopics';
@@ -44,62 +37,68 @@ const preloadRunReplyEditor = () => {
 };
 
 const BARE_PADDING_INLINE = 8;
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  bareBody: css`
-    padding-block-end: 8px;
-    padding-inline: ${BARE_PADDING_INLINE + DOT_WIDTH + ROW_GAP}px ${BARE_PADDING_INLINE}px;
-  `,
+const COMPACT = ':is(html[data-density="compact"] *)';
+
+const styles = stylex.create({
+  bareBody: {
+    paddingBlockEnd: '8px',
+    paddingInlineStart: `${BARE_PADDING_INLINE + DOT_WIDTH + ROW_GAP}px`,
+    paddingInlineEnd: `${BARE_PADDING_INLINE}px`,
+  },
   // Inside a rail card the shell is already drawn; only the hover bleed remains.
-  bareList: css`
-    margin-inline: -${BARE_PADDING_INLINE}px;
-  `,
-  bareRow: css`
-    padding-block: 7px;
-    padding-inline: ${BARE_PADDING_INLINE}px;
-    border-radius: ${cssVar.borderRadius};
-  `,
+  bareList: {
+    marginInline: `-${BARE_PADDING_INLINE}px`,
+  },
+  // Compact density keeps the plain row's block padding.
+  bareRow: {
+    paddingBlock: { default: '7px', [COMPACT]: '8px' },
+    paddingInline: `${BARE_PADDING_INLINE}px`,
+    borderRadius: cssVar.borderRadius,
+  },
   // Line the reply up under the agent that wrote it, not under the unread dot.
-  body: css`
-    padding-block-end: ${densityVars.contentGap};
-    padding-inline: ${ROW_PADDING_INLINE + DOT_WIDTH + ROW_GAP}px ${ROW_PADDING_INLINE}px;
-  `,
+  body: {
+    paddingBlockEnd: densityTokens['--lobe-density-content-gap'],
+    paddingInlineStart: `${ROW_PADDING_INLINE + DOT_WIDTH + ROW_GAP}px`,
+    paddingInlineEnd: `${ROW_PADDING_INLINE}px`,
+  },
   // Keeps the title from shifting left once the dot is gone.
-  dotPlaceholder: css`
-    flex: none;
-    width: ${DOT_WIDTH}px;
-  `,
-  list: css`
-    overflow: hidden;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorBgContainer};
-  `,
-  row: css`
-    cursor: pointer;
-    padding-block: 11px;
-    padding-inline: ${ROW_PADDING_INLINE}px;
-    transition: background ${cssVar.motionDurationFast};
+  dotPlaceholder: {
+    flex: 'none',
+    width: `${DOT_WIDTH}px`,
+  },
+  list: {
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  row: {
+    cursor: 'pointer',
+    paddingBlock: { default: '11px', [COMPACT]: '8px' },
+    paddingInline: `${ROW_PADDING_INLINE}px`,
+    transition: `background ${cssVar.motionDurationFast}`,
 
-    html[data-density='compact'] & {
-      padding-block: 8px;
-    }
-
-    &:hover {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
-  section: css`
-    &:not(:last-child) {
-      border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-    }
-  `,
-  replyEditorFallback: css`
-    min-height: 88px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorFillQuaternary};
-  `,
-}));
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillQuaternary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+  section: {
+    borderBlockEndWidth: { 'default': null, ':not(:last-child)': '1px' },
+    borderBlockEndStyle: { 'default': null, ':not(:last-child)': 'solid' },
+    borderBlockEndColor: { 'default': null, ':not(:last-child)': cssVar.colorBorderSecondary },
+  },
+  replyEditorFallback: {
+    minHeight: '88px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+});
 
 interface UnreadTopicItemProps {
   bare?: boolean;
@@ -182,15 +181,15 @@ const UnreadTopicItem = memo<UnreadTopicItemProps>(({ bare, topic, onFollowUpSen
   );
 
   return (
-    <Flexbox className={bare ? undefined : styles.section}>
+    <Flexbox className={bare ? undefined : stylex.props(styles.section).className}>
       <Flexbox
         horizontal
         align={'center'}
-        className={cx(styles.row, bare && styles.bareRow)}
+        className={stylex.props(styles.row, bare && styles.bareRow).className}
         gap={ROW_GAP}
         onClick={toggle}
       >
-        {read ? <span className={styles.dotPlaceholder} /> : <UnreadDot />}
+        {read ? <span {...stylex.props(styles.dotPlaceholder)} /> : <UnreadDot />}
         {agent && (
           <AgentAvatar
             agentId={topic.agentId}
@@ -204,7 +203,7 @@ const UnreadTopicItem = memo<UnreadTopicItemProps>(({ bare, topic, onFollowUpSen
         )}
         <Text
           ellipsis
-          className={homeType.itemTitle}
+          className={stylex.props(homeType.itemTitle).className}
           style={{ flex: 1, fontWeight: read ? 400 : undefined, minWidth: 0 }}
         >
           {topic.title}
@@ -218,7 +217,7 @@ const UnreadTopicItem = memo<UnreadTopicItemProps>(({ bare, topic, onFollowUpSen
       </Flexbox>
 
       {expanded && (
-        <Flexbox className={bare ? styles.bareBody : styles.body} gap={8}>
+        <Flexbox className={stylex.props(bare ? styles.bareBody : styles.body).className} gap={8}>
           {assistantPreview && (
             <Suspense fallback={null}>
               <MarkdownMessage {...markdownProps} style={{ overflow: 'unset' }}>
@@ -229,7 +228,9 @@ const UnreadTopicItem = memo<UnreadTopicItemProps>(({ bare, topic, onFollowUpSen
 
           {replying ? (
             <Flexbox onClick={stopPropagation}>
-              <Suspense fallback={<div aria-hidden className={styles.replyEditorFallback} />}>
+              <Suspense
+                fallback={<div aria-hidden {...stylex.props(styles.replyEditorFallback)} />}
+              >
                 <RunReplyEditor
                   placeholder={t('inbox.unread.followUpPlaceholder')}
                   onCancel={() => setReplying(false)}
@@ -239,7 +240,7 @@ const UnreadTopicItem = memo<UnreadTopicItemProps>(({ bare, topic, onFollowUpSen
             </Flexbox>
           ) : (
             <Flexbox horizontal align={'center'} justify={'space-between'}>
-              <Button size={'small'} variant={'ghost'} onClick={viewChat}>
+              <Button size={'small'} variant={'text'} onClick={viewChat}>
                 {t('inbox.unread.viewChat')}
               </Button>
               <Button
@@ -273,7 +274,7 @@ interface UnreadTopicListProps {
  * a week of finished runs still fits on screen, and the reply is one click deep.
  */
 const UnreadTopicList = memo<UnreadTopicListProps>(({ bare, topics, onFollowUpSent }) => (
-  <Flexbox className={bare ? styles.bareList : styles.list}>
+  <Flexbox className={stylex.props(bare ? styles.bareList : styles.list).className}>
     {topics.map((topic) => (
       <UnreadTopicItem bare={bare} key={topic.id} topic={topic} onFollowUpSent={onFollowUpSent} />
     ))}

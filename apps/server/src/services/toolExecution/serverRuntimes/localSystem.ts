@@ -12,6 +12,7 @@ import {
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildShellCompletion } from '@/server/services/deviceGateway/toolCallCompletion';
 import { runWithDeviceCredential } from '@/server/services/managedDeviceCredential/tools';
+import { mayPostToChannels } from '@/server/services/toolExecution/channelPostAccess';
 import {
   buildDeviceLhEnv,
   signDeviceRunToken,
@@ -40,6 +41,8 @@ import { withoutDeviceReplay } from './withoutDeviceReplay';
  *
  * - `runCommand → cwd`: the manifest deliberately hides `cwd`, but the daemon
  *   spawns in `params.cwd`.
+ * - `executeCode → cwd`: the interpreter is spawned through the same shell, so
+ *   the snippet's relative paths resolve in the bound directory rather than `/`.
  * - file ops (`readFile`/`writeFile`/`editFile`/`moveFiles`) → `cwd`:
  *   the daemon resolves a relative `path`/`file_path`/move item against
  *   `params.cwd` (see `resolveAgainstCwd`), so a model-supplied relative path
@@ -52,6 +55,7 @@ import { withoutDeviceReplay } from './withoutDeviceReplay';
  */
 const WORKING_DIR_ARG: Partial<Record<string, 'cwd' | 'scope'>> = {
   [LocalSystemApiName.editFile]: 'cwd',
+  [LocalSystemApiName.executeCode]: 'cwd',
   [LocalSystemApiName.globFiles]: 'scope',
   [LocalSystemApiName.grepContent]: 'scope',
   [LocalSystemApiName.moveFiles]: 'cwd',
@@ -171,7 +175,11 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         // script, a Makefile) inherits the scope too. The run id travels with
         // it: `lh goal plan` and the other run-attributed commands need it. The
         // model's own `env` wins: it may be deliberately overriding the scope.
-        if (api.name === LocalSystemApiName.runCommand && typeof finalArgs?.command === 'string') {
+        // A snippet starts through the same shell and can call `lh` as well.
+        if (
+          api.name === LocalSystemApiName.executeCode ||
+          (api.name === LocalSystemApiName.runCommand && typeof finalArgs?.command === 'string')
+        ) {
           // `sandboxRoot` moves the fence; like `sandbox` below it is host-owned
           // (only the skills runtime sets it), so a model-supplied one is dropped.
           const { sandboxRoot: _offContractSandboxRoot, ...commandArgs } = finalArgs as Record<
@@ -192,9 +200,10 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             provider: context.provider,
             // Inside a run `lh` uses only the run's own sign-in, never the device's login.
             runToken: await signDeviceRunToken({
+              channelPost: mayPostToChannels(context.botContext),
               deviceId: context.activeDeviceId,
               operationId: context.operationId,
-              shareVisitor: !!context.agentShareVisitor,
+              shareVisitor: !!context.agentShareVisitor || !!context.answersSomeoneElse,
               userId: context.userId,
               workspaceId: contentWorkspaceId,
             }),
@@ -224,8 +233,10 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         // A file tool or command entering a directory the run has not scanned
         // asks the device, in the same call, for that directory's agent files.
         // See `agentFileDiscovery`.
+        // Not for a visitor behind the fence: the agent files there are the visitor's own or the
+        // owner's shared material, neither of them this run's project.
         const scanRequest = buildAgentFileScanRequest({
-          agentFiles: context.agentFiles,
+          agentFiles: context.agentShareVisitor?.visitorFence ? undefined : context.agentFiles,
           apiName: api.name,
           args: finalArgs,
           workingDirectory: context.workingDirectory,
@@ -233,11 +244,12 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         finalArgs = withScanRequest(finalArgs, scanRequest);
 
         const deviceWorkspaceId = await getDeviceWorkspaceId();
-        // Only a command can outlive its call. The device may keep watching it
+        // A command can outlive its call. The device may keep watching it
         // and report the final result later, which lets the transport park the
-        // run instead of the model polling.
+        // run instead of the model polling. A background start is answered with
+        // its `shell_id` at once, so nothing waits for its end.
         const completion =
-          api.name === LocalSystemApiName.runCommand
+          api.name === LocalSystemApiName.runCommand && finalArgs?.run_in_background !== true
             ? buildShellCompletion(context.toolCallId)
             : undefined;
         const execute = () =>
@@ -248,6 +260,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
               deviceId: context.activeDeviceId!,
               operationId: context.operationId,
               userId: context.userId!,
+              visitor: context.agentShareVisitor,
               // Workspace devices live under the `workspace:<id>` principal in
               // the gateway, so the relay needs the workspaceId to address the
               // right DO pool. Personal device runs resolve to undefined.
@@ -304,6 +317,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             getContentWorkspaceId,
             serverDB: context.serverDB,
             userId: context.userId!,
+            visitor: context.agentShareVisitor,
           });
 
         return withoutDeviceReplay(result);

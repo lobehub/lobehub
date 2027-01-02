@@ -4,7 +4,9 @@ import { createTimingHelpers } from '@lobechat/utils';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import type { WorkTypeOptIn } from '@/database/models/work/registry';
+import { redactTopicMetadata } from '@/server/routers/lambda/_helpers/topicMetadataAccess';
 import { FileService } from '@/server/services/file';
+import { withChannelRuns } from '@/server/services/topicChannelRun';
 
 const { createPrefixedTimingContext, runTimedStage, toTimingContext } = createTimingHelpers(
   'lobe-server:chat:lobehub:timing',
@@ -23,6 +25,7 @@ interface GetMessagesAndTopicsParams {
   topicFilter?: {
     excludeStatuses?: string[];
     excludeTriggers?: string[];
+    includeChannelTopics?: boolean;
     includeTriggers?: string[];
     onlyMine?: boolean;
   };
@@ -37,9 +40,9 @@ export class AiChatService {
   private workTypeOptIn: WorkTypeOptIn;
 
   constructor(
-    serverDB: LobeChatDatabase,
-    userId: string,
-    workspaceId?: string,
+    private readonly serverDB: LobeChatDatabase,
+    private readonly userId: string,
+    private readonly workspaceId?: string,
     options: { workTypeOptIn?: WorkTypeOptIn } = {},
   ) {
     this.workTypeOptIn = options.workTypeOptIn ?? {};
@@ -84,14 +87,24 @@ export class AiChatService {
         ? runTimedStage(
             timingContext,
             'lambda.aiChat.messagesAndTopics.topicModel.query',
-            () =>
-              this.topicModel.query({
+            async () => {
+              const viewer = {
+                db: this.serverDB,
+                userId: this.userId,
+                workspaceId: this.workspaceId,
+              };
+              const page = await this.topicModel.query({
                 agentId: params.agentId,
                 groupId: params.groupId,
                 pageSize: topicPageSize,
                 ...(topicTiming ? { timing: topicTiming } : {}),
                 ...topicFilter,
-              }),
+              });
+              return {
+                ...page,
+                items: await withChannelRuns(await redactTopicMetadata(viewer, page.items), viewer),
+              };
+            },
             { hasAgentId: !!params.agentId, hasGroupId: !!params.groupId },
           )
         : undefined,

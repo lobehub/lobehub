@@ -2,7 +2,7 @@ import type { StreamQuality } from '@lobechat/electron-client-ipc/streaming';
 import type { DropdownItem } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
-import { BITRATES, RESOLUTIONS } from './client/qualityPreference';
+import { BITRATES, RESOLUTIONS, SCALES } from './client/qualityPreference';
 
 export interface QualityMenuOptions {
   deviceName: string;
@@ -11,17 +11,22 @@ export interface QualityMenuOptions {
   quality: StreamQuality;
   /** The streamed Mac opens the desktop and windows at a chosen size; other sources keep theirs. */
   resizable: boolean;
+  /** The streamed Mac follows the pixel density; undefined until it has said. */
+  scaleSupported?: boolean;
   /** Undefined until the streamed Mac has said whether it follows the limits. */
   supported?: boolean;
 }
 
 /** The picture limits as a menu, and how its button presents them. */
 export const useQualityMenu = (options: QualityMenuOptions) => {
-  const { deviceName, onChange, quality, resizable, supported } = options;
+  const { deviceName, onChange, quality, resizable, scaleSupported, supported } = options;
+  const scalable = resizable && scaleSupported === true;
   const { t } = useTranslation('device');
   const disabled = options.disabled || !supported;
   const limited =
-    quality.maxBitrate !== undefined || (resizable && quality.maxShortSide !== undefined);
+    quality.maxBitrate !== undefined ||
+    (resizable && quality.maxShortSide !== undefined) ||
+    (scalable && quality.scale !== undefined);
 
   const choices = (
     name: keyof StreamQuality,
@@ -46,6 +51,22 @@ export const useQualityMenu = (options: QualityMenuOptions) => {
             label: t('streaming.quality.resolution'),
             type: 'group' as const,
           },
+          ...(scalable
+            ? [
+                {
+                  children: choices('scale', SCALES, (value) =>
+                    t(
+                      value === 2
+                        ? 'streaming.quality.scaleSharp'
+                        : 'streaming.quality.scaleStandard',
+                    ),
+                  ),
+                  key: 'scale',
+                  label: t('streaming.quality.scale'),
+                  type: 'group' as const,
+                },
+              ]
+            : []),
           { type: 'divider' as const },
         ]
       : []),

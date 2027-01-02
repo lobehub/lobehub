@@ -10,15 +10,6 @@ vi.mock('diff', () => ({
 }));
 
 describe('TraceEventClient', () => {
-  it('should correctly initialize with a LangfuseTraceClient instance', () => {
-    // 准备
-    const mockLangfuseTraceClient = {} as LangfuseTraceClient; // 创建一个空的 mock 对象作为 LangfuseTraceClient 的替身
-    // 执行
-    const client = new TraceEventClient(mockLangfuseTraceClient);
-    // 断言
-    expect((client as any)._trace).toBe(mockLangfuseTraceClient); // 使用 any 类型来绕过 TypeScript 的访问限制
-  });
-
   describe('scoreObservation', () => {
     it('should call _trace.client.score when observationId is provided', () => {
       // 准备

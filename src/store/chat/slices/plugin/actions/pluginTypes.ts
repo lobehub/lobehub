@@ -1,7 +1,9 @@
 import {
   type ChatToolPayload,
+  normalizeBuiltinToolIdentifier,
   type RuntimeStepContext,
   type SubAgentCallbacks,
+  withRepeatSignalState,
 } from '@lobechat/types';
 import { toRecord } from '@lobechat/utils/object';
 import debug from 'debug';
@@ -119,7 +121,8 @@ export class PluginTypesActionImpl {
       // For agent-builder tools, inject activeAgentId from store if not in context
       // This is needed because AgentBuilderProvider uses a separate scope for messages
       // but the tools need the correct agentId for execution
-      if (payload.identifier === 'lobe-agent-builder') {
+      const builtinIdentifier = normalizeBuiltinToolIdentifier(payload.identifier);
+      if (builtinIdentifier === 'builtin-agent-builder') {
         const activeAgentId = this.#get().activeAgentId;
         if (activeAgentId) {
           agentId = activeAgentId;
@@ -129,7 +132,7 @@ export class PluginTypesActionImpl {
       // For group-agent-builder tools, inject activeGroupId from store if not in context
       // This is needed because AgentBuilderProvider uses a separate scope for messages
       // but still needs groupId for tool execution
-      if (!groupId && payload.identifier === 'lobe-group-agent-builder') {
+      if (!groupId && builtinIdentifier === 'builtin-group-agent-builder') {
         const { getChatGroupStoreState } = await import('@/store/agentGroup');
         groupId = getChatGroupStoreState().activeGroupId;
       }
@@ -266,7 +269,7 @@ export class PluginTypesActionImpl {
                 type: result.error.type as any,
               }
             : undefined,
-          pluginState: result.state,
+          pluginState: withRepeatSignalState(result.state, result.repeatSignal),
         },
         context,
       );

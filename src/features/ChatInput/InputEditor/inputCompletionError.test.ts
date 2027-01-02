@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { createInputCompletionError, isInputCompletionAbortError } from './inputCompletionError';
+import {
+  createInputCompletionError,
+  getInputCompletionPauseReason,
+  isInputCompletionAbortError,
+} from './inputCompletionError';
 
 describe('inputCompletionError', () => {
   describe('isInputCompletionAbortError', () => {
@@ -40,6 +44,18 @@ describe('inputCompletionError', () => {
         httpStatus: 402,
         message: 'Insufficient budget for model',
       });
+    });
+  });
+
+  describe('getInputCompletionPauseReason', () => {
+    it.each([
+      [{ data: { code: 'UNAUTHORIZED' }, message: 'InvalidProviderAPIKey' }, 'credential'],
+      [{ data: { httpStatus: 402 }, message: 'Payment required' }, 'quota'],
+      [new Error('InsufficientBudgetForModel'), 'quota'],
+      [{ data: { code: 'UNAUTHORIZED' }, message: 'UNAUTHORIZED' }, 'temporary'],
+      [new Error('Failed to fetch'), 'temporary'],
+    ])('%o → %s', (error, reason) => {
+      expect(getInputCompletionPauseReason(createInputCompletionError(error))).toBe(reason);
     });
   });
 });

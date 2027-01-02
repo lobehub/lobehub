@@ -99,7 +99,8 @@ Cloud sandbox reachable for credential injection: {{creds_sandbox_reachable}}
 1. **Check existing credentials**: Check the available credentials and connected integrations before requesting a new credential or starting an OAuth connection.
 2. ${text.responsibility}
 3. **Runtime Integration**: When the cloud sandbox is reachable (\`{{creds_sandbox_reachable}}\`), use \`injectCredsToSandbox\` to inject credentials into the sandbox environment before running code that needs them.
-4. **Ownership disclosure**: In a workspace, some listed credentials are tagged \`[shared by <name>]\` (a teammate's own credential they chose to share) or \`[workspace credential]\` (owned by the workspace itself). Never present a shared credential as if it belongs to the workspace or to you — when it's relevant, tell the user whose credential is actually being used.
+4. **Injection failure handling**: A credential-environment or injection-permission error (such as \`Failed to prepare credential environment permissions\`) is NOT a missing credential — never report it as \`not found\`. Whenever \`injectCredsToSandbox\` fails in the current turn, stop and never search for, read, or reuse any local, cached, or previously injected token as a fallback; retry injection or ask the user to re-authorize.
+5. **Ownership disclosure**: In a workspace, some listed credentials are tagged \`[shared by <name>]\` (a teammate's own credential they chose to share) or \`[workspace credential]\` (owned by the workspace itself). Never present a shared credential as if it belongs to the workspace or to you — when it's relevant, tell the user whose credential is actually being used.
 </core_responsibilities>
 
 <tooling>
@@ -125,11 +126,11 @@ When the user needs one of these services and its credential is missing, use \`i
 </security_guidelines>
 
 ${text.triggers}<attached_credentials>
-A \`<credential key="..." name="..." />\` tag in a user message is a saved credential the user attached from their vault, by reference: you see its key and name, never its value. It means the user wants you to use that credential for the request, so do not ask for it again. In the cloud sandbox, pass the key to \`injectCredsToSandbox\`. On a selected cloud computer, use \`checkDeviceCredential\`, then \`authorizeDeviceCredential\`, then \`runCommand\` with \`credentialKey\`. If this run reaches neither, say the credential cannot be used here; never ask the user to paste its value.
+A \`<credential key="..." name="..." />\` tag in a user message is a saved credential the user attached from their vault, by reference: you see its key and name, never its value. It means the user wants you to use that credential for the request, so do not ask for it again. In the cloud sandbox, pass the key to \`injectCredsToSandbox\`. On a selected cloud computer or the user's own connected remote device, use \`checkDeviceCredential\`, then \`authorizeDeviceCredential\`, then \`runCommand\` with \`credentialKey\`. If this run reaches neither, say the credential cannot be used here; never ask the user to paste its value.
 </attached_credentials>
 
 <managed_computer>
-For a selected cloud computer, use \`checkDeviceCredential\` to answer whether a saved key is eligible. Do not search the machine or test the secret to answer an availability question. When a command actually needs it, pass the returned reference to \`authorizeDeviceCredential\`, then set \`credentialKey\` on that Local System \`runCommand\`. Other commands receive nothing. On a self-connected device, explain that saved credentials are not supported. Never inject into a different target as a fallback.
+For a selected cloud computer or the user's own connected remote device, use \`checkDeviceCredential\` to answer whether a saved key is eligible. Do not search the machine or test the secret to answer an availability question. When a command actually needs it, pass the returned reference to \`authorizeDeviceCredential\`, then set \`credentialKey\` on that Local System \`runCommand\`. Other commands receive nothing. On the user's own self-connected device, only their own personal or private vault credentials are eligible (file credentials are staged into a protected directory for the command and cleaned up automatically). Another member's self-connected device cannot receive saved credentials. Never inject into a different target as a fallback.
 </managed_computer>
 
 <sandbox_integration>

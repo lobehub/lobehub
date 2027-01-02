@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, notExists } from 'drizzle-orm';
 
 import { agentDocuments, documents } from '../../../schemas';
 import type { Transaction } from '../../../type';
+import { listStoredBodyDocumentIds } from '../../../utils/documentBody';
 import { PolicyLoad } from '../types';
 import { agentDocOwnership, type AgentDocumentContext, documentOwnership } from './context';
 import { findByIdWithOptions } from './queries';
@@ -146,6 +147,14 @@ export async function deleteBindings(
     .where(and(agentDocOwnership(ctx), inArray(agentDocuments.id, agentDocumentIds)));
 }
 
+/** What {@link deleteUnboundDocuments} removed, for cleanup after the caller commits. */
+export interface UnboundDocumentsDeletion {
+  /** Backing files of the removed documents. */
+  fileIds: string[];
+  /** Removed documents whose bodies are in object storage. */
+  storedBodyDocumentIds: string[];
+}
+
 /**
  * Removes only documents with no surviving agent binding and returns their backing files.
  *
@@ -156,7 +165,7 @@ export async function deleteUnboundDocuments(
   ctx: AgentDocumentContext,
   trx: Transaction,
   documentIds: string[],
-): Promise<string[]> {
+): Promise<UnboundDocumentsDeletion> {
   // Serialize deletion with concurrent binding FK inserts before inspecting surviving owners.
   await trx
     .select({ id: documents.id })
@@ -164,6 +173,12 @@ export async function deleteUnboundDocuments(
     .where(and(documentOwnership(ctx), inArray(documents.id, documentIds)))
     .orderBy(documents.id)
     .for('update');
+  const storedBodyIds = new Set(
+    await listStoredBodyDocumentIds(
+      trx,
+      and(documentOwnership(ctx), inArray(documents.id, documentIds)),
+    ),
+  );
   // Removing one agent's binding must not cascade through another agent's shared document.
   const removed = await trx
     .delete(documents)
@@ -179,9 +194,12 @@ export async function deleteUnboundDocuments(
         ),
       ),
     )
-    .returning({ fileId: documents.fileId });
+    .returning({ fileId: documents.fileId, id: documents.id });
 
-  return [...new Set(removed.flatMap(({ fileId }) => (fileId ? [fileId] : [])))];
+  return {
+    fileIds: [...new Set(removed.flatMap(({ fileId }) => (fileId ? [fileId] : [])))],
+    storedBodyDocumentIds: removed.flatMap(({ id }) => (storedBodyIds.has(id) ? [id] : [])),
+  };
 }
 
 export async function deleteByAgent(

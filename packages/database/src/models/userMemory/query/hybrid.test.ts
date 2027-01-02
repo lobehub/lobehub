@@ -37,6 +37,7 @@ describe('hybrid query budget', () => {
     const prefix = layer[0].toUpperCase() + layer.slice(1);
     const lexical = vi.fn(async () => []);
     const context = {
+      getSearchLimit: () => 3,
       getSearchOverfetchLimit: () => 10,
       hasSearchFilters: () => false,
       loadBaseSignals: async () => new Map(),

@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
 
+import type { StreamLink, StreamScale } from '@lobechat/electron-client-ipc/streaming';
+
 /** The largest picture sent: beyond 4K the encoder no longer holds 60 fps (M0 measurement). */
 export const MAX_DISPLAY_OUTPUT = { height: 2160, width: 3840 };
 
@@ -28,6 +30,31 @@ export const fitDisplaySize = (
     width: evenFloor(display.pixelWidth * scale),
   };
 };
+
+/**
+ * The viewer screen a capture is fitted to, if any. The viewer's 2x asks for the full detail
+ * whatever its screen; 1x and the automatic choice off the LAN keep the picture no larger than the
+ * viewer can show. On the LAN there is bandwidth for the full 4K, which keeps the picture sharp
+ * when the Mac's UI is denser than the viewer's screen.
+ */
+export const captureViewport = (
+  link: StreamLink | undefined,
+  viewport: { height: number; width: number } | undefined,
+  scale?: StreamScale,
+) => {
+  if (scale === 2) return undefined;
+  if (scale === 1) return viewport;
+  return link === 'lan' ? undefined : viewport;
+};
+
+/** The display as captured at `scale`: at 1x its pixels are its points. */
+export const atDensity = <
+  T extends { height: number; pixelHeight: number; pixelWidth: number; width: number },
+>(
+  display: T,
+  scale: StreamScale | undefined,
+): T =>
+  scale === 1 ? { ...display, pixelHeight: display.height, pixelWidth: display.width } : display;
 
 /** Opens a Privacy & Security pane in System Settings on this Mac, for the person sitting at it. */
 export const openPrivacySettings = (pane: 'Accessibility' | 'ScreenCapture') => {

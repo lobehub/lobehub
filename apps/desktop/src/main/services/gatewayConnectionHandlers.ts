@@ -131,3 +131,13 @@ export interface WorkspaceDeviceChecker {
     serverUrl: string,
   ): Promise<WorkspaceDeviceRegistration | undefined>;
 }
+
+/**
+ * List the workspace ids this personal device is currently shared into on
+ * `serverUrl` (the server's `sharedWorkspaces` list for `personalDeviceId`).
+ * Returns `undefined` when the lookup could not be completed so callers keep
+ * their persisted local enrollments intact.
+ */
+export interface PersonalSharedWorkspacesProvider {
+  (personalDeviceId: string, serverUrl: string): Promise<string[] | undefined>;
+}

@@ -3,6 +3,7 @@ import type { ActionKey, ActionKeys } from './config';
 const CHAT_ONLY_ACTIONS = new Set<ActionKey>([
   'clear',
   'fileUpload',
+  'groupPlus',
   'history',
   'launcherPlus',
   'mention',

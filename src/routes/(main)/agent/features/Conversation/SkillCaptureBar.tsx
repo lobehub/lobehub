@@ -1,7 +1,7 @@
 'use client';
 
 import type { TopicSkillCaptureState } from '@lobechat/types';
-import { Button, Flexbox } from '@lobehub/ui';
+import { Button, Flexbox, textStyles } from '@lobehub/ui';
 import { ArrowRightIcon, SparklesIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,8 +11,10 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { agentSignalService } from '@/services/agentSignal';
 import { useChatStore } from '@/store/chat';
 import { shinyTextStyles } from '@/styles';
+import { sx } from '@/styles/sx';
 
 import type { SkillCaptureSuggestionResult } from './useSkillCaptureSuggestion';
+import { useSkillCaptureTracking } from './useSkillCaptureTracking';
 
 /** Tools named in the offer, so the sentence stays one line on desktop. */
 const OFFER_TOOL_LIMIT = 3;
@@ -43,6 +45,12 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, mutate, suggestio
   const [pending, setPending] = useState<'capture' | 'dismiss'>();
   const refreshThreads = useChatStore((s) => s.refreshThreads);
   const openThreadInPortal = useChatStore((s) => s.openThreadInPortal);
+  const { state } = suggestion;
+  const { offerRef, track } = useSkillCaptureTracking({
+    isOffer: !state,
+    topicCount: suggestion.topicCount,
+    topicId,
+  });
 
   /** Opens the run's thread beside the conversation, so the user watches the skill being made. */
   const openRun = useCallback(
@@ -57,16 +65,19 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, mutate, suggestio
   const act = useCallback(
     async (action: 'capture' | 'dismiss') => {
       setPending(action);
+      if (action === 'capture') track('saveClicked', { retry: state?.status === 'failed' });
+      else track('dismissed');
       try {
-        const state =
+        const nextState =
           action === 'capture'
             ? await agentSignalService.captureSkill({ agentId, topicId })
             : await agentSignalService.dismissSkillCapture({ agentId, topicId });
-        await mutate((current) => current && { ...current, eligible: false, state }, {
+        await mutate((current) => current && { ...current, eligible: false, state: nextState }, {
           revalidate: false,
         });
-        if (action === 'capture') await openRun(state);
+        if (action === 'capture') await openRun(nextState);
       } catch {
+        if (action === 'capture') track('saveFailed');
         await mutate((current) =>
           current
             ? {
@@ -80,17 +91,24 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, mutate, suggestio
         setPending(undefined);
       }
     },
-    [agentId, mutate, openRun, topicId],
+    [agentId, mutate, openRun, state?.status, topicId, track],
   );
-
-  const { state } = suggestion;
 
   if (state?.status === 'running') {
     return (
       <Flexbox horizontal align={'center'} gap={8} paddingBlock={8} paddingInline={16}>
-        <span className={shinyTextStyles.shinyText}>{t('skillCapture.running')}</span>
+        <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>
+          {t('skillCapture.running')}
+        </span>
         {state.threadId && (
-          <Button size={'small'} type={'text'} onClick={() => openRun(state)}>
+          <Button
+            size={'small'}
+            type={'text'}
+            onClick={() => {
+              track('watchClicked');
+              void openRun(state);
+            }}
+          >
             {t('skillCapture.watch')}
           </Button>
         )}
@@ -111,7 +129,10 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, mutate, suggestio
                 icon={ArrowRightIcon}
                 iconPosition={'end'}
                 size={'small'}
-                onClick={() => navigate(`/agent/${agentId}/skills`)}
+                onClick={() => {
+                  track('viewClicked');
+                  navigate(`/agent/${agentId}/skills`);
+                }}
               >
                 {t('skillCapture.view')}
               </Button>
@@ -145,7 +166,7 @@ const SkillCaptureBar = memo<SkillCaptureBarProps>(({ agentId, mutate, suggestio
   }
 
   return (
-    <Flexbox paddingBlock={8} paddingInline={16}>
+    <Flexbox paddingBlock={8} paddingInline={16} ref={offerRef}>
       <NoticeAlert
         showIcon
         icon={SparklesIcon}

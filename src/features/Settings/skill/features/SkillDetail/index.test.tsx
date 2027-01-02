@@ -177,6 +177,7 @@ vi.mock('@/store/tool/selectors', () => ({
         state.installedBuiltinIds.includes(identifier),
   },
   composioStoreSelectors: {
+    getDisconnectTotal: () => () => 1,
     getServerByIdentifier:
       (identifier: string) =>
       (
@@ -185,6 +186,7 @@ vi.mock('@/store/tool/selectors', () => ({
         state.composioServers.find((server) => server.identifier === identifier),
   },
   lobehubSkillStoreSelectors: {
+    getDisconnectTotal: () => () => 1,
     getServerByIdentifier:
       (identifier: string) =>
       (

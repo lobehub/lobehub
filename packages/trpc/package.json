@@ -15,6 +15,7 @@
     "@lobechat/desktop-bridge": "workspace:*",
     "@lobechat/env": "workspace:*",
     "@lobechat/observability-otel": "workspace:*",
+    "@lobechat/proto": "workspace:*",
     "@lobechat/types": "workspace:*",
     "@lobechat/utils": "workspace:*",
     "@trpc/client": "^11.18.0",

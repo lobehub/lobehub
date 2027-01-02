@@ -40,7 +40,7 @@ function extractText(msg: WechatRawMessage): string {
         break;
       }
       case MessageItemType.VOICE: {
-        // Only include transcription text, skip placeholder
+        // WeChat's own transcript; it stands in for the recording, see `needsVoiceFile`
         if (item.voice_item?.text) parts.push(item.voice_item.text);
         break;
       }
@@ -64,6 +64,14 @@ function parseOptionalNumber(value: number | string | undefined): number | undef
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
+
+/**
+ * The recording is only worth sending when WeChat gave no transcript: with one,
+ * the message text already says the same, and the file costs a download, storage
+ * and a transcription call. Tencent's own openclaw-weixin client does the same.
+ */
+const needsVoiceFile = (item: WechatRawMessage['item_list'][number]): boolean =>
+  !!item.voice_item && !item.voice_item.text?.trim();
 
 /**
  * Check whether a message item carries CDN media that can be downloaded.
@@ -123,8 +131,8 @@ export function extractMediaMetadata(msg: WechatRawMessage): Attachment[] {
         break;
       }
       case MessageItemType.VOICE: {
-        if (!item.voice_item) break;
-        // Voice arrives as SILK but is decoded to WAV on download (see
+        if (!needsVoiceFile(item)) break;
+        // Voice arrives as SILK or raw Opus but is decoded to WAV on download (see
         // `decodeWechatVoice`), so advertise the shape consumers will get.
         attachments.push({
           mimeType: 'audio/wav',
@@ -193,13 +201,13 @@ export async function downloadMediaFromRawMessage(
           break;
         }
         case MessageItemType.VOICE: {
-          if (!hasCdnMedia(item) || !item.voice_item?.media) break;
+          if (!needsVoiceFile(item) || !hasCdnMedia(item) || !item.voice_item?.media) break;
           const voiceBuf = await api.downloadCdnMedia(item.voice_item.media);
-          // Raw SILK is unplayable in browsers and unsupported by audio-capable
+          // Raw SILK and Opus are unplayable in browsers and unsupported by audio-capable
           // models; decode to WAV here so every downstream consumer gets a
           // real audio file (a failed decode falls back to the raw bytes).
           const voice = await decodeWechatVoice(voiceBuf, item.voice_item, (error) =>
-            warn(`[wechat] voice decode failed, keeping raw SILK bytes: ${String(error)}`),
+            warn(`[wechat] voice decode failed, keeping the raw bytes: ${String(error)}`),
           );
           attachments.push({
             buffer: voice.buffer,

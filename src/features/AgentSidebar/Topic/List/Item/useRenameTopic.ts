@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { openRenameModal } from '@/components/RenameModal';
 import { usePermission } from '@/hooks/usePermission';
 import { useChatStore } from '@/store/chat';
+import { useHomeStore } from '@/store/home';
 import { useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
 import { isForbiddenError } from '@/utils/forbiddenError';
 
@@ -34,7 +35,9 @@ export const useRenameTopic = (id: string | undefined, title: string, agentId?: 
     async (newTitle: string) => {
       if (!id) return;
       try {
-        await updateTopicTitle(id, newTitle);
+        await useHomeStore
+          .getState()
+          .changeRecentTopic(id, { title: newTitle }, () => updateTopicTitle(id, newTitle));
         // A project list keeps its topics outside the chat store.
         if (projectId) await useProjectDirectoryStore.getState().refreshProjectTopics(projectId);
       } catch (error) {

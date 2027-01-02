@@ -51,7 +51,7 @@ const fetchRaw = async (client: Redis, redisKeys: string[]): Promise<(string | n
 };
 
 /**
- * Reads Edge Config items from the internal Redis (`INTERNAL_REDIS_URL`) with one MGET.
+ * Reads Edge Config items from the internal Redis (`CONFIG_REDIS_URL`) with one MGET.
  *
  * The result holds only the items that are set.
  * When the store cannot be read (unreachable, timed out, auth rejected) it throws,
@@ -70,7 +70,7 @@ const read = async (keys: readonly string[]): Promise<Record<string, unknown>> =
   let raw: (string | null)[];
   try {
     const client = await getInternalRedisClient();
-    if (!client) throw new Error('INTERNAL_REDIS_URL is not set');
+    if (!client) throw new Error('CONFIG_REDIS_URL is not set');
     raw = await fetchRaw(client, keys.map(toEdgeConfigRedisKey));
   } catch (error) {
     lastFailure = errorMessage(error);

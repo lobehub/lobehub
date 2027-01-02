@@ -8,7 +8,7 @@ import debug from 'debug';
 
 import { ProjectModel } from '@/database/models/project';
 
-import type { AgentShareGate } from '../shareGate';
+import type { AgentShareGate } from '../shareGate/types';
 import { readProjectRunnersContext } from './projectRunners';
 
 const log = debug('lobe-server:ai-agent-service');

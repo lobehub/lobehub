@@ -1,5 +1,13 @@
+import { AgentRuntimeErrorType } from '@lobechat/types';
+
 import type { AgentRuntimeHost } from '../transport';
 import type { AgentEvent, AgentInstruction, AnyHookEvent, InstructionExecutor } from '../types';
+
+const createHumanApproveRuntimeError = (message: string, details?: Record<string, unknown>) =>
+  Object.assign(new Error(message), {
+    ...(details && { body: { ...details, message } }),
+    errorType: AgentRuntimeErrorType.AgentRuntimeError,
+  });
 
 /**
  * `request_human_approve` executor — pauses the operation for human tool
@@ -104,8 +112,9 @@ export const requestHumanApprove =
           new Set(instructionSupersedes.toolCallIds).size !== pendingToolCallIds.length ||
           instructionSupersedes.toolCallIds.some((id) => !pendingToolCallIds.includes(id))
         ) {
-          throw new Error(
+          throw createHumanApproveRuntimeError(
             `[request_human_approve] Supersession does not match rebound members (op=${operationId})`,
+            { operationId },
           );
         }
         supersedes = instructionSupersedes;
@@ -122,8 +131,9 @@ export const requestHumanApprove =
               identity.operationId !== firstPrevious.operationId,
           )
         ) {
-          throw new Error(
+          throw createHumanApproveRuntimeError(
             `[request_human_approve] Cannot rebind a partial or mixed durable intervention batch (op=${operationId})`,
+            { operationId },
           );
         }
         supersedes = {
@@ -133,44 +143,43 @@ export const requestHumanApprove =
         };
       }
 
-      // Resumption mode: tool messages already exist. Look them up by
-      // tool_call_id so we can still ship the mapping to the client.
-      let dbMessages: Awaited<ReturnType<typeof transports.messages.query>> = [];
-      try {
-        dbMessages = await transports.messages.query({
-          agentId,
-          // Group runs need groupId or the query returns no group messages, so
-          // the existing tool-message lookup on resume would find nothing.
-          groupId,
-          threadId,
-          topicId,
-        });
-      } catch {
-        // The explicit missing-row guard below keeps the parked batch closed.
-      }
-      for (const toolPayload of pendingToolsCalling) {
-        const existing = dbMessages.find(
-          (m: any) => m.role === 'tool' && m.tool_call_id === toolPayload.id,
+      const ownerAssistantMessageId = approvalAssistantMessageId;
+      if (!ownerAssistantMessageId) {
+        throw createHumanApproveRuntimeError(
+          `[request_human_approve] Missing assistant owner for resumed intervention (op=${operationId})`,
+          { operationId },
         );
-        if (!existing) {
-          throw new Error(
-            `[request_human_approve] Missing durable tool message for resumed intervention ${toolPayload.id}`,
-          );
-        }
-        toolMessageIds[toolPayload.id] = existing.id;
       }
 
-      if (!approvalAssistantMessageId) {
-        throw new Error(
-          `[request_human_approve] Missing assistant owner for resumed intervention (op=${operationId})`,
-        );
+      // Resumption mode: tool messages already exist. Look each one up directly
+      // by (toolCallId, parentMessageId) via the indexed transport lookup rather
+      // than `transports.messages.query()`, because in group conversations
+      // `selectRunRows` / `withoutRunningMembers` can prune this run's own
+      // source turn after `pendingAssistantMessageId` is deleted above.
+      const resolvedToolMessages = await Promise.all(
+        pendingToolsCalling.map(async (toolPayload) => ({
+          existingId: await transports.messages.findToolMessageIdByToolCallId(
+            toolPayload.id,
+            ownerAssistantMessageId,
+          ),
+          toolCallId: toolPayload.id,
+        })),
+      );
+      for (const { existingId, toolCallId } of resolvedToolMessages) {
+        if (!existingId) {
+          throw createHumanApproveRuntimeError(
+            `[request_human_approve] Missing durable tool message for resumed intervention ${toolCallId}`,
+            { operationId, parentMessageId: ownerAssistantMessageId, toolCallId },
+          );
+        }
+        toolMessageIds[toolCallId] = existingId;
       }
 
       // A partial resolution starts a new runtime operation and can park the
       // unresolved siblings again. Rebind those durable rows to the new parked
       // owner and sealed batch; retaining the previous operation id would let
       // Stop target a stale run and make notification durability checks fail.
-      const batchId = `${operationId}:${stepIndex}:${approvalAssistantMessageId}`;
+      const batchId = `${operationId}:${stepIndex}:${ownerAssistantMessageId}`;
       await Promise.all(
         pendingToolsCalling.map((toolPayload, itemIndex) =>
           transports.messages.updateToolIntervention(toolMessageIds[toolPayload.id], {
@@ -225,33 +234,31 @@ export const requestHumanApprove =
         { groupId?: string | null; id: string } | undefined;
 
       if (!parentAssistant) {
-        try {
-          const dbMessages = await transports.messages.query({
-            agentId,
-            // Group runs need groupId or the query returns no group messages, so
-            // the parent-assistant fallback lookup would find nothing.
-            groupId,
-            threadId,
-            topicId,
-          });
-          parentAssistant = dbMessages
-            .slice()
-            .reverse()
-            .find((m: any) => m.role === 'assistant');
-        } catch {
-          // fall through to the missing-parent guard below
-        }
+        const dbMessages = await transports.messages.query({
+          agentId,
+          // Group runs need groupId or the query returns no group messages, so
+          // the parent-assistant fallback lookup would find nothing.
+          groupId,
+          threadId,
+          topicId,
+        });
+        parentAssistant = dbMessages
+          .slice()
+          .reverse()
+          .find((m: any) => m.role === 'assistant');
       }
 
       if (!parentAssistant) {
-        throw new Error(
+        throw createHumanApproveRuntimeError(
           `[request_human_approve] No assistant message found for intervention (op=${operationId})`,
+          { operationId },
         );
       }
 
       if (!agentId) {
-        throw new Error(
+        throw createHumanApproveRuntimeError(
           `[request_human_approve] Missing agentId for pending tool messages (op=${operationId})`,
+          { operationId },
         );
       }
 

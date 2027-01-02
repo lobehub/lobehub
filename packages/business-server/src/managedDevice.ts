@@ -1,5 +1,7 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import type { ManagedDevicePhase } from '@lobechat/types';
+import type { ManagedDevicePhase, ManagedDeviceRuntimeInfo } from '@lobechat/types';
+
+export type { ManagedDeviceRuntimeInfo } from '@lobechat/types';
 
 /**
  * Managed cloud devices are devices the platform creates and runs in the
@@ -31,7 +33,29 @@ export interface ManagedDeviceVisibilityChange {
 /** Why a managed device is no longer available to run on. */
 export type ManagedDeviceUnavailableReason = 'ended' | 'frozen';
 
+/** One member activity sample on a shared managed cloud device. */
+export interface ManagedDeviceMemberActivity {
+  activityType: string;
+  deviceId: string;
+  durationMs?: number;
+  userId: string;
+  workspaceId?: string;
+}
+
 export interface ManagedDeviceProvider {
+  /**
+   * Optional workspace member access gate checked before operating or
+   * dispatching work to a shared managed cloud device. Throws an Error whose
+   * message explains the refusal when the member may not use the device.
+   */
+  assertMemberAccess?: (scope: ManagedDeviceScope, deviceId: string) => Promise<void>;
+  /**
+   * Optional hook invoked before changing a workspace managed cloud device's
+   * visibility (`setWorkspaceDeviceVisibility`). Runs outside the database
+   * transaction so the deployment can synchronize external provider state
+   * (such as Data Plane access labels) and fail closed before committing.
+   */
+  beforeVisibilityChange?: (change: Omit<ManagedDeviceVisibilityChange, 'db'>) => Promise<void>;
   /**
    * Why a device a run could not find is gone, when it was a managed device
    * whose service ended: `frozen` (paused, can still be restored) or `ended`
@@ -48,6 +72,14 @@ export interface ManagedDeviceProvider {
    * deployment may read this from its database.
    */
   isAvailable: () => Promise<boolean>;
+  /**
+   * Phases and configured specs of the caller's managed devices, keyed by
+   * `devices.deviceId`. Optional: when omitted, callers fall back to
+   * {@link listStates} for phases only.
+   */
+  listRuntimeInfo?: (
+    scope: ManagedDeviceScope,
+  ) => Promise<Record<string, ManagedDeviceRuntimeInfo>>;
   /** Phases of the caller's managed devices, keyed by `devices.deviceId`. */
   listStates: (scope: ManagedDeviceScope) => Promise<Record<string, ManagedDevicePhase>>;
   /**
@@ -57,6 +89,11 @@ export interface ManagedDeviceProvider {
    * Optional: a provider without it leaves companion rows unchanged.
    */
   onVisibilityChanged?: (change: ManagedDeviceVisibilityChange) => Promise<void>;
+  /**
+   * Optional hook recording member usage activity on a managed cloud device
+   * (e.g. tool execution duration). Best-effort; callers ignore rejections.
+   */
+  recordMemberActivity?: (activity: ManagedDeviceMemberActivity) => Promise<void>;
   /**
    * Low-cardinality labels a deployment attaches to managed-device wake
    * metrics (for example, device tier or product class). Must return only

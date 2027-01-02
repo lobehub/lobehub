@@ -10,6 +10,7 @@ import BrowserWindowsCtr from './BrowserWindowsCtr';
 import CliCtr from './CliCtr';
 import CompletionSoundCtr from './CompletionSoundCtr';
 import ConnectorOAuthCtr from './ConnectorOAuthCtr';
+import DeviceSecurityCtr from './DeviceSecurityCtr';
 import DevtoolsCtr from './DevtoolsCtr';
 import GatewayConnectionCtr from './GatewayConnectionCtr';
 import GitCtr from './GitCtr';
@@ -30,6 +31,7 @@ import RendererOtaCtr from './RendererOtaCtr';
 import ScreenCaptureCtr from './ScreenCaptureCtr';
 import ShellCommandCtr from './ShellCommandCtr';
 import ShortcutController from './ShortcutCtr';
+import SkillSyncCtr from './SkillSyncCtr';
 import StreamingCtr from './StreamingCtr';
 import SystemController from './SystemCtr';
 import TabPreviewCtr from './TabPreviewCtr';
@@ -50,6 +52,7 @@ export const controllerIpcConstructors = [
   CliCtr,
   CompletionSoundCtr,
   ConnectorOAuthCtr,
+  DeviceSecurityCtr,
   DevtoolsCtr,
   GatewayConnectionCtr,
   GitCtr,
@@ -68,6 +71,7 @@ export const controllerIpcConstructors = [
   ScreenCaptureCtr,
   ShellCommandCtr,
   ShortcutController,
+  SkillSyncCtr,
   StreamingCtr,
   SystemController,
   TabPreviewCtr,

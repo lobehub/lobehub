@@ -118,6 +118,12 @@ const getTopicContainerKeyById =
     }
   };
 
+/** Whether a loaded topic belongs to a group, whose rows do not say it themselves. */
+const isGroupTopic =
+  (id: string) =>
+  (s: ChatStoreState): boolean =>
+    !!getTopicContainerKeyById(id)(s)?.startsWith('group_');
+
 /**
  * Get topics by specific agentId (for AgentBuilder scenarios where agentId differs from activeAgentId)
  */
@@ -569,6 +575,7 @@ const getTopicShare =
     topicId ? s.topicShareMap[topicId] : undefined;
 
 export const topicSelectors = {
+  isGroupTopic,
   activeTopicHeteroPin,
   activeTopicModel,
   agentTopicsViewHasMore,

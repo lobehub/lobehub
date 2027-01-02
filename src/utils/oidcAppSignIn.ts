@@ -7,13 +7,20 @@ export const findAppSignIn = (clientId: unknown): BusinessOidcAppSignIn | undefi
     : undefined;
 
 /**
+ * Whether `pathname` is an OIDC authorization, or the step of one that began on the OIDC service's
+ * own domain. Both name the client in `client_id`.
+ */
+export const isAuthorizationPath = (pathname: string) =>
+  pathname === '/oidc/auth' || pathname.startsWith('/oidc/app-sign-in/');
+
+/**
  * The app whose OIDC authorization `path` continues, when that app has sign-in pages of its own.
  * Accepts a relative path or an absolute URL; only the pathname and `client_id` are read.
  */
 export const findAppSignInForAuthorization = (path: string): BusinessOidcAppSignIn | undefined => {
   try {
     const url = new URL(path, 'http://localhost');
-    if (url.pathname !== '/oidc/auth') return;
+    if (!isAuthorizationPath(url.pathname)) return;
     return findAppSignIn(url.searchParams.get('client_id'));
   } catch {
     return;

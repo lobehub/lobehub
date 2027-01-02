@@ -18,7 +18,7 @@ export interface SteerChainIndex {
 
 // A plain `assistant` host has no continuation rendering of its own; the row
 // renderer promotes it to the assistantGroup component once it hosts a chain.
-const isTurnHost = (message?: UIChatMessage) =>
+export const isTurnHost = (message?: UIChatMessage) =>
   message?.role === 'assistantGroup' ||
   message?.role === 'supervisor' ||
   message?.role === 'assistant';

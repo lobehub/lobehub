@@ -30,4 +30,10 @@ describe('skill-curation scope', () => {
     const [skill] = agentScopedBuiltinSkills['skill-curator'];
     expect(skill.content).toContain('lh topic view');
   });
+
+  /** The registry rejects a new skill without this section, so leaving it out costs a failed write. */
+  it('asks for the Self-update section a create is rejected without', () => {
+    const [skill] = agentScopedBuiltinSkills['skill-curator'];
+    expect(skill.content).toMatch(/^## Self-update$/m);
+  });
 });

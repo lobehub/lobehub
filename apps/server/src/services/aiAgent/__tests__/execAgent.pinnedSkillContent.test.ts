@@ -365,17 +365,19 @@ describe('AiAgentService.execAgent - pinned skill content injection', () => {
   });
 
   it.each([
-    { plugins: [], offered: false },
+    { plugins: [], offered: true },
     { plugins: [{ identifier: 'lobe-artifacts', mode: 'auto' as const }], offered: true },
     { plugins: ['lobe-artifacts'], offered: true },
+    { plugins: [{ identifier: 'lobe-artifacts', mode: 'disabled' as const }], offered: false },
   ])(
-    'advertises only opted-in builtin metadata for a greeting: $plugins',
+    'advertises builtin skill metadata, unless turned off, for a greeting: $plugins',
     async ({ plugins, offered }) => {
       mockGetAgentConfig.mockResolvedValue(createAgentConfig(plugins));
       await service.execAgent({ agentId: 'agent-1', prompt: '你好' } as any);
       expect(!!skillById('lobe-artifacts')).toBe(offered);
       expect(skillById('lobe-artifacts')?.content).toBeUndefined();
-      expect(skillById('lobehub')).toBeUndefined();
+      expect(skillById('lobehub')).toBeDefined();
+      expect(skillById('lobehub')?.content).toBeUndefined();
     },
   );
 
@@ -401,12 +403,12 @@ describe('AiAgentService.execAgent - pinned skill content injection', () => {
 
   it.each([
     { createdAt: '2026-11-17T08:00:00Z', offered: true },
-    { createdAt: '2026-11-18T15:53:51Z', offered: false },
+    { createdAt: '2026-12-30T02:41:00Z', offered: true },
     { createdAt: '2026-11-17T08:00:00Z', disabled: true, offered: false },
     { createdAt: '2026-11-17T08:00:00Z', manual: true, offered: false },
     { createdAt: '2026-11-17T08:00:00Z', exclusive: true, offered: false },
     { createdAt: '2026-11-17T08:00:00Z', uninstalled: true, offered: false },
-  ])('resolves implicit builtin skills for the original profile: %o', async (scenario) => {
+  ])('turns builtin skills on by default for an agent of any age: %o', async (scenario) => {
     const settings = {
       tool: { uninstalledBuiltinTools: scenario.uninstalled ? ['lobe-artifacts'] : [] },
     };

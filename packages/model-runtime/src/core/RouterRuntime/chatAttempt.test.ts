@@ -191,6 +191,9 @@ describe('observeChatAttempt', () => {
     ['refusal', 'ModelRefusalError'],
     ['sensitive', 'ModelRefusalError'],
     ['end_turn', 'ModelEmptyError'],
+    ['max_tokens', 'ModelOutputLimitError'],
+    ['MAX_TOKENS', 'ModelOutputLimitError'],
+    ['length', 'ModelOutputLimitError'],
   ] as const)(
     'reports an empty completion stopped by %s as %s',
     async (finishReason, errorName) => {
@@ -497,5 +500,33 @@ describe('observeChatAttempt', () => {
     );
     expect(finals.map((data) => data.routeAttempt?.attemptId)).toEqual(['a', 'b']);
     expect(options.metadata).toBeUndefined();
+  });
+
+  it('marks non-retryable image decode errors on interrupted streams', async () => {
+    const finished = vi.fn();
+    const decodeError = {
+      message: 'image_decode_failed: Image decode: The image format could not be determined',
+      type: 'ProviderBizError',
+    };
+    const response = await observeChatAttempt(
+      async ({ callback }) => {
+        await callback?.onError?.(decodeError);
+        return new Response('done');
+      },
+      undefined,
+      attempt,
+      true,
+      finished,
+    );
+    await response.text();
+
+    expect(finished).toHaveBeenCalledTimes(1);
+    expect(finished.mock.calls[0][0]).toMatchObject({
+      error: decodeError,
+      nonRetryable: true,
+      nonRetryableReason: 'imageDecode',
+      outcome: 'interrupted',
+      success: false,
+    });
   });
 });

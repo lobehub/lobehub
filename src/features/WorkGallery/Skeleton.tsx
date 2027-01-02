@@ -1,62 +1,52 @@
-import { createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import ArticleSkeleton from '@/components/Skeleton/Article';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-const styles = createStaticStyles(({ css }) => ({
-  card: css`
-    aspect-ratio: 0.9;
-    padding: ${densityVars.contentGap};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 16px;
+import { WorkGalleryGrid } from './Grid';
 
-    background: ${cssVar.colorBgContainer};
-  `,
-  grid: css`
-    display: grid;
-    grid-template-columns: repeat(3, minmax(280px, 1fr));
-    gap: ${densityVars.sectionGap};
-    width: 100%;
+const styles = stylex.create({
+  card: {
+    aspectRatio: '0.9',
+    padding: densityTokens['--lobe-density-content-gap'],
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: 16,
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  scroll: {
+    overflowX: 'hidden',
+    overflowY: 'auto',
+    flex: '1',
+    minHeight: 0,
+    paddingBlockStart: 8,
+    paddingBlockEnd: densityTokens['--lobe-density-page-padding-block-end'],
+    paddingInline: densityTokens['--lobe-density-page-padding-inline'],
+  },
+});
 
-    @media (width >= 1600px) {
-      grid-template-columns: repeat(4, minmax(280px, 1fr));
-    }
+/** Placeholder cards; render them inside a `WorkGalleryGrid`. */
+export const WorkGalleryCardSkeletons = memo<{ count?: number }>(({ count = 8 }) =>
+  Array.from({ length: count }).map((_, index) => (
+    <div key={index} {...stylex.props(styles.card)}>
+      <ArticleSkeleton rows={6} />
+    </div>
+  )),
+);
 
-    @media (width <= 920px) {
-      grid-template-columns: repeat(2, minmax(280px, 1fr));
-    }
-
-    @media (width <= 620px) {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  `,
-  scroll: css`
-    overflow: hidden auto;
-    flex: 1;
-
-    min-height: 0;
-    padding-block: 8px ${densityVars.pagePaddingBlockEnd};
-    padding-inline: ${densityVars.pagePaddingInline};
-  `,
-}));
-
-export const WorkGalleryCardsSkeleton = memo<{ count?: number }>(({ count = 8 }) => (
-  <div className={styles.grid}>
-    {Array.from({ length: count }).map((_, index) => (
-      <div className={styles.card} key={index}>
-        <ArticleSkeleton rows={6} />
-      </div>
-    ))}
-  </div>
-));
-
-WorkGalleryCardsSkeleton.displayName = 'WorkGalleryCardsSkeleton';
+WorkGalleryCardSkeletons.displayName = 'WorkGalleryCardSkeletons';
 
 const WorkGallerySkeleton = () => (
   <Flexbox aria-busy height={'100%'}>
-    <Flexbox className={styles.scroll}>
-      <WorkGalleryCardsSkeleton />
+    <Flexbox className={stylex.props(styles.scroll).className}>
+      <WorkGalleryGrid>
+        <WorkGalleryCardSkeletons />
+      </WorkGalleryGrid>
     </Flexbox>
   </Flexbox>
 );

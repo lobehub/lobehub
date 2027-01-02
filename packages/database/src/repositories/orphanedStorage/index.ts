@@ -294,6 +294,8 @@ export class OrphanedStorageRepository {
       options.owner
         ? and(eq(files.userId, options.owner.userId), buildWorkspaceWhere(options.owner, files))
         : undefined,
+      // A file its user saved to the Drive is theirs, whatever its source says.
+      sql`${files.refType} IS DISTINCT FROM 'library'`,
       fileUnreferenced(this.db, { documents: rule.documents?.(this.db) }),
       options.skipToolCallCheck ? undefined : fileNotShownByToolCallOrWork(this.db),
       notExists(
@@ -405,9 +407,8 @@ export class OrphanedStorageRepository {
     owner: OrphanOwner,
     options: { createdBefore: Date },
   ): Promise<{ items: OwnedOrphanFile[]; summary: OwnedOrphanSummary[]; truncated: boolean }> => {
-    const items: OwnedOrphanFile[] = [];
-    const summary: OwnedOrphanSummary[] = [];
-    const seen = new Set<string>();
+    const candidates: { category: OrphanCategory; rows: Omit<OwnedOrphanFile, 'category'>[] }[] =
+      [];
     let truncated = false;
 
     for (const category of ORPHAN_CATEGORIES) {
@@ -431,12 +432,20 @@ export class OrphanedStorageRepository {
         .orderBy(desc(files.size), asc(files.id))
         .limit(OWNED_ORPHAN_SCAN_LIMIT);
       if (rows.length === OWNED_ORPHAN_SCAN_LIMIT) truncated = true;
+      if (rows.length > 0) candidates.push({ category, rows });
+    }
 
-      const shown = await findFileIdsShownByToolCallOrWork(
-        this.db,
-        owner,
-        rows.map((row) => row.id),
-      );
+    // Reads every tool call of the owner, so it runs once for all categories.
+    const shown = await findFileIdsShownByToolCallOrWork(
+      this.db,
+      owner,
+      candidates.flatMap(({ rows }) => rows.map((row) => row.id)),
+    );
+
+    const items: OwnedOrphanFile[] = [];
+    const summary: OwnedOrphanSummary[] = [];
+    const seen = new Set<string>();
+    for (const { category, rows } of candidates) {
       // Categories can overlap (a generated file carried into a share); list each file once.
       const orphans = rows.filter((row) => !shown.has(row.id) && !seen.has(row.id));
       if (orphans.length === 0) continue;

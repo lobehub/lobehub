@@ -117,6 +117,67 @@ describe('PermissionGuide', () => {
     });
   });
 
+  it.each(['27.3', '27.3.1', '27.10', '28.0'])(
+    'guides selection instead of dragging on macOS %s, including after cancellation',
+    async (version) => {
+      vi.mocked(process.getSystemVersion).mockReturnValue(version);
+      await guide.open('fullDisk');
+      const initial = lastState();
+      expect(initial).toMatchObject({ draggable: false, showAddHint: true });
+      expect(initial?.subtitle).toContain('LobeHub');
+
+      fire({ dropped: true, type: 'dragEnded' });
+      expect(lastState()).toBe(initial);
+      fire({ type: 'promptShown' });
+      expect(lastState()?.title).toContain('LobeHub');
+      expect(lastState()?.showAddHint).toBeFalsy();
+      fire({ type: 'promptDismissed' });
+      await vi.advanceTimersByTimeAsync(PROMPT_SETTLE_MS);
+      expect(lastState()).toMatchObject({ draggable: false, showAddHint: true });
+
+      statusMock.mockReturnValue('granted');
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS + GRANTED_DISMISS_MS);
+      expect(showMainWindow).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('recovers when the deep link stops at the privacy overview on macOS 27.3', async () => {
+    vi.mocked(process.getSystemVersion).mockReturnValue('27.3.1');
+    await guide.open('accessibility');
+    expect(lastState()?.title).toContain('protectionOverride');
+    fire({ expectedTitle: '系统与App保护覆盖', title: '隐私与安全', type: 'windowTitle' });
+    vi.advanceTimersByTime(TITLE_SETTLE_MS);
+    expect(lastState()?.actionLabel).toBeTruthy();
+    expect(lastState()?.showAddHint).toBeFalsy();
+
+    fire({ type: 'action' });
+    expect(electronMock.shell.openExternal).toHaveBeenLastCalledWith(
+      'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility',
+    );
+    fire({ title: '系统与App保护覆盖', type: 'windowTitle' });
+    await vi.advanceTimersByTimeAsync(TITLE_SETTLE_MS);
+    expect(lastState()?.showAddHint).toBe(true);
+  });
+
+  it('recognizes manual entry from the overview even after the title settles', async () => {
+    vi.mocked(process.getSystemVersion).mockReturnValue('27.3');
+    await guide.open('fullDisk');
+    fire({ expectedTitle: 'Full Disk Access', title: 'Privacy & Security', type: 'windowTitle' });
+    vi.advanceTimersByTime(TITLE_SETTLE_MS);
+    fire({ title: 'Accessibility', type: 'windowTitle' });
+    expect(lastState()?.showAddHint).toBeFalsy();
+    fire({ title: 'Full Disk Access', type: 'windowTitle' });
+    expect(lastState()?.showAddHint).toBe(true);
+  });
+
+  it('keeps the drag flow through macOS 27.2', async () => {
+    vi.mocked(process.getSystemVersion).mockReturnValue('27.2.9');
+    await guide.open('screen');
+    expect(lastState()?.draggable).toBe(true);
+    fire({ dropped: true, type: 'dragEnded' });
+    expect(lastState()?.accessory).toBe('spinner');
+  });
+
   it('flies out of the clicked control inside the main window', async () => {
     await guide.open('accessibility');
     expect(lastState()).toMatchObject({ launchOrigin: { x: 400, y: 300 } });
@@ -184,6 +245,21 @@ describe('PermissionGuide', () => {
     fire({ type: 'action' });
     expect(electronMock.app.relaunch).toHaveBeenCalled();
     expect(electronMock.app.exit).toHaveBeenCalledWith(0);
+  });
+
+  it('needs no relaunch when a new process picks up Screen Recording on its own', async () => {
+    // The native streaming helper captures, not LobeHub: it makes way for a new helper itself.
+    await guide.open('screen', { relaunch: false });
+    statusMock.mockReturnValue('granted');
+
+    vi.advanceTimersByTime(POLL_INTERVAL_MS);
+    expect(lastState()).not.toMatchObject({ actionLabel: 'permissionGuide.relaunch.action' });
+    expect(broadcastToAllWindows).toHaveBeenLastCalledWith('permissionGuideChanged', {
+      permission: 'screen',
+      status: 'granted',
+    });
+    fire({ type: 'action' });
+    expect(electronMock.app.relaunch).not.toHaveBeenCalled();
   });
 
   it('returns to the drag state when a drop raises no system prompt', async () => {

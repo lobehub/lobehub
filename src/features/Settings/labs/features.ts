@@ -15,24 +15,20 @@ export type LabStage = 'alpha' | 'beta';
  */
 type LabFeatureI18nKey =
   | 'agentGraphConfig'
-  | 'agentIdentity'
-  | 'artifactDeployment'
   | 'claudeCodeSdk'
   | 'codexAppServer'
+  | 'contextUsage'
   | 'desktopSplitView'
   | 'deviceStreaming'
-  | 'deviceTunnel'
-  | 'evalCapture'
+  | 'goApi'
+  | 'harnessSettings'
   | 'imessage'
-  | 'nightlyReview'
-  | 'oauthApps'
   | 'pageCollab'
-  | 'projects'
   | 'selfLearning'
   | 'topicBugReport';
 
 /** Locale key stems that also carry a `features.${stem}.note` line */
-type LabFeatureNoteI18nKey = 'nightlyReview' | 'selfLearning';
+type LabFeatureNoteI18nKey = 'selfLearning';
 
 export interface LabFeatureItem {
   /**
@@ -44,6 +40,8 @@ export interface LabFeatureItem {
   desktopOnly?: boolean;
   /** Lab flag, also the search anchor suffix (`labs-${flag}`) */
   flag: keyof typeof labPreferSelectors;
+  /** Only rendered (and searchable) on a deployment with the API service in Go */
+  goApiOnly?: boolean;
   /** Locale key stem in the `labs` namespace: `features.${i18nKey}.title|desc` */
   i18nKey: LabFeatureI18nKey;
   /**
@@ -60,15 +58,28 @@ export interface LabFeatureItem {
 
 const ALL_LAB_FEATURES: LabFeatureItem[] = [
   {
-    flag: 'enableAgentGraphConfig',
-    i18nKey: 'agentGraphConfig',
-    searchKeywords: ['agent graph', 'graph runtime'],
+    flag: 'showHarnessSettings',
+    i18nKey: 'harnessSettings',
+    searchKeywords: ['agent harness', 'execution engine', 'topic'],
     stage: 'alpha',
   },
   {
-    flag: 'enableAgentIdentity',
-    i18nKey: 'agentIdentity',
-    searchKeywords: ['agent identity', 'agent mail', 'inbox', 'address'],
+    flag: 'showContextUsage',
+    i18nKey: 'contextUsage',
+    searchKeywords: ['context window', 'context usage', '/context', 'tokens'],
+    stage: 'alpha',
+  },
+  {
+    flag: 'enableGoApi',
+    goApiOnly: true,
+    i18nKey: 'goApi',
+    searchKeywords: ['go', 'golang', 'rpc', 'connect', 'backend', 'api service'],
+    stage: 'alpha',
+  },
+  {
+    flag: 'enableAgentGraphConfig',
+    i18nKey: 'agentGraphConfig',
+    searchKeywords: ['agent graph', 'graph runtime'],
     stage: 'alpha',
   },
   {
@@ -87,50 +98,11 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    // Needs the nightly cron, which only the cloud deployment runs.
-    businessOnly: true,
-    flag: 'enableNightlyReview',
-    i18nKey: 'nightlyReview',
-    noteI18nKey: 'nightlyReview',
-    searchKeywords: ['nightly review', 'self-evolving', 'skills', 'workflow'],
-    stage: 'beta',
-  },
-  {
-    flag: 'enableEvalCapture',
-    i18nKey: 'evalCapture',
-    searchKeywords: ['eval', 'test case', 'capture', 'regression', 'benchmark'],
-    stage: 'alpha',
-  },
-  {
     businessOnly: true,
     flag: 'enableTopicBugReport',
     i18nKey: 'topicBugReport',
     searchKeywords: ['bug', 'report', 'feedback', 'issue', 'support'],
     stage: 'alpha',
-  },
-  {
-    flag: 'enableDeviceTunnel',
-    i18nKey: 'deviceTunnel',
-    searchKeywords: ['tunnel', 'port forwarding', 'dev server', 'localhost'],
-    stage: 'alpha',
-  },
-  {
-    flag: 'enableProjects',
-    i18nKey: 'projects',
-    searchKeywords: ['project', 'workspace'],
-    stage: 'alpha',
-  },
-  {
-    flag: 'enableOAuthApps',
-    i18nKey: 'oauthApps',
-    searchKeywords: ['oauth', 'oauth apps'],
-    stage: 'beta',
-  },
-  {
-    flag: 'enableArtifactDeployment',
-    i18nKey: 'artifactDeployment',
-    searchKeywords: ['artifact', 'deploy', 'publish'],
-    stage: 'beta',
   },
   {
     businessOnly: true,
@@ -148,6 +120,8 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
+    // Remote view runs on LobeHub Cloud only: a self-hosted server has none.
+    businessOnly: true,
     desktopOnly: true,
     flag: 'enableDeviceStreaming',
     i18nKey: 'deviceStreaming',

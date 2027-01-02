@@ -1,3 +1,4 @@
+import type * as BusinessConst from '@lobechat/business-const';
 import { ModelProvider } from 'model-bank';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,6 +20,7 @@ interface MockGlobalConfigOptions {
   agentGatewayProtocol?: number;
   agentGatewayUrl?: string;
   appUrl?: string;
+  authEnv?: { OIDC_PUBLIC_URL?: string; OIDC_SERVICE_URL?: string };
   edgeUrl?: string;
   enableAgentGateway?: boolean;
   enablePageCollab?: boolean;
@@ -32,7 +34,8 @@ const mockGlobalConfigDependencies = (
   enableBusinessFeatures: boolean,
   options: MockGlobalConfigOptions = {},
 ) => {
-  vi.doMock('@lobechat/business-const', () => ({
+  vi.doMock('@lobechat/business-const', async (importOriginal) => ({
+    ...(await importOriginal<typeof BusinessConst>()),
     ENABLE_BUSINESS_FEATURES: enableBusinessFeatures,
   }));
 
@@ -71,6 +74,7 @@ const mockGlobalConfigDependencies = (
       AUTH_EMAIL_VERIFICATION: false,
       AUTH_ENABLE_MAGIC_LINK: false,
       AUTH_SSO_PROVIDERS: '',
+      ...options.authEnv,
     },
   }));
 
@@ -306,10 +310,55 @@ describe('getServerGlobalConfig', () => {
     );
   });
 
+  it('advertises the Go gateway only when the deployment has no other device gateway', async () => {
+    for (const [key, value] of Object.entries({
+      APP_URL: 'http://localhost:3010',
+      DEVICE_GATEWAY_PUBLIC_URL: 'https://public-gateway.example.com',
+      DEVICE_GATEWAY_URL: 'https://internal-gateway.example.com',
+      INTERNAL_RPC_PORT: '3313',
+      INTERNAL_RPC_TOKENS: `agent-runtime=${'h'.repeat(32)}`,
+      JWKS_KEY: 'configured',
+      AGENT_RUNTIME_DEPLOYMENT_ID: 'local',
+      AGENT_RUNTIME_DEVICE_GATEWAY_URL: 'https://go.example.com',
+      AGENT_RUNTIME_DEVICE_RECEIPT_TOKEN: 'd'.repeat(32),
+      AGENT_RUNTIME_GATEWAY_URL: 'http://localhost:8001',
+      AGENT_RUNTIME_SERVICE_TOKEN: 's'.repeat(32),
+      AGENT_RUNTIME_WORKER_URL: 'http://localhost:8002',
+    }))
+      vi.stubEnv(key, value);
+    const both = await loadServerConfig(false);
+    expect(both.deviceGatewayUrl).toBe('https://public-gateway.example.com');
+    expect(both).not.toHaveProperty('deviceGatewayEngine');
+
+    vi.stubEnv('DEVICE_GATEWAY_URL', undefined);
+    await expect(loadServerConfig(false)).resolves.toMatchObject({
+      deviceGatewayEngine: 'go-v1',
+      deviceGatewayUrl: 'https://go.example.com',
+    });
+  });
+
   it('should expose the OIDC issuer derived from APP_URL, as the provider does', async () => {
     await expect(
       loadServerConfig(false, { appUrl: 'https://chat.example.com/' }),
     ).resolves.toHaveProperty('oidcIssuer', 'https://chat.example.com/oidc');
+  });
+
+  it('names the domain of the OIDC service only while this server uses the service', async () => {
+    const OIDC_PUBLIC_URL = 'https://id.example.com';
+    await expect(
+      loadServerConfig(false, {
+        authEnv: { OIDC_PUBLIC_URL, OIDC_SERVICE_URL: 'http://oidc.internal:3311' },
+      }),
+    ).resolves.toHaveProperty('oidcPublicUrl', OIDC_PUBLIC_URL);
+    await expect(
+      loadServerConfig(false, { authEnv: { OIDC_PUBLIC_URL } }),
+    ).resolves.not.toHaveProperty('oidcPublicUrl');
+  });
+
+  it('offers the API service in Go only where there is one', async () => {
+    await expect(loadServerConfig(false)).resolves.toHaveProperty('enableGoApi', false);
+    vi.stubEnv('GO_API_URL', 'http://api:3314');
+    await expect(loadServerConfig(false)).resolves.toHaveProperty('enableGoApi', true);
   });
 
   it('reports internal device gateway configuration independently of its public URL', async () => {

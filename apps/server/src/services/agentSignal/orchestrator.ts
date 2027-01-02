@@ -128,8 +128,9 @@ const createPolicyOptions = (
           },
           ...(options.receiptStore ? { receiptStore: options.receiptStore } : {}),
         })(input);
-        // A skill run the user started from the conversation reports back to that topic.
-        if (input.selfIteration?.marker.trigger === 'user') {
+        // A skill run started for a conversation, by the user or the nightly review, reports
+        // back to that topic.
+        if (input.selfIteration?.marker.trigger) {
           try {
             await new SkillCaptureService(
               context.db,
@@ -140,6 +141,9 @@ const createPolicyOptions = (
             console.error('[AgentSignal] failed to record the skill capture outcome', error);
           }
         }
+        // Expertise lessons are shown and used only with Labs → Self-evolving on; a nightly review
+        // that ran without it must not pay to extract them.
+        if (policyOptions?.skillManagement?.selfIterationEnabled === false) return;
         await new ExpertiseIngestionService(
           context.db,
           context.userId,

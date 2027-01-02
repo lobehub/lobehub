@@ -13,7 +13,12 @@ export const resolveToolReplay = async ({
   host: AgentRuntimeHost;
   parentMessageId: string;
   tool: ChatToolPayload;
-}): Promise<{ execution?: ToolRunExecution; toolMessageId?: string }> => {
+}): Promise<{
+  /** The assistant message that made the call, as its existing row records it. */
+  assistantMessageId?: string;
+  execution?: ToolRunExecution;
+  toolMessageId?: string;
+}> => {
   const messages = host.transports.messages;
   const toolMessageId =
     existingToolMessageId ??
@@ -26,6 +31,7 @@ export const resolveToolReplay = async ({
     throw new Error(`Cannot read tool result for ${toolMessageId}`);
   }
 
+  const assistantMessageId = message.parentId ?? undefined;
   const placeholder = !message.content || message.content === '...';
   // A written result outranks a pending state: a tool that keeps working after
   // it returns (a background sub-agent's start receipt) leaves `status: pending`
@@ -41,10 +47,11 @@ export const resolveToolReplay = async ({
       !message.pluginError &&
       typeof message.metadata?.toolExecutionTimeMs !== 'number')
   ) {
-    return { toolMessageId };
+    return { assistantMessageId, toolMessageId };
   }
 
   return {
+    assistantMessageId,
     execution: {
       attempts: 0,
       result: {

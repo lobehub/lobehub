@@ -34,7 +34,7 @@ Take notes as you read, then sort them:
 
 ## 3. Check what already exists
 
-List the agent's managed skills and read any that look related. Refine an existing skill when it covers the same job; create a new one only when nothing does. Never create a near-duplicate.
+List the agent's managed skills and read any that look related, starting with the ones the request names. Refine an existing skill when it covers the same job; create a new one only when nothing does. Never create a near-duplicate.
 
 ## 4. Write the skill
 
@@ -50,7 +50,12 @@ List the agent's managed skills and read any that look related. Refine an existi
 2. …
 ## Decision points
 ## Done when
+## Self-update
 \`\`\`
+
+\`## Self-update\` must be the last section: a create without it is rejected. In a few lines say when these instructions should change (what a later run would observe), that the change is recorded in \`learnings/LOG.md\` (added for you), which layer it belongs to (structure, lint, rule or style), and how a later run verifies it.
+
+A number or format the user states as a requirement ("57cm wide", "1cm margins") is part of the standard, not a per-run value: write it into the steps and into the check.
 
 Write steps as instructions for next time, not as a story of the last run. Name tools the way the agent calls them. Keep it short enough to follow in one read: a step that needs a paragraph is usually two steps.
 

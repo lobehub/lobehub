@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APP_SIGN_IN_STARTED_COOKIE, markAppSignInStarted } from '@/libs/oidc-provider/appSignIn';
+import { InteractionNotFoundError } from '@/server/services/oidc/types';
 import { createRouteRequest } from '@/server/utils/routeRequest';
 
 import { GET } from './route';
@@ -27,7 +28,7 @@ const mocks = vi.hoisted(() => ({
   getInteractionDetails: vi.fn(),
   getInteractionResult: vi.fn(),
   getSession: vi.fn(),
-  grantConsentPrompt: vi.fn(),
+  approveConsent: vi.fn(),
 }));
 
 vi.mock('debug', () => ({ default: () => vi.fn() }));
@@ -41,7 +42,7 @@ vi.mock('@/server/services/oidc', () => ({
     initialize: vi.fn(async () => ({
       getInteractionDetails: mocks.getInteractionDetails,
       getInteractionResult: mocks.getInteractionResult,
-      grantConsentPrompt: mocks.grantConsentPrompt,
+      approveConsent: mocks.approveConsent,
     })),
   },
 }));
@@ -85,7 +86,7 @@ describe('GET /oidc/app-sign-in/[uid]', () => {
     mocks.getInteractionDetails.mockResolvedValue(interaction('login'));
     mocks.getSession.mockResolvedValue(sessionCreatedAt(STARTED_AT + 1000));
     mocks.getInteractionResult.mockResolvedValue('http://internal-host/oidc/auth/uid-1?x=1');
-    mocks.grantConsentPrompt.mockResolvedValue('grant-1');
+    mocks.approveConsent.mockResolvedValue('http://internal-host/oidc/auth/uid-1?x=2');
     mocks.authorizeOIDCClientAccess.mockResolvedValue({ allowed: true });
   });
 
@@ -101,11 +102,11 @@ describe('GET /oidc/app-sign-in/[uid]', () => {
 
     mocks.getInteractionDetails.mockResolvedValue(interaction('consent'));
     const consent = await visit(cookie);
-    expect(mocks.grantConsentPrompt).toHaveBeenCalledWith('user_1', interaction('consent'));
-    expect(mocks.getInteractionResult).toHaveBeenLastCalledWith('uid-1', {
-      consent: { grantId: 'grant-1' },
-    });
-    expect(consent.headers.get('location')).toBe('/oidc/auth/uid-1?x=1');
+    expect(mocks.approveConsent).toHaveBeenCalledWith(
+      expect.objectContaining({ prompt: expect.objectContaining({ name: 'consent' }) }),
+      'user_1',
+    );
+    expect(consent.headers.get('location')).toBe('/oidc/auth/uid-1?x=2');
     expect(consent.headers.get('set-cookie')).toContain(`${APP_SIGN_IN_STARTED_COOKIE}=;`);
   });
 
@@ -119,7 +120,7 @@ describe('GET /oidc/app-sign-in/[uid]', () => {
       clientId: 'example-desktop',
       userId: 'user_1',
     });
-    expect(mocks.grantConsentPrompt).not.toHaveBeenCalled();
+    expect(mocks.approveConsent).not.toHaveBeenCalled();
     expect(mocks.getInteractionResult).not.toHaveBeenCalled();
     expect(response.headers.get('location')).toBe('/oauth/consent/uid-1');
   });
@@ -166,7 +167,7 @@ describe('GET /oidc/app-sign-in/[uid]', () => {
 
     const response = await visit(startedCookie('s-1'));
 
-    expect(mocks.grantConsentPrompt).not.toHaveBeenCalled();
+    expect(mocks.approveConsent).not.toHaveBeenCalled();
     expect(response.headers.get('location')).toBe('/oauth/consent/uid-1');
   });
 
@@ -190,7 +191,7 @@ describe('GET /oidc/app-sign-in/[uid]', () => {
   });
 
   it('falls back to the confirmation page when the interaction is gone', async () => {
-    mocks.getInteractionDetails.mockRejectedValue(new Error('interaction session not found'));
+    mocks.getInteractionDetails.mockRejectedValue(new InteractionNotFoundError());
 
     expect((await visit(startedCookie('s-1'))).headers.get('location')).toBe(
       '/oauth/consent/uid-1',

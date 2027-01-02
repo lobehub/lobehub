@@ -1,20 +1,23 @@
 'use client';
 
 import { ActionIcon, confirmModal, cssVar, Flexbox, toast } from '@lobehub/ui';
-import { BookMinusIcon, FileBoxIcon, Trash2Icon } from 'lucide-react';
-import { memo } from 'react';
+import { BookMinusIcon, FileBoxIcon, SearchIcon, Trash2Icon } from 'lucide-react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useFileBatchTransferActions } from '@/business/client/hooks/useFileBatchTransferActions';
 import NavHeader from '@/features/NavHeader';
+import { confirmDeleteFiles } from '@/features/ResourceManager/components/FileUsage/confirmDelete';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { getExplorerSelectedCount } from '@/features/ResourceManager/store/selectors';
 import { openWorkspaceDeleteAllModal } from '@/features/WorkspaceDeleteAllModal';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';
 import { useFileStore } from '@/store/file';
+import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
 import { useHeaderActionSize } from '@/styles/density';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import AddButton from '../../Header/AddButton';
 import BatchActionsDropdown from '../ToolBar/BatchActionsDropdown';
@@ -39,6 +42,7 @@ const Header = memo(() => {
     libraryId,
     category,
     onActionClick,
+    resolveSelectedResourceIds,
     selectAllState,
     selectFileIds,
     selectionTotal,
@@ -47,6 +51,7 @@ const Header = memo(() => {
     s.libraryId,
     s.category,
     s.onActionClick,
+    s.resolveSelectedResourceIds,
     s.selectAllState,
     s.selectedFileIds,
     s.selectionTotal,
@@ -54,12 +59,17 @@ const Header = memo(() => {
   ]);
   const { allowed: canEditResources, reason } = usePermission('edit_own_content');
   const isMobile = useIsMobile();
+  const mobile = isMobileSurface();
+  const [searching, setSearching] = useState(false);
   const total = useFileStore((s) => s.total);
   const selectCount = getExplorerSelectedCount({
     selectAllState,
     selectedIds: selectFileIds,
     total: selectionTotal ?? total,
   });
+  const isAgentLibrary = useKnowledgeBaseStore(
+    knowledgeBaseSelectors.isAgentLibrary(libraryId ?? undefined),
+  );
   const hasSelected = selectAllState === 'all' || selectCount > 0;
   const isWorkspaceDeleteAll = !!activeWorkspaceId && selectAllState === 'all';
   const batchTransferActions = useFileBatchTransferActions(selectCount);
@@ -67,7 +77,7 @@ const Header = memo(() => {
   // Outside a library the explorer is the drive: its header switches file types
   const leftContent = hasSelected ? (
     <Flexbox horizontal align={'center'} gap={8} style={{ marginLeft: 0 }}>
-      {libraryId ? (
+      {libraryId && !isAgentLibrary ? (
         <ActionIcon
           disabled={!canEditResources}
           icon={BookMinusIcon}
@@ -150,37 +160,38 @@ const Header = memo(() => {
             return;
           }
 
-          confirmModal({
-            cancelText: t('cancel', { ns: 'common' }),
+          void confirmDeleteFiles({
             content: t(
               selectAllState === 'all'
                 ? 'FileManager.actions.confirmDeleteAllFiles'
                 : 'FileManager.actions.confirmDeleteMultiFiles',
               { count: selectCount },
             ),
-            okButtonProps: {
-              danger: true,
-            },
-            okText: t('delete', { ns: 'common' }),
-            onOk: async () => {
-              await handleDelete();
-            },
-            title: t('delete', { ns: 'common' }),
+            count: selectCount,
+            onOk: handleDelete,
+            resolveIds: resolveSelectedResourceIds,
           });
         }}
       />
     </Flexbox>
   ) : !libraryId ? (
-    <Flexbox style={{ marginLeft: 4, minWidth: 0 }}>
-      <DriveCategoryTabs />
-    </Flexbox>
+    // On a phone the type switch has its own row below; the header names the page.
+    mobile ? undefined : (
+      <Flexbox style={{ marginLeft: 4, minWidth: 0 }}>
+        <DriveCategoryTabs />
+      </Flexbox>
+    )
   ) : (
     <Flexbox horizontal align={'center'} gap={4} style={{ marginLeft: 8 }}>
       <Breadcrumb category={category} knowledgeBaseId={libraryId} />
     </Flexbox>
   );
 
-  return (
+  const categoryRow = mobile && !libraryId && !hasSelected;
+  // The open field takes its own row, so what is selected in the results keeps its actions above.
+  const searchRow = isMobile && searching;
+
+  const header = (
     <NavHeader
       left={leftContent}
       right={
@@ -193,7 +204,15 @@ const Header = memo(() => {
             both views.
           */}
           {viewMode === 'list' && <SourceFilter />}
-          <SearchInput />
+          {!isMobile && <SearchInput />}
+          {isMobile && !searching && (
+            <ActionIcon
+              icon={SearchIcon}
+              size={headerActionSize}
+              title={t('FileManager.search.placeholder')}
+              onClick={() => setSearching(true)}
+            />
+          )}
           <SortDropdown />
           <BatchActionsDropdown selectCount={selectCount} onActionClick={onActionClick} />
           <ViewSwitcher />
@@ -203,10 +222,30 @@ const Header = memo(() => {
           </Flexbox>
         </>
       }
-      style={{
-        borderBottom: `1px solid ${cssVar.colorBorderSecondary}`,
-      }}
+      style={
+        categoryRow || searchRow
+          ? undefined
+          : { borderBottom: `1px solid ${cssVar.colorBorderSecondary}` }
+      }
     />
+  );
+
+  if (!categoryRow && !searchRow) return header;
+
+  return (
+    <>
+      {header}
+      <Flexbox
+        flex={'none'}
+        gap={8}
+        paddingBlock={'0 8px'}
+        paddingInline={16}
+        style={{ borderBottom: `1px solid ${cssVar.colorBorderSecondary}` }}
+      >
+        {searchRow && <SearchInput block onExpandedChange={setSearching} />}
+        {categoryRow && <DriveCategoryTabs />}
+      </Flexbox>
+    </>
   );
 });
 

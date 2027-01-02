@@ -1,3 +1,4 @@
+import { LOADING_FLAT } from '@lobechat/const';
 import { type ConversationContext, type UIChatMessage } from '@lobechat/types';
 import debug from 'debug';
 import isEqual from 'fast-deep-equal';
@@ -10,6 +11,7 @@ import {
 } from '@/services/message/cache';
 import { revalidateConversationMessages } from '@/services/message/replica';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
+import { SEND_NOW_CANCEL_REASON } from '@/store/chat/slices/operation/types';
 import { type ChatStore } from '@/store/chat/store';
 import {
   isLocalOnlyMessage,
@@ -188,8 +190,36 @@ export class MessageQueryActionImpl {
     // reconcileAssistantToolLinks). Keeps dbMessagesMap (SoT) consistent for
     // optimistic updates, not just the parsed display.
     const persistedIncoming = incoming.filter((message) => !isLocalOnlyMessage(message));
-    const persistedIds = new Set(persistedIncoming.map((message) => message.id));
-    const currentMessages = this.#get().dbMessagesMap[messagesKey] ?? [];
+    const state = this.#get();
+    const currentMessages = state.dbMessagesMap[messagesKey] ?? [];
+    const persistedIds = new Set<string>();
+    for (const [index, message] of persistedIncoming.entries()) {
+      persistedIds.add(message.id);
+      // A replacement run may see the interrupted assistant before its last
+      // chunk is flushed. Never override actual server text or a normal stop.
+      if (
+        message.role !== 'assistant' ||
+        (message.content && message.content !== LOADING_FLAT) ||
+        message.error
+      )
+        continue;
+      const interrupted = operationSelectors
+        .getOperationsByMessage(message.id)(state)
+        .some(
+          (op) => op.status === 'cancelled' && op.metadata.cancelReason === SEND_NOW_CANCEL_REASON,
+        );
+      if (!interrupted) continue;
+      const previous = currentMessages.findLast((item) => item.id === message.id);
+      if (!previous) continue;
+      const hasText = previous.content && previous.content !== LOADING_FLAT;
+      if (hasText || previous.reasoning?.content) {
+        persistedIncoming[index] = {
+          ...message,
+          content: hasText ? previous.content : message.content,
+          reasoning: message.reasoning ?? previous.reasoning,
+        };
+      }
+    }
     const voiceMessageUploadMap = this.#get().voiceMessageUploadMap;
     const activeLocalMessagesById = new Map<string, UIChatMessage>();
     const transcript = getMessageTranscript(this.#set, this.#get);

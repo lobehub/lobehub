@@ -123,8 +123,9 @@ export const resolveServerCallLlmTooling = (
   const operationToolSet: OperationToolSet = selectOperationToolSet(state);
 
   const stepDelta = buildStepToolDelta({
-    // A pre-bound device makes local-system discoverable. Only a device selected
-    // mid-run (or a legacy operation without a plan) activates its functions.
+    // A device the user picked has local-system enabled at run start (`resolveToolRules`); one
+    // routed by `auto` leaves it discoverable. Only a device selected mid-run (or a legacy
+    // operation without a plan) activates its functions here.
     activeDeviceId:
       !executionPlan || executionPlan.kind === 'device-unrouted' ? activeDeviceId : undefined,
     enabledToolIds: operationToolSet.enabledToolIds,

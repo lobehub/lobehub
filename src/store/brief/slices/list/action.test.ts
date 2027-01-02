@@ -269,6 +269,8 @@ describe('brief news replica', () => {
     const [range] = listNewsByDay.mock.calls[0];
     expect(range.startAt.getTime()).toBe(new Date(2026, 6, 31).getTime());
     expect(range.endAt.getTime()).toBe(new Date(2026, 7, 1).getTime());
+    // Routine reports with nothing new are not home news.
+    expect(range.excludeNoChange).toBe(true);
   });
 
   it('keeps an empty restored day unconfirmed until the server answers', async () => {

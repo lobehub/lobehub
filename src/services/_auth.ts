@@ -1,4 +1,3 @@
-import { CLIENT_VERSION_HEADER, CURRENT_VERSION } from '@lobechat/const';
 import {
   type AWSBedrockKeyVault,
   type AzureOpenAIKeyVault,
@@ -13,6 +12,7 @@ import { ModelProvider } from 'model-bank/modelProvider';
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 
 import { resolveRuntimeProvider } from './chat/helper';
+import { createClientHeaders } from './clientHeaders';
 
 export const getProviderAuthPayload = (
   provider: string,
@@ -111,9 +111,5 @@ export const createPayloadWithKeyVaults = (provider: string) => {
   };
 };
 
-export const createHeaderWithAuth = async (params?: AuthParams): Promise<HeadersInit> => {
-  const headers = new Headers(params?.headers);
-  headers.set(CLIENT_VERSION_HEADER, CURRENT_VERSION);
-
-  return Object.fromEntries(headers.entries());
-};
+export const createHeaderWithAuth = async (params?: AuthParams): Promise<HeadersInit> =>
+  Object.fromEntries(createClientHeaders(params?.headers).entries());

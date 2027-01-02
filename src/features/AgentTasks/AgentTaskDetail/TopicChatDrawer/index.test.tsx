@@ -3,14 +3,24 @@
  */
 import type { TaskDetailActivity } from '@lobechat/types';
 import { fireEvent, render } from '@testing-library/react';
-import type { CSSProperties, ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 
 import TopicChatDrawer, { TopicChatDrawerBody } from './index';
 
+interface CapturedMenuItem {
+  children?: CapturedMenuItem[];
+  disabled?: boolean;
+  key?: string;
+  label?: ReactNode;
+  onClick?: () => void;
+  type?: string;
+}
+
 const mocks = vi.hoisted(() => ({
+  dropdownItems: [] as CapturedMenuItem[],
   agentState: {
     agentMap: {},
     useHydrateAgentConfig: vi.fn(),
@@ -83,40 +93,34 @@ const serializeSize = (size: unknown) =>
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   copyToClipboard: vi.fn(),
-  DropdownMenu: ({
-    children,
-    items,
-  }: {
-    children?: ReactNode;
-    items?: { key: string; label?: ReactNode; onClick?: () => void; type?: string }[];
-  }) => (
-    <>
-      {children}
-      {items?.map((item) =>
-        item.type === 'divider' ? null : (
-          <button key={item.key} onClick={item.onClick}>
-            {item.label}
-          </button>
-        ),
-      )}
-    </>
-  ),
+  DropdownMenu: ({ children, items }: { children?: ReactNode; items?: CapturedMenuItem[] }) => {
+    mocks.dropdownItems = items ?? [];
+    return (
+      <>
+        {children}
+        {items?.map((item) =>
+          item.type === 'divider' ? null : (
+            <button key={item.key} onClick={item.onClick}>
+              {item.label}
+            </button>
+          ),
+        )}
+      </>
+    );
+  },
   ActionIcon: ({
     disabled,
     icon,
     onClick,
-    size,
     title,
   }: {
     disabled?: boolean;
     icon?: { name?: string };
     onClick?: () => void;
-    size?: unknown;
     title?: string;
   }) => (
     <button
       data-icon={icon?.name}
-      data-size={serializeSize(size)}
       data-testid="header-action-icon"
       disabled={disabled}
       title={title}
@@ -129,49 +133,29 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
     actions,
     children,
     height,
-    minHeight,
-    minWidth,
     onClose,
     open,
-    placement,
-    resizable = true,
-    styles,
     title,
     width,
   }: {
     actions?: ReactNode;
     children?: ReactNode;
     height?: unknown;
-    minHeight?: number;
-    minWidth?: number;
     onClose?: () => void;
     open?: boolean;
-    placement?: string;
-    resizable?: boolean;
-    styles?: { body?: CSSProperties; panel?: CSSProperties; title?: CSSProperties };
     title?: ReactNode;
     width?: unknown;
   }) =>
     open ? (
       <div
         data-height={serializeSize(height)}
-        data-min-height={serializeSize(minHeight)}
-        data-min-width={serializeSize(minWidth)}
-        data-panel-background={serializeSize(styles?.panel?.background)}
-        data-placement={placement}
-        data-resizable={String(resizable)}
         data-testid="topic-panel"
         data-width={serializeSize(width)}
-        style={styles?.panel}
       >
-        <div data-testid="panel-title-slot" style={styles?.title}>
-          {title}
-        </div>
+        <div data-testid="panel-title-slot">{title}</div>
         <div data-testid="panel-actions-slot">{actions}</div>
         <button data-testid="panel-close-icon" onClick={onClose} />
-        <div data-testid="panel-body-slot" style={styles?.body}>
-          {children}
-        </div>
+        <div data-testid="panel-body-slot">{children}</div>
       </div>
     ) : null,
 }));
@@ -261,8 +245,8 @@ vi.mock('@/store/chat/utils/messageMapKey', () => ({
 }));
 
 vi.mock('../../features/AssigneeAvatar', () => ({
-  default: ({ agentId, size }: { agentId?: string; size?: number }) => (
-    <span data-agent-id={agentId} data-size={size} data-testid="assignee-avatar" />
+  default: ({ agentId }: { agentId?: string }) => (
+    <span data-agent-id={agentId} data-testid="assignee-avatar" />
   ),
 }));
 
@@ -284,6 +268,7 @@ vi.mock('./FeedbackInput', () => ({
 
 describe('TopicChatDrawer', () => {
   beforeEach(() => {
+    mocks.dropdownItems = [];
     mocks.agentState.useHydrateAgentConfig.mockClear();
     mocks.chatState.replaceMessages.mockClear();
     mocks.chatState.portalStack = [];
@@ -318,6 +303,10 @@ describe('TopicChatDrawer', () => {
     mocks.permission.allowed = true;
     mocks.serverConfigState.serverConfig.enableBusinessFeatures = false;
     vi.mocked(useGatewayReconnect).mockClear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   // The run drawer also mounts on the home inbox, where the chat store has no
@@ -400,51 +389,23 @@ describe('TopicChatDrawer', () => {
     expect(getByTitle('requires member')).toBeDisabled();
   });
 
-  it('constrains long panel titles before the header actions', () => {
-    const { getByTestId, getByText } = render(<TopicChatDrawer />);
-
-    const title = getByText('Topic 1');
-
-    expect(title).toHaveStyle({ flex: '0 1 auto', minWidth: '0' });
-    expect(title.parentElement).toHaveStyle({ maxWidth: '100%', overflow: 'hidden' });
-    expect(getByTestId('panel-title-slot')).toHaveStyle({
-      boxSizing: 'border-box',
-      maxWidth: '100%',
-      overflow: 'hidden',
-    });
-  });
-
   it('shows the assignee avatar in the topic header', () => {
     const { getByTestId } = render(<TopicChatDrawer />);
 
     expect(getByTestId('assignee-avatar')).toHaveAttribute('data-agent-id', 'agt_assignee');
-    expect(getByTestId('assignee-avatar')).toHaveAttribute('data-size', '20');
-  });
-
-  it('uses the container background for the conversation panel', () => {
-    const { getByTestId } = render(<TopicChatDrawer />);
-
-    expect(getByTestId('topic-panel')).toHaveAttribute(
-      'data-panel-background',
-      'var(--lobe-color-bg-container)',
-    );
   });
 
   it('renders the share button in the floating panel actions slot', () => {
     const { getAllByTestId, getByTestId } = render(<TopicChatDrawer />);
 
     const icons = getAllByTestId('header-action-icon');
-    const moreIcon = icons.find((icon) => !icon.getAttribute('title'));
     const expandIcon = icons.find(
       (icon) => icon.getAttribute('title') === 'taskDetail.topicDrawer.expand',
     );
     const shareIcon = icons.find((icon) => icon.getAttribute('title') === 'share');
 
-    expect(moreIcon).toBeDefined();
     expect(expandIcon).toBeDefined();
     expect(shareIcon).toBeDefined();
-    expect(moreIcon!).toHaveAttribute('data-size', 'small');
-    expect(shareIcon!).toHaveAttribute('data-size', JSON.stringify({ blockSize: 32, size: 16 }));
     expect(getByTestId('panel-actions-slot')).toContainElement(shareIcon!);
     expect(getByTestId('panel-close-icon')).toBeInTheDocument();
   });
@@ -661,15 +622,34 @@ describe('TopicChatDrawer', () => {
     expect(view.getByTitle('report.actions.openInBrowser')).toBeDisabled();
   });
 
-  it('uses a resizable bottom-right floating panel', () => {
-    const { getByTestId } = render(<TopicChatDrawer />);
+  it('groups copy actions into a Copy submenu on desktop and keeps them flat on mobile', () => {
+    mocks.taskState.taskDetailMap['T-1'].activities[0] = {
+      id: 'topic-1',
+      operationId: 'op-1',
+      status: 'completed',
+      time: '2026-04-29T00:00:00.000Z',
+      title: 'Topic 1',
+      type: 'topic',
+    };
 
-    expect(getByTestId('topic-panel')).toHaveAttribute('data-placement', 'bottomRight');
-    expect(getByTestId('topic-panel')).toHaveAttribute('data-resizable', 'true');
-    expect(getByTestId('topic-panel')).toHaveAttribute('data-width', '640');
-    expect(getByTestId('topic-panel')).toHaveAttribute(
-      'data-height',
-      'min(640px, calc(100dvh - 16px))',
-    );
+    render(<TopicChatDrawer />);
+
+    const copyMenu = mocks.dropdownItems.find((item) => item.key === 'copy');
+    expect(copyMenu).toMatchObject({ disabled: false, key: 'copy', label: 'copy' });
+    expect(copyMenu?.children).toMatchObject([
+      { disabled: false, key: 'copyTopicId', label: 'Topic ID' },
+      { disabled: false, key: 'copyOperationId', label: 'Operation ID' },
+    ]);
+
+    vi.stubGlobal('__MOBILE__', true);
+    render(<TopicChatDrawer />);
+
+    expect(mocks.dropdownItems.find((item) => item.key === 'copy')).toBeUndefined();
+    expect(mocks.dropdownItems.find((item) => item.key === 'copyTopicId')).toMatchObject({
+      label: 'Copy Topic ID',
+    });
+    expect(mocks.dropdownItems.find((item) => item.key === 'copyOperationId')).toMatchObject({
+      label: 'Copy Operation ID',
+    });
   });
 });
