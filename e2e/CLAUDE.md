@@ -2,7 +2,7 @@
 
 本文档记录了在 LobeHub E2E 测试开发中的经验和最佳实践。
 
-Related: [LOBE-2417](https://linear.app/lobehub/issue/LOBE-2417/建立核心产品功能-e2e-测试体验基准线)
+Related: 核心产品功能 E2E 测试体验基准线（立项背景见团队 Linear 工作区）。
 
 ## 测试策略：体验驱动的 E2E 测试
 
