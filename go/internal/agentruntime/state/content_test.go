@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lobehub/lobehub/go/internal/redisdb"
+	"github.com/lobehub/lobehub/go/internal/testutil/testheap"
 )
 
 // memory is an object store that can fail.
@@ -618,6 +619,28 @@ func TestWaitingMessagesTakeLimitedRoom(t *testing.T) {
 			f.ok(err)
 			f.ok(c.Save(f.ctx, Change{Adopt: []string{"b"}}))
 			send("f", Accepted)
+		})
+	}
+}
+
+// Decoders wait for their next use for as long as the process lives. They must not
+// keep the values they read in memory until then.
+func TestADecoderKeepsNothing(t *testing.T) {
+	random := make([]byte, 300<<10)
+	_, _ = rand.NewChaCha8([32]byte{}).Read(random)
+	for name, plain := range map[string][]byte{"text": bytes.Repeat([]byte("a large conversation "), 50_000), "what does not compress": random} {
+		t.Run(name, func(t *testing.T) {
+			body := packer.EncodeAll(plain, nil)
+			raw, err := unpacker.DecodeAll(body, nil)
+			if err != nil || !bytes.Equal(raw, plain) {
+				t.Fatalf("read %d of %d bytes: %v", len(raw), len(plain), err)
+			}
+			if testheap.Bytes(raw)(unpacker) {
+				t.Error("what was read is still in memory")
+			}
+			if testheap.Bytes(body)(unpacker) {
+				t.Error("what it was read from is still in memory")
+			}
 		})
 	}
 }
