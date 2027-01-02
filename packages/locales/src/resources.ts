@@ -1,6 +1,8 @@
-import { appLocales, matchLocaleTag } from '@lobehub/edge-contract/request-locale';
-
-import { DEFAULT_LANG } from '@/const/locale';
+import {
+  DEFAULT_APP_LOCALE,
+  appLocales,
+  matchLocaleTag,
+} from '@lobehub/edge-contract/request-locale';
 
 import type resources from './default';
 
@@ -13,7 +15,8 @@ export type Locales = (typeof locales)[number];
 export const matchLocale = (locale?: string): Locales | undefined =>
   matchLocaleTag(locale, locales);
 
-export const normalizeLocale = (locale?: string): Locales => matchLocale(locale) ?? DEFAULT_LANG;
+export const normalizeLocale = (locale?: string): Locales =>
+  matchLocale(locale) ?? DEFAULT_APP_LOCALE;
 
 type LocaleOptions = {
   label: string;
