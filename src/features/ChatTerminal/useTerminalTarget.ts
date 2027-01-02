@@ -1,8 +1,13 @@
 import { isDesktop } from '@lobechat/const';
-import type { DeviceListItem } from '@lobechat/types';
-import { useMemo } from 'react';
+import { type DeviceListItem, type DeviceScope, isWakeableManagedDevice } from '@lobechat/types';
+import { useEffect, useMemo, useState } from 'react';
 
 import { isCurrentMachineDevice, useCurrentMachine } from '@/features/DeviceManager/devicePicker';
+import {
+  type ManagedDeviceWakeStateKind,
+  resolveManagedDeviceWakeState,
+} from '@/features/WorkingDirectory/sources/managedDeviceWakeState';
+import { useManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
 import { resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
 import { resolveExecutionTarget } from '@/helpers/executionTarget';
 import { useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
@@ -10,23 +15,36 @@ import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
 import { useTurnBinding } from '@/hooks/useTurnBinding';
 import { useChatStore } from '@/store/chat';
-import { canHostTerminal, deviceSelectors, useDeviceStore } from '@/store/device';
+import {
+  canHostTerminal,
+  canSelectTerminalTarget,
+  deviceSelectors,
+  useDeviceStore,
+} from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 
 import { useChatTerminalStore } from './store';
 import { LOCAL_TARGET, resolveTerminalCwd, resolveTerminalDevice } from './targetOptions';
 
 interface TerminalTarget {
-  /** Whether the next shell's target is final, so the first one may open */
+  /** Whether the next shell's target is final and ready to open a PTY */
   canSpawn: boolean;
   /** Directory a shell opened on the current target starts in */
   cwd?: string;
+  /** Retry waking a sleeping managed cloud device */
+  retryWake: () => void;
   /** Point the topic at another target (`LOCAL_TARGET` for this machine) and open a shell there */
   selectTarget: (next: string) => void;
   /** Where the next shell runs; `undefined` is this machine */
   targetDeviceId?: string;
-  /** Devices that can host a terminal right now */
+  /** Display name of the selected remote device, for wake status copy */
+  targetDeviceName?: string;
+  /** Devices that can host a terminal now or wake to host one */
   targets: DeviceListItem[];
+  /** Scope of the selected remote device, so personal devices stay reachable inside a workspace */
+  targetScope?: DeviceScope;
+  /** Wake status when the selected target is a sleeping managed cloud device */
+  wakeState?: ManagedDeviceWakeStateKind;
 }
 
 /**
@@ -63,20 +81,21 @@ export const useTerminalTarget = (topicKey: string, agentId?: string): TerminalT
   const { error: deviceListError } = useDeviceStore((s) => s.useFetchDevices)(true);
   const devices = useDeviceStore(deviceSelectors.deviceList);
   const deviceListConfirmed = useDeviceStore(deviceSelectors.isDeviceListConfirmed);
-  // Only devices that can actually open a shell. An offline row, or one whose
-  // live connections are all from a desktop without terminal support, answers
-  // a terminal RPC with a refusal — offering it would fail the session the
-  // moment it is claimed. This desktop's own row is "this machine" already.
+  // Devices that can open a shell right now, plus sleeping managed cloud
+  // devices that wake on demand. An ordinary offline row, or one whose live
+  // connections are all from a desktop without terminal support, answers a
+  // terminal RPC with a refusal. This desktop's own row is "this machine" already.
   const currentMachine = useCurrentMachine();
   const targets = useMemo(
     () =>
       devices.filter(
         (device) =>
-          canHostTerminal(device) && !(isDesktop && isCurrentMachineDevice(device, currentMachine)),
+          canSelectTerminalTarget(device) &&
+          !(isDesktop && isCurrentMachineDevice(device, currentMachine)),
       ),
     [devices, currentMachine],
   );
-  const { deviceId: targetDeviceId, ready: canSpawn } = resolveTerminalDevice({
+  const { deviceId: targetDeviceId, ready: targetResolved } = resolveTerminalDevice({
     configLoading: isPreferenceLoading,
     listSettled: deviceListConfirmed || !!deviceListError,
     localAvailable: isDesktop,
@@ -84,6 +103,25 @@ export const useTerminalTarget = (topicKey: string, agentId?: string): TerminalT
     targets,
     topicDeviceId,
   });
+
+  const targetDevice = useMemo(
+    () =>
+      targetDeviceId ? devices.find((device) => device.deviceId === targetDeviceId) : undefined,
+    [devices, targetDeviceId],
+  );
+  // Wake a sleeping managed cloud device as soon as the panel targets it; an
+  // empty id keeps the hook idle for online or local targets.
+  const targetNeedsWake = targetResolved && !!targetDevice && isWakeableManagedDevice(targetDevice);
+  const wake = useManagedDeviceWake(targetNeedsWake ? targetDevice.deviceId : '');
+  const wakeState = targetNeedsWake
+    ? resolveManagedDeviceWakeState({
+        device: targetDevice,
+        deviceConfirmed: deviceListConfirmed,
+        wake,
+      })
+    : undefined;
+  const targetReady = !targetDeviceId || (!!targetDevice && canHostTerminal(targetDevice));
+  const canSpawn = targetResolved && targetReady;
 
   const effectiveWorkingDirectory = useEffectiveWorkingDirectory(agentId);
   const workingDirectoryDeviceId = resolveTargetDeviceId(agencyConfig, currentDeviceId, {
@@ -98,25 +136,66 @@ export const useTerminalTarget = (topicKey: string, agentId?: string): TerminalT
       workingDirectory: effectiveWorkingDirectory,
       workingDirectoryDeviceId,
     });
+  const cwd = cwdFor(targetDeviceId, targetDefaultCwd);
+
+  // When the user picks a sleeping cloud host while other tabs are already open,
+  // hold the new-tab request until the machine wakes and comes online.
+  const [pendingSpawn, setPendingSpawn] = useState<{ deviceId: string; topicKey: string }>();
+
+  useEffect(() => {
+    if (!pendingSpawn) return;
+    if (pendingSpawn.topicKey !== topicKey || pendingSpawn.deviceId !== targetDeviceId) {
+      setPendingSpawn(undefined);
+      return;
+    }
+    if (!targetDevice || !canHostTerminal(targetDevice)) return;
+    setPendingSpawn(undefined);
+    // When no tab is open yet, Content's initial-tab effect opens the first
+    // shell as soon as `canSpawn` becomes true — skip to avoid a duplicate tab.
+    const hasTabs = (useChatTerminalStore.getState().tabsByTopic[topicKey]?.length ?? 0) > 0;
+    if (!hasTabs) return;
+    if (targetDevice.scope) {
+      void createTab(topicKey, cwd, targetDevice.deviceId, targetDevice.scope);
+    } else {
+      void createTab(topicKey, cwd, targetDevice.deviceId);
+    }
+  }, [createTab, cwd, pendingSpawn, targetDevice, targetDeviceId, topicKey]);
 
   /**
    * Existing shells keep running where they started, so open one on the new
-   * target — otherwise picking a device looks like it did nothing.
+   * target — otherwise picking a device looks like it did nothing. A sleeping
+   * cloud host cannot answer a terminal RPC yet, so queue the tab until it wakes.
    */
   const selectTarget = (next: string) => {
     const deviceId = next === LOCAL_TARGET ? undefined : next;
     setTerminalDevice(topicKey, deviceId);
+    const state = useDeviceStore.getState();
+    const nextDevice = deviceId ? deviceSelectors.getDeviceById(deviceId)(state) : undefined;
+    if (deviceId && nextDevice && !canHostTerminal(nextDevice)) {
+      setPendingSpawn({ deviceId, topicKey });
+      return;
+    }
+    setPendingSpawn(undefined);
     // `cwd` belongs to the previous target until the next render, so resolve
     // the directory for the device being switched to.
-    const nextDefaultCwd = deviceSelectors.getDeviceDefaultCwd(deviceId)(useDeviceStore.getState());
-    void createTab(topicKey, cwdFor(deviceId, nextDefaultCwd), deviceId);
+    const nextDefaultCwd = nextDevice?.defaultCwd ?? undefined;
+    if (nextDevice?.scope) {
+      void createTab(topicKey, cwdFor(deviceId, nextDefaultCwd), deviceId, nextDevice.scope);
+    } else {
+      void createTab(topicKey, cwdFor(deviceId, nextDefaultCwd), deviceId);
+    }
   };
 
   return {
     canSpawn,
-    cwd: cwdFor(targetDeviceId, targetDefaultCwd),
+    cwd,
+    retryWake: wake.retry,
     selectTarget,
     targetDeviceId,
+    targetDeviceName:
+      wake.deviceName ?? (targetDevice?.friendlyName || targetDevice?.hostname || undefined),
+    targetScope: targetDevice?.scope,
     targets,
+    wakeState,
   };
 };

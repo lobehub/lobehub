@@ -95,6 +95,28 @@ describe('resolveTerminalDevice', () => {
       ready: false,
     });
   });
+
+  it('prefers an online target over a sleeping cloud host for an unbound web fallback', () => {
+    const sleeping = device({ deviceId: 'dev_cloud', online: false });
+    const online = device({ deviceId: 'dev_mac', online: true });
+
+    expect(
+      resolveTerminalDevice({
+        listSettled: true,
+        localAvailable: false,
+        targets: [sleeping, online],
+      }),
+    ).toEqual({ deviceId: 'dev_mac', ready: true });
+
+    // Still falls back to the sleeping cloud host when no online device exists.
+    expect(
+      resolveTerminalDevice({
+        listSettled: true,
+        localAvailable: false,
+        targets: [sleeping],
+      }),
+    ).toEqual({ deviceId: 'dev_cloud', ready: true });
+  });
 });
 
 describe('resolveTerminalCwd', () => {

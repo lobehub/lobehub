@@ -2,11 +2,17 @@ import {
   DEVICE_STREAMING_METADATA_KEY,
   DEVICE_TERMINAL_METADATA_KEY,
   type DeviceListItem,
+  MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
 } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import type { DeviceState } from './initialState';
-import { canHostStream, canHostTerminal, deviceSelectors } from './selectors';
+import {
+  canHostStream,
+  canHostTerminal,
+  canSelectTerminalTarget,
+  deviceSelectors,
+} from './selectors';
 
 const device = (overrides: Partial<DeviceListItem>): DeviceListItem =>
   ({ channels: [], deviceId: 'dev-1', lastSeen: '', online: true, ...overrides }) as DeviceListItem;
@@ -57,6 +63,30 @@ describe('canHostTerminal', () => {
   });
 });
 
+describe('canSelectTerminalTarget', () => {
+  const cloud = (overrides: Partial<DeviceListItem> = {}) =>
+    device({
+      channels: [],
+      identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+      online: false,
+      ...overrides,
+    });
+
+  it('accepts a sleeping managed cloud device that can wake on demand', () => {
+    expect(canSelectTerminalTarget(cloud({ managedPhase: 'suspended' }))).toBe(true);
+    expect(canSelectTerminalTarget(cloud({ managedPhase: 'waking' }))).toBe(true);
+    expect(canSelectTerminalTarget(cloud())).toBe(true);
+  });
+
+  it('rejects a managed cloud device in an unwakeable phase or an ordinary offline device', () => {
+    expect(canSelectTerminalTarget(cloud({ managedPhase: 'failed' }))).toBe(false);
+    expect(canSelectTerminalTarget(cloud({ managedPhase: 'deleting' }))).toBe(false);
+    expect(canSelectTerminalTarget(device({ channels: [channel('cli')], online: false }))).toBe(
+      false,
+    );
+  });
+});
+
 describe('canHostStream', () => {
   const metadata = { [DEVICE_STREAMING_METADATA_KEY]: '1' };
   const mac = (overrides: Partial<DeviceListItem> = {}) =>
@@ -90,10 +120,28 @@ describe('deviceSelectors.hasTerminalTarget', () => {
     expect(deviceSelectors.hasTerminalTarget(state(devices))).toBe(true);
   });
 
-  it('is false when every device is offline or desktop-only', () => {
+  it('is true when only a sleeping wakeable managed cloud device is present', () => {
+    const devices = [
+      device({
+        channels: [],
+        identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+        managedPhase: 'suspended',
+        online: false,
+      }),
+    ];
+    expect(deviceSelectors.hasTerminalTarget(state(devices))).toBe(true);
+  });
+
+  it('is false when every device is offline, desktop-only, or unwakeable cloud', () => {
     const devices = [
       device({ channels: [channel('cli')], online: false }),
       device({ channels: [channel('desktop')] }),
+      device({
+        channels: [],
+        identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+        managedPhase: 'failed',
+        online: false,
+      }),
     ];
     expect(deviceSelectors.hasTerminalTarget(state(devices))).toBe(false);
     expect(deviceSelectors.hasTerminalTarget(state([]))).toBe(false);

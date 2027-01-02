@@ -108,6 +108,18 @@ describe('createTab', () => {
     expect(createSession).not.toHaveBeenCalled();
   });
 
+  it('forwards the device scope when provided', async () => {
+    openDeviceSession.mockResolvedValue({ info });
+
+    await useChatTerminalStore.getState().createTab('topic', '/repo', 'dev_sg', 'personal');
+
+    expect(openDeviceSession).toHaveBeenCalledWith(
+      'dev_sg',
+      { cols: 80, cwd: '/repo', rows: 24 },
+      { scope: 'personal' },
+    );
+  });
+
   it('opens a local shell without a device', async () => {
     createSession.mockResolvedValue(info);
 

@@ -7,6 +7,7 @@ import {
   type ContextMenuItem,
   ContextMenuTrigger,
   Flexbox,
+  Icon,
   Select,
   TabsIndicator,
   TabsList,
@@ -17,7 +18,9 @@ import {
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
+  CloudOffIcon,
   CopyXIcon,
+  LoaderCircleIcon,
   PlusIcon,
   SquareSplitHorizontalIcon,
   SquareTerminalIcon,
@@ -25,8 +28,13 @@ import {
 } from 'lucide-react';
 import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useInRouterContext } from 'react-router';
 
 import { useCurrentMachine } from '@/features/DeviceManager/devicePicker';
+import {
+  CloudWakeUpgradeAction,
+  ManagedDeviceWakeEmptyState,
+} from '@/features/WorkingDirectory/sources/ManagedDeviceWakeEmptyState';
 import { useChatStore } from '@/store/chat';
 import { useGlobalStore } from '@/store/global';
 import { densityTokens } from '@/styles/density.stylex';
@@ -86,10 +94,40 @@ const styles = stylex.create({
     paddingBlockEnd: '8px',
     paddingInline: densityTokens['--lobe-density-content-gap'],
   },
+  wakeBanner: {
+    display: 'flex',
+    flex: 'none',
+    gap: '8px',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+
+    paddingBlock: '6px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+
+    backgroundColor: cssVar.colorFillQuaternary,
+  },
+  wakeBannerLabel: {
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+    minWidth: 0,
+  },
+  wakeBannerText: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
 });
 
 const Content = memo(() => {
   const { t } = useTranslation(['chat', 'device']);
+  const inRouter = useInRouterContext();
 
   const topicId = useChatStore((s) => s.activeTopicId);
   const agentId = useChatStore((s) => s.activeAgentId);
@@ -112,21 +150,40 @@ const Content = memo(() => {
   const setPaneFlex = useChatTerminalStore((s) => s.setPaneFlex);
 
   const currentMachine = useCurrentMachine();
-  const { canSpawn, cwd, selectTarget, targetDeviceId, targets } = useTerminalTarget(
-    topicKey,
-    agentId || undefined,
-  );
+  const {
+    canSpawn,
+    cwd,
+    retryWake,
+    selectTarget,
+    targetDeviceId,
+    targetDeviceName,
+    targetScope,
+    targets,
+    wakeState,
+  } = useTerminalTarget(topicKey, agentId || undefined);
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs.at(-1);
 
   const prevTabCountRef = useRef(0);
+
+  const openTab = () =>
+    targetScope
+      ? createTab(topicKey, cwd, targetDeviceId, targetScope)
+      : createTab(topicKey, cwd, targetDeviceId);
+
+  const openSplitPane = () => {
+    if (!activeTab) return;
+    return targetScope
+      ? splitPane(topicKey, activeTab.id, cwd, targetDeviceId, targetScope)
+      : splitPane(topicKey, activeTab.id, cwd, targetDeviceId);
+  };
 
   // Open a first shell automatically when this topic has none yet and we know
   // where it would run. Runs on open / topic switch / target arrival only — NOT
   // on tab-count changes, so closing the last tab doesn't respawn a shell.
   useEffect(() => {
     prevTabCountRef.current = tabs.length;
-    if (tabs.length === 0 && canSpawn) void createTab(topicKey, cwd, targetDeviceId);
+    if (tabs.length === 0 && canSpawn) void openTab();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topicKey, canSpawn]);
 
@@ -158,6 +215,58 @@ const Content = memo(() => {
     ? `${currentMachine.hostname} · ${t('picker.thisDevice', { ns: 'device' })}`
     : t('terminalPanel.targetLocal');
   const targetOptions = buildTargetOptions(targets, isDesktop ? localLabel : undefined);
+
+  const renderWakeBanner = () => {
+    if (!wakeState) return null;
+    if (wakeState === 'cloud-waking') {
+      return (
+        <div {...stylex.props(styles.wakeBanner)}>
+          <div {...stylex.props(styles.wakeBannerLabel)}>
+            <Icon spin icon={LoaderCircleIcon} />
+            <span {...stylex.props(styles.wakeBannerText)}>
+              {targetDeviceName
+                ? t('workingPanel.localFile.cloudWaking.titleNamed', { name: targetDeviceName })
+                : t('workingPanel.localFile.cloudWaking.title')}
+            </span>
+          </div>
+        </div>
+      );
+    }
+    if (wakeState === 'cloud-wake-refused-funds' || wakeState === 'cloud-wake-refused-quota') {
+      return (
+        <div {...stylex.props(styles.wakeBanner)}>
+          <div {...stylex.props(styles.wakeBannerLabel)}>
+            <Icon icon={CloudOffIcon} />
+            <span {...stylex.props(styles.wakeBannerText)}>
+              {t(
+                wakeState === 'cloud-wake-refused-funds'
+                  ? 'heteroAgent.executionTarget.wakeNoDeviceTime'
+                  : 'heteroAgent.executionTarget.wakeRunningLimit',
+              )}
+            </span>
+          </div>
+          {inRouter && <CloudWakeUpgradeAction size={'small'} variant={'outline'} />}
+        </div>
+      );
+    }
+    return (
+      <div {...stylex.props(styles.wakeBanner)}>
+        <div {...stylex.props(styles.wakeBannerLabel)}>
+          <Icon icon={CloudOffIcon} />
+          <span {...stylex.props(styles.wakeBannerText)}>
+            {t(
+              wakeState === 'cloud-wake-slow'
+                ? 'workingPanel.localFile.cloudWakeSlow.title'
+                : 'workingPanel.localFile.cloudWakeFailed.title',
+            )}
+          </span>
+        </div>
+        <Button size={'small'} variant={'outline'} onClick={retryWake}>
+          {t('workingPanel.localFile.cloudWakeRetry')}
+        </Button>
+      </div>
+    );
+  };
 
   return (
     <Flexbox className={stylex.props(styles.container).className}>
@@ -197,11 +306,12 @@ const Content = memo(() => {
           </TabsList>
         </TabsRoot>
         <ActionIcon
+          disabled={!canSpawn || creating}
           icon={PlusIcon}
-          loading={creating}
+          loading={creating || wakeState === 'cloud-waking'}
           size={'small'}
           title={t('terminalPanel.newTab')}
-          onClick={() => createTab(topicKey, cwd, targetDeviceId)}
+          onClick={() => openTab()}
         />
         <Flexbox flex={1} />
         <Select
@@ -213,11 +323,11 @@ const Content = memo(() => {
           onChange={(value) => selectTarget(String(value))}
         />
         <ActionIcon
-          disabled={!activeTab || creating}
+          disabled={!activeTab || creating || !canSpawn}
           icon={SquareSplitHorizontalIcon}
           size={'small'}
           title={t('terminalPanel.split')}
-          onClick={() => activeTab && splitPane(topicKey, activeTab.id, cwd, targetDeviceId)}
+          onClick={() => openSplitPane()}
         />
         <ActionIcon
           icon={XIcon}
@@ -226,6 +336,7 @@ const Content = memo(() => {
           onClick={() => toggleTerminalPanel(false)}
         />
       </Flexbox>
+      {activeTab && renderWakeBanner()}
       <div {...stylex.props(styles.view)}>
         {activeTab ? (
           <SplitView
@@ -235,12 +346,19 @@ const Content = memo(() => {
             onClosePane={(paneId) => closePane(topicKey, paneId)}
             onResize={(flex) => setPaneFlex(topicKey, activeTab.id, flex)}
           />
+        ) : wakeState ? (
+          <Flexbox align={'center'} flex={1} height={'100%'} justify={'center'}>
+            <ManagedDeviceWakeEmptyState
+              deviceName={targetDeviceName}
+              kind={wakeState}
+              surface={'terminal'}
+              onRetry={retryWake}
+            />
+          </Flexbox>
         ) : createError ? (
           <Flexbox align={'center'} flex={1} gap={8} height={'100%'} justify={'center'}>
             <Text type={'secondary'}>{t('terminalPanel.createFailed')}</Text>
-            <Button onClick={() => createTab(topicKey, cwd, targetDeviceId)}>
-              {t('retry', { ns: 'common' })}
-            </Button>
+            <Button onClick={() => openTab()}>{t('retry', { ns: 'common' })}</Button>
           </Flexbox>
         ) : null}
       </div>

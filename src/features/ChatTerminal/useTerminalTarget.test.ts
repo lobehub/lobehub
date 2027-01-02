@@ -1,7 +1,13 @@
-import { DEVICE_TERMINAL_METADATA_KEY, type DeviceListItem } from '@lobechat/types';
+import {
+  DEVICE_TERMINAL_METADATA_KEY,
+  type DeviceListItem,
+  MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+} from '@lobechat/types';
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
+
+import type { ManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
 
 import { useChatTerminalStore } from './store';
 import { LOCAL_TARGET } from './targetOptions';
@@ -10,7 +16,20 @@ import { useTerminalTarget } from './useTerminalTarget';
 const device = (deviceId: string, defaultCwd: string) =>
   ({ defaultCwd, deviceId, online: true }) as DeviceListItem;
 
-const { deviceStore, env } = vi.hoisted(() => ({
+const cloudDevice = (overrides: Partial<DeviceListItem> = {}) =>
+  ({
+    channels: [],
+    defaultCwd: '/cloud/home',
+    deviceId: 'dev_cloud',
+    friendlyName: 'Dev',
+    identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+    managedPhase: 'suspended',
+    online: false,
+    scope: 'workspace',
+    ...overrides,
+  }) as unknown as DeviceListItem;
+
+const { deviceStore, env, wakeHook, wakeRetry } = vi.hoisted(() => ({
   deviceStore: { current: undefined as any },
   env: {
     currentDeviceId: undefined as string | undefined,
@@ -18,6 +37,8 @@ const { deviceStore, env } = vi.hoisted(() => ({
     go: false,
     isDesktop: false,
   },
+  wakeHook: vi.fn(),
+  wakeRetry: vi.fn(),
 }));
 
 vi.mock('@lobechat/const', async (importOriginal) => ({
@@ -56,6 +77,9 @@ vi.mock('@/store/device', async (importOriginal) => ({
     { getState: () => deviceStore.current.getState() },
   ),
 }));
+vi.mock('@/features/WorkingDirectory/sources/useManagedDeviceWake', () => ({
+  useManagedDeviceWake: (deviceId: string): ManagedDeviceWake => wakeHook(deviceId),
+}));
 
 const createTab = vi.fn(async () => undefined);
 
@@ -64,12 +88,20 @@ beforeEach(() => {
   env.gatewayMode = true;
   env.go = false;
   env.isDesktop = false;
+  wakeRetry.mockClear();
+  wakeHook.mockReset();
+  wakeHook.mockImplementation((deviceId: string) => ({
+    deviceName: deviceId ? 'Dev' : undefined,
+    retry: wakeRetry,
+    sleeping: false,
+    status: deviceId ? 'waking' : 'ready',
+  }));
   deviceStore.current = create(() => ({
     deviceListMap: { all: [device('dev_a', '/home/a'), device('dev_b', '/home/b')] },
     deviceListReplica: { entries: { all: { source: 'server' } } },
     useFetchDevices: () => ({ error: undefined }),
   }));
-  useChatTerminalStore.setState({ createTab, devicePickByTopic: {} });
+  useChatTerminalStore.setState({ createTab, devicePickByTopic: {}, tabsByTopic: {} });
   createTab.mockClear();
 });
 
@@ -139,5 +171,122 @@ describe('useTerminalTarget', () => {
 
     expect(result.current.targets.map((target) => target.deviceId)).toEqual(['dev_b']);
     expect(result.current.targetDeviceId).toBe('dev_b');
+  });
+
+  it('keeps a sleeping managed cloud device selectable, wakes it, and waits until online to spawn', () => {
+    const sleepingCloud = cloudDevice({ defaultCwd: '/workspace', deviceId: 'dev_b' });
+    const failedCloud = cloudDevice({
+      defaultCwd: '/workspace',
+      deviceId: 'dev_failed',
+      managedPhase: 'failed',
+    });
+
+    deviceStore.current.setState({
+      deviceListMap: { all: [device('dev_a', '/home/a'), sleepingCloud, failedCloud] },
+    });
+
+    const { result, rerender } = renderHook(() => useTerminalTarget('tpc_1', 'agt_1'));
+
+    expect(result.current.targets.map((t) => t.deviceId)).toEqual(['dev_a', 'dev_b']);
+    expect(result.current.targetDeviceId).toBe('dev_b');
+    expect(result.current.canSpawn).toBe(false);
+    expect(result.current.wakeState).toBe('cloud-waking');
+    expect(wakeHook).toHaveBeenLastCalledWith('dev_b');
+
+    // Once the cloud host wakes and comes online, spawning is unblocked.
+    act(() => {
+      deviceStore.current.setState({
+        deviceListMap: {
+          all: [
+            device('dev_a', '/home/a'),
+            { ...sleepingCloud, managedPhase: 'running', online: true },
+          ],
+        },
+      });
+    });
+    rerender();
+
+    expect(result.current.canSpawn).toBe(true);
+    expect(result.current.wakeState).toBeUndefined();
+    expect(wakeHook).toHaveBeenLastCalledWith('');
+  });
+
+  it('defers creating a new tab when picking a sleeping cloud host while tabs are open, then opens it once awake', () => {
+    const sleepingCloud = cloudDevice();
+
+    deviceStore.current.setState({
+      deviceListMap: { all: [device('dev_b', '/home/b'), sleepingCloud] },
+    });
+    useChatTerminalStore.setState({
+      tabsByTopic: {
+        tpc_1: [{ activePaneId: 'p1', id: 'p1', panes: [{ flex: 1, id: 'p1' }], title: 'b' }],
+      },
+    });
+
+    const { result, rerender } = renderHook(() => useTerminalTarget('tpc_1', 'agt_1'));
+
+    act(() => result.current.selectTarget('dev_cloud'));
+
+    expect(createTab).not.toHaveBeenCalled();
+    expect(result.current.targetDeviceId).toBe('dev_cloud');
+    expect(result.current.canSpawn).toBe(false);
+    expect(result.current.wakeState).toBe('cloud-waking');
+
+    // Cloud host finishes waking up.
+    act(() => {
+      deviceStore.current.setState({
+        deviceListMap: {
+          all: [
+            device('dev_b', '/home/b'),
+            { ...sleepingCloud, managedPhase: 'running', online: true },
+          ],
+        },
+      });
+    });
+    rerender();
+
+    expect(createTab).toHaveBeenCalledTimes(1);
+    expect(createTab).toHaveBeenCalledWith('tpc_1', '/cloud/home', 'dev_cloud', 'workspace');
+  });
+
+  it('cancels the deferred spawn if the user switches to another target before wake finishes', () => {
+    const sleepingCloud = cloudDevice();
+
+    deviceStore.current.setState({
+      deviceListMap: {
+        all: [device('dev_a', '/home/a'), device('dev_b', '/home/b'), sleepingCloud],
+      },
+    });
+    useChatTerminalStore.setState({
+      tabsByTopic: {
+        tpc_1: [{ activePaneId: 'p1', id: 'p1', panes: [{ flex: 1, id: 'p1' }], title: 'b' }],
+      },
+    });
+
+    const { result, rerender } = renderHook(() => useTerminalTarget('tpc_1', 'agt_1'));
+
+    act(() => result.current.selectTarget('dev_cloud'));
+    expect(createTab).not.toHaveBeenCalled();
+
+    // User switches to an online device while cloud host is still waking.
+    act(() => result.current.selectTarget('dev_a'));
+    expect(createTab).toHaveBeenCalledTimes(1);
+    expect(createTab).toHaveBeenCalledWith('tpc_1', '/home/a', 'dev_a');
+
+    // Cloud host later comes online; should not open an unwanted tab.
+    act(() => {
+      deviceStore.current.setState({
+        deviceListMap: {
+          all: [
+            device('dev_a', '/home/a'),
+            device('dev_b', '/home/b'),
+            { ...sleepingCloud, managedPhase: 'running', online: true },
+          ],
+        },
+      });
+    });
+    rerender();
+
+    expect(createTab).toHaveBeenCalledTimes(1);
   });
 });
