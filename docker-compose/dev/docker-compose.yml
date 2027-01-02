@@ -101,10 +101,10 @@ services:
         rc --version;
         rc alias set rustfs "http://network-service:9000" "${RUSTFS_ACCESS_KEY}" "${RUSTFS_SECRET_KEY}";
         rc ls rustfs || true;
-        rc mb "rustfs/lobe" --ignore-existing;
+        rc mb "rustfs/${RUSTFS_LOBE_BUCKET:-lobe}" --ignore-existing;
         rc admin info cluster rustfs || true;
-        rc anonymous set-json "/bucket.config.json" "rustfs/lobe";
-        printf "%s" "<CORSConfiguration><CORSRule><AllowedOrigin>*</AllowedOrigin><AllowedMethod>GET</AllowedMethod><AllowedMethod>PUT</AllowedMethod><AllowedMethod>HEAD</AllowedMethod><AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader><MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>" | rc bucket cors set "rustfs/lobe" -;
+        sed "s|arn:aws:s3:::lobe/|arn:aws:s3:::${RUSTFS_LOBE_BUCKET:-lobe}/|g" /bucket.config.json > /tmp/bucket.config.json; rc anonymous set-json "/tmp/bucket.config.json" "rustfs/${RUSTFS_LOBE_BUCKET:-lobe}";
+        printf "%s" "<CORSConfiguration><CORSRule><AllowedOrigin>*</AllowedOrigin><AllowedMethod>GET</AllowedMethod><AllowedMethod>PUT</AllowedMethod><AllowedMethod>HEAD</AllowedMethod><AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader><MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>" | rc bucket cors set "rustfs/${RUSTFS_LOBE_BUCKET:-lobe}" -;
       '
     restart: 'no'
     networks:
