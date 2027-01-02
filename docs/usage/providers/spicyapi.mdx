@@ -1,0 +1,62 @@
+---
+title: Using SpicyAPI in LobeHub
+description: >-
+  Learn how to configure SpicyAPI as an OpenAI-compatible AI provider in LobeHub
+  using the UI or self-hosted environment variables.
+tags:
+  - LobeHub
+  - SpicyAPI
+  - API Key
+  - Provider Configuration
+---
+
+# Using SpicyAPI in LobeHub
+
+[SpicyAPI](https://spicyapi.ai/) is a unified pay-as-you-go AI API covering 200+ chat, image, video, and audio models behind OpenAI-compatible endpoints at `https://api.spicyapi.ai/v1` (`/v1/chat/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/images/generations`, and `/v1/audio/speech`), with live model discovery at `/v1/models`.
+
+This guide explains how to connect SpicyAPI to LobeHub as a custom OpenAI-compatible provider.
+
+<Steps>
+  ### Step 1: Create a SpicyAPI Key
+
+  - Sign in at [spicyapi.ai/console/keys](https://spicyapi.ai/console/keys) and create a new API key (prefix `sk-spicy-`).
+  - Optionally configure per-key daily or monthly USD spend caps and an IP allowlist, then copy the key and store it securely.
+
+  ### Step 2: Add SpicyAPI in LobeHub
+
+  - Open **App Settings → AI Providers** and click **Add Custom Provider** (OpenAI-compatible).
+  - Set **API Proxy URL** to `https://api.spicyapi.ai/v1`.
+  - Paste your SpicyAPI key into the **API Key** field.
+  - Fetch models from `/v1/models` (chat models end in `/chat`, or filter via `GET /v1/models?modality=text`), or add model IDs manually such as `deepseek/v4.1-flash/chat`, `openai/gpt-5.4/chat`, `anthropic/claude-sonnet-5.6/chat`, or `google/gemini-3.8-flash/chat`.
+  - Select a chat model in the connectivity check dropdown and click **Check** to verify the connection.
+
+  ### Step 3: Enable and Select a Model
+
+  - In the provider's model list, toggle on at least one chat model ending in `/chat`.
+  - Open an agent or chat session and select the enabled SpicyAPI model from the model picker.
+</Steps>
+
+## Self-Hosted Environment Variables
+
+For self-hosted LobeHub deployments, you can also configure SpicyAPI through the standard OpenAI-compatible environment variables:
+
+```bash
+OPENAI_PROXY_URL=https://api.spicyapi.ai/v1
+OPENAI_API_KEY=sk-spicy-your-api-key
+OPENAI_MODEL_LIST="deepseek/v4.1-flash/chat,openai/gpt-5.4/chat,anthropic/claude-sonnet-5.6/chat,google/gemini-3.8-flash/chat"
+```
+
+## MCP Server
+
+SpicyAPI also publishes an official local MCP server (`@spicyapi/mcp`) for browsing models, requesting free USD cost quotes, and running image/video/audio tasks from MCP-compatible clients:
+
+```bash
+npx --yes --package=@spicyapi/mcp spicyapi-mcp
+```
+
+## Resources
+
+- [SpicyAPI OpenAI Migration Guide](https://docs.spicyapi.ai/docs/migrate-from-openai)
+- [SpicyAPI Model Catalog](https://spicyapi.ai/models)
+- [SpicyAPI MCP Server Documentation](https://docs.spicyapi.ai/docs/mcp)
+- [SpicyAPI GitHub Organization](https://github.com/spicyapi-ai)
