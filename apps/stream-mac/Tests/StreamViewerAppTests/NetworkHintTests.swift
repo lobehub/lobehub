@@ -7,13 +7,31 @@ struct NetworkHintTests {
     .init(rttMs: rtt, sincePong: late, encoderShare: share)
   }
 
-  @Test func aSlowRunIsFiveSlowSecondsInARowAndAFastOneStartsItAgain() {
+  @Test func theStreamIsSlowAfterFiveSlowSecondsInARowAndAFastOneStartsItAgain() {
+    var slow = SlowNetwork()
+    let feed = { (share: Double) in slow.feed(self.reading(share: share), for: .qualityAuto) }
+    #expect((0..<4).map { _ in feed(0.1) } == [false, false, false, false])
+    #expect(!feed(1))
+    #expect((0..<4).map { _ in feed(0.1) } == [false, false, false, false])
+    #expect(feed(0.1))
+  }
+
+  @Test func rdpIsSlowAtThreeSpikesWithinTenSecondsNotInARow() {
     var slow = SlowNetwork()
     let feed = { (rtt: Double) in slow.feed(self.reading(rtt: rtt), for: .rdpUdp) }
-    #expect((0..<4).map { _ in feed(180) } == [false, false, false, false])
-    #expect(!feed(60))
-    #expect((0..<4).map { _ in feed(200) } == [false, false, false, false])
-    #expect(feed(200))
+    // Loss: spikes between ordinary readings (1 % loss, measured).
+    #expect([62, 185, 120, 175].map(feed) == [false, false, false, false])
+    #expect(feed(167))
+  }
+
+  @Test func rdpSpikesFurtherApartThanTenSecondsAreNotSlow() {
+    var slow = SlowNetwork()
+    let feed = { (rtt: Double) in slow.feed(self.reading(rtt: rtt), for: .rdpUdp) }
+    // A clean 30 ms link peaks below the line; two spikes, then eight ordinary seconds.
+    #expect(([119, 160, 160] + Array(repeating: 62, count: 8)).map(feed).allSatisfy { !$0 })
+    // Spikes after the first two left the window start a new count.
+    #expect([160, 160].map(feed) == [false, false])
+    #expect(feed(160))
   }
 
   @Test func rdpIsSlowByItsRoundTripOrALatePong() {
@@ -64,7 +82,7 @@ struct NetworkHintTests {
     let feed = { (hint: NetworkHint?, times: Int) in (0..<times).map { _ in watch.feed(slow, hint: hint) } }
     #expect(feed(.qualityAuto, 4) == [nil, nil, nil, nil])
     // Into RDP: the stream's slow seconds don't count for it.
-    #expect(feed(.rdpUdp, 5) == [nil, nil, nil, nil, .rdpUdp])
+    #expect(feed(.rdpUdp, 3) == [nil, nil, .rdpUdp])
     #expect(feed(.rdpUdp, 10).allSatisfy { $0 == nil })
     // Nothing to offer starts the run over.
     _ = feed(.qualityAuto, 4)

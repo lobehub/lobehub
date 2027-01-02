@@ -13,11 +13,19 @@ public enum NetworkHint: Hashable, Sendable {
   static func rdpUdpHelps(rdpUp: Bool, udpChosen: Bool, trackOpen: Bool) -> Bool { rdpUp && !udpChosen && trackOpen }
 }
 
-/// Slow seconds in a row, one reading a second, judged for the hint that could help.
+/// Slow seconds, one reading a second, judged for the hint that could help.
 struct SlowNetwork {
   /// RDP over TCP: the ping over the control channel waits behind the same retransmits as the
-  /// tunnel. Not yet measured against a PC.
+  /// tunnel, so loss shows as round-trip spikes. Measured 2027-01-02 (this Mac to a Windows PC over
+  /// the LAN, High Performance over TCP, a full-screen animation, dummynet both ways): 30 ms each
+  /// way with 1/3/5 % loss took the picture from 22 to 7/4/3 fps while 4/5/16 of 37 readings reached
+  /// 150 ms; 100 ms each way took it to 13 fps with every reading over 200 ms. Clean links, 30 ms each
+  /// way alone or with a 10 Mbit/s cap, peaked at 100 and 119 ms.
   static let rttMs = 150.0
+  /// RDP: this many slow readings among the last `rdpWindow`. Loss spikes come and go, so a run in a
+  /// row missed 1 and 3 % loss; this caught them in 15 and 9 s, 5 % in 6 s, 100 ms each way in 4 s.
+  static let rdpSlow = 3
+  static let rdpWindow = 10
   /// No pong for this long counts as slow: one held up behind retransmits never reports its RTT.
   static let pongLate = 3.0
   /// The stream: the publisher's target bitrate held at a quarter of its ceiling or less. Measured
@@ -25,6 +33,7 @@ struct SlowNetwork {
   /// held it there 28–30 s of 30 while frames dropped; a 10 Mbit/s link and a 160 ms delay, both
   /// smooth, at most 1 s. The round trip says nothing here: a long delay alone stays smooth.
   static let encoderShare = 0.25
+  /// The stream: this many slow readings in a row.
   static let seconds = 5
 
   struct Reading: Equatable {
@@ -35,7 +44,8 @@ struct SlowNetwork {
     var encoderShare: Double?
   }
 
-  private(set) var run = 0
+  /// The latest readings, newest last, as slow or not.
+  private(set) var recent: [Bool] = []
 
   static func slow(_ reading: Reading, for hint: NetworkHint) -> Bool {
     if let late = reading.sincePong, late >= pongLate { return true }
@@ -45,13 +55,20 @@ struct SlowNetwork {
     }
   }
 
-  /// True from the reading that completes a slow run.
+  /// True from the reading that makes the network slow for this hint.
   mutating func feed(_ reading: Reading, for hint: NetworkHint) -> Bool {
-    run = Self.slow(reading, for: hint) ? run + 1 : 0
-    return run >= Self.seconds
+    recent.append(Self.slow(reading, for: hint))
+    if recent.count > max(Self.rdpWindow, Self.seconds) { recent.removeFirst() }
+    switch hint {
+    case .rdpUdp:
+      return recent.suffix(Self.rdpWindow).filter { $0 }.count >= Self.rdpSlow
+    case .qualityAuto:
+      let run = recent.suffix(Self.seconds)
+      return run.count == Self.seconds && run.allSatisfy { $0 }
+    }
   }
 
-  mutating func reset() { run = 0 }
+  mutating func reset() { recent = [] }
 }
 
 /// One window's watch: the helper's stats as they come (one with each pong, about a second apart),
