@@ -33,6 +33,8 @@ export default {
   'messageModal.cancel': 'Cancel',
   'messageModal.confirm': 'Confirm',
   'messageModal.edit': 'Edit',
+  'modal.cancel': 'Cancel',
+  'modal.ok': 'OK',
   'sideNav.collapse': 'Collapse sidebar',
   'sideNav.demoActiveLabel': 'Active',
   'sideNav.demoFeatureAutoCollapseDesc': 'Drag below threshold to smart collapse',

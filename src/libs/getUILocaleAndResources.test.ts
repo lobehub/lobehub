@@ -1,13 +1,42 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import defaultUI from '@/locales/default/ui';
+import { locales } from '@/locales/resources';
+
 import { getUILocaleAndResources } from './getUILocaleAndResources';
+import { getUILocaleAndResources as loadViteUI } from './getUILocaleAndResources.vite';
 
 const translateFromUILocaleResources = (
   resources: Record<string, Record<string, string>>,
   key: string,
 ) => Object.assign({}, ...Object.values(resources))[key];
 
+const dictionaries = import.meta.glob<{ default: Record<string, string> }>('/locales/*/ui.json');
+
 describe('getUILocaleAndResources', () => {
+  it('includes the default modal labels in the source and both maintained dictionaries', async () => {
+    const english = { 'modal.cancel': 'Cancel', 'modal.ok': 'OK' };
+    expect(defaultUI).toMatchObject(english);
+    expect((await dictionaries['/locales/en-US/ui.json']()).default).toMatchObject(english);
+    expect((await dictionaries['/locales/zh-CN/ui.json']()).default).toMatchObject({
+      'modal.cancel': '取消',
+      'modal.ok': '确定',
+    });
+  });
+
+  it.each(locales.filter((locale) => locale !== 'en-US' && locale !== 'zh-CN'))(
+    'uses the local dialog labels for %s, including older dictionaries',
+    async (locale) => {
+      const { default: labels } = await dictionaries[`/locales/${locale}/ui.json`]();
+      const { resources } = await loadViteUI(locale);
+
+      expect(resources.app['modal.cancel']).toBe(
+        labels['modal.cancel'] ?? labels['messageModal.cancel'],
+      );
+      expect(resources.app['modal.ok']).toBe(labels['modal.ok'] ?? labels['messageModal.confirm']);
+    },
+  );
+
   it('should return zh-CN locale and zhCn resources for zh-CN', async () => {
     const result = await getUILocaleAndResources('zh-CN');
     expect(result.locale).toBe('zh-CN');
