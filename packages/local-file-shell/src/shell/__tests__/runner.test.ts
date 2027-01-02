@@ -322,6 +322,45 @@ describe('runCommand', () => {
       expect(result.stdout).toContain('from-runner');
     });
 
+    it('should not inherit ancestor run identity from process.env', async () => {
+      const ancestorKeys = [
+        'LOBEHUB_JWT_FILE',
+        'LOBEHUB_OPERATION_ID',
+        'LOBEHUB_SERVER',
+        'LOBEHUB_WORKSPACE_ID',
+      ] as const;
+      const saved = Object.fromEntries(ancestorKeys.map((key) => [key, process.env[key]]));
+      process.env.LOBEHUB_JWT_FILE = '/tmp/ancestor/jwt';
+      process.env.LOBEHUB_OPERATION_ID = 'op_ancestor';
+      process.env.LOBEHUB_SERVER = 'https://example.com';
+      process.env.LOBEHUB_WORKSPACE_ID = 'ws_ancestor';
+
+      try {
+        // A personal-scope dispatched run: its own JWT and operation, no
+        // workspace. The ancestor's JWT file and workspace must not leak in.
+        const result = await runCommand(
+          {
+            command:
+              'node -e "console.log(JSON.stringify({ jwt: process.env.LOBEHUB_JWT, jwtFile: process.env.LOBEHUB_JWT_FILE, operation: process.env.LOBEHUB_OPERATION_ID, server: process.env.LOBEHUB_SERVER, workspace: process.env.LOBEHUB_WORKSPACE_ID }))"',
+            env: { LOBEHUB_JWT: 'current-jwt', LOBEHUB_OPERATION_ID: 'op_current' },
+          },
+          { processManager },
+        );
+
+        expect(result.success).toBe(true);
+        expect(JSON.parse(result.stdout)).toEqual({
+          jwt: 'current-jwt',
+          operation: 'op_current',
+          server: 'https://example.com',
+        });
+      } finally {
+        for (const key of ancestorKeys) {
+          if (saved[key] === undefined) delete process.env[key];
+          else process.env[key] = saved[key];
+        }
+      }
+    });
+
     it('should keep the existing unsandboxed behavior when no sandbox policy is provided', async () => {
       const target = path.join(tmpDir, 'default-path.txt');
       const result = await runCommand(
