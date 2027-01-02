@@ -413,9 +413,11 @@ deleted since. `TurnContext.source_check` says who answers, for the whole turn:
 
 LobeHub Server always answers for the visitors of a shared agent. The worker
 needs the rights on `documents`, `agent_documents`, `knowledge_bases`,
-`projects`, `goals` and `tasks` in [`store/grants.sql`](store/grants.sql), no
-column with a title or a text among them. Without them it says so in its log,
-and asks LobeHub Server about these kinds.
+`projects`, `goals` and `tasks` in [`store/grants.sql`](store/grants.sql).
+`documents.metadata` is among them: the queries only look whether it has the key
+`agentShare`, but the column also has other content of users, and the database
+grants it only as a whole. Without a right the worker says so in its log, and
+asks LobeHub Server about these kinds.
 `agent_runtime_worker_source_check_seconds` has how long a turn waited, by who
 answered.
 
