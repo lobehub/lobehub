@@ -220,7 +220,8 @@ func (t *turn) compare(ctx context.Context, judge *sourceJudge, api, question st
 		t.Metrics.Compared(question, "skipped")
 		return func(object, error) {}
 	}
-	if t.leaving() {
+	// Not t.leaving: asking that is how a turn decides to leave.
+	if t.Engine.leaving() {
 		return skip()
 	}
 	select {
@@ -277,14 +278,18 @@ func (c *comparison) run(ctx context.Context, ids []string, answer <-chan object
 	if state == nil || own == nil {
 		return "unanswered", nil
 	}
+	theirs := c.hosts(state, ids)
 	differing := slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
 		mine, known := own[id]
-		return !known || mine == c.hosts(state, ids)[id]
+		return !known || mine == theirs[id]
 	})
 	if len(differing) == 0 {
 		if ownErr != nil {
 			// What is known agrees.
 			return "unanswered", nil
+		}
+		if len(own) == 0 {
+			return "nothing", nil
 		}
 		return "same", nil
 	}
@@ -301,7 +306,7 @@ func (c *comparison) run(ctx context.Context, ids []string, answer <-chan object
 	if err != nil || state == nil || own == nil {
 		return "unanswered", nil
 	}
-	theirs := c.hosts(state, differing)
+	theirs = c.hosts(state, differing)
 	for _, id := range differing {
 		if mine, known := own[id]; known && mine != theirs[id] {
 			kind, _, _ := strings.Cut(id, ":")

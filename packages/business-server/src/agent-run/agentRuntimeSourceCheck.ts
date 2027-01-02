@@ -9,7 +9,6 @@ export type SourceCheckBy =
 
 /**
  * The rules are the same either way. Asked once for each turn, when it is accepted, so it answers
- * from memory. Say `engine` only when the account of the engine has the rights that its
- * `grants.sql` lists: it asks this server as before without them.
+ * from memory. Without the rights of its `grants.sql`, the engine asks this server as before.
  */
 export const agentRuntimeSourceCheck = async (): Promise<SourceCheckBy> => 'host';

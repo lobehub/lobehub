@@ -86,11 +86,14 @@ it('answers as the engine in Go does', { timeout: 120_000 }, async () => {
   for (const asker of askers) answers.push(await answer(asker));
   const { deleted } = await ask(askers[0], 'find_deleted_sources', sources);
 
-  const kinds = new Set(sources.map((source) => source.split(':')[0]));
+  // Of every kind that the engine judges, some can be read and some cannot.
+  const judged = sources.filter((source) => !left.includes(source));
+  const kindOf = (source: string) => /^(?:memory:[^:]*|[^:]*)/.exec(source)![0];
+  const kinds = new Set(judged.map(kindOf));
   for (const kind of kinds) {
-    const all = sources.filter((source) => source.startsWith(`${kind}:`)).length;
+    const all = judged.filter((source) => kindOf(source) === kind).length;
     for (const { name, readable } of answers.filter(({ userId }) => userId === 'me')) {
-      const some = readable.filter((source) => source.startsWith(`${kind}:`)).length;
+      const some = readable.filter((source) => kindOf(source) === kind).length;
       if (kind === 'skill' || kind === 'tool') continue;
       expect(some, `${name} reads no ${kind}`).toBeGreaterThan(0);
       expect(some, `${name} reads every ${kind}`).toBeLessThan(all);

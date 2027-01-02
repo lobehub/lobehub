@@ -66,7 +66,7 @@ func build(to, worker prometheus.Registerer, prefix string) *Metrics {
 		checks:   histogram(worker, "source_check_seconds", "How long a turn waited to know what of its context it may still read. Question is revoked, held or deleted. By is host (LobeHub Server), engine (this process, from the database) or both (the engine left some of it to the host).", quick, "question", "by"),
 		stored:   histogram(worker, "trace_seconds", "How long successful work on a trace took.", slow, "work"),
 	}
-	m.comparisons = counter(worker, "source_comparisons_total", "Answers of LobeHub Server about sources that the engine compared with its own: same, settled (they only differed for a moment), different, unanswered (one of both did not know) or skipped (too many at once).", "question", "outcome")
+	m.comparisons = counter(worker, "source_comparisons_total", "Answers of LobeHub Server about sources that the engine compared with its own: same, settled (they only differed for a moment), different, unanswered (one of both did not answer), nothing (the engine has no rule for any of them) or skipped (too many at once).", "question", "outcome")
 	m.lease = prometheus.NewHistogram(prometheus.HistogramOpts{
 		Name: "agent_runtime_worker_lease_interval_seconds", Help: "Time between two renewals of a lease that succeeded. It runs out after 20 seconds.",
 		Buckets: []float64{1, 4, 5, 5.5, 6, 8, 10, 15, 20},
@@ -94,7 +94,7 @@ func build(to, worker prometheus.Registerer, prefix string) *Metrics {
 		}
 	}
 	for _, question := range []string{"revoked", "held", "deleted"} {
-		for _, outcome := range []string{"same", "settled", "different", "unanswered", "skipped"} {
+		for _, outcome := range []string{"same", "settled", "different", "unanswered", "nothing", "skipped"} {
 			m.comparisons.WithLabelValues(question, outcome)
 		}
 	}

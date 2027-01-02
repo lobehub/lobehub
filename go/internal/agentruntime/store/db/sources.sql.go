@@ -414,6 +414,71 @@ func (q *Queries) ReadReadableGoals(ctx context.Context, arg ReadReadableGoalsPa
 	return items, nil
 }
 
+const readReadableMemories = `-- name: ReadReadableMemories :many
+SELECT ('activities:' || m.id)::text AS ref FROM user_memories_activities m
+WHERE m.id = ANY($1::text[]) AND m.user_id = $2
+  AND (m.user_memory_id IS NULL OR EXISTS (
+    SELECT FROM user_memories p WHERE p.id = m.user_memory_id AND p.user_id = $2 AND p.is_deleted IS NOT TRUE
+      AND (p.state IS NULL OR p.state NOT IN ('superseded', 'rejected'))))
+UNION ALL
+SELECT ('identities:' || m.id)::text AS ref FROM user_memories_identities m
+WHERE m.id = ANY($3::text[]) AND m.user_id = $2
+  AND (m.user_memory_id IS NULL OR EXISTS (
+    SELECT FROM user_memories p WHERE p.id = m.user_memory_id AND p.user_id = $2 AND p.is_deleted IS NOT TRUE
+      AND (p.state IS NULL OR p.state NOT IN ('superseded', 'rejected'))))
+UNION ALL
+SELECT ('preferences:' || m.id)::text AS ref FROM user_memories_preferences m
+WHERE m.id = ANY($4::text[]) AND m.user_id = $2
+  AND (m.user_memory_id IS NULL OR EXISTS (
+    SELECT FROM user_memories p WHERE p.id = m.user_memory_id AND p.user_id = $2 AND p.is_deleted IS NOT TRUE
+      AND (p.state IS NULL OR p.state NOT IN ('superseded', 'rejected'))))
+UNION ALL
+SELECT ('contexts:' || m.id)::text FROM user_memories_contexts m
+WHERE m.id = ANY($5::text[]) AND m.user_id = $2
+  AND CASE WHEN m.user_memory_id IS NOT NULL THEN EXISTS (
+    SELECT FROM user_memories p WHERE p.id = m.user_memory_id AND p.user_id = $2 AND p.is_deleted IS NOT TRUE
+      AND (p.state IS NULL OR p.state NOT IN ('superseded', 'rejected')))
+  ELSE m.user_memory_ids IS NULL OR jsonb_array_length(m.user_memory_ids) = 0 OR m.user_memory_ids ?| ARRAY(
+    SELECT p.id::text FROM user_memories p WHERE p.user_id = $2 AND p.is_deleted IS NOT TRUE
+      AND (p.state IS NULL OR p.state NOT IN ('superseded', 'rejected'))) END
+`
+
+type ReadReadableMemoriesParams struct {
+	Activities  []string
+	UserID      *string
+	Identities  []string
+	Preferences []string
+	Contexts    []string
+}
+
+// A memory belongs to a user and to no workspace. What it was taken from, its parent, must not be in
+// the trash or turned down. Contexts can have a list of parents from before they had one: any will do.
+func (q *Queries) ReadReadableMemories(ctx context.Context, arg ReadReadableMemoriesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, readReadableMemories,
+		arg.Activities,
+		arg.UserID,
+		arg.Identities,
+		arg.Preferences,
+		arg.Contexts,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		items = append(items, ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const readReadableProjects = `-- name: ReadReadableProjects :many
 SELECT p.id FROM projects p
 WHERE p.id = ANY($1::text[]) AND p.is_deleted IS NOT TRUE

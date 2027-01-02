@@ -36,7 +36,7 @@ each process with only its own secrets. Never expose them in client config.
 | `GOMEMLIMIT`                                                 | Worker                                   | Memory the process should stay below. Without it, five sixths of the limit of the container, or 2 GiB when that has none. Decides how many turns run at once, see [How many turns a worker runs](#how-many-turns-a-worker-runs)                                                            |
 | `AGENT_RUNTIME_METRICS_ADDR`                                 | Worker, watchdog, gateway                | Listen address of `GET /metrics`, `GET /healthz` and `GET /readyz`, defaults to `:9090`. Give each program its own to run several on one computer. See [Metrics and logs](#metrics-and-logs)                                                                                               |
 | `AGENT_RUNTIME_LOG_SAMPLE_RATE`                              | Host, worker                             | Share of the runs, 0 to 1, whose lines `agent.step` and `agent.run` are logged. Defaults to 1. Both engines pick the same runs                                                                                                                                                             |
-| `DATABASE_URL`                                               | Worker, watchdog                         | LobeHub's database. Use an account of its own with the rights in [grants.sql](store/grants.sql). Apply that file again after an update: a new version can need more                                                                                                                        |
+| `DATABASE_URL`                                               | Worker, watchdog                         | LobeHub's database. Use an account of its own with the rights in [grants.sql](store/grants.sql): the rows of all tables, like LobeHub Server, but not the tables themselves. Apply the file once, as the role that creates the tables. It also covers what updates add                     |
 | `AGENT_RUNTIME_RELEASE`                                      | Worker, watchdog, gateway                | Equal for all replicas of one rollout. Turns that a worker leaves behind avoid its release for a while. The logs and metrics name it                                                                                                                                                       |
 | `AGENT_RUNTIME_S3_*`                                         | Worker                                   | Private bucket for the recordings of running turns: `ENDPOINT`, `REGION`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` and optionally `ENABLE_PATH_STYLE`. Recordings expire, so the bucket must hold nothing else                                                                       |
 | `S3_*`                                                       | Worker                                   | The bucket where LobeHub has always kept its traces, with the values and defaults of the host. Finished traces are written there and never removed                                                                                                                                         |
@@ -400,29 +400,25 @@ hours, share and percentage: only chance tells these rounds apart. Later rounds
 have no such counterpart, so `rollout` only shows how they do by themselves. A
 run without `engineBy` had nothing to do with the rollout.
 
+Neither has the text of a conversation, arguments or results of tools, or
+credentials. The query of an address is removed.
+
 ## Who judges the sources
 
 Before each request a turn asks which sources of its context were closed or
 deleted since. `TurnContext.source_check` says who answers, for the whole turn:
 
-| `by`               | Who answers                                                                                                                                                                                                                         |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| absent, or unknown | LobeHub Server                                                                                                                                                                                                                      |
-| `BY_HOST_COMPARED` | LobeHub Server. The worker judges them too, from the database and without holding up the turn. What both see differently twice is logged and counted in `agent_runtime_worker_source_comparisons_total`                             |
-| `BY_ENGINE`        | The worker. It leaves to LobeHub Server what it cannot tell: kinds of sources it does not know, as memories, and kinds whose tables did not answer. Nothing of that counts as readable or as lost before LobeHub Server has said so |
+| `by`               | Who answers                                                                                                                                                                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| absent, or unknown | LobeHub Server                                                                                                                                                                                                                                          |
+| `BY_HOST_COMPARED` | LobeHub Server. The worker judges them too, from the database and without holding up the turn. What both see differently twice is logged and counted in `agent_runtime_worker_source_comparisons_total`                                                 |
+| `BY_ENGINE`        | The worker. It leaves to LobeHub Server what it cannot tell: kinds of sources it has no rule for, such as the persona of a user, and kinds whose tables did not answer. Nothing of that counts as readable or as lost before LobeHub Server has said so |
 
-LobeHub Server always answers for the visitors of a shared agent. The worker
-needs the rights on `documents`, `agent_documents`, `knowledge_bases`,
-`projects`, `goals` and `tasks` in [`store/grants.sql`](store/grants.sql).
-`documents.metadata` is among them: the queries only look whether it has the key
-`agentShare`, but the column also has other content of users, and the database
-grants it only as a whole. Without a right the worker says so in its log, and
-asks LobeHub Server about these kinds.
+LobeHub Server always answers for the visitors of a shared agent. When the
+account of the worker lacks the right on a table, the worker says so in its log
+and asks LobeHub Server about the kinds of sources that need it.
 `agent_runtime_worker_source_check_seconds` has how long a turn waited, by who
 answered.
-
-Neither has the text of a conversation, arguments or results of tools, or
-credentials. The query of an address is removed.
 
 ## Optional bridge routes
 

@@ -31,6 +31,8 @@ const (
 // errLacks is the answer without a question to the database.
 var errLacks = errors.New("this account may not read what decides")
 
+var memoryTypes = []string{"activities", "contexts", "identities", "preferences"}
+
 // Reader is who a conversation reads its sources as.
 type Reader struct {
 	UserID, WorkspaceID string
@@ -162,6 +164,28 @@ func (j *judge) judge(ctx context.Context) {
 		read("task", func() error {
 			may, err := q.ReadReadableTasks(ctx, db.ReadReadableTasksParams{Ids: ids, UserID: j.by.UserID, WorkspaceID: j.workspace})
 			return j.settle("task", ids, may, true, err)
+		})
+	}
+	// Memories of other types are left to LobeHub Server.
+	memories, _ := partition(j.ids["memory"], func(id string) bool {
+		kind, _, ok := strings.Cut(id, ":")
+		return ok && slices.Contains(memoryTypes, kind)
+	})
+	if len(memories) > 0 {
+		of := func(kind string) []string {
+			out := []string{}
+			for _, id := range memories {
+				if own, ok := strings.CutPrefix(id, kind+":"); ok {
+					out = append(out, own)
+				}
+			}
+			return out
+		}
+		read("memory", func() error {
+			may, err := q.ReadReadableMemories(ctx, db.ReadReadableMemoriesParams{
+				UserID: &j.by.UserID, Activities: of("activities"), Contexts: of("contexts"), Identities: of("identities"), Preferences: of("preferences"),
+			})
+			return j.settle("memory", memories, may, true, err)
 		})
 	}
 	if ids := j.ids["goal"]; len(ids) > 0 {

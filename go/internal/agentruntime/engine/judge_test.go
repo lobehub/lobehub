@@ -247,6 +247,7 @@ func TestTheAnswersAreCompared(t *testing.T) {
 		// The host is to answer what the engine does not know.
 		"unknown":    {&judges{unknown: []string{library}}, "same", nil},
 		"unanswered": {&judges{failed: true}, "unanswered", nil},
+		"nothing":    {&judges{unknown: []string{library, document, "tool:files"}}, "nothing", nil},
 		"settled":    {&judges{lost: []string{library}}, "settled", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -308,6 +309,34 @@ func TestFewComparisonsRunAtOnce(t *testing.T) {
 	leave()
 	if w.number("agent_runtime_worker_source_comparisons_total", `outcome="skipped"`) == 0 {
 		t.Error("nobody is told that comparisons were left out")
+	}
+}
+
+// Tools can name very many ids, and no time limit ends what only computes.
+func TestComparingManySources(t *testing.T) {
+	ids := make([]string, 20_000)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("file:%d", i)
+	}
+	began, told := time.Now(), make(chan object, 1)
+	told <- js.Obj("revoked", []any{})
+	c := comparison{question: "revoked", sources: &judges{}}
+	if outcome, _ := c.run(t.Context(), ids, told); outcome != "same" {
+		t.Error(outcome)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("it took %s", took)
+	}
+}
+
+// A turn that was told to leave can still be told to stay.
+func TestAComparisonDoesNotMakeATurnLeave(t *testing.T) {
+	one := &turn{Engine: &Engine{worker: newWorker()}}
+	one.Drain() // Nothing starts, and it was asked whether it leaves.
+	one.moving.Store(told)
+	one.compare(t.Context(), &sourceJudge{}, "check_context_sources", "revoked", []string{library})(nil, nil)
+	if one.moving.Load() != told {
+		t.Error("it leaves")
 	}
 }
 

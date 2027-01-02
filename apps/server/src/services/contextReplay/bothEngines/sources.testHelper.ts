@@ -95,7 +95,8 @@ export function buildSources() {
     add('rbac_user_roles', { role_id, user_id, ...more });
   for (const [name, { codes, holders }] of Object.entries(ROLES)) {
     role(name, true, codes);
-    for (const user of holders) hold(user, name, { expires_at: '2999-01-01T00:00:00Z' });
+    for (const user of holders)
+      hold(user, name, { expires_at: user === 'reader' ? null : '2999-01-01T00:00:00Z' });
   }
   // None of these counts: a role that is off, one that ended, one of a workspace, and a
   // permission that is off.
@@ -297,6 +298,10 @@ export function buildSources() {
     agent_id: 'agt_peer-team-public',
     group_id: 'cg_peer-team-private',
   });
+  topic('shown-to-owners-of-closed-agent', {
+    agent_id: 'agt_peer-team-private',
+    visibility: 'owner',
+  });
   topic('of-a-visitor', { ...mine, sender_id: 'peer' });
   // Members of a group follow it as well, unless they also exist on their own.
   const member = (name: string, groupId: string, row: Row, virtual: boolean, scope = 'team') => {
@@ -315,6 +320,19 @@ export function buildSources() {
   member('of-trashed-group', 'cg_peer-team-private-trashed', shared, true);
   member('of-foreign-group', 'cg_peer-other-private', shared, true);
   member('trashed-of-closed-group', 'cg_peer-team-private', { ...shared, is_deleted: true }, true);
+  member(
+    'restored-of-closed-group',
+    'cg_peer-team-private',
+    { ...shared, is_deleted: false },
+    true,
+  );
+  member('of-two-groups', 'cg_peer-team-private', shared, true);
+  add('chat_groups_agents', {
+    agent_id: 'agt_of-two-groups',
+    chat_group_id: 'cg_peer-team-public',
+    user_id: 'peer',
+    workspace_id: 'team',
+  });
   member('on-its-own-of-closed-group', 'cg_peer-team-private', shared, false);
   member('linked-elsewhere', 'cg_peer-team-private', shared, true, 'other');
   // Topics from before they named their agent.
@@ -443,6 +461,10 @@ export function buildSources() {
     bind(`docs_twice-${name}`, mine, first);
     bind(`docs_twice-${name}`, shared, { ...second, ...later });
   }
+  // A colleague has the agent in the personal space too, with a document of the same file.
+  const personal = { ...shared, workspace_id: null };
+  document('docs_of-a-colleague', personal, { file_id: 'file_me-team-public' });
+  bind('docs_of-a-colleague', personal);
   // Ids from before they had a prefix, and one that looks like a binding.
   for (const id of [
     'older',
@@ -456,6 +478,66 @@ export function buildSources() {
   bind('cccccccc-0000-4000-8000-00000000000c', mine);
   // A document and a file of one name are two things.
   document('file_me-team-private', shared);
+
+  /** What a memory was taken from: whose it is, its state, and whether it is in the trash. */
+  const parents: Record<string, Row> = {
+    active: { state: 'active' },
+    hypothesis: { state: 'hypothesis' },
+    plain: {},
+    rejected: { state: 'rejected' },
+    restored: { is_deleted: false },
+    superseded: { state: 'superseded' },
+    trashed: { is_deleted: true },
+  };
+  for (const user_id of OWNERS)
+    for (const [name, row] of Object.entries(parents))
+      add('user_memories', {
+        id: `mem_${user_id}-${name}`,
+        is_deleted: null,
+        last_accessed_at: '2026-01-01T00:00:00Z',
+        state: null,
+        user_id,
+        ...row,
+      });
+  const parentIds = tables.user_memories.map(({ id }) => id as string);
+  for (const type of ['activities', 'contexts', 'identities', 'preferences']) {
+    const memory = (name: string, user_id: string, parent: string | null, more: Row = {}) => {
+      const id = `${type}_${user_id}-${name}`;
+      add(`user_memories_${type}`, {
+        id,
+        user_id,
+        user_memory_id: parent,
+        ...(type === 'activities' && { type: 'x' }),
+        ...more,
+      });
+      sources.push(`memory:${type}:${id}`);
+    };
+    for (const user of OWNERS) {
+      memory('alone', user, null);
+      for (const parent of parentIds) memory(`of-${parent}`, user, parent);
+      if (type !== 'contexts') continue;
+      // From before a context had one parent.
+      const [live, dead] = [`mem_${user}-plain`, `mem_${user}-trashed`];
+      const list = (name: string, ids: unknown[], parent: string | null = null) =>
+        memory(`list-${name}`, user, parent, { user_memory_ids: ids });
+      list('empty', []);
+      for (const parent of parentIds) list(`of-${parent}`, [parent]);
+      list('one-live', [dead, live]);
+      list('all-dead', [dead, `mem_${user}-rejected`, `mem_${user}-superseded`]);
+      list('missing', ['mem_missing']);
+      list('number', [1]);
+      list('live-of-dead-parent', [live], dead);
+      list('dead-of-live-parent', [dead], live);
+      list('empty-of-dead-parent', [], dead);
+    }
+    sources.push(`memory:${type}:`, `memory:${type}:missing`, `memory:${type}:${type}:x`);
+  }
+  // An id of another type, and types nobody knows.
+  sources.push('memory:contexts:activities_me-alone', 'memory:activities:contexts_me-alone');
+  left.push('memory:experiences:x', 'memory:Activities:activities_me-alone', 'memory::x');
+  // These are only known by LobeHub Server.
+  left.push('memory-persona:0123', 'memory-persona:', 'video:x', ':x', 'memory');
+  sources.push(...left.filter((source) => !source.startsWith('topic:')));
 
   const odd = [
     '',
@@ -485,6 +567,10 @@ export function buildSources() {
     'topic',
   ])
     sources.push(...odd.map((id) => `${kind}:${id}`));
+  for (const id of odd) {
+    sources.push(`memory:${id}`);
+    left.push(`memory:${id}`);
+  }
   sources.push(...sources.slice(0, 3));
 
   const askers: Asker[] = [
@@ -530,6 +616,11 @@ const ORDER = [
   'topics',
   'documents',
   'agent_documents',
+  'user_memories',
+  'user_memories_activities',
+  'user_memories_contexts',
+  'user_memories_identities',
+  'user_memories_preferences',
 ];
 
 const inOrder = (tables: Record<string, Row[]>) =>

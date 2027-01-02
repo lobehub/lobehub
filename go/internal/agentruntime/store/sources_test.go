@@ -77,7 +77,7 @@ func TestSourcesAreJudgedAsByLobeHub(t *testing.T) {
 				switch {
 				case !left[source] && !may[source]:
 					lost = append(lost, source)
-				case left[source] && c.WorkspaceID == "team":
+				case left[source] && (c.WorkspaceID == "team" || !strings.HasPrefix(source, "topic:")):
 					unknown = append(unknown, source)
 				case left[source]:
 					// A topic of another workspace is out of reach for everybody.
@@ -147,6 +147,8 @@ func TestAKindOfSourceThatCannotBeReadIsLeftToLobeHub(t *testing.T) {
 		{"projects", []string{"project", "goal"}, ""},
 		{"goals", []string{"goal"}, ""},
 		{"tasks", []string{"task"}, ""},
+		{"user_memories", []string{"memory"}, ""},
+		{"user_memories_contexts", []string{"memory"}, ""},
 		{"knowledge_bases", []string{"knowledgeBase"}, ""},
 		{"files", []string{"file"}, "document-read"},
 		{"workspace_members", nil, "document-read knowledgeBase topic"},
@@ -154,10 +156,8 @@ func TestAKindOfSourceThatCannotBeReadIsLeftToLobeHub(t *testing.T) {
 	} {
 		t.Run(c.tables, func(t *testing.T) {
 			s := New(s.pool)
-			for _, right := range readRights(t, s, c.tables) {
-				s.exec(t, fmt.Sprintf(`REVOKE %s ON %s FROM lobehub_agent_runtime`, right, c.tables))
-				defer s.exec(t, fmt.Sprintf(`GRANT %s ON %s TO lobehub_agent_runtime`, right, c.tables))
-			}
+			s.exec(t, fmt.Sprintf(`REVOKE SELECT ON %s FROM lobehub_agent_runtime`, c.tables))
+			defer s.exec(t, fmt.Sprintf(`GRANT SELECT ON %s TO lobehub_agent_runtime`, c.tables))
 			got := s.JudgeSources(t.Context(), by, cases.Sources)
 			if !got.Failed {
 				t.Error("nobody is told that the database did not answer")
@@ -191,16 +191,11 @@ func TestAMissingRightIsNotTriedForEveryRequest(t *testing.T) {
 	s := open(t)
 	by, tasks := Reader{UserID: "me", AgentID: "agt"}, []string{"task:a", "skill:b"}
 	known := func() bool { return !s.JudgeSources(t.Context(), by, tasks).Failed }
-	rights := readRights(t, s, "tasks")
-	for _, right := range rights {
-		s.exec(t, fmt.Sprintf(`REVOKE %s ON tasks FROM lobehub_agent_runtime`, right))
-	}
+	s.exec(t, `REVOKE SELECT ON tasks FROM lobehub_agent_runtime`)
 	if known() {
 		t.Fatal("tasks are judged without the right")
 	}
-	for _, right := range rights {
-		s.exec(t, fmt.Sprintf(`GRANT %s ON tasks TO lobehub_agent_runtime`, right))
-	}
+	s.exec(t, `GRANT SELECT ON tasks TO lobehub_agent_runtime`)
 	if known() {
 		t.Error("the database was asked again at once")
 	}
@@ -213,31 +208,14 @@ func TestAMissingRightIsNotTriedForEveryRequest(t *testing.T) {
 	}
 }
 
-// readRights are the rights to read a table, with their columns.
-func readRights(t *testing.T, s *Store, table string) []string {
-	t.Helper()
-	var out []string
-	check(t, json.Unmarshal([]byte(s.read(t, `SELECT coalesce(jsonb_agg(r), '[]') FROM (
-		SELECT 'SELECT' AS r FROM information_schema.role_table_grants WHERE grantee = 'lobehub_agent_runtime' AND table_name = $1 AND privilege_type = 'SELECT'
-		UNION ALL
-		SELECT 'SELECT (' || string_agg(column_name, ', ') || ')' FROM information_schema.role_column_grants
-		WHERE grantee = 'lobehub_agent_runtime' AND table_name = $1 AND privilege_type = 'SELECT'
-			AND NOT EXISTS (SELECT 1 FROM information_schema.role_table_grants WHERE grantee = 'lobehub_agent_runtime' AND table_name = $1 AND privilege_type = 'SELECT')
-		HAVING count(*) > 0) x`, table)), &out))
-	if len(out) == 0 {
-		t.Fatalf("nothing of %s may be read", table)
-	}
-	return out
-}
-
 func TestSourcesOnlyLobeHubKnows(t *testing.T) {
 	s := open(t)
 	s.exec(t, `INSERT INTO users (id) VALUES ('me')`)
 	s.exec(t, `INSERT INTO files (id, user_id, file_type, name, size, url) VALUES ('f', 'me', 'x', 'x', 1, 'x')`)
-	ids := []string{"memory:contexts:1", "file:f", "memory-persona:abc", "file:gone", "unverified-memory:1", "channel:c", "filef", "skill:s", "", "memory:contexts:1"}
+	ids := []string{"memory:contexts:1", "file:f", "memory:dreams:1", "memory-persona:abc", "file:gone", "unverified-memory:1", "channel:c", "filef", "skill:s", "", "memory:contexts:1"}
 	got := s.JudgeSources(t.Context(), Reader{UserID: "me", AgentID: "a"}, ids)
-	sameSources(t, "lost", []string{"file:gone"}, got.Lost)
-	sameSources(t, "left to LobeHub Server", []string{"memory:contexts:1", "memory-persona:abc", "unverified-memory:1", "channel:c", "filef", "", "memory:contexts:1"}, got.Unknown)
+	sameSources(t, "lost", []string{"memory:contexts:1", "file:gone", "memory:contexts:1"}, got.Lost)
+	sameSources(t, "left to LobeHub Server", []string{"memory:dreams:1", "memory-persona:abc", "unverified-memory:1", "channel:c", "filef", ""}, got.Unknown)
 	if got.Failed {
 		t.Error("the database was not in the way")
 	}

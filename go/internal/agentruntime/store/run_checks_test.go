@@ -126,8 +126,8 @@ func TestRunsWithoutTheNewRights(t *testing.T) {
 	s.exec(t, `INSERT INTO agent_shares (id, agent_id, visibility) VALUES ($1, 'a', 'link')`, runShare)
 	s.exec(t, `INSERT INTO agent_share_grants (share_id, user_id, source) VALUES ($1, 'visitor', '{"type":"card"}')`, runShare)
 	s.exec(t, `UPDATE users SET banned = true WHERE id = 'creator'`)
-	s.exec(t, `REVOKE SELECT (share_id, user_id, revoked_at) ON agent_share_grants FROM lobehub_agent_runtime`)
-	s.exec(t, `REVOKE SELECT (id, banned, ban_expires) ON users FROM lobehub_agent_runtime`)
+	s.exec(t, `REVOKE SELECT ON agent_share_grants FROM lobehub_agent_runtime`)
+	s.exec(t, `REVOKE SELECT ON users FROM lobehub_agent_runtime`)
 	allowed := func(name string, scope *agentruntimev1.TurnScope, want bool) {
 		t.Helper()
 		denied, err := s.Allowed(t.Context(), &agentruntimev1.StartRequest{Scope: scope})

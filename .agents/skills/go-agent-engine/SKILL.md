@@ -70,7 +70,7 @@ The replay runs the real `engine` with recorded implementations of those interfa
 - During a deployment, a turn can move between workers of the old and the new version. A new field of the stored state needs a meaning when it is absent, and an existing one keeps its meaning.
 - Nothing in Redis outlives the turn. New keys belong in `internal/redisdb`.
 
-**Interfaces.** The protocol is in `proto/lobehub/agentruntime/v1`. Only add fields. After changing it, an SQL query or a table in Drizzle, run `bun run go:generate`. A query on another table or column also needs the right in `go/internal/agentruntime/store/grants.sql`. Go never migrates the database.
+**Interfaces.** The protocol is in `proto/lobehub/agentruntime/v1`. Only add fields. After changing it, an SQL query or a table in Drizzle, run `bun run go:generate`. Its account may read and write the rows of every table, see `go/internal/agentruntime/store/grants.sql`. An installation can be behind with these rights, so what a turn cannot do without one has to say so, or to leave it to LobeHub Server. Go never migrates the database.
 
 ## 4. Compare the engines
 

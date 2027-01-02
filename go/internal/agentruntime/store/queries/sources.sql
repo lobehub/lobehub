@@ -181,3 +181,33 @@ WHERE d.file_id = ANY(@files::text[]) AND b.agent_id = @agent_id
 -- name: ReadExistingLibraries :many
 -- A library in the trash still exists.
 SELECT id FROM knowledge_bases WHERE id = ANY(@ids::text[]);
+
+-- name: ReadReadableMemories :many
+-- A memory belongs to a user and to no workspace. What it was taken from, its parent, must not be in
+-- the trash or turned down. Contexts can have a list of parents from before they had one: any will do.
+SELECT ('activities:' || m.id)::text AS ref FROM user_memories_activities m
+WHERE m.id = ANY(@activities::text[]) AND m.user_id = @user_id
+  AND (m.user_memory_id IS NULL OR EXISTS (
+    SELECT FROM user_memories p WHERE p.id = m.user_memory_id AND p.user_id = @user_id AND p.is_deleted IS NOT TRUE
+      AND (p.state IS NULL OR p.state NOT IN ('superseded', 'rejected'))))
+UNION ALL
+SELECT ('identities:' || m.id)::text AS ref FROM user_memories_identities m
+WHERE m.id = ANY(@identities::text[]) AND m.user_id = @user_id
+  AND (m.user_memory_id IS NULL OR EXISTS (
+    SELECT FROM user_memories p WHERE p.id = m.user_memory_id AND p.user_id = @user_id AND p.is_deleted IS NOT TRUE
+      AND (p.state IS NULL OR p.state NOT IN ('superseded', 'rejected'))))
+UNION ALL
+SELECT ('preferences:' || m.id)::text AS ref FROM user_memories_preferences m
+WHERE m.id = ANY(@preferences::text[]) AND m.user_id = @user_id
+  AND (m.user_memory_id IS NULL OR EXISTS (
+    SELECT FROM user_memories p WHERE p.id = m.user_memory_id AND p.user_id = @user_id AND p.is_deleted IS NOT TRUE
+      AND (p.state IS NULL OR p.state NOT IN ('superseded', 'rejected'))))
+UNION ALL
+SELECT ('contexts:' || m.id)::text FROM user_memories_contexts m
+WHERE m.id = ANY(@contexts::text[]) AND m.user_id = @user_id
+  AND CASE WHEN m.user_memory_id IS NOT NULL THEN EXISTS (
+    SELECT FROM user_memories p WHERE p.id = m.user_memory_id AND p.user_id = @user_id AND p.is_deleted IS NOT TRUE
+      AND (p.state IS NULL OR p.state NOT IN ('superseded', 'rejected')))
+  ELSE m.user_memory_ids IS NULL OR jsonb_array_length(m.user_memory_ids) = 0 OR m.user_memory_ids ?| ARRAY(
+    SELECT p.id::text FROM user_memories p WHERE p.user_id = @user_id AND p.is_deleted IS NOT TRUE
+      AND (p.state IS NULL OR p.state NOT IN ('superseded', 'rejected'))) END;
