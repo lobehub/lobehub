@@ -64,6 +64,7 @@ export enum ModelProvider {
   Qwen = 'qwen',
   Replicate = 'replicate',
   SambaNova = 'sambanova',
+  Scrokroad = 'scrokroad',
   Search1API = 'search1api',
   SenseNova = 'sensenova',
   SiliconCloud = 'siliconcloud',

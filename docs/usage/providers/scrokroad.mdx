@@ -1,0 +1,40 @@
+---
+title: Using Scrokroad in LobeHub
+description: Configure a Scrokroad API key in LobeHub and chat with open-weight models through one OpenAI-compatible endpoint.
+tags:
+  - LobeHub
+  - Scrokroad
+  - Open-weight models
+  - API key
+---
+
+# Using Scrokroad in LobeHub
+
+[Scrokroad](https://scrokroad.com) is an OpenAI-compatible API for open-weight models, including uncensored variants, on prepaid USD credits. Use of uncensored models is governed by the [Acceptable Use Policy](https://scrokroad.com/acceptable-use).
+
+<Steps>
+  ### Step 1: Create an API key
+
+  Sign up at [scrokroad.com](https://scrokroad.com), add credits, and create an API key in the console. A per-key spend limit is optional.
+
+  ### Step 2: Configure LobeHub
+
+  Open **Settings → AI Provider** and find **Scrokroad**:
+
+  - **API Key**: the key from the previous step
+  - **API proxy URL**: leave empty to use `https://api.scrokroad.com/v1`
+
+  Press **Check** to verify the key.
+
+  ### Step 3: Fetch the model list
+
+  Press **Fetch models**. The list comes from the API's `GET /v1/models`, with each model's context window, maximum output, tool calling and reasoning support and prices, so nothing has to be entered by hand.
+
+  ### Step 4: Start chatting
+
+  Pick a Scrokroad model in the model selector of any assistant.
+</Steps>
+
+## Self-hosted deployments
+
+Set `SCROKROAD_API_KEY` to enable the provider for every user of a deployment.
