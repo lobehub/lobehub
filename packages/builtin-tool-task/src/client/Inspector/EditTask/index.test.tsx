@@ -66,11 +66,6 @@ vi.mock('@/features/AgentTasks/shared/useAgentDisplayMeta', () => ({
         }),
 }));
 
-vi.mock('@/styles', () => ({
-  inspectorTextStyles: { root: 'inspector-root' },
-  shinyTextStyles: { shinyText: 'shiny-text' },
-}));
-
 const renderInspector = (args: Partial<EditTaskParams>) =>
   render(
     <EditTaskInspector

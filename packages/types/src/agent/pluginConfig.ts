@@ -75,6 +75,7 @@ const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
   ['lobe-skill-maintainer', 'builtin-skill-maintainer'],
   ['lobe-skill-store', 'builtin-skill-store'],
   ['lobe-skills', 'builtin-skills'],
+  ['lobe-user-memory', 'builtin-user-memory'],
   ['lobe-verify', 'builtin-verify'],
   ['lobe-video-generation', 'builtin-video-generation'],
   ['lobe-webhook', 'builtin-webhook'],

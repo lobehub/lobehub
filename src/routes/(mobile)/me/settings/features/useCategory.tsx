@@ -67,7 +67,7 @@ export interface CategoryGroup {
 export const useCategory = (): CategoryGroup[] => {
   const navigate = useWorkspaceAwareNavigate();
   const { t } = useTranslation(['setting', 'auth', 'discover', 'labs', 'subscription']);
-  const { hideDocs, showApiKeyManage, showProvider } = useServerConfigStore(featureFlagsSelectors);
+  const { hideDocs, showProvider } = useServerConfigStore(featureFlagsSelectors);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
   const codingPlansTab = useCodingPlansTab();
 
@@ -190,8 +190,7 @@ export const useCategory = (): CategoryGroup[] => {
     const system: CategoryItem[] = [
       makeItem({ icon: Database, key: SettingsTabs.Storage, label: t('setting:tab.storage') }),
       makeItem({ icon: Trash2, key: SettingsTabs.Trash, label: t('setting:tab.trash') }),
-      showApiKeyManage &&
-        makeItem({ icon: KeyIcon, key: SettingsTabs.APIKey, label: t('auth:tab.apikey') }),
+      makeItem({ icon: KeyIcon, key: SettingsTabs.APIKey, label: t('auth:tab.apikey') }),
       makeItem({
         icon: AppWindowIcon,
         key: SettingsTabs.OAuthApps,
@@ -213,13 +212,5 @@ export const useCategory = (): CategoryGroup[] => {
       { items: connection, key: SettingsGroupKey.Connection, title: t('setting:group.connection') },
       { items: system, key: SettingsGroupKey.System, title: t('setting:group.systemDeveloper') },
     ].filter((group) => group.items.length > 0);
-  }, [
-    t,
-    enableBusinessFeatures,
-    codingPlansTab,
-    hideDocs,
-    showApiKeyManage,
-    showProvider,
-    navigate,
-  ]);
+  }, [t, enableBusinessFeatures, codingPlansTab, hideDocs, showProvider, navigate]);
 };

@@ -32,6 +32,16 @@ export class GoogleImpl implements SearchServiceImpl {
     return process.env.GOOGLE_PSE_ENGINE_ID;
   }
 
+  /**
+   * Whether this provider has the credentials it needs. The service asks every
+   * provider before it blames a failed search on the providers themselves: a
+   * deployment with no key configured has to hear that, not "every provider
+   * returned an error".
+   */
+  isConfigured(): boolean {
+    return !!this.apiKey && !!this.engineId;
+  }
+
   private get baseUrl(): string {
     // Assuming the base URL is consistent with the crawl endpoint
     return 'https://www.googleapis.com';
@@ -100,17 +110,15 @@ export class GoogleImpl implements SearchServiceImpl {
 
       log('Parsed Google response: %o', googleResponse);
 
-      const mappedResults = (googleResponse.items || []).map(
-        (result): UniformSearchResult => ({
-          category: 'general', // Default category
-          content: result.snippet || '', // Prioritize content
-          engines: ['google'], // Use 'google' as the engine name
-          parsedUrl: result.link ? new URL(result.link).hostname : '', // Basic URL parsing
-          score: 1, // Default score to 1
-          title: result.title || '',
-          url: result.link,
-        }),
-      );
+      const mappedResults = (googleResponse.items || []).map((result): UniformSearchResult => ({
+        category: 'general', // Default category
+        content: result.snippet || '', // Prioritize content
+        engines: ['google'], // Use 'google' as the engine name
+        parsedUrl: result.link ? new URL(result.link).hostname : '', // Basic URL parsing
+        score: 1, // Default score to 1
+        title: result.title || '',
+        url: result.link,
+      }));
 
       log('Mapped %d results to SearchResult format', mappedResults.length);
 

@@ -22,14 +22,7 @@ import { requestScope } from '@/server/utils/requestScope';
 
 import { agentRuntimeHostOptions } from '../host/rpc';
 import { hostService } from '../host/service';
-
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const server = createServer().listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as AddressInfo;
-      server.close(() => resolve(port));
-    });
-  });
+import { freePorts } from './freePorts.testHelper';
 
 /** What the error hooks of a deployment tell the reader of an error. */
 export const SHOWN = { traceId: 'log-1' };
@@ -138,13 +131,7 @@ export async function openWorker({
         stdio: 'inherit',
       },
     );
-  const [enginePort, gatewayPort, applicationPort, hostPort, gatewayTlsPort] = [
-    await freePort(),
-    await freePort(),
-    await freePort(),
-    await freePort(),
-    await freePort(),
-  ];
+  const [enginePort, gatewayPort, applicationPort, hostPort, gatewayTlsPort] = await freePorts(5);
   const ownTlsDir = process.env.INTERNAL_TLS_DIR;
   const ca = ownTlsDir ? await createTestCa() : undefined;
   if (ca && deviceUrl) throw new Error('The stand-in for devices has no certificate');

@@ -1,5 +1,6 @@
 import { AgentRuntimeErrorType } from '@lobechat/types';
 
+import { MODEL_CONNECTION_PATTERNS } from './connectionPatterns';
 import { type ErrorPattern, sub } from './patternEntry';
 import { PROVIDER_WORDING_PATTERNS } from './providerWordings';
 
@@ -1610,6 +1611,13 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   { code: AgentRuntimeErrorType.UpstreamHttpError, match: sub('400 status code') },
   { code: AgentRuntimeErrorType.UpstreamHttpError, match: sub('403 status code') },
   { code: AgentRuntimeErrorType.UpstreamHttpError, match: sub('404 status code') },
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Connection failures of a model request, in the words of Node and undici.
+  // Sits after every section that names a cause, and before the generic wrappers
+  // that may quote one ("upstream error: do request failed: … ECONNRESET").
+  // ─────────────────────────────────────────────────────────────────────────
+  ...MODEL_CONNECTION_PATTERNS,
 
   // ─────────────────────────────────────────────────────────────────────────
   // ProviderBizError — generic upstream wrappers that don't fit elsewhere. The

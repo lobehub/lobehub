@@ -59,6 +59,16 @@ export class DeepSeekImpl implements SearchServiceImpl {
     return process.env.DEEPSEEK_SEARCH_API_KEY || process.env.DEEPSEEK_API_KEY;
   }
 
+  /**
+   * Whether this provider has the credentials it needs. The service asks every
+   * provider before it blames a failed search on the providers themselves: a
+   * deployment with no key configured has to hear that, not "every provider
+   * returned an error".
+   */
+  isConfigured(): boolean {
+    return !!this.apiKey;
+  }
+
   private get baseUrl(): string {
     return 'https://api.deepseek.com';
   }

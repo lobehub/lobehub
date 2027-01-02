@@ -1,303 +1,258 @@
-import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-export const styles = createStaticStyles(({ css, cssVar }) => ({
-  bullets: css`
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+const narrow = '@media (width <= 860px)';
+const dark = ':is(html[data-theme="dark"] *)';
 
-    margin: 0;
-    margin-block-start: 20px;
-    padding: 0;
-
-    list-style: none;
-
-    li {
-      position: relative;
-
-      padding-inline-start: 18px;
-
-      font-size: ${cssVar.fontSize};
-      line-height: 1.55;
-      color: ${cssVar.colorTextSecondary};
-
-      &::before {
-        content: '';
-
-        position: absolute;
-        inset-block-start: 9px;
-        inset-inline-start: 2px;
-
-        width: 5px;
-        height: 5px;
-        border-radius: 50%;
-
-        background: ${cssVar.colorTextQuaternary};
-      }
-
-      strong {
-        font-weight: ${cssVar.fontWeightStrong};
-        color: ${cssVar.colorText};
-      }
-    }
-  `,
-  card: css`
-    position: relative;
-
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-
-    background: ${cssVar.colorBgContainer};
-  `,
-  cardBody: css`
-    padding: 32px;
-    background: ${cssVar.colorBgContainer};
-
-    @media (width <= 860px) {
-      padding: 24px;
-    }
-  `,
-  cardTitle: css`
-    margin: 0;
-    font-size: ${cssVar.fontSizeXL};
-    font-weight: ${cssVar.fontWeightStrong};
-    line-height: 1.3;
-  `,
-  actionSlot: css`
-    display: flex;
-    flex-wrap: wrap;
-    gap: ${densityVars.contentGap};
-    align-items: center;
-
-    margin-block-start: auto;
-  `,
-  cell: css`
-    min-height: 260px;
-    padding: 28px;
-    background: ${cssVar.colorBgContainer};
-
-    @media (width <= 860px) {
-      min-height: 220px;
-      padding: 24px;
-    }
-  `,
-  cellBody: css`
-    display: flex;
-    flex-direction: column;
-    gap: ${densityVars.contentGap};
-    margin-block: 34px 28px;
-  `,
-  cellMeta: css`
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  `,
-  channelRow: css`
-    display: flex;
-    gap: ${densityVars.contentGap};
-    align-items: center;
-
-    padding-block: ${densityVars.contentGap};
-    padding-inline: 32px;
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
-
-    @media (width <= 860px) {
-      padding-inline: 24px;
-    }
-  `,
-  cliInner: css`
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1px;
-    align-items: stretch;
-
-    background: ${cssVar.colorBorder};
-
-    @media (width <= 860px) {
-      grid-template-columns: 1fr;
-    }
-  `,
-  command: css`
-    display: inline-flex;
-    gap: 10px;
-    align-items: center;
-
-    margin-block-start: 20px;
-    padding-block: 6px;
-    padding-inline: 14px 6px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: ${cssVar.fontSizeSM};
-    color: ${cssVar.colorText};
-
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  content: css`
-    width: min(100%, 1080px);
-    margin-inline: auto;
-    padding-block: 32px 64px;
-    padding-inline: 24px;
-
-    @media (width <= 860px) {
-      padding-block: 20px 48px;
-      padding-inline: ${densityVars.cardPadding};
-    }
-  `,
-  ctaRow: css`
-    margin-block-start: 24px;
-  `,
-  cliShot: css`
-    display: block;
-
-    width: 100%;
-    height: 100%;
-    min-height: 240px;
-
-    object-fit: cover;
-    background: #101014;
-  `,
-  darkOnly: css`
-    display: none;
-
-    html[data-theme='dark'] & {
-      display: block;
-    }
-  `,
-  desktopShot: css`
-    position: absolute;
-    inset-block-end: -40px;
-    inset-inline-end: -48px;
-
-    width: 540px;
-    border-radius: 8px;
-
-    box-shadow: ${cssVar.boxShadow};
-  `,
-  lightOnly: css`
-    html[data-theme='dark'] & {
-      display: none;
-    }
-  `,
-  grid: css`
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1px;
-
-    border: 1px solid ${cssVar.colorBorder};
-
-    background: ${cssVar.colorBorder};
-
-    @media (width <= 860px) {
-      grid-template-columns: 1fr;
-    }
-  `,
-  header: css`
-    grid-column: 1 / -1;
-    min-height: 180px;
-    padding: 32px;
-    background: ${cssVar.colorBgContainer};
-
-    @media (width <= 860px) {
-      min-height: 150px;
-      padding: 24px;
-    }
-  `,
-  headerTop: css`
-    display: flex;
-    gap: ${densityVars.contentGap};
-    align-items: center;
-    margin-block-end: 28px;
-  `,
-  headline: css`
-    margin-block: 8px 28px;
-
-    font-size: clamp(24px, 3.2vw, 32px);
-    font-weight: ${cssVar.fontWeightStrong};
-    line-height: 1.2;
-    color: ${cssVar.colorText};
-    text-wrap: balance;
-    letter-spacing: -0.01em;
-  `,
-  heroInner: css`
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    flex: 1;
-    gap: 1px;
-
-    min-height: 320px;
-
-    background: ${cssVar.colorBorder};
-
-    @media (width <= 860px) {
-      grid-template-columns: 1fr;
-    }
-  `,
-  iconBox: css`
-    display: block;
-
-    width: 40px;
-    height: 40px;
-    border-radius: 8px;
-
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  mobileStage: css`
-    position: relative;
-    height: 200px;
-    margin-block-start: auto;
-    background: #f3f0ea;
-
-    html[data-theme='dark'] & {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
-  page: css`
-    overflow-y: auto;
-    height: 100%;
-    min-height: 100%;
-    background: ${cssVar.colorBgLayout};
-  `,
-  phone: css`
-    position: absolute;
-    inset-block-end: -64px;
-    inset-inline-start: 50%;
-    transform: translateX(-50%);
-
-    overflow: hidden;
-
-    width: 216px;
-    height: 260px;
-    border: 6px solid #1c1c1e;
-    border-block-end: none;
-    border-start-start-radius: 32px;
-    border-start-end-radius: 32px;
-
-    background: ${cssVar.colorBgElevated};
-    box-shadow: ${cssVar.boxShadow};
-
-    html[data-theme='dark'] & {
-      border-color: #3a3a40;
-    }
-  `,
-  phoneShot: css`
-    display: block;
-    width: 100%;
-  `,
-  spanFull: css`
-    grid-column: 1 / -1;
-  `,
-  stage: css`
-    position: relative;
-    overflow: hidden;
-    min-height: 300px;
-    background: #f3f0ea;
-
-    html[data-theme='dark'] & {
-      background: ${cssVar.colorFillQuaternary};
-    }
-  `,
-}));
+export const styles = stylex.create({
+  bullets: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '10px',
+    marginBlockStart: '20px',
+    marginBlockEnd: 0,
+    marginInline: 0,
+    padding: 0,
+    listStyle: 'none',
+  },
+  /** An item of `bullets`. */
+  bulletItem: {
+    'position': 'relative',
+    'paddingInlineStart': '18px',
+    'fontSize': cssVar.fontSize,
+    'lineHeight': 1.55,
+    'color': cssVar.colorTextSecondary,
+    '::before': {
+      content: "''",
+      position: 'absolute',
+      insetBlockStart: '9px',
+      insetInlineStart: '2px',
+      width: '5px',
+      height: '5px',
+      borderRadius: '50%',
+      backgroundColor: cssVar.colorTextQuaternary,
+      backgroundImage: 'none',
+    },
+  },
+  /** The label of a `bulletItem`. */
+  bulletStrong: {
+    fontWeight: cssVar.fontWeightStrong,
+    color: cssVar.colorText,
+  },
+  card: {
+    position: 'relative',
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  cardBody: {
+    padding: { default: '32px', [narrow]: '24px' },
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  cardTitle: {
+    margin: 0,
+    fontSize: cssVar.fontSizeXL,
+    fontWeight: cssVar.fontWeightStrong,
+    lineHeight: 1.3,
+  },
+  actionSlot: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: densityTokens['--lobe-density-content-gap'],
+    alignItems: 'center',
+    marginBlockStart: 'auto',
+  },
+  cell: {
+    minHeight: { default: '260px', [narrow]: '220px' },
+    padding: { default: '28px', [narrow]: '24px' },
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  cellBody: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: densityTokens['--lobe-density-content-gap'],
+    marginBlockStart: '34px',
+    marginBlockEnd: '28px',
+  },
+  cellMeta: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  channelRow: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-content-gap'],
+    alignItems: 'center',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: { default: '32px', [narrow]: '24px' },
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: cssVar.colorBorderSecondary,
+  },
+  cliInner: {
+    display: 'grid',
+    gridTemplateColumns: { default: 'repeat(2, minmax(0, 1fr))', [narrow]: '1fr' },
+    gap: '1px',
+    alignItems: 'stretch',
+    backgroundColor: cssVar.colorBorder,
+    backgroundImage: 'none',
+  },
+  command: {
+    display: 'inline-flex',
+    gap: '10px',
+    alignItems: 'center',
+    marginBlockStart: '20px',
+    paddingBlock: '6px',
+    paddingInlineStart: '14px',
+    paddingInlineEnd: '6px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: cssVar.fontSizeSM,
+    color: cssVar.colorText,
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  content: {
+    width: 'min(100%, 1080px)',
+    marginInline: 'auto',
+    paddingBlockStart: { default: '32px', [narrow]: '20px' },
+    paddingBlockEnd: { default: '64px', [narrow]: '48px' },
+    paddingInline: { default: '24px', [narrow]: densityTokens['--lobe-density-card-padding'] },
+  },
+  ctaRow: {
+    marginBlockStart: '24px',
+  },
+  cliShot: {
+    display: 'block',
+    width: '100%',
+    height: '100%',
+    minHeight: '240px',
+    objectFit: 'cover',
+    backgroundColor: '#101014',
+    backgroundImage: 'none',
+  },
+  darkOnly: {
+    display: { default: 'none', [dark]: 'block' },
+  },
+  desktopShot: {
+    position: 'absolute',
+    insetBlockEnd: '-40px',
+    insetInlineEnd: '-48px',
+    width: '540px',
+    borderRadius: '8px',
+    boxShadow: cssVar.boxShadow,
+  },
+  lightOnly: {
+    display: { default: null, [dark]: 'none' },
+  },
+  grid: {
+    display: 'grid',
+    gridTemplateColumns: { default: 'repeat(2, minmax(0, 1fr))', [narrow]: '1fr' },
+    gap: '1px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorder,
+    backgroundColor: cssVar.colorBorder,
+    backgroundImage: 'none',
+  },
+  header: {
+    gridColumnStart: '1',
+    gridColumnEnd: '-1',
+    minHeight: { default: '180px', [narrow]: '150px' },
+    padding: { default: '32px', [narrow]: '24px' },
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  headerTop: {
+    display: 'flex',
+    gap: densityTokens['--lobe-density-content-gap'],
+    alignItems: 'center',
+    marginBlockEnd: '28px',
+  },
+  headline: {
+    marginBlockStart: '8px',
+    marginBlockEnd: '28px',
+    fontSize: 'clamp(24px, 3.2vw, 32px)',
+    fontWeight: cssVar.fontWeightStrong,
+    lineHeight: 1.2,
+    color: cssVar.colorText,
+    textWrap: 'balance',
+    letterSpacing: '-0.01em',
+  },
+  heroInner: {
+    display: 'grid',
+    gridTemplateColumns: { default: 'repeat(2, minmax(0, 1fr))', [narrow]: '1fr' },
+    flex: '1',
+    gap: '1px',
+    minHeight: '320px',
+    backgroundColor: cssVar.colorBorder,
+    backgroundImage: 'none',
+  },
+  iconBox: {
+    display: 'block',
+    width: '40px',
+    height: '40px',
+    borderRadius: '8px',
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
+  },
+  mobileStage: {
+    position: 'relative',
+    height: '200px',
+    marginBlockStart: 'auto',
+    backgroundColor: { default: '#f3f0ea', [dark]: cssVar.colorFillQuaternary },
+    backgroundImage: 'none',
+  },
+  page: {
+    overflowY: 'auto',
+    height: '100%',
+    minHeight: '100%',
+    backgroundColor: cssVar.colorBgLayout,
+    backgroundImage: 'none',
+  },
+  phone: {
+    position: 'absolute',
+    insetBlockEnd: '-64px',
+    insetInlineStart: '50%',
+    transform: 'translateX(-50%)',
+    overflow: 'hidden',
+    width: '216px',
+    height: '260px',
+    borderWidth: '6px',
+    borderStyle: 'solid',
+    borderColor: { default: '#1c1c1e', [dark]: '#3a3a40' },
+    // `border-block-end: none` resets the end edge's width, style and colour;
+    // the dark theme's `border-color` still repaints it.
+    borderBlockEndWidth: 0,
+    borderBlockEndStyle: 'none',
+    borderBlockEndColor: { default: 'currentcolor', [dark]: '#3a3a40' },
+    borderStartStartRadius: '32px',
+    borderStartEndRadius: '32px',
+    backgroundColor: cssVar.colorBgElevated,
+    backgroundImage: 'none',
+    boxShadow: cssVar.boxShadow,
+  },
+  phoneShot: {
+    display: 'block',
+    width: '100%',
+  },
+  spanFull: {
+    gridColumnStart: '1',
+    gridColumnEnd: '-1',
+  },
+  stage: {
+    position: 'relative',
+    overflow: 'hidden',
+    minHeight: '300px',
+    backgroundColor: { default: '#f3f0ea', [dark]: cssVar.colorFillQuaternary },
+    backgroundImage: 'none',
+  },
+});

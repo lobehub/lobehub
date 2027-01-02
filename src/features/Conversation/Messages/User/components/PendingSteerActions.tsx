@@ -1,20 +1,30 @@
-import { ActionIconGroup, Flexbox, Icon, Tooltip } from '@lobehub/ui';
+import { ActionIconGroup, Flexbox, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { LoaderCircle, Pencil, Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
+import { AnimatePresence, useReducedMotion } from 'motion/react';
+import * as m from 'motion/react-m';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ICON_SIZE } from '@/const/iconSize';
 import type { PendingSteerState } from '@/store/chat/slices/operation/queueView';
 
 import { revealStyles } from '../../../ChatItem/revealStyles';
 
 const styles = stylex.create({
-  // Taller than the caption, without making the row taller than the time line a
-  // read message has here: what follows the bubble would move.
-  actions: { marginBlock: '-5px' },
-  hint: { fontSize: '12px', color: cssVar.colorTextDescription, whiteSpace: 'nowrap' },
+  hint: {
+    overflow: 'hidden',
+    fontSize: '12px',
+    color: cssVar.colorTextDescription,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  overlay: {
+    position: 'absolute',
+    insetInline: 0,
+    visibility: 'visible',
+    pointerEvents: { 'default': null, ':empty': 'none' },
+  },
   sendNow: {
     cursor: 'pointer',
     padding: 0,
@@ -38,6 +48,7 @@ interface PendingSteerActionsProps {
   onDelete?: () => void;
   onEdit?: () => void;
   onSendNow?: () => void;
+  showStopHint?: boolean;
   state: PendingSteerState;
 }
 
@@ -47,26 +58,38 @@ interface PendingSteerActionsProps {
  * no state changes the height of the row.
  */
 const PendingSteerActions = memo<PendingSteerActionsProps>(
-  ({ busy, caption, onDelete, onEdit, onSendNow, state }) => {
+  ({ busy, caption, onDelete, onEdit, onSendNow, showStopHint, state }) => {
     const { t } = useTranslation('chat');
+    const reduced = useReducedMotion();
 
     return (
-      <Flexbox horizontal align={'center'} gap={6}>
-        {state === 'stopping' && (
-          <>
-            <Icon
-              spin
-              color={cssVar.colorTextDescription}
-              icon={LoaderCircle}
-              size={ICON_SIZE.xs}
-            />
-            <span {...stylex.props(styles.hint)}>{t('pendingSteer.stopping')}</span>
-          </>
-        )}
-        {state === 'waiting' && (
+      <Flexbox
+        horizontal
+        align={'center'}
+        data-action-overlay=""
+        gap={6}
+        justify={'flex-end'}
+        {...stylex.props(styles.overlay)}
+      >
+        {state !== 'waiting' ? (
+          <AnimatePresence initial={false}>
+            {showStopHint && (
+              <m.span
+                aria-hidden
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                initial={{ opacity: 0 }}
+                transition={{ duration: reduced ? 0 : 0.18 }}
+                {...stylex.props(styles.hint)}
+              >
+                {t('pendingSteer.stopping')}
+              </m.span>
+            )}
+          </AnimatePresence>
+        ) : (
           <>
             {onEdit && onDelete && (
-              <div {...stylex.props(revealStyles.menubar, styles.actions)}>
+              <div {...stylex.props(revealStyles.menubar)}>
                 <ActionIconGroup
                   items={[
                     {

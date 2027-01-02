@@ -1,49 +1,50 @@
 import { existsSync } from 'node:fs';
-import path from 'node:path';
 
 import type { DeviceCapabilities, GatewayClient } from '@lobechat/device-gateway-client';
 import type { GuidedPermission, MainBroadcastParams } from '@lobechat/electron-client-ipc';
+import type { StreamIdentity, StreamIdentityFields } from '@lobechat/electron-client-ipc/streaming';
 import {
-  app,
   BrowserWindow,
-  dialog,
   Menu,
   MessageChannelMain,
-  nativeImage,
   powerSaveBlocker,
   safeStorage,
   shell,
-  Tray as ElectronTray,
   type WebContents,
 } from 'electron';
 
-import { resourcesDir } from '@/const/dir';
 import type { App } from '@/core/App';
 import { getSettingsPaneUrl } from '@/modules/permissionGuide/settingsPanes';
+import DeviceSecretSrv from '@/services/deviceSecretSrv';
 import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
 
-import {
-  askDesktopConsent,
-  CONSENT_BUTTONS,
-  createDesktopAuthorizer,
-} from '../consent/desktopConsent';
-import {
-  type PresenceTray,
-  PublishingPresence,
-  type PublishingSessionInfo,
-} from '../consent/publishingPresence';
+import { createDesktopAuthorizer } from '../consent/desktopConsent';
+import type { createPairAuthorizer } from '../consent/pairConsent';
+import { PublishingPresence, type PublishingSessionInfo } from '../consent/publishingPresence';
+import { createSimulatorAuthorizer } from '../consent/simulatorConsent';
 import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
 import { forkStreamHost } from '../host/hostProcess';
+import { PeerIdentities } from '../identity/peerIdentities';
 import { mergePublishing, type NativeStreaming } from '../native/nativeStreaming';
 import { remoteControlFacts } from '../native/remoteControlCondition';
 import { PROMPT_STARTING_MS, RemoteControlPrompt } from '../native/remoteControlPrompt';
 import { remoteControlServiceState } from '../native/remoteControlService';
 import { electronPublishesDesktop, publishRefusal } from '../publishing';
+import {
+  askConsentWindow,
+  type ShowNativeConsent,
+  showRemoteControlPrompt,
+} from './consentDialogs';
+import { showConsentWindow } from './consentWindow';
 import { createLocalNetworkNotice } from './localNetworkRecovery';
 import { LocalSessions } from './localSessions';
+import type { StreamPairing } from './pairing';
+import { createPairing } from './pairingRuntime';
+import type { PairSessions } from './pairSessions';
 import { PortalViewers } from './portalViewers';
+import { buildViewerMenu, createPresenceTray } from './runtimeChrome';
 import { StreamingSessionManager } from './sessionManager';
 import { createSystemKeys, missingSystemKeysPermission, systemKeysSupported } from './systemKeys';
 import { createViewerKeyboard, type ViewerKeyboard } from './viewerKeyboard';
@@ -52,7 +53,13 @@ import { openViewerWindow } from './viewerWindow';
 const logger = createLogger('streaming:sessions');
 
 /** What the runtime needs of a native publisher: the Mac helper and the Windows service share it. */
-type NativePublisher = Pick<NativeStreaming, 'follow' | 'supervisor' | 'viewersChanged'>;
+type NativePublisher = Pick<
+  NativeStreaming,
+  'follow' | 'peersChanged' | 'supervisor' | 'viewersChanged'
+> &
+  // Only the Mac helper runs viewer apps (they present this device's credentials, and LobeHub
+  // Remote pairs through this app).
+  Partial<Pick<NativeStreaming, 'credentialsChanged' | 'pairStateChanged'>>;
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -72,152 +79,6 @@ export const streamingCapabilities = (): DeviceCapabilities => {
 };
 
 /**
- * The consent dialog, as a sheet on a small always-on-top window of its own so it shows over
- * whatever is in front. Not app-modal: an app-modal message box ignores its abort signal on macOS
- * (measured), so the 30-second timeout could never close it.
- */
-/**
- * Windows, remote control not on yet: may a viewer that just tried to connect turn it on? On top of
- * everything like the consent dialog; Not Now is the default, and closing it or no answer refuses.
- */
-const showRemoteControlPrompt = async (
-  t: Translate,
-  viewerName: string | undefined,
-  signal: AbortSignal,
-) => {
-  const host = new BrowserWindow({
-    alwaysOnTop: true,
-    fullscreenable: false,
-    height: 200,
-    maximizable: false,
-    minimizable: false,
-    resizable: false,
-    title: t('remoteControlPrompt.title'),
-    width: 480,
-  });
-  try {
-    const { response } = await dialog.showMessageBox(host, {
-      buttons: [t('remoteControlPrompt.deny'), t('remoteControlPrompt.allow')],
-      cancelId: 0,
-      defaultId: 0,
-      detail: t('remoteControlPrompt.detail'),
-      message: t('remoteControlPrompt.message', {
-        viewer: viewerName ?? t('remoteControlPrompt.someone'),
-      }),
-      noLink: true,
-      signal,
-      title: t('remoteControlPrompt.title'),
-      type: 'question',
-    });
-    return response === 1 && !signal.aborted;
-  } finally {
-    host.destroy();
-  }
-};
-
-const showConsentDialog = async (t: Translate, viewerName: string, signal: AbortSignal) => {
-  const host = new BrowserWindow({
-    alwaysOnTop: true,
-    fullscreenable: false,
-    height: 200,
-    maximizable: false,
-    minimizable: false,
-    resizable: false,
-    title: t('streamingConsent.title'),
-    width: 480,
-  });
-  host.setVisibleOnAllWorkspaces(true);
-  if (process.platform === 'darwin') app.focus({ steal: true });
-  const deny = CONSENT_BUTTONS.indexOf('deny');
-  const pc = process.platform === 'win32';
-  try {
-    const { response } = await dialog.showMessageBox(host, {
-      buttons: CONSENT_BUTTONS.map((choice) => t(`streamingConsent.${choice}`)),
-      cancelId: deny,
-      defaultId: deny,
-      // A Windows PC is asked by its service-side app: no hidden display for single windows there.
-      detail: t(pc ? 'streamingConsent.detailPc' : 'streamingConsent.detail'),
-      message: t(pc ? 'streamingConsent.messagePc' : 'streamingConsent.message', {
-        viewer: viewerName,
-      }),
-      noLink: true,
-      signal,
-      title: t('streamingConsent.title'),
-      type: 'warning',
-    });
-    return response;
-  } finally {
-    host.destroy();
-  }
-};
-
-/**
- * The app menu while a viewer window is focused. Its shortcuts are shown but not registered, so
- * the keys reach the stream; the items stay reachable with the mouse.
- */
-const buildViewerMenu = (t: Translate) =>
-  Menu.buildFromTemplate([
-    ...(process.platform === 'darwin'
-      ? [
-          {
-            label: app.name,
-            submenu: [
-              { role: 'about' as const },
-              { type: 'separator' as const },
-              {
-                accelerator: 'Command+Q',
-                click: () => app.quit(),
-                label: t('file.quit'),
-                registerAccelerator: false,
-              },
-            ],
-          },
-        ]
-      : []),
-    {
-      label: t('window.title'),
-      submenu: [
-        {
-          accelerator: 'CommandOrControl+W',
-          click: (_item, window) => window?.close(),
-          label: t('window.close'),
-          registerAccelerator: false,
-        },
-      ],
-    },
-  ]);
-
-/**
- * A menubar item of its own: it must show while streaming even when the app tray is hidden. macOS
- * shows its title in the menu bar; Windows has no tray titles, so it gets the app's icon in the
- * notification area with the title as its tooltip.
- */
-const createPresenceTray = (): PresenceTray => {
-  const mac = process.platform === 'darwin';
-  const tray = new ElectronTray(
-    mac
-      ? nativeImage.createEmpty()
-      : nativeImage.createFromPath(path.join(resourcesDir, 'tray.png')),
-  );
-  return {
-    destroy: () => tray.destroy(),
-    setMenu: (items) =>
-      tray.setContextMenu(
-        Menu.buildFromTemplate(
-          items.map((item) =>
-            item.type === 'separator'
-              ? { type: 'separator' }
-              : item.type === 'info'
-                ? { enabled: false, label: item.label }
-                : { click: item.onClick, label: item.label },
-          ),
-        ),
-      ),
-    setTitle: (title) => (mac ? tray.setTitle(title) : tray.setToolTip(title)),
-  };
-};
-
-/**
  * Device streaming in the main process: the sessions over the personal gateway connection, and
  * what they need from Electron — the desktop consent dialog, unattended credentials kept in the
  * settings store (hashes) and the keychain (the viewer's own), the menubar indicator and keeping
@@ -226,8 +87,19 @@ const createPresenceTray = (): PresenceTray => {
 export class StreamingRuntime {
   readonly sessions: StreamingSessionManager;
   readonly unattendedViewers: UnattendedViewers;
+  /** The identity keys of the other devices this one streamed with, pinned on first use. */
+  readonly peerIdentities: PeerIdentities;
+  /** This app's own gateway connection, whose device id its stream sessions sign. */
+  private client?: GatewayClient;
   /** The desktop consent, shared by the Electron and the native publisher. */
   readonly authorizeDesktop: ReturnType<typeof createDesktopAuthorizer>;
+  /** May a viewer stream this Mac's Simulators (asked once per session, remembered on "always")? */
+  readonly authorizeSimulator: ReturnType<typeof createSimulatorAuthorizer>;
+  /** Publisher role: a viewer that only pairs, asked with the digits (see consent/pairConsent). */
+  readonly authorizePair: ReturnType<typeof createPairAuthorizer>;
+  /** Pairing with the account's other devices, both ways (see pairingRuntime). */
+  readonly pairing: StreamPairing;
+  private readonly pairSessions: PairSessions;
   private readonly viewerCredentials: ViewerCredentials;
   private readonly portalViewers: PortalViewers;
   private readonly presence: PublishingPresence;
@@ -256,7 +128,10 @@ export class StreamingRuntime {
     const viewerCredentials = (this.viewerCredentials = new ViewerCredentials(
       {
         read: () => store.get('streamingViewerCredentials', {}),
-        write: (value) => store.set('streamingViewerCredentials', value),
+        write: (value) => {
+          store.set('streamingViewerCredentials', value);
+          this.native?.credentialsChanged?.();
+        },
       },
       {
         decrypt: (encrypted) => safeStorage.decryptString(encrypted),
@@ -296,26 +171,74 @@ export class StreamingRuntime {
       t: dialogT,
     }));
 
+    this.peerIdentities = new PeerIdentities({
+      read: () => store.get('streamingPeerIdentities', {}),
+      write: (value) => {
+        store.set('streamingPeerIdentities', value);
+        this.native?.peersChanged();
+      },
+    });
+    // Credentials from before they were bound to the viewer's key: every viewer is asked again.
+    this.unattendedViewers.pruneLegacy();
+    // On a Mac the streaming helper draws the consent panel natively; otherwise the app's window.
+    const showNativeConsent: ShowNativeConsent = (content, signal) =>
+      process.platform === 'darwin'
+        ? this.native?.supervisor.showConsentPanel(content, signal)
+        : undefined;
     const authorize = createDesktopAuthorizer({
-      ask: (viewerName) =>
-        askDesktopConsent((signal) => showConsentDialog(dialogT, viewerName, signal)),
+      ask: (prompt, ended) => askConsentWindow(dialogT, prompt, ended, showNativeConsent),
+      peers: this.peerIdentities,
       viewers: this.unattendedViewers,
     });
+    const authorizeSimulator = createSimulatorAuthorizer({
+      ask: (prompt, ended) => askConsentWindow(dialogT, prompt, ended, showNativeConsent),
+      peers: this.peerIdentities,
+      trustAccountDevices: () => store.get('streamingSimulatorsTrustAccount', true),
+    });
+    this.authorizeSimulator = authorizeSimulator;
     // A viewer the person at this PC just turned remote control on for is not asked a second time.
-    this.authorizeDesktop = async (viewerDeviceId, viewerName, credential) => {
+    this.authorizeDesktop = async (
+      viewerDeviceId,
+      viewerName,
+      credential,
+      identity,
+      onCode,
+      ended,
+    ) => {
       const until = this.promptApproved.get(viewerDeviceId);
       if (until !== undefined) {
         this.promptApproved.delete(viewerDeviceId);
         if (Date.now() < until) return { granted: true };
       }
-      return authorize(viewerDeviceId, viewerName, credential);
+      return authorize(viewerDeviceId, viewerName, credential, identity, onCode, ended);
     };
+    // Without a keychain there is no identity: sessions then go out unsigned, as an older client's.
+    const deviceSecret = () => app.getService(DeviceSecretSrv);
     this.sessions = new StreamingSessionManager({
       authorizeDesktop: this.authorizeDesktop,
+      authorizePair: (...args) => this.authorizePair(...args),
+      authorizeSimulator,
       canPublish: () => electronPublishesDesktop(),
       createHost: forkStreamHost,
+      identity: {
+        ownDeviceId: () => this.client?.currentDeviceId,
+        ownPublicKey: () => {
+          try {
+            return deviceSecret()?.getIdentity().identityPublicKey;
+          } catch (error) {
+            logger.warn('No device identity to sign stream sessions with', error);
+            return undefined;
+          }
+        },
+        peers: this.peerIdentities,
+        sign: (fields) => this.signStreamIdentity(fields),
+      },
       log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
+      onInvite: (from, sessionId, payload) => this.pairing.onInvite(from, sessionId, payload),
+      onStrayReject: (sessionId, from, reason) =>
+        this.pairing.onInviteRejected(sessionId, from, reason),
+      onPairCredential: (sessionId) => this.pairSessions.credentialKept(sessionId),
       refusal: (viewerDeviceId) => {
         const base = publishRefusal();
         const reason = this.remoteControlPrompt?.refuse(viewerDeviceId, base) ?? base;
@@ -344,6 +267,31 @@ export class StreamingRuntime {
         },
       },
     });
+
+    ({
+      authorizePair: this.authorizePair,
+      pairSessions: this.pairSessions,
+      pairing: this.pairing,
+    } = createPairing({
+      askPanel: (prompt, ended) => askConsentWindow(dialogT, prompt, ended, showNativeConsent),
+      broadcast: (state) => {
+        app.browserManager.broadcastToAllWindows('streamPairingChanged', state);
+        if (state.role === 'viewer' && state.stage !== 'waiting' && state.stage !== 'confirm')
+          this.native?.pairStateChanged?.({
+            ...(state.code && { code: state.code }),
+            deviceId: state.deviceId,
+            ...(state.reason && { reason: state.reason }),
+            sessionId: state.sessionId,
+            stage: state.stage,
+          });
+      },
+      peers: this.peerIdentities,
+      sessions: this.sessions,
+      showPanel: (content, signal) =>
+        showNativeConsent(content, signal) ?? showConsentWindow(content, signal),
+      t: dialogT,
+      viewers: this.unattendedViewers,
+    }));
 
     this.viewerKeyboard = createViewerKeyboard<Menu>({
       buildViewerMenu: () => {
@@ -400,6 +348,24 @@ export class StreamingRuntime {
     return 'guided';
   }
 
+  /** Signs one end of a stream session with this device's identity; undefined without one. */
+  readonly signStreamIdentity = (fields: StreamIdentityFields): StreamIdentity | undefined =>
+    this.app.getService(DeviceSecretSrv)?.signStreamIdentity(fields);
+
+  /**
+   * A native helper pinned a device's key the first time it signed. A key this app already keeps
+   * for it stays, unless `verified` is `code`: the helper's viewer trusted that Mac's changed key
+   * again after the person there compared the six digits and allowed it.
+   */
+  pinPeerFromHelper(deviceId: string, publicKey: string, verified?: 'code') {
+    if (verified === 'code') {
+      this.peerIdentities.pin(deviceId, publicKey, Date.now(), 'code');
+      return;
+    }
+    if (this.peerIdentities.get(deviceId)) return;
+    this.peerIdentities.pin(deviceId, publicKey);
+  }
+
   /** What other Macs issued this device, for the native viewer apps' sessions. */
   allViewerCredentials() {
     return this.viewerCredentials.all();
@@ -440,6 +406,7 @@ export class StreamingRuntime {
 
   /** `connectionStatus`: the app's personal connection, which the native helper's sign-in follows. */
   serve(client: GatewayClient, connectionStatus?: () => string | undefined) {
+    this.client = client;
     client.setCapabilities(streamingCapabilities());
     if (this.native && connectionStatus) this.native.follow(client, connectionStatus);
     this.sessions.attachGateway({
@@ -474,11 +441,14 @@ export class StreamingRuntime {
     deviceId: string;
     deviceName?: string;
     relayOnly?: boolean;
+    /** Trust the publisher's changed identity key again once both screens showed the same digits. */
+    retrust?: boolean;
     udid?: string;
   }) {
     // The host is started once the gateway returns ICE servers, after it holds the window's port.
     const { host, sessionId } = this.sessions.openViewer(options.deviceId, {
       relayOnly: options.relayOnly,
+      retrust: options.retrust,
     });
     openViewerWindow({
       browsers: this.app.browserManager,

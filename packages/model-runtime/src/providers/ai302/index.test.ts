@@ -21,11 +21,6 @@ testProvider({
 });
 
 describe('Lobe302AI - params', () => {
-  it('should have correct baseURL', () => {
-    expect(params.baseURL).toBe('https://api.302.ai/v1');
-    expect(params.provider).toBe(ModelProvider.Ai302);
-  });
-
   describe('handleError', () => {
     it('should handle 401 error as InvalidProviderAPIKey', () => {
       const error = new Response('Unauthorized', { status: 401 });

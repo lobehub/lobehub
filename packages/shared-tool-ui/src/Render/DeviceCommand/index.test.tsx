@@ -45,11 +45,6 @@ vi.mock('@lobehub/ui/stylex/cssVar.stylex', () => ({
   },
 }));
 
-vi.mock('../../styles', () => ({
-  inspectorTextStyles: { root: 'inspector-root' },
-  shinyTextStyles: { shinyText: 'shiny-text' },
-}));
-
 afterEach(cleanup);
 
 const baseInspectorProps = {

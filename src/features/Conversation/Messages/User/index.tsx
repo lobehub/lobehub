@@ -15,13 +15,13 @@ import MessageCommentBadge from '@/features/TopicComment/MessageCommentBadge';
 import { useUserAvatar } from '@/hooks/useUserAvatar';
 import { useChatStore } from '@/store/chat';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
-import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
 import { useDoubleClickEdit } from '../../hooks/useDoubleClickEdit';
+import { useSteerStopFeedback } from '../../hooks/useSteerStopFeedback';
 import {
   contextSelectors,
   dataSelectors,
@@ -50,6 +50,7 @@ import { UserMessageExtra } from './Extra';
 import { McpAppSourceFooter } from './McpAppSourceFooter';
 import { getAgentSender, getBotSender, resolveSenderIdentity } from './resolveSenderIdentity';
 import ScheduledRunFooter from './ScheduledRunFooter';
+import { resolveSenderVisibility } from './senderVisibility';
 import {
   SubAgentSenderTags,
   SubAgentThreadLink,
@@ -95,10 +96,10 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   const uploadKind = useChatStore((s) => s.voiceMessageUploadMap[id]?.kind);
   const isUploadPending = uploadKind === 'attachments';
   // Taken out of the queue by "Send now", shown here until the run it interrupts has stopped.
-  const conversationKey = useConversationStore((s) => messageMapKey(contextSelectors.context(s)));
-  const isSendingNow = useChatStore((s) => !!s.sendingNow[conversationKey]);
-  const isStoppingRun =
-    isSendingNow && !!metadata?.steer && !uploadKind && isLocalOnlyMessage(item);
+  const conversationKey = useConversationStore(contextSelectors.composerKey);
+  const feedback = useSteerStopFeedback(
+    metadata?.steer && !uploadKind && isLocalOnlyMessage(item) ? conversationKey : undefined,
+  );
   const { count: commentCount, topicId: commentTopicId } = useMessageCommentCount(id);
 
   // In workspaces every user bubble shows its sender avatar so ownership is
@@ -106,15 +107,18 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   // hidden-avatar behavior. Self identity applies only to the viewer's own
   // rows — see resolveSenderIdentity.
   // A bot-channel row is authored by someone else even in personal mode, so
-  // its sender is always shown. Same for an agent → agent turn and a
-  // background sub-agent's report.
-  const showSender =
-    Boolean(activeWorkspaceId) ||
-    !!botSender ||
-    !!scmSource ||
-    !!mcpSource ||
-    !!agentSender ||
-    !!subAgentSender;
+  // its sender is always shown. Same for an agent → agent turn, a background
+  // sub-agent's report, and an event source (SCM, MCP, webhook), whose header
+  // addon stands in for the title.
+  const { showAvatar: showSender, showTitle } = resolveSenderVisibility({
+    hasAgentSender: !!agentSender,
+    hasBotSender: !!botSender,
+    hasMcpSource: !!mcpSource,
+    hasScmSource: !!scmSource,
+    hasSubAgentSender: !!subAgentSender,
+    hasWebhookSource: !!webhookSource,
+    inWorkspace: Boolean(activeWorkspaceId),
+  });
   const currentUserId = useUserStore(userProfileSelectors.userId);
   const { avatar, title } = resolveSenderIdentity({
     currentUserId,
@@ -176,19 +180,22 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
       id={id}
       message={content}
       messageExtra={<UserMessageExtra extra={extra} id={id} />}
-      messageLeading={metadata?.steer ? <SteerMarker /> : undefined}
+      messageLeading={metadata?.steer ? <SteerMarker feedback={feedback} /> : undefined}
       placement={'right'}
       ref={metadata?.steer ? animateSteerBubble : undefined}
       showAvatar={showSender}
-      showTitle={showSender && !scmSource && !mcpSource}
+      showTitle={showTitle}
       time={createdAt}
       actionAddon={
-        isStoppingRun ? (
-          <PendingSteerActions state={'stopping'} />
-        ) : isUploadPending ? (
+        isUploadPending ? (
           <PendingUploadActions imageList={item.imageList} messageId={id} />
         ) : commentCount > 0 && commentTopicId ? (
           <MessageCommentBadge count={commentCount} messageId={id} topicId={commentTopicId} />
+        ) : metadata?.steer ? (
+          <PendingSteerActions
+            showStopHint={feedback === 'slow'}
+            state={feedback ? 'stopping' : 'landing'}
+          />
         ) : undefined
       }
       belowMessage={

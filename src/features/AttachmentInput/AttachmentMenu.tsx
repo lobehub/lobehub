@@ -1,6 +1,7 @@
 'use client';
 
-import { ActionIcon, css, cx, Icon, Upload } from '@lobehub/ui';
+import { ActionIcon, Icon, Upload } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { FileUp, LibraryBig, PlusIcon, TypeIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,14 +14,17 @@ import ActionDropdown, {
 } from '../ChatInput/ActionBar/components/ActionDropdown';
 import SubmenuChevron from '../ChatInput/ActionBar/components/SubmenuChevron';
 
-const hotArea = css`
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: transparent;
-  }
-`;
+const styles = stylex.create({
+  hotArea: {
+    '::before': {
+      content: "''",
+      position: 'absolute',
+      inset: 0,
+      backgroundColor: 'transparent',
+      backgroundImage: 'none',
+    },
+  },
+});
 
 interface AttachmentMenuProps {
   disabled?: boolean;
@@ -51,7 +55,7 @@ const AttachmentMenu = memo<AttachmentMenuProps>(
                     void onFiles(files);
                   }}
                 >
-                  <div className={cx(hotArea)}>
+                  <div {...stylex.props(styles.hotArea)}>
                     {t('upload.action.fileOrImageUpload', { ns: 'chat' })}
                   </div>
                 </Upload>

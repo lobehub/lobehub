@@ -5,7 +5,8 @@ import {
   getOptedInPluginIds,
   type UIChatMessage,
 } from '@lobechat/types';
-import { cx, Flexbox, Markdown, Text } from '@lobehub/ui';
+import { Flexbox, Markdown, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import AgentAvatar from '@/components/AgentAvatar';
@@ -15,12 +16,13 @@ import PluginTag from '@/features/PluginTag';
 import { filterToolIds } from '@/helpers/toolFilters';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
+import { sx } from '@/styles/sx';
 
 import pkg from '../../../../package.json';
-import { containerStyles } from '../style';
+import { containerFallback, containerStyles } from '../style';
 import ChatList from './ChatList';
 import { resolveHeaderAvatar } from './resolveHeaderAvatar';
-import { styles } from './style';
+import { backgroundImageStyle, fallback, styles } from './style';
 import { type FieldType } from './type';
 import { WidthMode } from './type';
 
@@ -105,19 +107,26 @@ const Preview = memo<PreviewProps>(
 
     return (
       <div
-        className={cx(
+        {...sx(
           containerStyles.preview,
           widthMode === WidthMode.Narrow
             ? containerStyles.previewNarrow
             : containerStyles.previewWide,
+          containerFallback.preview,
         )}
       >
-        <div className={withBackground ? styles.background : undefined} id={previewId}>
+        <div
+          {...(withBackground ? sx(styles.background, backgroundImageStyle) : undefined)}
+          id={previewId}
+        >
           <Flexbox
-            className={cx(styles.container, withBackground && styles.container_withBackground_true)}
             gap={16}
+            className={
+              stylex.props(styles.container, withBackground && styles.container_withBackground_true)
+                .className
+            }
           >
-            <div className={styles.header}>
+            <div {...stylex.props(styles.header)}>
               <Flexbox horizontal align={'center'} gap={12}>
                 <AgentAvatar
                   agentId={resolvedAgentId}
@@ -138,16 +147,16 @@ const Preview = memo<PreviewProps>(
                 </Flexbox>
               </Flexbox>
               {withSystemRole && systemRole && (
-                <div className={styles.role}>
+                <div {...sx(styles.role, fallback.role)}>
                   <Markdown variant={'chat'}>{systemRole}</Markdown>
                 </div>
               )}
             </div>
             <ChatList context={context} ids={[]} messages={messages} />
             {withFooter ? (
-              <Flexbox align={'center'} className={styles.footer} gap={4}>
+              <Flexbox align={'center'} className={stylex.props(styles.footer).className} gap={4}>
                 <ProductLogo type={'combine'} />
-                <div className={styles.url}>{pkg.homepage}</div>
+                <div {...stylex.props(styles.url)}>{pkg.homepage}</div>
               </Flexbox>
             ) : (
               <div />

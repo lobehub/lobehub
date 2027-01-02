@@ -242,6 +242,26 @@ void DisplaySource::OnSample(CMSampleBufferRef sample) {
   if (last_) CVPixelBufferRelease(last_);
   last_ = CVPixelBufferRetain(pixelBuffer);
   if (onFrame_) onFrame_(pixelBuffer, captureUs);
+  ScheduleSettle();
+}
+
+// ScreenCaptureKit sends nothing while the picture stays still, so the viewer keeps whatever the
+// encoder made of the last change: soft text after a burst or a keyframe. Encoding the same picture
+// again once it settles spends the idle budget on sharpening it; a new change cancels them. On a 4K
+// text picture at 20 Mbps these five took a keyframe from 33.6 to 41.0 dB for about 120 KB; at 10
+// Mbps and below low-latency rate control drops them, as it does any frame over its budget.
+static constexpr int64_t kSettleMs[] = {150, 300, 600, 1200, 2400};
+
+void DisplaySource::ScheduleSettle() {
+  std::shared_ptr<Settle> settle = settle_;
+  uint64_t generation = ++settle->generation;
+  DisplaySource *self = this;
+  for (int64_t ms : kSettleMs) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * NSEC_PER_MSEC), queue_, ^{
+      if (!settle->live || settle->generation != generation) return;
+      if (self->running_ && self->last_ && self->onFrame_) self->onFrame_(self->last_, NowUs());
+    });
+  }
 }
 
 void DisplaySource::OnAudioSample(CMSampleBufferRef sample) {
@@ -293,7 +313,9 @@ void DisplaySource::OnStopped(NSError *error) {
 void DisplaySource::Refresh() {
   DisplaySource *self = this;
   dispatch_async(queue_, ^{
-    if (self->running_ && self->last_ && self->onFrame_) self->onFrame_(self->last_, NowUs());
+    if (!self->running_ || !self->last_ || !self->onFrame_) return;
+    self->onFrame_(self->last_, NowUs());
+    self->ScheduleSettle();
   });
 }
 
@@ -316,6 +338,7 @@ void DisplaySource::Stop() {
   // Wait for a sample already running on the queue, then drop state there.
   dispatch_sync(queue_, ^{
     running_ = false;
+    settle_->live = false;
     [output detach];
     if (last_) CVPixelBufferRelease(last_);
     last_ = nullptr;

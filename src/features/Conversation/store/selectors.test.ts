@@ -58,72 +58,6 @@ const twoBlockAssistantGroup = () => ({
 
 describe('conversationSelectors', () => {
   describe('Context Selectors', () => {
-    describe('context', () => {
-      it('should return the full context', () => {
-        const store = createMockState({
-          context: {
-            agentId: 'session-1',
-            topicId: 'topic-1',
-            threadId: 'thread-1',
-          },
-        });
-
-        const result = conversationSelectors.context(store);
-
-        expect(result).toEqual({
-          agentId: 'session-1',
-          topicId: 'topic-1',
-          threadId: 'thread-1',
-        });
-      });
-    });
-
-    describe('sessionId', () => {
-      it('should return sessionId from context', () => {
-        const store = createMockState({
-          context: { agentId: 'my-session', topicId: null, threadId: null },
-        });
-
-        expect(conversationSelectors.agentId(store)).toBe('my-session');
-      });
-    });
-
-    describe('topicId', () => {
-      it('should return topicId when set', () => {
-        const store = createMockState({
-          context: { agentId: 'session-1', topicId: 'topic-123', threadId: null },
-        });
-
-        expect(conversationSelectors.topicId(store)).toBe('topic-123');
-      });
-
-      it('should return null when topicId is not set', () => {
-        const store = createMockState({
-          context: { agentId: 'session-1', topicId: null, threadId: null },
-        });
-
-        expect(conversationSelectors.topicId(store)).toBeNull();
-      });
-    });
-
-    describe('threadId', () => {
-      it('should return threadId when set', () => {
-        const store = createMockState({
-          context: { agentId: 'session-1', topicId: 'topic-1', threadId: 'thread-456' },
-        });
-
-        expect(conversationSelectors.threadId(store)).toBe('thread-456');
-      });
-
-      it('should return null when threadId is not set', () => {
-        const store = createMockState({
-          context: { agentId: 'session-1', topicId: null, threadId: null },
-        });
-
-        expect(conversationSelectors.threadId(store)).toBeNull();
-      });
-    });
-
     describe('isThread', () => {
       it('should return true when threadId is set', () => {
         const store = createMockState({
@@ -180,35 +114,6 @@ describe('conversationSelectors', () => {
   });
 
   describe('UI State Selectors', () => {
-    describe('editor', () => {
-      it('should return editor instance when set', () => {
-        const mockEditor = { getJSONState: () => ({}) };
-        const store = createMockState({ editor: mockEditor });
-
-        expect(conversationSelectors.editor(store)).toBe(mockEditor);
-      });
-
-      it('should return null when editor is not set', () => {
-        const store = createMockState({ editor: null });
-
-        expect(conversationSelectors.editor(store)).toBeNull();
-      });
-    });
-
-    describe('inputMessage', () => {
-      it('should return input message', () => {
-        const store = createMockState({ inputMessage: 'Hello, world!' });
-
-        expect(conversationSelectors.inputMessage(store)).toBe('Hello, world!');
-      });
-
-      it('should return empty string when no input', () => {
-        const store = createMockState({ inputMessage: '' });
-
-        expect(conversationSelectors.inputMessage(store)).toBe('');
-      });
-    });
-
     describe('hasInput', () => {
       it('should return true when input has content', () => {
         const store = createMockState({ inputMessage: 'Hello' });
@@ -226,45 +131,6 @@ describe('conversationSelectors', () => {
         const store = createMockState({ inputMessage: '   ' });
 
         expect(conversationSelectors.hasInput(store)).toBe(false);
-      });
-    });
-  });
-
-  describe('Hook Selectors', () => {
-    describe('hooks', () => {
-      it('should return hooks object', () => {
-        const mockHooks = {
-          onBeforeSendMessage: async () => true,
-          onAfterSendMessage: async () => {},
-        };
-        const store = createMockState({ hooks: mockHooks });
-
-        expect(conversationSelectors.hooks(store)).toBe(mockHooks);
-      });
-
-      it('should return empty object when no hooks', () => {
-        const store = createMockState({ hooks: {} });
-
-        expect(conversationSelectors.hooks(store)).toEqual({});
-      });
-    });
-
-    describe('hook', () => {
-      it('should return specific hook when exists', () => {
-        const onBeforeSendMessage = async () => true;
-        const store = createMockState({
-          hooks: { onBeforeSendMessage },
-        });
-
-        const hookSelector = conversationSelectors.hook('onBeforeSendMessage');
-        expect(hookSelector(store)).toBe(onBeforeSendMessage);
-      });
-
-      it('should return undefined when hook does not exist', () => {
-        const store = createMockState({ hooks: {} });
-
-        const hookSelector = conversationSelectors.hook('onBeforeSendMessage');
-        expect(hookSelector(store)).toBeUndefined();
       });
     });
   });

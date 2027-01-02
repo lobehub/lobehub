@@ -4,13 +4,13 @@ import type { CompressionGroupMetadata, UIChatMessage } from '@lobechat/types';
 import {
   ActionIcon,
   confirmModal,
-  cx,
   Divider,
   Flexbox,
   Icon,
   Markdown,
   Tabs,
   type TabsItem,
+  textStyles,
 } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -24,6 +24,7 @@ import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
 import { densityTokens } from '@/styles/density.stylex';
 import { shinyTextStyles } from '@/styles/loading';
+import { sx } from '@/styles/sx';
 
 import { dataSelectors, useConversationStore, useConversationStoreApi } from '../../store';
 import { useCompressedHistoryInline } from '../Contexts/CompressedHistoryInlineContext';
@@ -176,7 +177,7 @@ const CompressedGroupMessage = memo<CompressedGroupMessageProps>(({ id }) => {
       <Flexbox className={stylex.props(styles.container).className}>
         <div {...stylex.props(styles.statusRow)}>
           <Icon icon={CompactIcon} />
-          <span className={cx(shinyTextStyles.shinyText)}>
+          <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>
             {t('compression.compacting')}
             {isSlow && ` · ${t('compression.compactingSlow')}`}
           </span>
@@ -189,7 +190,7 @@ const CompressedGroupMessage = memo<CompressedGroupMessageProps>(({ id }) => {
     return (
       <Flexbox className={stylex.props(styles.container).className} gap={8}>
         <Flexbox horizontal>
-          <span className={cx(shinyTextStyles.shinyText)}>{t('compressedHistory')}</span>
+          <span {...sx(shinyTextStyles.shinyText, textStyles.shiny)}>{t('compressedHistory')}</span>
         </Flexbox>
         <StreamingMarkdown>{content}</StreamingMarkdown>
       </Flexbox>

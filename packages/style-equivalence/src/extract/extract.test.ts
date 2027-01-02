@@ -397,3 +397,53 @@ export const Upload = () => <div className={hotArea} />;
     expect(extractFile(local, 'a.tsx', options).elements).toEqual([]);
   });
 });
+
+describe('extractFile destructured constants', () => {
+  it('keeps a destructured top-level constant the styles read in the prelude', () => {
+    const code = `import { createStaticStyles } from '@lobehub/ui';
+import { METRICS } from './constants';
+
+const { compact, loose } = METRICS;
+
+const styles = createStaticStyles(({ css }) => ({
+  root: css\`height: \${loose.height}px;\`,
+}));
+
+export const A = () => <div className={styles.root} />;
+`;
+    const { prelude } = extractFile(code, 'a.tsx', options);
+    expect(prelude).toContain("import { METRICS } from './constants';");
+    expect(prelude).toContain('const { compact, loose } = METRICS;');
+  });
+});
+
+describe('extractFile names read only inside JSX of a binding', () => {
+  it('lists a destructured prop that only a JSX value inside a spread reads as opaque', () => {
+    const code = `import { Sheet } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
+
+const styles = stylex.create({ sheet: { borderWidth: 0 } });
+
+export const Panel = ({ headerActions, isCollapsed }) => {
+  const collapseAction = <button />;
+  return (
+    <Sheet
+      {...{
+        className: stylex.props(styles.sheet).className,
+        headerActions: (
+          <>
+            {headerActions}
+            {collapseAction}
+          </>
+        ),
+        open: !isCollapsed,
+      }}
+    />
+  );
+};
+`;
+    const [element] = extractFile(code, 'a.tsx', options).elements;
+    expect(element.variables.map(({ name }) => name)).toEqual(['isCollapsed']);
+    expect(element.opaque).toEqual(['collapseAction', 'headerActions']);
+  });
+});

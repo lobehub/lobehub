@@ -40,17 +40,17 @@ export const ActivityMemoryCard = memo<ActivityMemoryCardProps>(({ data, loading
       fields={[
         {
           // When it happened is the anchor an episodic memory is recalled by.
-          label: t('builtins.lobe-user-memory.field.time'),
+          label: t('builtins.builtin-user-memory.field.time'),
           value: [schedule, schedule && timezone].filter(Boolean).join(' · '),
         },
-        { label: t('builtins.lobe-user-memory.field.status'), value: statusText },
+        { label: t('builtins.builtin-user-memory.field.status'), value: statusText },
       ]}
       texts={[
-        { label: t('builtins.lobe-user-memory.field.narrative'), value: narrative },
-        { label: t('builtins.lobe-user-memory.field.summary'), value: summary },
-        { label: t('builtins.lobe-user-memory.field.details'), value: details },
-        { label: t('builtins.lobe-user-memory.field.notes'), value: notes },
-        { label: t('builtins.lobe-user-memory.field.feedback'), value: feedback },
+        { label: t('builtins.builtin-user-memory.field.narrative'), value: narrative },
+        { label: t('builtins.builtin-user-memory.field.summary'), value: summary },
+        { label: t('builtins.builtin-user-memory.field.details'), value: details },
+        { label: t('builtins.builtin-user-memory.field.notes'), value: notes },
+        { label: t('builtins.builtin-user-memory.field.feedback'), value: feedback },
       ]}
     />
   );

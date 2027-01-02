@@ -27,6 +27,11 @@ enum HomeStyle {
 
   /// "Online · Last time: Local network · 1 ms", or "Offline · 2 hours ago".
   static func status(_ device: HomeDevice, connection: LastConnection? = nil, now: Date = Date()) -> String {
+    let line = baseStatus(device, connection: connection, now: now)
+    return device.paired == true ? line + " · " + T("streaming.home.unattended") : line
+  }
+
+  private static func baseStatus(_ device: HomeDevice, connection: LastConnection?, now: Date) -> String {
     if device.online {
       guard let connection else { return T("streaming.home.online") }
       let route = T("streaming.home.route.\(connection.route)")
@@ -88,45 +93,62 @@ enum HomeStyle {
     return panel
   }
 
-  /// A capsule button: the accent-filled one for the main action, glass for the others.
-  static func button(_ title: String, symbol: String?, primary: Bool = false, target: AnyObject?, action: Selector?) -> NSButton {
+  /// A capsule button: the accent-tinted one for the main action, plain for the others. Every button
+  /// of a row is this one bezel at one control size, so they share a height.
+  static func button(_ title: String, symbol: String?, primary: Bool = false, size: NSControl.ControlSize = .regular,
+                     target: AnyObject?, action: Selector?) -> NSButton {
     let button = NSButton(title: title, target: target, action: action)
-    if let symbol { button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil); button.imagePosition = .imageLeading }
+    if let symbol { button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil); button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading }
     // VoiceOver reads the title, not the symbol's name ("Mac", "flash").
-    button.setAccessibilityLabel(title)
-    button.controlSize = .large
-    button.bezelStyle = .push
+    if !title.isEmpty { button.setAccessibilityLabel(title) }
+    button.controlSize = size
+    if #available(macOS 26.0, *) {
+      button.bezelStyle = .glass
+      if primary { button.tintProminence = .primary }
+    } else {
+      button.bezelStyle = .push
+    }
     if primary {
       button.bezelColor = .controlAccentColor
       button.keyEquivalent = "\r"
-    } else if #available(macOS 26.0, *) {
-      button.bezelStyle = .glass
     }
     button.translatesAutoresizingMaskIntoConstraints = false
     return button
   }
 
   /// A computer's picture: its last frame, else a stand-in for its kind.
-  static func picture(_ thumbnail: URL?, platform: String?) -> NSImage {
+  static func picture(_ thumbnail: URL?, platform: String?, name: String = "") -> NSImage? {
     if let thumbnail, let image = NSImage(contentsOf: thumbnail) { return image }
-    return placeholder(platform: platform)
+    return placeholder(platform: platform, name: name)
   }
 
-  static func placeholder(platform: String?) -> NSImage {
-    let colors: [NSColor] = platform == "win32"
-      ? [NSColor(red: 0.13, green: 0.36, blue: 0.86, alpha: 1), NSColor(red: 0.05, green: 0.12, blue: 0.36, alpha: 1)]
-      : [NSColor(red: 0.97, green: 0.55, blue: 0.42, alpha: 1), NSColor(red: 0.42, green: 0.29, blue: 0.77, alpha: 1)]
-    return NSImage(size: NSSize(width: 320, height: 200), flipped: false) { rect in
-      NSGradient(colors: colors)?.draw(in: rect, angle: -60)
-      return true
-    }
+  /// The SF Symbol for a computer: a PC, a MacBook (by its name), else a desktop Mac.
+  static func symbol(platform: String?, name: String) -> String {
+    if platform == "win32" { return "pc" }
+    return name.localizedCaseInsensitiveContains("macbook") ? "laptopcomputer" : "desktopcomputer"
   }
+
+  /// No picture yet: nothing (the picture view's quiet fill shows, with the computer's symbol on it).
+  static func placeholder(platform: String?, name: String = "") -> NSImage? { nil }
 }
 
 /// A picture that fills its frame (cropped to its shape), with rounded corners.
 final class PictureView: NSView {
-  var image: NSImage? { didSet { layer?.contents = image } }
+  var image: NSImage? { didSet { layer?.contents = image; glyph.isHidden = image != nil } }
   var dimmed = false { didSet { layer?.opacity = dimmed ? 0.4 : 1 } }
+  /// The quiet fill behind a picture; off for an app icon, which has its own shape.
+  var fill = true { didSet { needsDisplay = true } }
+  /// Shown on the fill while there is no picture: the computer's kind, at a size for this view.
+  private let glyph = NSImageView()
+
+  func placeholder(symbol: String, pointSize: CGFloat, offsetY: CGFloat = 0) {
+    glyph.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+    glyph.symbolConfiguration = .init(pointSize: pointSize, weight: .ultraLight)
+    glyph.contentTintColor = .tertiaryLabelColor
+    glyph.isHidden = image != nil
+    glyphOffset.constant = offsetY
+  }
+  private var glyphOffset: NSLayoutConstraint!
 
   init(cornerRadius: CGFloat) {
     super.init(frame: .zero)
@@ -135,8 +157,18 @@ final class PictureView: NSView {
     layer?.cornerCurve = .continuous
     layer?.masksToBounds = true
     layer?.contentsGravity = .resizeAspectFill
-    layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
     translatesAutoresizingMaskIntoConstraints = false
+    glyph.translatesAutoresizingMaskIntoConstraints = false
+    glyph.isHidden = true
+    addSubview(glyph)
+    glyphOffset = glyph.centerYAnchor.constraint(equalTo: centerYAnchor)
+    NSLayoutConstraint.activate([glyph.centerXAnchor.constraint(equalTo: centerXAnchor), glyphOffset])
+  }
+
+  override var wantsUpdateLayer: Bool { true }
+
+  override func updateLayer() {
+    effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = fill ? NSColor.quinaryLabel.cgColor : NSColor.clear.cgColor }
   }
 
   required init?(coder: NSCoder) { fatalError() }

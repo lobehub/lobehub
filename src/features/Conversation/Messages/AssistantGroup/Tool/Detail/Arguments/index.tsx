@@ -1,4 +1,4 @@
-import { ActionIcon, cssVar, cx, Flexbox, Highlighter, Text } from '@lobehub/ui';
+import { ActionIcon, cssVar, Flexbox, Highlighter, Text, textStyles } from '@lobehub/ui';
 import { WrapText } from 'lucide-react';
 import { parse } from 'partial-json';
 import type { ReactNode } from 'react';
@@ -9,6 +9,7 @@ import type { DescriptionItem } from '@/components/Descriptions';
 import Descriptions from '@/components/Descriptions';
 import { useYamlArguments } from '@/hooks/useYamlArguments';
 import { shinyTextStyles } from '@/styles';
+import { sx } from '@/styles/sx';
 
 import type { ConnectorAccountScope } from '../useConnectorAccountNames';
 import { useConnectorAccountNames } from '../useConnectorAccountNames';
@@ -80,7 +81,9 @@ const Arguments = memo<ArgumentsProps>(
             maxItemWidth={'100%'}
             wrap={wrap}
             classNames={{
-              label: cx(loading && shinyTextStyles.shinyText),
+              label: loading
+                ? sx(shinyTextStyles.shinyText, textStyles.shiny).className
+                : undefined,
             }}
             styles={{
               label: loading

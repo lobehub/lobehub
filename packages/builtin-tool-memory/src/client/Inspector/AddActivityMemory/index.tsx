@@ -18,7 +18,7 @@ export const AddActivityMemoryInspector = memo<
     <InspectorRow
       active={isArgumentsStreaming || isLoading}
       subject={title}
-      title={t('builtins.lobe-user-memory.apiName.addActivityMemory')}
+      title={t('builtins.builtin-user-memory.apiName.addActivityMemory')}
     />
   );
 });

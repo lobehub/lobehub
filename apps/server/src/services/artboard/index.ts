@@ -302,19 +302,22 @@ export class ArtboardService {
     const row = await this.require(id);
     if (row.revision !== revision) throw artboardConflict();
     const files = await this.prepareFiles(row, changes);
+    const changedPaths = ArtboardFileService.touched(files);
 
     const { changedIds } = await guardArtboard(() =>
       this.db.transaction(async (tx) => {
-        await this.artboards.withTransaction(tx).update(id, { expectedRevision: revision });
         const changed = await applyArtboardOps(this.structure.withTransaction(tx), row, ops);
+        if (changed.length > 0) {
+          await this.artboards.withTransaction(tx).update(id, { expectedRevision: revision });
+        }
         return { changedIds: changed };
       }),
     );
-    const next = await this.storeFiles(id, files);
+    const next = changedPaths.length > 0 ? await this.storeFiles(id, files) : undefined;
     return {
-      artboard: await this.item(next ?? (await this.require(id))),
+      artboard: await this.item(next ?? (changedIds.length > 0 ? await this.require(id) : row)),
       changedIds,
-      changedPaths: ArtboardFileService.touched(files),
+      changedPaths,
     };
   }
 

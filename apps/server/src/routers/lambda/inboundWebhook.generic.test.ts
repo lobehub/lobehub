@@ -5,6 +5,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as channelLookup from '@/business/server/channel/deliveryChannels';
+import * as runDelivery from '@/business/server/channel/runDelivery';
 import * as deliveryTargets from '@/business/server/channel/webhookDeliveryTargets';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import {
@@ -308,11 +309,18 @@ describe('generic webhook management', () => {
     expect(JSON.stringify(seen)).not.toContain(route.instructions);
     const [own] = await inWorkspace(creator).list();
     expect(own).toMatchObject({
+      branches: [
+        {
+          condition: 'Only flag raises',
+          id: 'rt_payroll',
+          targets: [{ channelId: 'chn_payroll', id: 'rt_payroll' }],
+        },
+        { fallback: true, targets: [] },
+      ],
       endpoint: created.item.endpoint,
       instructions: 'Read the payroll sheet',
-      routes: [route],
     });
-    expect(own.source).not.toHaveProperty('routes');
+    expect(own.source).not.toHaveProperty('branches');
     // Making the agent public does not make the destination Channel public.
     await db
       .update(agents)
@@ -323,7 +331,14 @@ describe('generic webhook management', () => {
     expect(JSON.stringify(shared)).not.toContain(route.instructions);
     channelAccess.mockResolvedValueOnce(visible);
     const member = await inWorkspace(colleague).get({ id: created.item.id });
-    expect(member.routes).toMatchObject([{ ...route, channelTitle: 'Payroll' }]);
+    expect(member.branches).toMatchObject([
+      {
+        condition: 'Only flag raises',
+        id: 'rt_payroll',
+        targets: [{ channelId: 'chn_payroll', channelTitle: 'Payroll', id: 'rt_payroll' }],
+      },
+      { fallback: true, targets: [] },
+    ]);
   });
 
   describe('active routes in Channels the viewer is not in', () => {
@@ -349,7 +364,7 @@ describe('generic webhook management', () => {
       const id = await withRoutes([secret, pausedSecret]);
       for (const role of ['member', 'admin', 'owner']) {
         const seen = await inWorkspace(colleague, role).get({ id });
-        expect(seen.routes).toBeUndefined();
+        expect(seen.branches).toBeUndefined();
         expect(seen.hiddenRouteCount).toBe(1);
         const text = JSON.stringify(seen);
         for (const detail of [...Object.values(secret), ...Object.values(pausedSecret)])
@@ -363,14 +378,17 @@ describe('generic webhook management', () => {
         new Map([openChannel]),
       );
       const seen = await inWorkspace(colleague).get({ id });
-      expect(seen.routes?.map((route) => route.id)).toEqual([open.id]);
+      expect(seen.branches?.flatMap((b) => b.targets.map((t) => t.id))).toEqual([open.id]);
       expect(seen.hiddenRouteCount).toBe(1);
     });
 
-    it('leaves the count out for the creator, who gets every route', async () => {
+    it('leaves the count out for the creator, who gets every target (including paused legacy targets)', async () => {
       const id = await withRoutes([secret, pausedSecret]);
       const own = await inWorkspace(creator).get({ id });
-      expect(own.routes?.map((route) => route.id)).toEqual([secret.id, pausedSecret.id]);
+      expect(own.branches?.flatMap((b) => b.targets.map((t) => t.id))).toEqual([
+        secret.id,
+        pausedSecret.id,
+      ]);
       expect(own).not.toHaveProperty('hiddenRouteCount');
     });
 
@@ -567,12 +585,14 @@ describe('generic webhook management', () => {
 
   it('sends a test through the real receiver and lists it as a delivery', async () => {
     const created = await caller().create({ agentId });
-    expect(await caller().sendTest({ id: created.item.id })).toEqual({
+    const test = await caller().sendTest({ id: created.item.id });
+    const page = await caller().listDeliveries({ id: created.item.id });
+    expect(test).toEqual({
       accepted: true,
+      deliveryId: page.items[0].id,
       error: undefined,
       status: 202,
     });
-    const page = await caller().listDeliveries({ id: created.item.id });
     expect(page.items).toMatchObject([
       { payloadPurged: false, status: 'pending', test: true, threadKey: null, topic: null },
     ]);
@@ -634,29 +654,114 @@ describe('Channel delivery without channels', () => {
     });
   });
 
-  it('defaults new webhooks to the direct Channel route and honors explicit opt-out', async () => {
+  it('defaults new webhooks to the direct Channel else branch and honors explicit opt-out', async () => {
     const resolver = vi
       .spyOn(deliveryTargets, 'resolveDefaultChannelDelivery')
       .mockResolvedValue({ channelId: 'chn_direct' });
     const { item } = await caller().create({ agentId });
     expect(item.source).toMatchObject({ autoApprove: false });
-    expect(item.routes).toMatchObject([
-      { channelId: 'chn_direct', enabled: true, instructions: '' },
+    expect(item.branches).toMatchObject([
+      {
+        enabled: true,
+        fallback: true,
+        targets: [{ channelId: 'chn_direct', instructions: '' }],
+      },
     ]);
     const optOut = await caller().create({ agentId, delivery: null });
-    expect(optOut.item.routes).toBeUndefined();
-    const emptyRoutes = await caller().create({ agentId, routes: [] });
-    expect(emptyRoutes.item.routes).toBeUndefined();
+    expect(optOut.item.branches).toBeUndefined();
+    const emptyBranches = await caller().create({ agentId, branches: [] });
+    expect(emptyBranches.item.branches).toBeUndefined();
     expect(resolver).toHaveBeenCalledTimes(1);
 
     const edited = await caller().update({ id: optOut.item.id, autoApprove: false });
-    expect(edited.routes).toBeUndefined();
+    expect(edited.branches).toBeUndefined();
     expect(resolver).toHaveBeenCalledTimes(1);
 
     const direct = await caller().update({ id: edited.id, delivery: 'direct' });
-    expect(direct.routes).toMatchObject([
-      { channelId: 'chn_direct', enabled: true, instructions: '' },
+    expect(direct.branches).toMatchObject([
+      {
+        enabled: true,
+        fallback: true,
+        targets: [{ channelId: 'chn_direct', instructions: '' }],
+      },
     ]);
+  });
+
+  it('manages piecewise branches via tRPC and redacts private Channel targets per branch', async () => {
+    vi.spyOn(deliveryTargets, 'resolveDefaultChannelDelivery').mockResolvedValue({
+      channelId: 'chn_dm',
+    });
+    vi.spyOn(runDelivery, 'assertChannelDelivery').mockImplementation(
+      async (_db, _scope, _agentId, target) => target,
+    );
+    const { item } = await inWorkspace(creator).create({
+      agentId: `${agentId}-ws`,
+      branches: [
+        {
+          condition: 'Paid user issue',
+          targets: [
+            { channelId: 'chn_open', instructions: 'Public summary' },
+            { channelId: 'chn_secret', instructions: 'Confidential tier info' },
+          ],
+        },
+        {
+          condition: 'VIP private escalation',
+          targets: [{ channelId: 'chn_vip_only', instructions: 'Exec alert' }],
+        },
+        {
+          fallback: true,
+          targets: [{ channelId: 'direct', instructions: '1-line DM digest' }],
+        },
+      ],
+    });
+    expect(item.branches).toHaveLength(3);
+    const [b1, b2] = item.branches!;
+
+    const reordered = await inWorkspace(creator).reorderBranches({
+      branchIds: [b2.id, b1.id],
+      id: item.id,
+    });
+    expect(reordered.branches?.map((b) => b.id)).toEqual([b2.id, b1.id, 'br_else']);
+
+    // Colleague who is only in chn_open sees chn_open on b1 (with hiddenTargetCount=1),
+    // never sees b2's private condition or chn_vip_only/chn_secret/chn_dm
+    vi.spyOn(channelLookup, 'visibleDeliveryChannels').mockResolvedValueOnce(
+      new Map([['chn_open', { projectId: null, title: 'Open Support' }]]),
+    );
+    const seen = await inWorkspace(colleague).get({ id: item.id });
+    expect(seen.hiddenRouteCount).toBe(3);
+    expect(seen.branches).toEqual([
+      {
+        condition: 'Paid user issue',
+        enabled: true,
+        hiddenTargetCount: 1,
+        id: b1.id,
+        targets: [
+          {
+            channelId: 'chn_open',
+            channelTitle: 'Open Support',
+            id: b1.targets[0].id,
+            instructions: 'Public summary',
+            projectId: null,
+            threadId: null,
+            threadTitle: null,
+          },
+        ],
+      },
+      {
+        condition: '',
+        enabled: true,
+        fallback: true,
+        hiddenTargetCount: 1,
+        id: 'br_else',
+        targets: [],
+      },
+    ]);
+    const serialized = JSON.stringify(seen);
+    expect(serialized).not.toContain('VIP private escalation');
+    expect(serialized).not.toContain('chn_vip_only');
+    expect(serialized).not.toContain('chn_secret');
+    expect(serialized).not.toContain('Confidential tier info');
   });
 
   it('attaches delivery receipts and preserves historical deliveryOutcome across config edits', async () => {
@@ -734,7 +839,7 @@ describe('Channel delivery without channels', () => {
       .returning();
     await db.execute(
       sql`insert into agent_operations (id, agent_id, user_id, status)
-          values ('op_posted', ${agentId}, ${creator}, 'done'),
+          values ('op_posted', ${agentId}, ${creator}, 'running'),
                  ('op_topic', ${agentId}, ${creator}, 'done'),
                  ('op_silent', ${agentId}, ${creator}, 'done'),
                  ('op_legacy', ${agentId}, ${creator}, 'done'),
@@ -789,6 +894,7 @@ describe('Channel delivery without channels', () => {
       },
       {
         deliveryOutcome: null,
+        deliveryPending: true,
         id: sigIdle.id,
       },
       {
@@ -799,6 +905,9 @@ describe('Channel delivery without channels', () => {
 
     const page = await caller().listDeliveries({ id: item.id });
     expect(page.items).toMatchObject(expectedOutcomes);
+    // The first receipt can arrive while the Agent is still posting to other Channels.
+    expect(page.items[0].deliveryPending).toBe(true);
+    await db.execute(sql`update agent_operations set status = 'done' where id = 'op_posted'`);
 
     // Adding conditional routes later must not retroactively turn earlier Topic-only or unknown runs into 'silent'
     await db
@@ -814,6 +923,7 @@ describe('Channel delivery without channels', () => {
       .where(eq(inboundWebhooks.id, item.id));
     const afterAddingRoutes = await caller().listDeliveries({ id: item.id });
     expect(afterAddingRoutes.items).toMatchObject(expectedOutcomes);
+    expect(afterAddingRoutes.items[0].deliveryPending).toBeFalsy();
 
     // Removing all routes later must not retroactively turn earlier silent runs into 'topic_only'
     await db

@@ -1,84 +1,90 @@
-import { ActionIcon, createStaticStyles, Flexbox } from '@lobehub/ui';
+import { ActionIcon, Flexbox } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ArrowUpIcon, PlusIcon } from 'lucide-react';
 import { type ChangeEventHandler, type CompositionEventHandler, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { HOME_INPUT_BOTTOM_PADDING, HOME_INPUT_METRICS } from './constants';
 import DeviceSelectSkeleton from './DeviceSelectSkeleton';
 
 const { compact, loose } = HOME_INPUT_METRICS;
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  actionBar: css`
-    flex: none;
+const COMPACT = ':is(html[data-density="compact"] *)';
 
-    box-sizing: border-box;
-    width: 100%;
-    height: ${loose.actionBarHeight}px;
-    padding-block: 4px;
-    padding-inline: 8px;
+// The metrics live in ./constants, which StyleX cannot read at build time, so
+// they arrive as dynamic values; density still switches them in CSS.
+const styles = stylex.create({
+  actionBar: (looseHeight: string, compactHeight: string) => ({
+    flex: 'none',
 
-    html[data-density='compact'] & {
-      height: ${compact.actionBarHeight}px;
-    }
-  `,
-  frame: css`
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
+    boxSizing: 'border-box',
+    width: '100%',
+    height: { default: looseHeight, [COMPACT]: compactHeight },
+    paddingBlock: '4px',
+    paddingInline: '8px',
+  }),
+  frame: (
+    looseHeight: string,
+    compactHeight: string,
+    looseRadius: string,
+    compactRadius: string,
+  ) => ({
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
 
-    box-sizing: border-box;
-    width: 100%;
-    height: ${loose.frameHeight}px;
-    border: 1px solid ${cssVar.colorFill};
-    border-radius: ${loose.radius}px;
+    boxSizing: 'border-box',
+    width: '100%',
+    height: { default: looseHeight, [COMPACT]: compactHeight },
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorFill,
+    borderRadius: { default: looseRadius, [COMPACT]: compactRadius },
 
-    background: ${cssVar.colorBgElevated};
-    box-shadow: 0 12px 32px rgb(0 0 0 / 4%);
+    backgroundColor: cssVar.colorBgElevated,
+    backgroundImage: 'none',
+    boxShadow: '0 12px 32px rgb(0 0 0 / 4%)',
+  }),
+  root: (looseHeight: string, compactHeight: string, paddingBlockEnd: string) => ({
+    boxSizing: 'border-box',
+    width: '100%',
+    height: { default: looseHeight, [COMPACT]: compactHeight },
+    paddingBlockEnd,
+  }),
+  textarea: {
+    resize: 'none',
 
-    html[data-density='compact'] & {
-      height: ${compact.frameHeight}px;
-      border-radius: ${compact.radius}px;
-    }
-  `,
-  root: css`
-    box-sizing: border-box;
-    width: 100%;
-    height: ${loose.reservedHeight}px;
-    padding-block-end: ${HOME_INPUT_BOTTOM_PADDING}px;
+    display: 'block',
+    flex: '1',
 
-    html[data-density='compact'] & {
-      height: ${compact.reservedHeight}px;
-    }
-  `,
-  textarea: css`
-    resize: none;
+    boxSizing: 'border-box',
+    width: '100%',
+    minHeight: 0,
+    paddingBlockStart: '8px',
+    paddingBlockEnd: 0,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderColor: 'currentcolor',
 
-    display: block;
-    flex: 1;
+    fontFamily: 'inherit',
+    fontSize: densityTokens['--lobe-density-font-size'],
+    lineHeight: 1.4,
+    color: {
+      'default': cssVar.colorText,
+      '::placeholder': cssVar.colorTextPlaceholder,
+    },
 
-    box-sizing: border-box;
-    width: 100%;
-    min-height: 0;
-    padding-block: 8px 0;
-    padding-inline: ${densityVars.contentGap};
-    border: 0;
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    outline: '0',
+  },
+});
 
-    font-family: inherit;
-    font-size: ${densityVars.fontSize};
-    line-height: 1.4;
-    color: ${cssVar.colorText};
-
-    background: transparent;
-    outline: 0;
-
-    &::placeholder {
-      color: ${cssVar.colorTextPlaceholder};
-    }
-  `,
-}));
+const px = (value: number) => `${value}px`;
 
 interface InputFallbackProps {
   isAgentConfigLoading: boolean;
@@ -106,24 +112,45 @@ const InputFallback = memo<InputFallbackProps>(
     };
 
     return (
-      <div aria-busy className={styles.root} data-testid="home-input-fallback">
-        <div className={styles.frame}>
+      <div
+        aria-busy
+        data-testid="home-input-fallback"
+        {...stylex.props(
+          styles.root(
+            px(loose.reservedHeight),
+            px(compact.reservedHeight),
+            px(HOME_INPUT_BOTTOM_PADDING),
+          ),
+        )}
+      >
+        <div
+          {...stylex.props(
+            styles.frame(
+              px(loose.frameHeight),
+              px(compact.frameHeight),
+              px(loose.radius),
+              px(compact.radius),
+            ),
+          )}
+        >
           <textarea
             autoFocus
             aria-label={placeholder}
-            className={styles.textarea}
             placeholder={placeholder}
             value={value}
             onChange={handleChange}
             onCompositionEnd={onCompositionEnd}
             onCompositionStart={onCompositionStart}
+            {...stylex.props(styles.textarea)}
           />
           <Flexbox
             aria-hidden
             horizontal
             align="center"
-            className={styles.actionBar}
             justify="space-between"
+            {...stylex.props(
+              styles.actionBar(px(loose.actionBarHeight), px(compact.actionBarHeight)),
+            )}
           >
             <Flexbox horizontal align="center" gap={4}>
               <ActionIcon disabled icon={PlusIcon} size={'small'} title={t('loading')} />

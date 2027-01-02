@@ -133,10 +133,32 @@ export interface ElectronMainStore {
   skillSyncRecords: Record<string, { history: SkillSyncRecord[]; lastSyncedAt?: number }>;
   storagePath: string;
   /**
+   * Device streaming, both roles: the identity key each other device signed its sessions with, by
+   * device id, pinned the first time it signed (see modules/streaming/identity/peerIdentities).
+   */
+  streamingPeerIdentities: Record<
+    string,
+    { pinnedAt: number; publicKey: string; simulatorAllowed?: boolean; verified: 'code' | 'tofu' }
+  >;
+  /**
+   * Device streaming, publisher side: the account's devices open this Mac's Simulators without being
+   * asked, unless their key changed or they do not sign.
+   */
+  streamingSimulatorsTrustAccount: boolean;
+  /**
    * Device streaming, publisher side: viewer devices allowed to stream this Mac's desktop without
    * the consent dialog, by device id. Only a SHA-256 of each viewer's credential is kept.
    */
-  streamingUnattendedViewers: Record<string, { grantedAt: number; hash: string; name: string }>;
+  streamingUnattendedViewers: Record<
+    string,
+    {
+      grantedAt: number;
+      hash: string;
+      name: string;
+      /** The identity key the viewer was allowed with; records from before it have none. */
+      publicKey: string;
+    }
+  >;
   /**
    * Device streaming, viewer side: the unattended credential each publisher Mac issued to this
    * device, by publisher device id, encrypted with safeStorage (base64).

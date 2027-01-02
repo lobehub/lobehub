@@ -1011,7 +1011,6 @@ export default {
   'heteroAgent.codexQuota.resetCredits_one': '1 rate-limit reset available',
   'heteroAgent.codexQuota.resetCredits_other': '{{count}} rate-limit resets available',
   'heteroAgent.codexQuota.resetCredits_zero': 'No rate-limit resets available',
-  'heteroAgent.codexQuota.resetCreditsUnavailable': 'Reset credits unavailable',
   'heteroAgent.codexQuota.resetFailed': "Couldn't reset Codex usage. Try again.",
   'heteroAgent.codexQuota.resetNoCredit':
     'No reset credits are available. Quota has been refreshed.',
@@ -1335,6 +1334,12 @@ export default {
   'input.idleCache.toolsChangedTitle':
     'Tools changed: the next reply re-reads this conversation, about {{amount}}',
   'input.idleCache.title': 'This conversation is long: the next reply costs about {{amount}}',
+  'input.inputCompletionError.reason.credential':
+    'The API key of the model used for suggestions is missing or was refused. Add a working key or pick another model in Settings.',
+  'input.inputCompletionError.reason.quota':
+    'The model used for suggestions has run out of quota. Add quota or pick another model, then retry.',
+  'input.inputCompletionError.reason.temporary':
+    'Several suggestions in a row failed. They resume by themselves in a few minutes.',
   'input.inputCompletionError.retry': 'Retry',
   'input.inputCompletionError.settings': 'Settings',
   'input.inputCompletionError.title': 'Input suggestions paused',

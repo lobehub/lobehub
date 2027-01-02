@@ -4,6 +4,7 @@ import type { UIChatMessage } from '@lobechat/types';
 import { type ComponentProps, memo, useMemo } from 'react';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
 import { useUserAvatar } from '@/hooks/useUserAvatar';
 import { getOptimisticMessageMedia } from '@/store/chat/slices/agentRun/actions/entries/conversationLifecycle/optimisticMessageMedia';
 import type { PendingSteer } from '@/store/chat/slices/operation/queueView';
@@ -15,13 +16,14 @@ import { ChatItem } from '../../../ChatItem';
 import { useConversationResourceAccess } from '../../../hooks/useConversationResourceAccess';
 import { useQueuedMessageActions } from '../../../hooks/useQueuedMessageActions';
 import { useQueueView } from '../../../hooks/useQueueView';
+import { useSteerStopFeedback } from '../../../hooks/useSteerStopFeedback';
 import UserMessageContent from '../../../Messages/User/components/MessageContent';
 import PendingSteerActions from '../../../Messages/User/components/PendingSteerActions';
 import SteerMarker from '../../../Messages/User/components/SteerMarker';
 import { animateSteerBubble } from '../../../utils/steerTransition';
 
 type PendingSteerBubbleProps = PendingSteer &
-  Omit<ComponentProps<typeof PendingSteerActions>, 'state'>;
+  Omit<ComponentProps<typeof PendingSteerActions>, 'state' | 'showStopHint'>;
 
 const PendingSteerBubble = memo<PendingSteerBubbleProps>(
   ({ message, state, withdrawable, onDelete, onEdit, ...actions }) => {
@@ -29,6 +31,8 @@ const PendingSteerBubble = memo<PendingSteerBubbleProps>(
     const avatar = useUserAvatar();
     const title = useUserStore(userProfileSelectors.displayUserName);
     const showSender = Boolean(activeWorkspaceId);
+    const conversationKey = useConversationStore(contextSelectors.composerKey);
+    const feedback = useSteerStopFeedback(state === 'stopping' ? conversationKey : undefined);
 
     const content = useMemo(
       (): UIChatMessage => ({
@@ -50,7 +54,7 @@ const PendingSteerBubble = memo<PendingSteerBubbleProps>(
         avatar={{ avatar, title }}
         data-queued-steer={message.id}
         message={message.content}
-        messageLeading={<SteerMarker />}
+        messageLeading={<SteerMarker feedback={feedback} />}
         placement={'right'}
         ref={animateSteerBubble}
         showAvatar={showSender}
@@ -59,6 +63,7 @@ const PendingSteerBubble = memo<PendingSteerBubbleProps>(
         actionAddon={
           <PendingSteerActions
             {...actions}
+            showStopHint={feedback === 'slow'}
             state={state}
             onDelete={withdrawable ? onDelete : undefined}
             onEdit={withdrawable ? onEdit : undefined}

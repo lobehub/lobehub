@@ -211,6 +211,10 @@ export class ServerCredsService implements ICredsService {
 
     log('injectCreds success: notFound=%d', result.notFound?.length || 0);
 
+    if (result.success === false) {
+      return result as any;
+    }
+
     const envVarsByKey = await resolveInjectedEnvVarsByKey(params.keys, result, (key) =>
       this.marketService.market.creds.inject({
         keys: [key],

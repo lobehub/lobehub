@@ -2,20 +2,23 @@ import { useDndContext, useDraggable, useDroppable } from '@dnd-kit/core';
 import type { TaskStatus } from '@lobechat/types';
 import {
   ActionIcon,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- the card's cursor and hover rules reach every node of the task item rendered inside it
   createStaticStyles,
-  cx,
   type DropdownItem,
   DropdownMenu,
   Icon,
   Text,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { EyeOff, MoreHorizontal, Plus } from 'lucide-react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
 import type { TaskKanbanGroupBy, TaskListItem } from '@/store/task/slices/list/initialState';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import { createTaskModal } from '../CreateTaskModal';
 import type { TaskItemRouteScope } from '../features/AgentTaskItem';
@@ -28,16 +31,26 @@ import {
 } from './kanbanBoardModel';
 import { KanbanCardsSkeleton, KanbanColumnHeaderSkeleton } from './KanbanSkeleton';
 import type { TaskGroupMeta } from './listViewOptions';
+import { kanbanColumnMarker } from './markers.stylex';
 import TaskGroupLabel from './TaskGroupLabel';
 
 export const COLUMN_WIDTH = 300;
 
-const cardStyles = createStaticStyles(({ css, cssVar }) => ({
-  card: css`
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorBgElevated};
-    box-shadow: ${cssVar.boxShadowTertiary};
+const cardStyles = stylex.create({
+  card: {
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorBgElevated,
+    backgroundImage: 'none',
+    boxShadow: cssVar.boxShadowTertiary,
+  },
+  dragging: {
+    visibility: 'hidden',
+  },
+});
 
+/** The cursor and hover rules reach every node of the task item inside the card. */
+const cardFallback = createStaticStyles(({ css, cssVar }) => ({
+  card: css`
     &,
     & * {
       cursor: default;
@@ -51,9 +64,6 @@ const cardStyles = createStaticStyles(({ css, cssVar }) => ({
     &:hover > * {
       background: ${cssVar.colorFillQuaternary};
     }
-  `,
-  dragging: css`
-    visibility: hidden;
   `,
 }));
 
@@ -69,8 +79,8 @@ const DraggableTaskCard = memo<{
 
   return (
     <div
-      className={cx(cardStyles.card, isDragging && cardStyles.dragging)}
       ref={setNodeRef}
+      {...sx(cardStyles.card, isDragging && cardStyles.dragging, cardFallback.card)}
       {...listeners}
       {...attributes}
     >
@@ -84,102 +94,97 @@ const DraggableTaskCard = memo<{
   );
 });
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
+const styles = stylex.create({
   // The empty-column add pill stays hidden until the column is hovered, or
   // keyboard focus lands inside it.
-  action: css`
-    opacity: 0;
-    transition: opacity 0.2s;
+  action: {
+    opacity: {
+      'default': 0,
+      ':focus-within': 1,
+      [stylex.when.ancestor(':hover', kanbanColumnMarker)]: 1,
+    },
+    transition: 'opacity 0.2s',
+  },
+  addPill: {
+    cursor: 'pointer',
 
-    &:focus-within {
-      opacity: 1;
-    }
-  `,
-  addPill: css`
-    cursor: pointer;
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+    justifyContent: 'center',
 
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    justify-content: center;
+    height: '36px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: { 'default': cssVar.colorBorder, ':hover': cssVar.colorPrimaryBorder },
+    borderRadius: '999px',
 
-    height: 36px;
-    border: 1px solid ${cssVar.colorBorder};
-    border-radius: 999px;
+    color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorPrimary },
 
-    color: ${cssVar.colorTextTertiary};
+    backgroundColor: { 'default': null, ':hover': cssVar.colorBgContainer },
+    backgroundImage: { 'default': null, ':hover': 'none' },
 
-    transition:
-      border-color 0.2s,
-      color 0.2s,
-      background 0.2s;
+    transition: 'border-color 0.2s, color 0.2s, background 0.2s',
+  },
+  body: {
+    overflowY: 'auto',
+    display: 'flex',
+    flex: '1',
+    flexDirection: 'column',
+    gap: densityTokens['--lobe-density-gap'],
 
-    &:hover {
-      border-color: ${cssVar.colorPrimaryBorder};
-      color: ${cssVar.colorPrimary};
-      background: ${cssVar.colorBgContainer};
-    }
-  `,
-  body: css`
-    overflow-y: auto;
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: ${densityVars.gap};
+    paddingBlockStart: 0,
+    paddingBlockEnd: '12px',
+    paddingInline: '8px',
+  },
+  /** Carries `kanbanColumnMarker`: hovering the column reveals its add pill. */
+  column: {
+    display: 'flex',
+    flexDirection: 'column',
+    flexShrink: 0,
 
-    padding-block: 0 12px;
-    padding-inline: 8px;
-  `,
-  column: css`
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
+    width: `${COLUMN_WIDTH}px`,
+    maxHeight: '100%',
+    borderRadius: cssVar.borderRadiusLG,
 
-    width: ${COLUMN_WIDTH}px;
-    max-height: 100%;
-    border-radius: ${cssVar.borderRadiusLG};
+    backgroundColor: cssVar.colorFillQuaternary,
+    backgroundImage: 'none',
 
-    background: ${cssVar.colorFillQuaternary};
+    transition: 'background 0.2s, box-shadow 0.2s',
+  },
+  dropActive: {
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+    boxShadow: `inset 0 0 0 1px ${cssVar.colorPrimaryBorderHover}`,
+  },
+  emptyText: {
+    paddingBlock: '24px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
 
-    transition:
-      background 0.2s,
-      box-shadow 0.2s;
+    fontSize: '13px',
+    color: cssVar.colorTextQuaternary,
+    textAlign: 'center',
+  },
+  header: {
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
 
-    &:hover .kanban-col-action {
-      opacity: 1;
-    }
-  `,
-  dropActive: css`
-    background: ${cssVar.colorFillTertiary};
-    box-shadow: inset 0 0 0 1px ${cssVar.colorPrimaryBorderHover};
-  `,
-  emptyText: css`
-    padding-block: 24px;
-    padding-inline: ${densityVars.cardPadding};
-
-    font-size: 13px;
-    color: ${cssVar.colorTextQuaternary};
-    text-align: center;
-  `,
-  header: css`
-    display: flex;
-    gap: 6px;
-    align-items: center;
-
-    padding-block: ${densityVars.contentGap};
-    padding-inline: 12px 8px;
-  `,
-  headerActions: css`
-    display: flex;
-    gap: 2px;
-    align-items: center;
-    margin-inline-start: auto;
-  `,
-  notDroppable: css`
-    pointer-events: none;
-    opacity: 0.4;
-  `,
-}));
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInlineStart: '12px',
+    paddingInlineEnd: '8px',
+  },
+  headerActions: {
+    display: 'flex',
+    gap: '2px',
+    alignItems: 'center',
+    marginInlineStart: 'auto',
+  },
+  notDroppable: {
+    pointerEvents: 'none',
+    opacity: 0.4,
+  },
+});
 
 export const COLUMN_I18N_KEYS: Record<string, string> = {
   backlog: 'taskList.kanban.backlog',
@@ -279,13 +284,14 @@ const KanbanColumn = memo<KanbanColumnProps>(
     return (
       <div
         ref={setNodeRef}
-        className={cx(
+        {...stylex.props(
           styles.column,
+          kanbanColumnMarker,
           showDropHighlight && styles.dropActive,
           showDisabled && styles.notDroppable,
         )}
       >
-        <div className={styles.header}>
+        <div {...stylex.props(styles.header)}>
           {headerVariant === 'loading' ? (
             <KanbanColumnHeaderSkeleton />
           ) : headerVariant === 'group' && groupMeta ? (
@@ -304,7 +310,7 @@ const KanbanColumn = memo<KanbanColumnProps>(
               </Text>
             </>
           )}
-          <div className={cx(styles.headerActions, 'kanban-col-action')}>
+          <div {...stylex.props(styles.headerActions)}>
             {menuItems.length > 0 && (
               <DropdownMenu items={menuItems}>
                 <ActionIcon icon={MoreHorizontal} size={'small'} />
@@ -320,7 +326,7 @@ const KanbanColumn = memo<KanbanColumnProps>(
             )}
           </div>
         </div>
-        <div className={styles.body}>
+        <div {...stylex.props(styles.body)}>
           {loading ? (
             <KanbanCardsSkeleton />
           ) : tasks.length > 0 ? (
@@ -334,14 +340,14 @@ const KanbanColumn = memo<KanbanColumnProps>(
             ))
           ) : canCreate ? (
             <div
-              className={cx(styles.addPill, styles.action, 'kanban-col-action')}
               title={t('taskList.kanban.addTask')}
+              {...stylex.props(styles.addPill, styles.action)}
               onClick={openCreate}
             >
               <Icon icon={Plus} size={ICON_SIZE.md} />
             </div>
           ) : (
-            <div className={styles.emptyText}>{t('taskList.kanban.emptyColumn')}</div>
+            <div {...stylex.props(styles.emptyText)}>{t('taskList.kanban.emptyColumn')}</div>
           )}
         </div>
       </div>

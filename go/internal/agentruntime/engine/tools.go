@@ -137,7 +137,7 @@ func (t *turn) runCalls(ctx context.Context, s *step) (waiting bool, err error) 
 		told = false
 	)
 	for {
-		if err = t.startCalls(ctx, s, lanes, busy, func(i int, request *agentruntimev1.ExecuteToolRequest) {
+		if err = t.startCalls(ctx, s, lanes, busy, &seen, func(i int, request *agentruntimev1.ExecuteToolRequest) {
 			busy[i] = true
 			attempt, limit := s.Runs[i].Attempt, t.toolTime(obj(s.Calls[i]))
 			on, within, late := Tools(t.Host), work, replyTime
@@ -296,30 +296,91 @@ func (t *turn) lanes(s *step) [][]int {
 }
 
 // startCalls makes every call whose turn it is.
-func (t *turn) startCalls(ctx context.Context, s *step, lanes [][]int, busy map[int]bool, start func(int, *agentruntimev1.ExecuteToolRequest)) error {
+func (t *turn) startCalls(ctx context.Context, s *step, lanes [][]int, busy map[int]bool, seen *agentruntime.Discoveries, start func(int, *agentruntimev1.ExecuteToolRequest)) error {
 	now := t.millis()
 	var fresh, ready []int
-	for _, lane := range lanes {
-		for _, i := range lane {
-			r := s.Runs[i]
-			if r.Status == settled {
-				continue
-			}
-			due := r.Status == waits && r.Reason != "client" && r.Reason != "child" && (r.Answer != "" || r.NextCheck > 0 && r.NextCheck <= now)
-			switch {
-			case busy[i] || r.Status == waits && !due:
-			case r.Status == sent:
-				// Somebody made this call before this worker had the turn. The
-				// host knows whether it runs. If it does not, it has all its time.
-				if t.executor(obj(s.Calls[i])) != "device" {
-					r.Deadline = now + t.toolTime(obj(s.Calls[i])).Milliseconds()
-				}
-				ready = append(ready, i)
-			case !t.leaving():
-				fresh = append(fresh, i)
-			}
+
+	// Credential injection calls finish before sibling calls in the same step
+	// so commands either observe the freshly injected credentials or get
+	// blocked immediately on injection failure.
+	firstPendingInject := -1
+	for i, item := range s.Calls {
+		if agentruntime.IsCredentialInjectionCall(obj(item)) && s.Runs[i].Status != settled {
+			firstPendingInject = i
 			break
 		}
+	}
+	if firstPendingInject >= 0 {
+		r := s.Runs[firstPendingInject]
+		due := r.Status == waits && r.Reason != "client" && r.Reason != "child" && (r.Answer != "" || r.NextCheck > 0 && r.NextCheck <= now)
+		switch {
+		case busy[firstPendingInject] || r.Status == waits && !due:
+		case r.Status == sent:
+			if t.executor(obj(s.Calls[firstPendingInject])) != "device" {
+				r.Deadline = now + t.toolTime(obj(s.Calls[firstPendingInject])).Milliseconds()
+			}
+			ready = append(ready, firstPendingInject)
+		case !t.leaving():
+			fresh = append(fresh, firstPendingInject)
+		}
+	} else {
+		for _, lane := range lanes {
+			for _, i := range lane {
+				r := s.Runs[i]
+				if r.Status == settled {
+					continue
+				}
+				due := r.Status == waits && r.Reason != "client" && r.Reason != "child" && (r.Answer != "" || r.NextCheck > 0 && r.NextCheck <= now)
+				switch {
+				case busy[i] || r.Status == waits && !due:
+				case r.Status == sent:
+					// Somebody made this call before this worker had the turn. The
+					// host knows whether it runs. If it does not, it has all its time.
+					if t.executor(obj(s.Calls[i])) != "device" {
+						r.Deadline = now + t.toolTime(obj(s.Calls[i])).Milliseconds()
+					}
+					ready = append(ready, i)
+				case !t.leaving():
+					fresh = append(fresh, i)
+				}
+				break
+			}
+		}
+	}
+	if len(fresh) > 0 && t.FailedCreds != nil {
+		type blockedCall struct {
+			at    int
+			block object
+		}
+		var blocked []blockedCall
+		var allowed []int
+		for _, i := range fresh {
+			if block := agentruntime.CredentialInjectionBlock(t.FailedCreds, obj(s.Calls[i])); block != nil {
+				blocked = append(blocked, blockedCall{at: i, block: block})
+			} else {
+				allowed = append(allowed, i)
+			}
+		}
+		if len(blocked) > 0 {
+			for _, item := range blocked {
+				call := obj(s.Calls[item.at])
+				t.show("tool_start", js.Obj("parentMessageId", t.Round.Answer, "toolCalling", call))
+				if err := t.settle(ctx, s, item.at, &agentruntimev1.ToolResult{
+					Content:      js.String(item.block.Get("content")),
+					ErrorJson:    string(js.Stringify(item.block.Get("error"))),
+					MetadataJson: `{"attempts":0,"resultBlocked":true}`,
+					StateJson:    string(js.Stringify(item.block.Get("state"))),
+					Success:      false,
+				}, seen); err != nil {
+					return err
+				}
+			}
+			if err := t.saveResults(ctx, s); err != nil {
+				return err
+			}
+			return errChanged
+		}
+		fresh = allowed
 	}
 	if len(fresh) > 0 {
 		if err := t.mayGoOn(ctx); err != nil {
@@ -392,6 +453,8 @@ func (t *turn) denied(d *store.Denied) error {
 		return ErrStopped
 	}
 	if d.Gone {
+		// The error names the message, which can still be there.
+		t.log.Info("the turn ends, its conversation is gone", "reason", d.Reason)
 		return &failure{t.gone()}
 	}
 	return &failure{js.Obj("errorType", "PermissionDenied", "message", d.Reason)}
@@ -688,6 +751,9 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *agentruntimev1
 	}
 	result = seen.Show(result, blocked, js.Truthy(agentruntime.EffectiveManifests(t.runState()).Get("builtin-skills")))
 	r.Status, r.Success = settled, js.Truthy(result.Get("success"))
+	if agentruntime.IsCredentialInjectionCall(call) {
+		t.FailedCreds = agentruntime.UpdateFailedCredentialInjections(t.FailedCreds, call, result)
+	}
 	r.Millis, _ = result.Get("executionTime").(float64)
 	if !agentruntime.IsBlocked(result) {
 		r.Cost, _ = more.Get("cost").(float64)
@@ -1051,10 +1117,17 @@ func (t *turn) finishCalls(s *step) {
 		if !outside(r) {
 			t.countTool(call, r.Millis, r.Success, r.Cost)
 		}
+		row := t.rowOf(r.Row)
 		if countsAsRun(r) {
-			outcomes = append(outcomes, agentruntime.ToolOutcome{Call: call, Success: r.Success, Error: string(r.Error)})
+			outcomes = append(outcomes, agentruntime.ToolOutcome{
+				Call:    call,
+				Content: row.Get("content"),
+				Error:   string(r.Error),
+				State:   obj(row.Get("pluginState")),
+				Success: r.Success,
+			})
 		}
-		result := js.Obj("success", r.Success, "state", t.rowOf(r.Row).Get("pluginState"))
+		result := js.Obj("success", r.Success, "state", row.Get("pluginState"))
 		done = append(done, agentruntime.ToolDone{Call: call, Result: result})
 	}
 	t.Guard = agentruntime.CountFailures(t.Guard, outcomes)

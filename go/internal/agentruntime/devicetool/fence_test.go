@@ -35,6 +35,8 @@ func TestAVisitorOnACloudMachineWorksBehindTheFence(t *testing.T) {
 		"killCommand":      {`{"shell_id":"s"}`, `{"shell_id":"s"}`},
 		"runCommand": {`{"command":"cat other/a","sandbox":false,"sandboxRoot":"/"}`, `{"command":"cat other/a","topicId":"tpc","agentId":"agt",` +
 			`"env":{"LOBEHUB_OPERATION_ID":"op1","LOBEHUB_TOPIC_ID":"tpc","LOBEHUB_AGENT_ID":"agt","LOBEHUB_DEVICE_ID":"laptop"},"cwd":"/work"}`},
+		"executeCode": {`{"code":"print(1)","sandbox":false,"sandboxRoot":"/"}`, `{"code":"print(1)","topicId":"tpc","agentId":"agt",` +
+			`"env":{"LOBEHUB_OPERATION_ID":"op1","LOBEHUB_TOPIC_ID":"tpc","LOBEHUB_AGENT_ID":"agt","LOBEHUB_DEVICE_ID":"laptop"},"cwd":"/work"}`},
 	} {
 		t.Run(api, func(t *testing.T) {
 			w := newWorld(t)

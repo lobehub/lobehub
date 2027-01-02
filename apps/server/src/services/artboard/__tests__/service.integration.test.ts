@@ -453,6 +453,48 @@ describe('ArtboardService.update and read', () => {
     expect(stale.code).toBe('conflict');
   });
 
+  it('keeps revision and changedIds empty when update ops write identical values', async () => {
+    const { artboard } = await createJourney([
+      ...optionOps(),
+      { boardId: 'empty', expected: '看到接入入口', type: 'setCheck' },
+    ]);
+    const page = artboard.content.pages[0];
+    const group = artboard.content.groups[0];
+    const journeyBoard = artboard.content.boards.find((b) => b.title === 'empty')!;
+    const round = artboard.content.rounds[0];
+
+    const noop = await service().update(artboard.id, artboard.revision, [
+      { id: page.id, patch: { name: page.name }, type: 'updatePage' },
+      { id: group.id, patch: { desc: group.desc, title: group.title }, type: 'updateGroup' },
+      {
+        id: journeyBoard.id,
+        patch: {
+          expected: journeyBoard.expected ?? undefined,
+          h: journeyBoard.rect.h,
+          title: journeyBoard.title,
+          w: journeyBoard.rect.w,
+          x: journeyBoard.rect.x,
+          y: journeyBoard.rect.y,
+        },
+        type: 'updateBoard',
+      },
+      { id: round.id, patch: { title: round.title }, type: 'updateRound' },
+      { boardId: journeyBoard.id, expected: '看到接入入口', type: 'setCheck' },
+    ]);
+
+    expect(noop.changedIds).toEqual([]);
+    expect(noop.changedPaths).toEqual([]);
+    expect(noop.artboard.revision).toBe(artboard.revision);
+
+    // Still validates stale revision even on idempotent ops.
+    const stale = await errorOf(
+      service().update(artboard.id, artboard.revision + 99, [
+        { id: journeyBoard.id, patch: { title: journeyBoard.title }, type: 'updateBoard' },
+      ]),
+    );
+    expect(stale.code).toBe('conflict');
+  });
+
   it('applies none of a batch when one op fails', async () => {
     const { artboard } = await createJourney();
 

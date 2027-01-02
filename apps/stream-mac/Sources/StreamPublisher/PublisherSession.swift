@@ -34,6 +34,7 @@ public final class PublisherSession: @unchecked Sendable {
   public var onClipboard: (@Sendable (Data, _ binary: Bool) -> Void)?
   public var onFiles: (@Sendable (Data, _ binary: Bool) -> Void)?
 
+  public let interfaces = StreamInterfaces()
   private let lock = NSLock()
   private var peer: OpaquePointer?
   private var order = PointerOrder()
@@ -125,11 +126,13 @@ public final class PublisherSession: @unchecked Sendable {
   public func setPacing(bitsPerSecond: Double) { withPeer { lsp_set_pacing($0, bitsPerSecond) } }
 
   /// The kind of path ICE settled on, once it has.
-  public var link: StreamLink? {
+  public var link: StreamLink? { selectedPair?.link }
+
+  var selectedPair: (link: StreamLink, local: String, remote: String)? {
     var local = [CChar](repeating: 0, count: 256)
     var remote = [CChar](repeating: 0, count: 256)
     let known = withPeer { lsp_selected_pair($0, &local, local.count, &remote, remote.count) == 0 } ?? false
-    return known ? LinkClass.classify(local: String(cString: local), remote: String(cString: remote)) : nil
+    return known ? LinkClass.selectedPair(local: String(cString: local), remote: String(cString: remote)) : nil
   }
 
   public var videoOpen: Bool { withPeer { lsp_video_open($0) } ?? false }

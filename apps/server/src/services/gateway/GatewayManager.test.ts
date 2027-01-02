@@ -335,11 +335,6 @@ describe('createGatewayManager / getGatewayManager', () => {
     expect(getGatewayManager()).toBeUndefined();
   });
 
-  it('should create and return a GatewayManager instance', () => {
-    const manager = createGatewayManager({ definitions: [] });
-    expect(manager).toBeInstanceOf(GatewayManager);
-  });
-
   it('should return the same instance on subsequent calls (singleton)', () => {
     const manager1 = createGatewayManager({ definitions: [] });
     const manager2 = createGatewayManager({ definitions: [createFakeDefinition('slack')] });

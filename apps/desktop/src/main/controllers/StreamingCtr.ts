@@ -30,6 +30,7 @@ import {
   remoteControlShipped,
 } from '@/modules/streaming/native/remoteControlSetup';
 import {
+  bundledRemoteApp,
   openNativeViewer,
   prepareHelperLog,
   spawnNativeHelper,
@@ -92,8 +93,27 @@ export default class StreamingCtr extends ControllerModule {
     const native = createNativeStreaming({
       appVersion: app.getVersion(),
       authorize: this.streaming.authorizeDesktop,
+      authorizePair: this.streaming.authorizePair,
+      authorizeSimulator: this.streaming.authorizeSimulator,
       log: (message) => logger.info(message),
       onLocalNetworkDenied: () => this.streaming.notifyLocalNetworkDenied(),
+      // LobeHub Remote's pair sheet; its progress comes back through the pairing's broadcast.
+      onPairCancel: (sessionId) => this.streaming.pairing.cancel(sessionId),
+      onPairStart: (deviceId) => {
+        try {
+          this.streaming.pairing.pairWith(deviceId);
+        } catch (error) {
+          logger.warn(`pairing from LobeHub Remote failed to start: ${(error as Error).message}`);
+          this.native?.pairStateChanged({
+            deviceId,
+            reason: 'not_started',
+            sessionId: `failed:${deviceId}`,
+            stage: 'failed',
+          });
+        }
+      },
+      onPeerIdentity: (deviceId, publicKey, verified) =>
+        this.streaming.pinPeerFromHelper(deviceId, publicKey, verified),
       // The helper picks up a new grant in a new helper process: LobeHub need not restart.
       // Local Network has no guide: macOS lists LobeHub there already, so its pane is enough.
       onPermissionNeeded: (permission) =>
@@ -115,11 +135,13 @@ export default class StreamingCtr extends ControllerModule {
           logger.warn(message),
         );
       },
+      peerIdentities: () => this.streaming.peerIdentities.records(),
       saveViewerCredential: (deviceId, credential) =>
         this.streaming.saveViewerCredential(deviceId, credential),
+      signStreamIdentity: this.streaming.signStreamIdentity,
       userDataDir: app.getPath('userData'),
       viewerCredentials: () => this.streaming.allViewerCredentials(),
-      viewers: () => this.app.storeManager.get('streamingUnattendedViewers', {}),
+      viewers: () => this.streaming.unattendedViewers.records(),
     });
     this.native = native;
     this.streaming.attachNative(native);
@@ -138,10 +160,14 @@ export default class StreamingCtr extends ControllerModule {
     const remote = createWindowsRemoteControl({
       appVersion: app.getVersion(),
       authorize: this.streaming.authorizeDesktop,
+      authorizePair: this.streaming.authorizePair,
       locale: () => resolveUILocale(store.get('locale', 'auto') as string),
       log: (message) => logger.info(message),
+      onPeerIdentity: (deviceId, publicKey) =>
+        this.streaming.pinPeerFromHelper(deviceId, publicKey),
       onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
       onStateChange: () => this.remoteControlHost?.changed(),
+      peerIdentities: () => this.streaming.peerIdentities.records(),
       proxy: () => {
         // What the app's own gateway connection goes through (Settings › Network proxy).
         const proxy = store.get('networkProxy');
@@ -150,7 +176,8 @@ export default class StreamingCtr extends ControllerModule {
           : undefined;
       },
       secret: () => this.remoteControlSecret(),
-      viewers: () => store.get('streamingUnattendedViewers', {}),
+      signStreamIdentity: this.streaming.signStreamIdentity,
+      viewers: () => this.streaming.unattendedViewers.records(),
     });
     this.streaming.attachNative(remote);
     this.remoteControl = remote;
@@ -253,6 +280,8 @@ export default class StreamingCtr extends ControllerModule {
     deviceId: string;
     deviceName?: string;
     relayOnly?: boolean;
+    /** From the viewer's "identity changed" page: compare digits and trust the new key. */
+    retrust?: boolean;
     udid?: string;
   }): Promise<{ sessionId: string }> {
     // Another Mac opens in its native viewer app, a Simulator of it too (shown first); while no
@@ -314,6 +343,21 @@ export default class StreamingCtr extends ControllerModule {
     return this.native?.supervisor.showPermissions(params.locale) ?? false;
   }
 
+  /** Whether this build ships LobeHub Remote, the native app of this account's computers (macOS). */
+  @IpcMethod()
+  async getRemoteAppStatus(): Promise<{ available: boolean }> {
+    return { available: !!bundledRemoteApp(process.resourcesPath) };
+  }
+
+  /** Opens LobeHub Remote, as the app menu does; false where this build does not ship it. */
+  @IpcMethod()
+  async openRemoteApp(): Promise<boolean> {
+    const remoteApp = bundledRemoteApp(process.resourcesPath);
+    if (!remoteApp) return false;
+    openNativeViewer([remoteApp], (message) => logger.warn(message));
+    return true;
+  }
+
   @IpcMethod()
   async openLocalNetworkSettings() {
     await openLocalNetworkSettings();
@@ -340,6 +384,52 @@ export default class StreamingCtr extends ControllerModule {
   @IpcMethod()
   async revokeUnattendedViewer(params: { deviceId: string }): Promise<{ revoked: boolean }> {
     return { revoked: this.streaming.unattendedViewers.revoke(params.deviceId) };
+  }
+
+  /**
+   * Pairing for unattended access (see streaming/sessions/pairing): which devices may view this
+   * computer without asking (`viewers`), and which computers this device may view that way
+   * (`hosts`), by device id.
+   */
+  @IpcMethod()
+  async getPairingStatus(): Promise<{ hosts: string[]; viewers: string[] }> {
+    return {
+      hosts: Object.keys(this.streaming.allViewerCredentials()),
+      viewers: this.streaming.unattendedViewers.list().map((viewer) => viewer.deviceId),
+    };
+  }
+
+  /** Pairs this device with `deviceId`, so it may view that computer later with nobody there. */
+  @IpcMethod()
+  async pairDevice(params: { deviceId: string }): Promise<{ sessionId: string }> {
+    return this.streaming.pairing.pairWith(params.deviceId);
+  }
+
+  /** Asks `deviceId` to pair with this computer; the answer is asked in this window. */
+  @IpcMethod()
+  async invitePairing(params: { deviceId: string }): Promise<{ sessionId: string }> {
+    return this.streaming.pairing.invite(params.deviceId);
+  }
+
+  @IpcMethod()
+  async answerPairing(params: { choice: 'allow' | 'deny'; requestId: number }) {
+    this.streaming.pairing.answer(params.requestId, params.choice);
+  }
+
+  @IpcMethod()
+  async cancelPairing(params: { sessionId: string }) {
+    this.streaming.pairing.cancel(params.sessionId);
+  }
+
+  /** Whether the account's devices open this Mac's Simulators without asking (default on). */
+  @IpcMethod()
+  async getSimulatorTrust(): Promise<boolean> {
+    return this.app.storeManager.get('streamingSimulatorsTrustAccount', true);
+  }
+
+  @IpcMethod()
+  async setSimulatorTrust(params: { enabled: boolean }) {
+    this.app.storeManager.set('streamingSimulatorsTrustAccount', params.enabled);
   }
 
   /** M0 harness: stream a local Simulator to a viewer window over localhost. */

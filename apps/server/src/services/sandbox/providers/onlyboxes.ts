@@ -7,6 +7,7 @@ import { sha256 } from 'js-sha256';
 
 import { appEnv } from '@/envs/app';
 import { sandboxEnv } from '@/envs/sandbox';
+import { patientFetch } from '@/server/modules/ModelRuntime/connectionLimits';
 
 import type {
   SandboxProvider,
@@ -19,6 +20,8 @@ import type {
 const log = debug('lobe-server:sandbox:onlyboxes');
 
 const DEFAULT_TIMEOUT_MS = 120_000;
+/** Onlyboxes enforces the timeout of a command; this is only for a service that is gone. */
+const REQUEST_TIMEOUT_PADDING_MS = 30_000;
 const EXPORT_TASK_WAIT_MS = 60_000;
 const DEFAULT_LEASE_TTL_SEC = 900;
 const DEFAULT_JIT_TTL_SEC = 1800;
@@ -629,6 +632,7 @@ export class OnlyboxesSandboxProvider implements SandboxProvider {
         timeout_ms: timeoutMs,
       }),
       method: 'POST',
+      timeoutMs,
     });
   }
 
@@ -650,17 +654,22 @@ export class OnlyboxesSandboxProvider implements SandboxProvider {
         wait_ms: options?.mode === 'async' ? 1 : EXPORT_TASK_WAIT_MS,
       }),
       method: 'POST',
+      timeoutMs: options?.timeoutMs,
     });
   }
 
-  private async request<T>(path: string, init: RequestInit): Promise<T> {
+  private async request<T>(
+    path: string,
+    { timeoutMs = DEFAULT_TIMEOUT_MS, ...init }: RequestInit & { timeoutMs?: number },
+  ): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${this.createJITToken()}`);
     headers.set('Content-Type', 'application/json');
 
-    const response = await fetch(`${this.baseUrl}${path}`, {
+    const response = await patientFetch(`${this.baseUrl}${path}`, {
       ...init,
       headers,
+      signal: AbortSignal.timeout(timeoutMs + REQUEST_TIMEOUT_PADDING_MS),
     });
     const body = await response.text();
     const json = body ? JSON.parse(body) : {};

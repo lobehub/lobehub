@@ -40,6 +40,20 @@ export const NATIVE_VIEWER_PATH_ENV = 'LOBEHUB_REMOTE_APP';
 export const nativeViewerAppPath = (resourcesPath: string, env: NodeJS.ProcessEnv = process.env) =>
   env[NATIVE_VIEWER_PATH_ENV] || path.join(resourcesPath, '..', 'Helpers', 'LobeHub Remote.app');
 
+/**
+ * LobeHub Remote as this build ships it: the bundled app on macOS, or undefined on another
+ * platform and in a build without it.
+ */
+export const bundledRemoteApp = (
+  resourcesPath: string | undefined,
+  options: { exists?: (target: string) => boolean; platform?: NodeJS.Platform } = {},
+) => {
+  const { exists = existsSync, platform = process.platform } = options;
+  if (platform !== 'darwin' || !resourcesPath) return undefined;
+  const remoteApp = nativeViewerAppPath(resourcesPath);
+  return exists(remoteApp) ? remoteApp : undefined;
+};
+
 /** `open` arguments for a new instance of the native viewer showing one remote Mac. */
 export const nativeViewerOpenArgs = (options: {
   app: string;

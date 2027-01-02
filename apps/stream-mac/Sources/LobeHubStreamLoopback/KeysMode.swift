@@ -13,20 +13,12 @@ import Foundation
 //                     to a process does not reach AppKit's buttons)
 //   tap <x> <y>       asks a native viewer to click there (global, top-left origin) through AppKit; it
 //                     must have the LHRemoteTestInput default
-//   nudge             a pointer move of no distance through the HID tap: "someone is at this Mac",
-//                     with nothing typed and the pointer where it was
 func runKeys(_ arguments: [String]) -> Never {
   guard arguments.count >= 2 else {
-    FileHandle.standardError.write(Data("--keys <app name> activate|chord|esc|press title|click window x y|nudge\n".utf8))
+    FileHandle.standardError.write(Data("--keys <app name> activate|chord|esc|press title|click window x y\n".utf8))
     exit(2)
   }
   let name = arguments[0], action = arguments[1]
-  if action == "nudge" {
-    // A keyboard event retyped as flagsChanged loses its key code at the HID tap and types an A.
-    let here = CGEvent(source: nil)?.location ?? .zero
-    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: here, mouseButton: .left)?.post(tap: .cghidEventTap)
-    exit(0)
-  }
   guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == name }) else {
     FileHandle.standardError.write(Data("no app named \(name)\n".utf8))
     exit(1)

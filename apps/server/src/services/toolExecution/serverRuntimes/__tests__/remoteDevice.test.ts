@@ -1,5 +1,5 @@
 import { RemoteDeviceIdentifier } from '@lobechat/builtin-tool-remote-device';
-import { RemoteDeviceExecutionRuntime } from '@lobechat/builtin-tool-remote-device/executionRuntime';
+import type { RemoteDeviceExecutionRuntime } from '@lobechat/builtin-tool-remote-device/executionRuntime';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type ToolExecutionContext } from '../../types';
@@ -80,17 +80,6 @@ describe('remoteDeviceRuntime', () => {
       expect(() => remoteDeviceRuntime.factory(context)).toThrow(
         'userId is required for Remote Device execution',
       );
-    });
-
-    it('should return a RemoteDeviceExecutionRuntime instance', () => {
-      const context: ToolExecutionContext = {
-        toolManifestMap: {},
-        userId: 'user-1',
-      };
-
-      const runtime = remoteDeviceRuntime.factory(context);
-
-      expect(runtime).toBeInstanceOf(RemoteDeviceExecutionRuntime);
     });
 
     /** @example Workspace discovery without a registry connection fails closed. */

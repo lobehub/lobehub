@@ -8,6 +8,10 @@ import type { LobeChatDatabase } from '@/database/type';
 import { TopicAutoSummaryService } from './index';
 
 const mocks = vi.hoisted(() => ({
+  resolveWorkspaceModel: vi.fn(async ({ model, provider }: Record<string, string>) => ({
+    model,
+    provider,
+  })),
   analyzeTopic: vi.fn(),
   generateObject: vi.fn(),
   hasBudgetForModelCall: vi.fn(),
@@ -51,6 +55,9 @@ vi.mock('@/server/services/aiGeneration', () => ({
   AiGenerationService: class {
     generateObject = mocks.generateObject;
   },
+}));
+vi.mock('@/server/services/systemAgent/workspaceModel', () => ({
+  resolveWorkspaceModel: mocks.resolveWorkspaceModel,
 }));
 vi.mock('@/server/services/systemAgent/modelConfig', () => ({
   resolveSystemAgentModelConfig: mocks.resolveSystemAgentModelConfig,
@@ -394,6 +401,21 @@ describe('TopicAutoSummaryService', () => {
         expect(mocks.markSummaryFailed).not.toHaveBeenCalled();
       },
     );
+
+    it('summarizes a workspace topic on the model that workspace can call', async () => {
+      mocks.resolveWorkspaceModel.mockResolvedValueOnce({ model: 'default', provider: 'lobehub' });
+      mocks.hasBudgetForModelCall.mockResolvedValue(true);
+
+      await new TopicAutoSummaryService(createDb(), 'user-1', 'ws-1').summarize('topic-1');
+
+      expect(mocks.resolveWorkspaceModel).toHaveBeenLastCalledWith(
+        expect.objectContaining({ taskKey: 'topicAutoSummary', workspaceId: 'ws-1' }),
+      );
+      expect(mocks.generateObject.mock.lastCall?.[0]).toMatchObject({
+        model: 'default',
+        provider: 'lobehub',
+      });
+    });
 
     it('answers for the model the user picked, without reading any topic', async () => {
       mocks.getUserSettings.mockResolvedValue({

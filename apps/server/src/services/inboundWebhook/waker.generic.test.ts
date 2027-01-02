@@ -8,19 +8,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as RunDelivery from '@/business/server/channel/runDelivery';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import type { NewSignal } from '@/database/schemas';
-import { agents, signalDecisions, signals, topics, users, workspaces } from '@/database/schemas';
+import {
+  agentOperations,
+  agents,
+  signalDecisions,
+  signals,
+  topics,
+  users,
+  workspaces,
+} from '@/database/schemas';
+import { WebhookDeliveryServerRuntime } from '@/server/services/toolExecution/serverRuntimes/webhookDelivery';
 
+import { listInboundWebhookDeliveries } from './deliveries';
 import {
   WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
-  webhookRouteDigest,
+  webhookBranchDigest,
   webhookRouteGrantKey,
 } from './routeGrant';
 import type { WebhookWakeDeps } from './waker';
-import { buildWebhookRoutesInstruction, MAX_RUNS_PER_WAKE, wakeInboundWebhook } from './waker';
+import { buildWebhookBranchesInstruction, MAX_RUNS_PER_WAKE, wakeInboundWebhook } from './waker';
 
 const boundary = vi.hoisted(() => ({
   canUse: vi.fn(),
   channelDeliveryAvailable: vi.fn(() => false),
+  deliver: vi.fn<typeof RunDelivery.deliverWebhookRouteToChannel>(),
+  posts: vi.fn(async () => new Map()),
   reportHook: vi.fn<typeof RunDelivery.createWebhookChannelReportHook>(),
   gateKeeper: {
     encrypt: async (value: string) => `cipher:${value}`,
@@ -34,10 +46,12 @@ vi.mock('@/business/server/channel/runDelivery', async (importOriginal) => {
     ...original,
     CHANNEL_DELIVERY_INSTRUCTION: 'Post final answer to the Channel',
     createWebhookChannelReportHook: boundary.reportHook,
+    deliverWebhookRouteToChannel: boundary.deliver,
     isChannelDeliveryAvailable: () => boundary.channelDeliveryAvailable(),
   };
 });
 vi.mock('@/business/server/channel/deliveryChannels', () => ({
+  listWebhookDeliveryPosts: boundary.posts,
   visibleDeliveryChannels: boundary.visibleChannels,
 }));
 vi.mock('@/server/services/resourcePermission', () => ({
@@ -502,24 +516,30 @@ describe('generic webhook wakes', () => {
     });
     expect(params[webhookRouteGrantKey]).toEqual({
       agentId,
+      orderedBranches: true,
+      requiresEventId: true,
+      routeDigests: [
+        webhookBranchDigest({
+          condition: 'Only refund emails',
+          id: 'rt_refund',
+          targets: [{ channelId: 'chn_refund', id: 'rt_refund' }],
+        }),
+        webhookBranchDigest({
+          condition: 'Bug reports',
+          id: 'rt_bug',
+          targets: [{ channelId: 'chn_bug', id: 'rt_bug', threadId: 'cht_bug' }],
+        }),
+        webhookBranchDigest({
+          fallback: true,
+          id: 'br_else',
+          targets: [],
+        }),
+      ],
       userId,
       webhookId: id,
       workspaceId: null,
-      routeDigests: [
-        webhookRouteDigest({
-          channelId: 'chn_refund',
-          id: 'rt_refund',
-          instructions: 'Only refund emails',
-        }),
-        webhookRouteDigest({
-          channelId: 'chn_bug',
-          id: 'rt_bug',
-          instructions: 'Bug reports',
-          threadId: 'cht_bug',
-        }),
-      ],
     });
-    expect(params.instructions).toContain('<webhookRoutes>');
+    expect(params.instructions).toContain('<webhookBranches>');
     expect(params.instructions).toContain('id="rt_refund"');
     expect(params.instructions).toContain('channel="用户申请退款"');
     expect(params.instructions).toContain('id="rt_bug"');
@@ -592,6 +612,18 @@ describe('generic webhook wakes', () => {
 
     boundary.channelDeliveryAvailable.mockReturnValue(true);
     await seedWebhook({
+      routes: [{ channelId: 'chn_paid', id: 'rt_paid', instructions: 'Paid users only' }],
+    });
+    await seedSignal();
+    expect(await wakeInboundWebhook(db, id, deps)).toEqual({ outcome: 'processed' });
+    expect(
+      await db
+        .select({ metadata: signalDecisions.metadata })
+        .from(signalDecisions)
+        .where(eq(signalDecisions.scopeKey, `inbound-webhook:${id}`)),
+    ).toMatchObject([{ metadata: { extra: { deliveryPlan: 'routes_conditional' } } }]);
+
+    await seedWebhook({
       routes: [
         { channelId: 'chn_direct', id: 'rt_direct' },
         { channelId: 'chn_paid', id: 'rt_paid', instructions: 'Paid users only' },
@@ -604,7 +636,7 @@ describe('generic webhook wakes', () => {
         .select({ metadata: signalDecisions.metadata })
         .from(signalDecisions)
         .where(eq(signalDecisions.scopeKey, `inbound-webhook:${id}`)),
-    ).toMatchObject([{ metadata: { extra: { deliveryPlan: 'routes_conditional' } } }]);
+    ).toMatchObject([{ metadata: { extra: { deliveryPlan: 'routes_fallback' } } }]);
 
     await seedWebhook({
       routes: [
@@ -622,7 +654,102 @@ describe('generic webhook wakes', () => {
     ).toMatchObject([{ metadata: { extra: { deliveryPlan: 'routes_always' } } }]);
   });
 
-  it('mixes unconditional (mode="always") and conditional routes in one routed wake', async () => {
+  it('enforces exclusive single-branch selection per event with parallel multi-channel fan-out inside each branch', async () => {
+    boundary.channelDeliveryAvailable.mockReturnValue(true);
+    await seedWebhook({
+      branches: [
+        {
+          condition: 'Paid users',
+          id: 'br_paid',
+          targets: [
+            { channelId: 'chn_paid', id: 'tg_paid' },
+            { channelId: 'chn_oncall', id: 'tg_oncall' },
+          ],
+        },
+        {
+          condition: 'Guest posts',
+          id: 'br_blog',
+          targets: [{ channelId: 'chn_blog', id: 'tg_blog' }],
+        },
+        {
+          fallback: true,
+          id: 'br_else',
+          targets: [
+            { channelId: 'chn_all', id: 'tg_all' },
+            { channelId: 'chn_dm', id: 'tg_dm' },
+          ],
+        },
+      ],
+    });
+    const match = await seedSignal();
+    const miss = await seedSignal();
+    const race = await seedSignal();
+    await wakeInboundWebhook(db, id, deps);
+    const [params] = execute.mock.calls[0];
+    expect(params.instructions).toContain('mode="else"');
+    const operationId = 'op-1';
+    await db.insert(agentOperations).values({
+      agentId,
+      id: operationId,
+      metadata: { webhookRouteGrant: { ...params[webhookRouteGrantKey], operationId } },
+      status: 'running',
+      trigger: RequestTrigger.Webhook,
+      userId,
+    });
+    const runtime = new WebhookDeliveryServerRuntime({ agentId, db, operationId, userId });
+    const post = (eventId: string, branchId: string) =>
+      runtime.deliverToRoute({ branchId, content: 'Summary', eventId });
+    const posted: { messageId: string }[] = [];
+    boundary.deliver.mockImplementation(async (_, { route }) => {
+      if (route.id === 'tg_paid') return { result: 'unavailable' };
+      const messageId = `message-${route.id}`;
+      posted.push({ messageId });
+      return { messageId, result: 'posted' };
+    });
+    // Partial availability inside br_paid still delivers tg_oncall and locks match to br_paid
+    expect((await post(match.id, 'br_paid')).success).toBe(true);
+    expect((await post(match.id, 'br_else')).error?.type).toBe('route_not_allowed');
+    expect((await post(match.id, 'br_blog')).error?.type).toBe('route_not_allowed');
+    // miss takes br_else (fanning out to tg_all + tg_dm) and cannot subsequently take br_blog
+    expect((await post(miss.id, 'br_else')).success).toBe(true);
+    expect((await post(miss.id, 'br_blog')).success).toBe(false);
+    expect((await post((await seedSignal()).id, 'br_else')).success).toBe(false);
+    boundary.posts.mockResolvedValueOnce(new Map([[operationId, posted]]));
+    const log = await listInboundWebhookDeliveries(db, (await model.findById(id))!);
+    expect(log.items.find((entry) => entry.id === match.id)?.deliveredTo).toEqual([
+      { messageId: 'message-tg_oncall' },
+    ]);
+    expect(log.items.find((entry) => entry.id === miss.id)?.deliveredTo).toEqual([
+      { messageId: 'message-tg_all' },
+      { messageId: 'message-tg_dm' },
+    ]);
+    // A viewer outside the direct Channel sees an opaque key instead of the stored message id.
+    const redacted = posted.map((entry) =>
+      entry.messageId === 'message-tg_dm' ? { channelId: null, messageId: 'opaque' } : entry,
+    );
+    boundary.posts.mockResolvedValueOnce(new Map([[operationId, redacted]]));
+    const viewerLog = await listInboundWebhookDeliveries(
+      db,
+      (await model.findById(id))!,
+      undefined,
+      {
+        userId: 'viewer',
+      },
+    );
+    expect(viewerLog.items.find((entry) => entry.id === match.id)?.deliveredTo).toEqual([
+      { messageId: 'message-tg_oncall' },
+    ]);
+    expect(viewerLog.items.find((entry) => entry.id === miss.id)?.deliveredTo).toMatchObject([
+      { messageId: 'message-tg_all' },
+      { channelId: null, messageId: expect.not.stringContaining('message-tg_dm') },
+    ]);
+    expect(viewerLog.items.find((entry) => entry.id === race.id)?.deliveredTo).toBeUndefined();
+    const outcomes = await Promise.all([post(race.id, 'br_else'), post(race.id, 'br_blog')]);
+    expect(outcomes.filter((outcome) => outcome.success)).toHaveLength(1);
+    await db.delete(agentOperations).where(eq(agentOperations.id, operationId));
+  });
+
+  it('normalizes legacy always + conditional routes into ordered piecewise branches', async () => {
     boundary.channelDeliveryAvailable.mockReturnValue(true);
     boundary.visibleChannels.mockResolvedValue(
       new Map([
@@ -642,10 +769,10 @@ describe('generic webhook wakes', () => {
     const [params] = execute.mock.calls[0];
     expect(params.hooks).toBeUndefined();
     expect(params.additionalPluginIds).toEqual(['lobe-a2ui', 'builtin-webhook-delivery']);
-    expect(params.instructions).toContain('id="rt_direct"');
-    expect(params.instructions).toContain('mode="always"');
     expect(params.instructions).toContain('id="rt_paid"');
-    expect(params.instructions).toContain('mode="conditional"');
+    expect(params.instructions).toContain('mode="if"');
+    expect(params.instructions).toContain('id="rt_direct"');
+    expect(params.instructions).toContain('mode="else"');
   });
 
   it.each([false, true])(
@@ -680,16 +807,23 @@ describe('generic webhook wakes', () => {
     },
   );
 
-  it('escapes XML special characters in buildWebhookRoutesInstruction', () => {
-    const text = buildWebhookRoutesInstruction([
+  it('escapes XML special characters in buildWebhookBranchesInstruction', () => {
+    const branchXml = buildWebhookBranchesInstruction([
       {
-        channelId: 'chn_1',
-        channelTitle: 'A & "B"',
-        id: 'rt_1',
-        instructions: 'Filter <script> & refund',
+        condition: 'Tier == "Pro" & <urgent>',
+        id: 'br_1',
+        targets: [
+          {
+            channelId: 'chn_1',
+            channelTitle: 'Support & <VIP>',
+            id: 'tg_1',
+            instructions: 'Format as <ticket> & tag',
+          },
+        ],
       },
     ]);
-    expect(text).toContain('channel="A &amp; &quot;B&quot;"');
-    expect(text).toContain('Filter &lt;script&gt; &amp; refund');
+    expect(branchXml).toContain('condition="Tier == &quot;Pro&quot; &amp; &lt;urgent&gt;"');
+    expect(branchXml).toContain('channel="Support &amp; &lt;VIP&gt;"');
+    expect(branchXml).toContain('>Format as &lt;ticket&gt; &amp; tag</target>');
   });
 });

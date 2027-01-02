@@ -15,6 +15,7 @@ import type { IceServerInput } from '../transport/iceServers';
 import type { SignalingChannel } from '../transport/signaling';
 import { ViewerSession } from '../transport/viewerSession';
 import { codecStringOf, ownBuffer, toAnnexB } from './annexB';
+import { codeConfirmation } from './codeConfirmed';
 
 /**
  * The viewing end inside the stream host: runs the ViewerSession and relays between it and the
@@ -70,6 +71,10 @@ export class ViewerBridge {
   });
 
   private closed = false;
+  /** Presented in the hello; the main process hands it over once the publisher proved who it is. */
+  private unattendedCredential?: string;
+
+  private readonly codeConfirmed = codeConfirmation();
 
   private readonly files = new FileSender({
     available: () => this.session.filesOpen,
@@ -80,7 +85,14 @@ export class ViewerBridge {
   constructor(
     private readonly port: MessagePortMain,
     private readonly options: {
+      /** Asks the publisher to compare digits: trusting its changed key again. */
+      confirmCode?: boolean;
       iceServers: IceServerInput[];
+      /**
+       * The person at the publisher allowed this session right after comparing the six digits (a
+       * session trusting a changed key again keeps that key then).
+       */
+      onCodeConfirmed?: () => void;
       onPeerState?: (state: string) => void;
       /** The publisher allowed this device unattended desktop access; keep this credential. */
       onUnattendedCredential?: (credential: string) => void;
@@ -113,6 +125,8 @@ export class ViewerBridge {
         if (message.type === 'unattended-credential')
           options.onUnattendedCredential?.(message.credential);
         else {
+          if (message.type === 'consent' && this.codeConfirmed(message.state))
+            options.onCodeConfirmed?.();
           // A PC pastes with Ctrl+V: the paste hold waits for the clipboard behind that instead.
           if (message.type === 'sources') this.input.setRemotePlatform(message.platform);
           this.post({ message, type: 'control' });
@@ -124,6 +138,14 @@ export class ViewerBridge {
       signaling: options.signaling,
     });
     port.on('message', (event) => this.onWindowMessage(event.data as ViewerToHostMessage));
+  }
+
+  /**
+   * The credential to present. It arrives with the checked offer, so before the control channel
+   * opens and the hello goes out.
+   */
+  setUnattendedCredential(credential: string) {
+    this.unattendedCredential = credential;
   }
 
   get receivedUnits() {
@@ -235,12 +257,14 @@ export class ViewerBridge {
     if (!this.hello || !this.session.controlOpen) return;
     this.session.sendControl({
       android: true,
+      ...(this.options.confirmCode && { confirmCode: true }),
       decoders: this.hello.decoders,
       protocol: STREAM_PROTOCOL_VERSION,
+      ...(this.hello.purpose && { purpose: this.hello.purpose }),
       type: 'hello',
       viewerName: this.hello.viewerName,
       viewport: this.hello.viewport,
-      unattendedCredential: this.options.unattendedCredential,
+      unattendedCredential: this.unattendedCredential ?? this.options.unattendedCredential,
     });
     // Usually chosen before the channel opened, and ahead of the source the viewer picks next.
     if (this.quality) this.session.sendControl(this.quality);

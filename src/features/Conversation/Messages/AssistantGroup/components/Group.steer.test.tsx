@@ -11,6 +11,8 @@ import type { AssistantContentBlock } from '@/types/index';
 import Group from './Group';
 
 let mockIsGenerating = false;
+let waitingForModel = false;
+let followUpBelow = false;
 let mockCreatingIds = new Set<string>();
 let mockOperations: { metadata: Record<string, unknown>; status: string }[] = [];
 
@@ -38,7 +40,7 @@ vi.mock('../../../store', () => ({
 }));
 
 vi.mock('./useTurnFollowUp', () => ({
-  useHasFollowUpBelow: () => false,
+  useHasFollowUpBelow: (id: string, latest: boolean) => id === 'group-1' && latest && followUpBelow,
   useIsTurnHandingOff: () => false,
 }));
 
@@ -81,8 +83,11 @@ vi.mock('@/features/Conversation/Messages/components/ContentLoading', () => ({
   default: () => null,
 }));
 
-vi.mock('@/features/Conversation/Messages/components/ModelWaitNotice', () => ({
-  default: () => null,
+vi.mock('@/store/chat/selectors', () => ({
+  operationSelectors: {
+    getModelWaitByMessages: (ids: string[]) => () =>
+      waitingForModel && ids.includes('a2') ? { stage: 'stream_idle', startedAt: 123 } : undefined,
+  },
 }));
 
 const blk = (p: Partial<AssistantContentBlock> & { id: string }): AssistantContentBlock =>
@@ -92,6 +97,8 @@ describe('Group steered continuations', () => {
   afterEach(() => {
     cleanup();
     mockIsGenerating = false;
+    waitingForModel = false;
+    followUpBelow = false;
     mockCreatingIds = new Set();
     mockOperations = [];
   });
@@ -108,6 +115,20 @@ describe('Group steered continuations', () => {
     blk({ content: '', id: 'b1', tools: [{ apiName: 'readFile', id: 't2' } as any] }),
     blk({ content: 'Final answer.', id: 'b2' }),
   ];
+
+  it('shows a stalled block’s wait notice only while no follow-up is below its group', () => {
+    waitingForModel = true;
+    mockIsGenerating = true;
+    const group = () => <Group isLatestItem blocks={chain1} id="group-1" messageIndex={0} />;
+    const view = render(group());
+    expect(screen.getByRole('status')).toBeTruthy();
+
+    followUpBelow = true;
+    view.unmount();
+    render(group());
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getAllByTestId('answer-segment')).toHaveLength(2);
+  });
 
   it('renders steer bubbles inline between chains while streaming', () => {
     mockIsGenerating = true;

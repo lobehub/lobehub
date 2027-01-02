@@ -1,9 +1,11 @@
-import { Block, Button, cssVar, cx, Divider, Flexbox, Tag, Text, toast } from '@lobehub/ui';
+import { Block, Button, Divider, Flexbox, Tag, Text, toast } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo, type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import BriefCardSummary from '@/features/DailyBrief/BriefCardSummary';
-import { styles as briefStyles } from '@/features/DailyBrief/style';
+import { briefCardMarker, styles as briefStyles } from '@/features/DailyBrief/style';
 import { homeType } from '@/features/Home/components/homeType';
 
 import { RECOMMENDATION_ICON_SIZE } from './iconSize';
@@ -49,7 +51,7 @@ export const RecommendationCard = memo<RecommendationCardProps>(
     if (compact)
       return (
         <Button
-          className={styles.compactRow}
+          className={stylex.props(styles.compactRow).className}
           loading={loading}
           variant={'ghost'}
           onClick={handleClick}
@@ -58,7 +60,10 @@ export const RecommendationCard = memo<RecommendationCardProps>(
             <Flexbox flex={'none'} paddingBlock={2}>
               {renderIcon(RECOMMENDATION_ICON_SIZE.compact)}
             </Flexbox>
-            <Text className={cx(homeType.itemTitleProse, styles.compactTitle)} style={{ flex: 1 }}>
+            <Text
+              className={stylex.props(homeType.itemTitleProse, styles.compactTitle).className}
+              style={{ flex: 1 }}
+            >
               {title}
             </Text>
           </Flexbox>
@@ -67,7 +72,7 @@ export const RecommendationCard = memo<RecommendationCardProps>(
 
     return (
       <Block
-        className={cx(briefStyles.card, styles.card)}
+        className={stylex.props(briefStyles.card, styles.card, briefCardMarker).className}
         gap={12}
         padding={12}
         style={{ borderRadius: cssVar.borderRadiusLG }}
@@ -98,7 +103,7 @@ export const RecommendationCard = memo<RecommendationCardProps>(
           </Flexbox>
           <Flexbox horizontal align={'center'} gap={8}>
             <Button
-              className={briefStyles.actionBtnPrimary}
+              className={stylex.props(briefStyles.actionBtnPrimary).className}
               loading={loading}
               shape={'round'}
               onClick={handleClick}

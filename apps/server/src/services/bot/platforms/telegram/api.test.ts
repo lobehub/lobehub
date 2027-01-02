@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TELEGRAM_API_BASE, TelegramApi, TelegramEditUnavailableError } from './api';
+import { TelegramApi, TelegramEditUnavailableError } from './api';
 
 const BOT_TOKEN = 'test-bot-token';
 
@@ -179,10 +179,6 @@ describe('TelegramApi HTML parse fallback', () => {
     const retryForm = retryInit.body as FormData;
     expect(retryForm.get('parse_mode')).toBeNull();
     expect(retryForm.get('caption')).toBe('bad');
-  });
-
-  it('TELEGRAM_API_BASE is exported', () => {
-    expect(TELEGRAM_API_BASE).toBe('https://api.telegram.org');
   });
 
   it('sendMessage refuses to call Telegram with empty text', async () => {

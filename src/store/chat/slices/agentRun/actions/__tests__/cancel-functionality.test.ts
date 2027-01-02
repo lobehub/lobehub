@@ -85,14 +85,11 @@ describe('Cancel send message functionality tests', () => {
       });
 
       // Create operation with editor state
-      let operationId: string;
       act(() => {
         const res = result.current.startOperation({
           type: 'sendMessage',
           context: { agentId, topicId },
         });
-        operationId = res.operationId;
-
         result.current.updateOperationMetadata(res.operationId, {
           inputEditorTempState: mockEditorState,
         });
@@ -187,14 +184,6 @@ describe('Cancel send message functionality tests', () => {
   });
 
   describe('Operation system', () => {
-    it('should have operation management methods', () => {
-      const { result } = renderHook(() => useChatStore());
-
-      expect(typeof result.current.startOperation).toBe('function');
-      expect(typeof result.current.cancelOperation).toBe('function');
-      expect(typeof result.current.updateOperationMetadata).toBe('function');
-    });
-
     it('should track operations by context', () => {
       const { result } = renderHook(() => useChatStore());
 

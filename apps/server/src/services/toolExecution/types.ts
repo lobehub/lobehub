@@ -19,6 +19,7 @@ import {
   type ExecutionPlan,
   type StepActivatedSkill,
   type StepContextTodoItem,
+  type ToolRepeatSignal,
   type UserInterventionConfig,
   type WorkRegistrationIntent,
 } from '@lobechat/types';
@@ -533,6 +534,8 @@ export interface ToolExecutionResult {
   error?: any;
   /** Structured unavailable-device context preserved through the runtime error envelope. */
   errorData?: DeviceUnavailableErrorData;
+  /** Optional repeat/progress hint for the runtime repeat guard. */
+  repeatSignal?: ToolRepeatSignal;
   state?: Record<string, any>;
   /**
    * Whether to stop the agent loop after this tool result instead of scheduling

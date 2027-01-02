@@ -58,38 +58,41 @@ const setup = (origin?: WebhookChannelOrigin) => {
     }),
     list: vi.fn(async () => [item(), subscription]),
     listDeliveries: vi.fn(async () => ({ items: [] })),
-    removeRoute: vi.fn(async () => item()),
+    removeBranch: vi.fn(async () => item()),
     sendTest: vi.fn<WebhookManageService['sendTest']>(async () => ({
       accepted: true,
       status: 202,
     })),
     update: vi.fn(async () => item()),
-    upsertRoute: vi.fn<WebhookManageService['upsertRoute']>(async () => ({
-      item: item({
-        routes: [
-          {
-            channelId: 'chn_1',
-            channelTitle: 'Refunds',
-            enabled: true,
-            id: 'rt_abc123',
-            instructions: 'Only refund emails',
-            projectId: null,
-            threadId: null,
-            threadTitle: null,
-          },
-        ],
-      }),
-      route: {
-        channelId: 'chn_1',
-        channelTitle: 'Refunds',
-        enabled: true,
-        id: 'rt_abc123',
-        instructions: 'Only refund emails',
-        projectId: null,
-        threadId: null,
-        threadTitle: null,
-      },
-    })),
+    upsertBranch: vi.fn<WebhookManageService['upsertBranch']>(async (_id, input) => {
+      const branch = {
+        condition: input.condition ?? '',
+        enabled: input.enabled !== false,
+        ...(input.fallback ? { fallback: true } : {}),
+        id: input.id ?? (input.fallback ? 'br_else' : 'br_abc123'),
+        targets: input.targets.map((t, idx) => ({
+          channelId: t.channelId,
+          channelTitle: 'Refunds',
+          ...(t.enabled === false ? { enabled: false } : {}),
+          id: t.id ?? `tg_${idx + 1}`,
+          instructions: t.instructions ?? '',
+          projectId: null,
+          threadId: t.threadId ?? null,
+          threadTitle: null,
+        })),
+      };
+      return {
+        branch,
+        item: item({
+          branches: [
+            branch,
+            ...(input.fallback
+              ? []
+              : [{ condition: '', enabled: true, fallback: true, id: 'br_else', targets: [] }]),
+          ],
+        }),
+      };
+    }),
   } satisfies WebhookManageService;
   const channelOrigin = vi.fn(async () => origin);
   const runtime = new WebhookExecutionRuntime(service, { agentId: AGENT, channelOrigin });
@@ -378,36 +381,40 @@ describe('webhook tool: Layer 2 Channel routes', () => {
     expect(result.content).toContain('"hiddenRouteCount":2');
   });
 
-  it('attaches a route to the current Channel main timeline by default and preserves auto-approval', async () => {
+  it('creates or updates a conditional branch on the current Channel main timeline by default', async () => {
     const { runtime, service } = setup({ channelId: 'chn_1', threadId: 'cht_1' });
     const result = await runtime.setWebhookRoute({
       instructions: 'Only refund emails',
       webhookId: ID,
     });
 
-    expect(service.upsertRoute).toHaveBeenCalledWith(ID, {
-      channelId: 'chn_1',
+    expect(service.upsertBranch).toHaveBeenCalledWith(ID, {
+      condition: 'Only refund emails',
       enabled: true,
-      instructions: 'Only refund emails',
+      targets: [{ channelId: 'chn_1' }],
     });
     expect(result.success).toBe(true);
-    expect(result.state.route).toMatchObject({ channelId: 'chn_1', id: 'rt_abc123' });
-    expect(result.state.webhook.routes).toHaveLength(1);
+    expect(result.state.branch).toMatchObject({
+      condition: 'Only refund emails',
+      id: 'br_abc123',
+      targets: [{ channelId: 'chn_1' }],
+    });
+    expect(result.state.webhook.branches).toHaveLength(2);
   });
 
   it('targets the current Thread when target is thread', async () => {
     const { runtime, service } = setup({ channelId: 'chn_1', threadId: 'cht_1' });
     await runtime.setWebhookRoute({
-      instructions: 'Thread alerts',
+      condition: 'Thread alerts',
+      instructions: 'One-line card',
       target: 'thread',
       webhookId: ID,
     });
 
-    expect(service.upsertRoute).toHaveBeenCalledWith(ID, {
-      channelId: 'chn_1',
+    expect(service.upsertBranch).toHaveBeenCalledWith(ID, {
+      condition: 'Thread alerts',
       enabled: true,
-      instructions: 'Thread alerts',
-      threadId: 'cht_1',
+      targets: [{ channelId: 'chn_1', instructions: 'One-line card', threadId: 'cht_1' }],
     });
   });
 
@@ -419,7 +426,7 @@ describe('webhook tool: Layer 2 Channel routes', () => {
     });
     expect(result.success).toBe(false);
     expect(result.state.error.code).toBe('not_in_channel');
-    expect(service.upsertRoute).not.toHaveBeenCalled();
+    expect(service.upsertBranch).not.toHaveBeenCalled();
   });
 
   it('refuses thread target when on a Channel main timeline', async () => {
@@ -431,19 +438,22 @@ describe('webhook tool: Layer 2 Channel routes', () => {
     });
     expect(result.success).toBe(false);
     expect(result.state.error.code).toBe('not_in_channel');
-    expect(service.upsertRoute).not.toHaveBeenCalled();
+    expect(service.upsertBranch).not.toHaveBeenCalled();
   });
 
-  it('allows omitting instructions on setWebhookRoute and preserves isDirect on the summary', async () => {
+  it('attaches to the trailing otherwise branch when condition/instructions are omitted and preserves isDirect', async () => {
     const { runtime, service } = setup({ channelId: 'chn_direct', threadId: null });
-    service.upsertRoute.mockResolvedValueOnce({
-      item: item({
-        routes: [
+    service.upsertBranch.mockResolvedValueOnce({
+      branch: {
+        condition: '',
+        enabled: true,
+        fallback: true,
+        id: 'br_else',
+        targets: [
           {
             channelId: 'chn_direct',
             channelTitle: 'Agent',
-            enabled: true,
-            id: 'rt_direct',
+            id: 'tg_direct',
             instructions: '',
             isDirect: true,
             projectId: null,
@@ -451,49 +461,89 @@ describe('webhook tool: Layer 2 Channel routes', () => {
             threadTitle: null,
           },
         ],
-      }),
-      route: {
-        channelId: 'chn_direct',
-        channelTitle: 'Agent',
-        enabled: true,
-        id: 'rt_direct',
-        instructions: '',
-        isDirect: true,
-        projectId: null,
-        threadId: null,
-        threadTitle: null,
       },
+      item: item({
+        branches: [
+          {
+            condition: '',
+            enabled: true,
+            fallback: true,
+            id: 'br_else',
+            targets: [
+              {
+                channelId: 'chn_direct',
+                channelTitle: 'Agent',
+                id: 'tg_direct',
+                instructions: '',
+                isDirect: true,
+                projectId: null,
+                threadId: null,
+                threadTitle: null,
+              },
+            ],
+          },
+        ],
+      }),
     });
 
     const result = await runtime.setWebhookRoute({ webhookId: ID });
 
-    expect(service.upsertRoute).toHaveBeenCalledWith(ID, {
-      channelId: 'chn_direct',
+    expect(service.upsertBranch).toHaveBeenCalledWith(ID, {
       enabled: true,
+      fallback: true,
+      targets: [{ channelId: 'chn_direct' }],
     });
     expect(result.success).toBe(true);
-    expect(result.state.route).toMatchObject({
-      channelId: 'chn_direct',
-      instructions: '',
-      isDirect: true,
+    expect(result.state.branch).toMatchObject({
+      fallback: true,
+      targets: [{ channelId: 'chn_direct', instructions: '', isDirect: true }],
     });
-    expect(result.state.webhook.routes?.[0]).toMatchObject({ isDirect: true });
-
-    // Explicit empty string clears an existing route's instructions instead of omitting it
-    await runtime.setWebhookRoute({ instructions: '  ', webhookId: ID });
-    expect(service.upsertRoute).toHaveBeenLastCalledWith(ID, {
-      channelId: 'chn_direct',
-      enabled: true,
-      instructions: '',
-    });
+    expect(result.state.webhook.branches?.[0].targets[0]).toMatchObject({ isDirect: true });
   });
 
-  it('removes a route by routeId or by current Channel', async () => {
+  it('removes a branch by branchId, detaches a target from a multi-target branch, or removes by current Channel', async () => {
     const { runtime, service } = setup({ channelId: 'chn_1', threadId: null });
-    await runtime.removeWebhookRoute({ routeId: 'rt_abc123', webhookId: ID });
-    expect(service.removeRoute).toHaveBeenCalledWith(ID, { routeId: 'rt_abc123' });
+    await runtime.removeWebhookRoute({ branchId: 'br_abc123', webhookId: ID });
+    expect(service.removeBranch).toHaveBeenCalledWith(ID, 'br_abc123');
 
+    service.get.mockResolvedValueOnce(
+      item({
+        branches: [
+          {
+            condition: 'Alerts',
+            enabled: true,
+            id: 'br_multi',
+            targets: [
+              {
+                channelId: 'chn_1',
+                channelTitle: 'Alerts',
+                id: 'tg_1',
+                instructions: '',
+                projectId: null,
+                threadId: null,
+                threadTitle: null,
+              },
+              {
+                channelId: 'chn_2',
+                channelTitle: 'Oncall',
+                id: 'tg_2',
+                instructions: 'Pager card',
+                projectId: null,
+                threadId: null,
+                threadTitle: null,
+              },
+            ],
+          },
+          { condition: '', enabled: true, fallback: true, id: 'br_else', targets: [] },
+        ],
+      }),
+    );
     await runtime.removeWebhookRoute({ webhookId: ID });
-    expect(service.removeRoute).toHaveBeenLastCalledWith(ID, { channelId: 'chn_1' });
+    expect(service.upsertBranch).toHaveBeenLastCalledWith(ID, {
+      condition: 'Alerts',
+      enabled: true,
+      id: 'br_multi',
+      targets: [{ channelId: 'chn_2', id: 'tg_2', instructions: 'Pager card' }],
+    });
   });
 });

@@ -5,10 +5,15 @@ import Testing
 private let root = URL(fileURLWithPath: #filePath)
   .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
   .deletingLastPathComponent().deletingLastPathComponent()
-  .appendingPathComponent("apps/desktop/src/main/modules/streaming/native/__fixtures__/helper-protocol")
+  .appendingPathComponent("apps/desktop/src/main/modules/streaming/native/__fixtures__")
 
+/// helper-protocol is what every publisher speaks; helper-protocol-mac what only this helper does (its consent panel).
 private func fixtures(_ dir: String) -> [(String, Data)] {
-  let url = root.appendingPathComponent(dir)
+  ["helper-protocol", "helper-protocol-mac"].flatMap { set in fixtures(set, dir) }
+}
+
+private func fixtures(_ set: String, _ dir: String) -> [(String, Data)] {
+  let url = root.appendingPathComponent(set).appendingPathComponent(dir)
   return ((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).sorted().map {
     ($0, try! Data(contentsOf: url.appendingPathComponent($0)))
   }

@@ -47,9 +47,10 @@ import { gitService } from '@/services/git';
 import { useFetchGitWorkingTreeStatus } from '@/store/device';
 import { useDensityTokens } from '@/styles/density';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import { openCreateBranchModal } from './CreateBranchModal';
-import { gitMenuTriggerStyles } from './gitMenuTrigger';
+import { gitMenuTriggerFallback, gitMenuTriggerStyles } from './gitMenuTrigger';
 import { openRenameBranchModal } from './RenameBranchModal';
 import { useBranchList } from './useBranchList';
 import { useSwitchWorktree } from './useSwitchWorktree';
@@ -466,7 +467,9 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
     return (
       <DropdownMenuRoot open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger>
-          <div className={gitMenuTriggerStyles.trigger}>{children}</div>
+          <div {...sx(gitMenuTriggerStyles.trigger, gitMenuTriggerFallback.trigger)}>
+            {children}
+          </div>
         </DropdownMenuTrigger>
         <DropdownMenuPortal>
           <DropdownMenuPositioner placement={placement} sideOffset={8}>

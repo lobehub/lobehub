@@ -88,6 +88,34 @@ export default {
   'enhancedSecurity.unsupported.desc':
     "The server you are connected to doesn't have the service that registers device keys.",
   'enhancedSecurity.unsupported.title': "Enhanced account security isn't available right now",
+  'devices.addDevice.button': 'Add device',
+  'devices.addDevice.cli.desc': 'For servers and machines without a screen',
+  'devices.addDevice.cli.title': 'Command line',
+  'devices.addDevice.cloud.desc': 'Keeps working while your computers are off',
+  'devices.addDevice.cloud.title': 'Cloud machine',
+  'devices.addDevice.desktop.desc': 'Sign in to LobeHub on another computer',
+  'devices.addDevice.desktop.title': 'Desktop app',
+  'devices.addDevice.upgrade': 'Upgrade',
+  'devices.detail.agentsCard': 'Agents',
+  'devices.detail.apps': 'Apps on this device',
+  'devices.detail.copyId': 'Copy device ID',
+  'devices.detail.details': 'Connection details',
+  'devices.detail.deviceId': 'Device ID',
+  'devices.detail.facts': 'About this device',
+  'devices.detail.hardware': 'Hardware',
+  'devices.detail.hardwareDisk': '{{size}} disk',
+  'devices.detail.hardwareMemory': '{{size}} memory',
+  'devices.detail.system': 'System',
+  'devices.detail.tabs.monitoring': 'Monitoring',
+  'devices.groups.offline': 'Offline · {{count}}',
+  'devices.groups.online': 'Online · {{count}}',
+  'devices.healthSummary.busy': 'Busy right now',
+  'devices.healthSummary.busyPeriods_one':
+    'Busy once in the last {{hours}} hours, for about {{minutes}} minutes',
+  'devices.healthSummary.busyPeriods_other':
+    'Busy {{count}} times in the last {{hours}} hours, about {{minutes}} minutes in all',
+  'devices.healthSummary.calm': 'Running normally',
+  'devices.healthSummary.neverBusy': 'Not busy in the last {{hours}} hours',
   'devices.managed.create.fundsExhausted':
     'No cloud machine runtime left. Check your balance and spending settings.',
   'systemAgent.channelRouting.title': 'Channel decision model',
@@ -128,6 +156,7 @@ export default {
   'devices.keepAwake.desc':
     'Prevent automatic sleep while this computer is connected as a device, so it stays reachable. The display can still turn off; closing a laptop lid without an external display still puts it to sleep.',
   'devices.keepAwake.title': 'Keep awake while connected',
+  'devices.share.badge_one': 'Shared to {{count}} workspace',
   'devices.thisComputer': 'This computer',
   'devices.titleBarIndicator.desc':
     "Show this computer's connection status and on/off switch in the top-right corner. It always appears while the connection is failing.",
@@ -1183,7 +1212,6 @@ export default {
     'Wakes automatically when a new task starts without consuming runtime while asleep.',
   'devices.card.sleepingTitle': 'Sleeping while idle',
   'devices.card.workingDir': 'Working directory',
-  'devices.connectWizard.button': 'Connect device',
   'devices.connectWizard.cli.connectDesc':
     'Start the background daemon to keep the device online and listening for remote operations.',
   'devices.connectWizard.cli.connectTitle': 'Start the daemon',
@@ -1418,6 +1446,10 @@ export default {
   'devices.privateBlock.publicAgentDesc':
     'Other members use {{agent}} too. “{{device}}” is private, so their runs would fail on it.',
   'devices.privateBlock.title': "{{agent}} can't use this private device",
+  'devices.remoteApp.desc':
+    'Open the desktop or a single app of your other computers, each in its own Mac window.',
+  'devices.remoteApp.openFailed': "LobeHub Remote couldn't open. Restart LobeHub and try again.",
+  'devices.remoteApp.title': 'LobeHub Remote',
   'devices.remove.blockedTitle': 'This device can’t be removed yet',
   'devices.remove.confirm': 'Remove this device?',
   'devices.remove.confirmDesc':
@@ -5509,11 +5541,11 @@ When I am ___, I need ___
   'tools.builtins.lobe-notebook.readme':
     'Create and manage persistent documents within conversation topics. Save notes, reports, articles, and markdown content that stays accessible across sessions.',
   'tools.builtins.lobe-notebook.title': 'Notebook',
-  'tools.builtins.lobe-user-memory.description':
+  'tools.builtins.builtin-user-memory.description':
     'Remember user preferences and activities across conversations',
-  'tools.builtins.lobe-user-memory.readme':
+  'tools.builtins.builtin-user-memory.readme':
     'Build a personalized knowledge base about you. Remember preferences, track activities, store identity information, and recall relevant context in future conversations.',
-  'tools.builtins.lobe-user-memory.title': 'Memory',
+  'tools.builtins.builtin-user-memory.title': 'Memory',
   // ===== Additional Builtin Tools =====
   'tools.builtins.lobe-activator.description': 'Discover and activate tools and skills',
   'tools.builtins.lobe-activator.title': 'Tools & skills activator',

@@ -34,6 +34,7 @@ const { checkToolArguments } = load('packages/utils/src/checkToolArguments.ts');
 const { LocalSystemManifest } = load('packages/builtin-tool-local-system/src/index.ts');
 const { BrowserManifest } = load('packages/builtin-tool-browser/src/index.ts');
 const { AuvManifest } = load('packages/builtin-tool-auv/src/index.ts');
+const { withRepeatSignalState } = load('packages/types/src/tool/repeatSignal.ts');
 
 const MANIFESTS: any[] = [LocalSystemManifest, BrowserManifest, AuvManifest];
 /** A database that only holds the device of the run. */
@@ -147,6 +148,8 @@ const answer = (api: string) => {
   };
 };
 
+/** What belongs to the host and a model may still fill in. */
+const guessed = () => maybe({ env: () => pick([{ A: '1', LOBEHUB_TOPIC_ID: 'mine' }, 'ab', null, []]), sandbox: () => pick([true, false]), sandboxNetwork: () => true, sandboxRoot: () => '/', topicId: () => 'mine', agentId: () => 'x' }, 0.08);
 const ARGUMENTS: Record<string, () => any> = {
   editFile: () => ({ file_path: pick(FILES), old_string: 'a', new_string: 'b' }),
   readFile: () => ({ path: pick(FILES), ...maybe({ loc: () => [0, 10] }) }),
@@ -154,8 +157,9 @@ const ARGUMENTS: Record<string, () => any> = {
   runCommand: () => ({
     command: chance(0.9) ? command() : pick([undefined, 5, null]),
     ...maybe({ description: () => pick(['Say hi', '  ', '']), run_in_background: () => pick([true, false, 'true']), timeout: () => 5000 }, 0.4),
-    ...maybe({ env: () => pick([{ A: '1', LOBEHUB_TOPIC_ID: 'mine' }, 'ab', null, []]), sandbox: () => pick([true, false]), sandboxNetwork: () => true, sandboxRoot: () => '/', topicId: () => 'mine', agentId: () => 'x' }, 0.08),
+    ...guessed(),
   }),
+  executeCode: () => ({ code: pick(['print(1)', 'print("é <&>")\n', '']), ...maybe({ description: () => 'Say hi', language: () => pick(['python', 'javascript', 'ruby']), timeout: () => 5000 }, 0.4), ...guessed() }),
   globFiles: () => ({ pattern: '**/*.ts', ...maybe({ scope: () => pick(['.', 'src', null, '', '/etc']) }) }),
 };
 const argumentsOf = (api: string) => {
@@ -183,7 +187,9 @@ const call = async (input: any) => {
   const executor = shared ? { execute: (tool: any, context: any) => builtins.execute(tool, { ...context, serverDB: databaseOf(!!input.managed) }) } : builtins;
   const service = new ToolExecutionService({ builtinToolsExecutor: executor, mcpService: undefined });
   const result = await service.executeTool(payload, contextOf(input, {}));
-  const { content, error, state, success } = result;
+  const { content, error, repeatSignal, success } = result;
+  // The engine puts the signal into the state when it stores the result.
+  const state = withRepeatSignalState(result.state, repeatSignal);
   return { result: { content, error, state, success }, ...(asked && { asked: { apiName: asked.apiName, identifier: asked.identifier } }), sent: sent && { apiName: sent.apiName, arguments: JSON.parse(sent.arguments.trim() || 'null'), identifier: sent.identifier } };
 };
 
@@ -220,6 +226,41 @@ const helpReply = () => pick([
   () => ({ body: { content: JSON.stringify({ argv: ['invoke', '--help'], exitCode: 0, output: helpText() }), success: true } }), () => ({ body: { content: JSON.stringify({ exitCode: 0, output: helpText() }), success: true } }),
   () => ({ body: { content: helpText(), success: true } }), () => ({ body: { content: JSON.stringify({ output: 5 }), success: true } }), () => ({ body: { content: 'null', success: true } }), () => ({ body: { content: helpText(), error: 'no', success: false } }), () => ({ body: { content: '' } }), () => ({ status: 500, body: {} }),
 ])();
+
+/** Commands at a point of the screen, and what a device says of them. See `repeatSignal.ts`. */
+const POINTER = ['input.click', 'input.clickPoint', 'input.clickPoint', 'input.doubleClickPoint', 'input.drag', 'input.dragPoint', 'input.hoverPoint', 'input.mouseDown', 'input.mouseUp', 'input.movePoint', 'input.scrollPoint'];
+const COORDINATES = ['0', '31', '32', '434', '438', '500', '224.5', '-0', '-1', '-33', '-32.5', '1e2', '5.', '.5', '+5', '', ' 64 ', '\ufeff7\n', '0x40', '0X1f', '-0x1', '0b11', '0o17', '0x', '1_000', '1,5', '12px', '٣', 'Infinity', '-Infinity', 'NaN', '1e999', '1e21', '5e-324', '9007199254740993', '--5'];
+const FLAGS = ['--x', '--y', '--from-x', '--from-y', '--to-x', '--to-y', '--X', '--button', '--target', '--input-policy', '--', '--é', '--🙂', '--\uffee'];
+const coordinate = () => pick(COORDINATES);
+const flag = () => pick([() => [pick(FLAGS), coordinate()], () => [pick(FLAGS), coordinate()], () => [`${pick(FLAGS)}=${coordinate()}`], () => [`${pick(FLAGS)}=a=b`], () => [pick(FLAGS), pick(['right', 'a|b', '🙂'])], () => [pick(FLAGS)], () => ['--=5']])();
+const pointerArgv = () => [
+  ...(chance(0.9) ? ['invoke'] : []), chance(0.9) ? pick(POINTER) : pick(['input.typeText', 'display.captureRegion', 'window.list', 'INPUT.click', '', 'invoke']),
+  ...some(3, coordinate), ...some(4, flag).flat(), ...some(1, coordinate), ...(chance(0.04) ? [pick(['--help', '-h'])] : []), ...(chance(0.1) ? [pick([5, null, ['1'], { a: 1 }])] : []),
+];
+const VOLATILE = ['duration_ms', 'elapsed_ms', 'finished_at', 'from_point', 'point', 'requested_point', 'run_id', 'screen_point', 'stack_index', 'started_at', 'store_root', 'timestamp', 'to_point'];
+// No emoji: Go puts them after the letters, which only changes the order within a key that Go compares with its own.
+const KEYS = ['ok', 'selected_path', 'selectedPath', 'Ok', 'argv', 'é', 'e', 'E', 'f', '_', '-', 'a-b', 'a_b', 'ab', 'a b', '10', '9', '01', 'ß', 'ss', 'Point', '点', ''];
+const said = (depth = 0): any => pick([
+  () => coordinate(), () => pick([0, 1, -0.5, 1e21, 1e-7, true, false, null]), () => some(3, () => said(depth + 1)),
+  ...(depth < 3 ? [() => Object.fromEntries(some(7, () => [chance(0.4) ? pick(VOLATILE) : pick(KEYS), said(depth + 1)]))] : []),
+])();
+const pointerAnswer = (argv: unknown) => ({
+  content: pick([
+    () => JSON.stringify({ argv, ok: true, result: { requested_point: { x: int(999), y: 224 }, selected_path: pick(['foreground', 'background']), stack_index: int(99), argv: ['kept'] }, run_id: `run_${int(999)}`, store_root: '/tmp/auv' }),
+    () => JSON.stringify(said()), () => JSON.stringify(said()), () => JSON.stringify({ ...said(), argv, output: 'é <&>\u2028"' }), () => pick(['not json', '', '  ', 'null', '5', '"x"', '[]', '{}', ' {"b":1,"a":2} ', '{"a":1,"a":2}', '{"a":1', '{"__proto__":{"b":1}}', '{"a":"\\ud83d"}', '{"n":1.0,"z":-0,"big":12345678901234567890}']),
+    () => pick([null, undefined, { b: 1, a: [{ run_id: 1 }] }, 5]),
+  ])(),
+  ...(chance(0.1) ? { error: 'boom' } : {}),
+  ...(chance(0.7) ? { state: pick([undefined, null, 'text', 3, [], [1], {}, { a: 1, b: null }, { _repeatSignal: 'old', z: 1 }]) } : {}),
+  success: pick([true, true, true, true, true, true, false, undefined]),
+});
+/** The inputs of `repeatSignal.test.ts`. */
+const POINTED = [
+  ['invoke', 'input.clickPoint', '434', '224'], ['invoke', 'input.clickPoint', '438', '224'], ['invoke', 'input.clickPoint', '500', '224'],
+  ['invoke', 'input.clickPoint', '--button', 'right', '--x', '434', '--y=224'], ['invoke', 'input.clickPoint', '--y', '230', '--x=440', '--button=right'],
+  ['invoke', 'input.clickPoint', '--button', 'right', '--x', '434', '--y', '224', '--input-policy', 'background-only'],
+  ['invoke', 'display.captureRegion', '0', '0', '800', '600'], ['invoke', 'window.list'], ['invoke', 'input.clickPoint', '--help'], [], undefined, 'invoke input.clickPoint 1 2', { 0: 'invoke' },
+];
 
 const mcp = { api: [{ name: 'run', parameters: { required: ['x'], type: 'object' } }], identifier: 'tools', mcpParams: { args: [], command: 'server', name: 'tools', type: 'stdio' } };
 
@@ -299,6 +340,20 @@ const mcp = { api: [{ name: 'run', parameters: { required: ['x'], type: 'object'
       pass(-one.later);
       return { card, ended };
     });
+  }
+  // Last, so that the calls above stay as they are.
+  const point = (argv: unknown, body: unknown) => {
+    const { identifier } = pick([AuvManifest, FormerAuv]);
+    return record('call', {
+      api: 'runCommand', arguments: JSON.stringify({ argv, ...maybe({ reasoning: () => 'Press it' }, 0.3) }), device: { id: 'd1' }, help: { body: {} }, identifier,
+      manifest: { api: [{ name: 'runCommand', parameters: {} }] }, reply: { body }, scope: { agentId: 'a1', topicId: 't1' }, shared: false, step: {},
+    }, call);
+  };
+  for (const argv of POINTED)
+    for (const success of [true, false]) await point(argv, { content: JSON.stringify({ argv, ok: success, run_id: 'run_a' }), success });
+  for (let i = 0; i < rounds * 40; i++) {
+    const argv = pointerArgv();
+    await point(argv, pointerAnswer(argv));
   }
   // A backslash separates names on Windows only: elsewhere it is one of the file's own letters.
   for (const workingDirectory of ['/work/app', 'C:\\work\\app'])

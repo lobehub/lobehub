@@ -46,36 +46,36 @@ run commands.
 
 | Module | Description | Reference |
 |--------|-------------|-----------|
-| \`lh workspace\` | Team workspaces, members and the scope every command runs under | \`references/workspace\` |
-| \`lh agent\` | Agent management (create, configure, run), its character card (角色卡), and the agent's own \`@lobe.id\` mail address: open one with \`lh agent account provision\`, read it with \`lh agent inbox\` | \`references/agent\`, \`references/character-card\` |
-| \`lh agent-group\` / \`lh session-group\` | Multi-agent group chats / sidebar folders | \`references/agent-group\` |
-| \`lh topic\` / \`lh thread\` | Conversation topics and their threads | \`references/topic\` |
-| \`lh message\` / \`lh notify\` | Message search and stats / post into a conversation | \`references/message\` |
-| \`lh doc\` | Document management (create, parse, organize) | \`references/doc\` |
-| \`lh kb\` | Knowledge base management (create, upload, organize) | \`references/kb\` |
-| \`lh file\` | File management: upload a local file and get its link, list, view, move, delete | \`references/file\` |
-| \`lh artifact\` | Publish local HTML or Canvas, with persistent bindings and retry recovery | \`references/artifact\` |
-| \`lh work\` | Show files and links you produced as Work cards under your reply (create, update) | \`references/work\` |
-| \`lh memory\` | User memory management (identity, activity, preference) | \`references/memory\` |
-| \`lh search\` / \`lh recall\` | Search local resources or the web / recall past work in a time window | \`references/search\` |
-| \`lh gen\` | Content generation (text, image, video, TTS, ASR) | \`references/generate\` |
-| \`lh emoji\` | The user's custom emojis / stickers: draw one or a set, add images, list, remove | \`references/emoji\` |
-| \`lh project\` | Projects | \`references/project\` |
-| \`lh task\` | Tasks, dependencies and task documents | \`references/task\` |
-| \`lh goal\` | Long-running goal graphs | \`references/goal\` |
-| \`lh trace\` | Inspect and replay recorded agent runs | \`references/trace\` |
-| \`lh skill\` | Skill management (install, create, manage) | \`references/skill\` |
-| \`lh model\` | AI model management | \`references/model\` |
-| \`lh provider\` | AI provider management | \`references/provider\` |
-| \`lh connector\` / \`lh mcp\` | MCP connectors: add an MCP server (URL or stdio), sync its tools, refresh, remove | \`references/connector\` |
-| \`lh webhook\` | Custom webhooks: URLs any system calls to wake an agent (create, rename, edit, pause, test, new key, calls, post results to a Channel) | \`references/webhook\` |
-| \`lh automation\` | Automations: MCP Events subscriptions an agent made in a conversation (list, view, rename, check, delete) | \`references/automation\` |
-| \`lh bot\` | Bot integration management (Discord, Slack, Telegram, etc.) | \`references/bot\` |
-| \`lh quota\` | Subscription quota (5h / weekly windows) of the Claude Code / Codex / Kimi Code accounts agents run on | \`references/quota\` |
-| \`lh device\` | The user's connected machines: list them, run commands on one (\`lh device exec\`) | \`references/device\` |
-| \`lh widget\` / \`lh dashboard\` | Monitoring widgets (sandboxed scripts) and the dashboards they sit on | \`references/dashboard\` |
-| \`lh eval\` | Evaluation workflow management | \`references/eval\` |
-| \`lh whoami\` / \`lh usage\` / \`lh user\` / \`lh notification\` / \`lh migrate\` | Account, usage, settings, notification settings and imports (top-level commands, not a \`config\` module) | \`references/config\` |
+| \`lh workspace\` | Team workspaces, members and the scope every command runs under | \`references/workspace.md\` |
+| \`lh agent\` | Agent management (create, configure, run), its character card (角色卡), and the agent's own \`@lobe.id\` mail address: open one with \`lh agent account provision\`, read it with \`lh agent inbox\` | \`references/agent.md\`, \`references/character-card.md\` |
+| \`lh agent-group\` / \`lh session-group\` | Multi-agent group chats / sidebar folders | \`references/agent-group.md\` |
+| \`lh topic\` / \`lh thread\` | Conversation topics and their threads | \`references/topic.md\` |
+| \`lh message\` / \`lh notify\` | Message search and stats / post into a conversation | \`references/message.md\` |
+| \`lh doc\` | Document management (create, parse, organize) | \`references/doc.md\` |
+| \`lh kb\` | Knowledge base management (create, upload, organize) | \`references/kb.md\` |
+| \`lh file\` | File management: upload a local file and get its link, list, view, move, delete | \`references/file.md\` |
+| \`lh artifact\` | Publish local HTML or Canvas, with persistent bindings and retry recovery | \`references/artifact.md\` |
+| \`lh work\` | Show files and links you produced as Work cards under your reply (create, update) | \`references/work.md\` |
+| \`lh memory\` | User memory management (identity, activity, preference) | \`references/memory.md\` |
+| \`lh search\` / \`lh recall\` | Search local resources or the web / recall past work in a time window | \`references/search.md\` |
+| \`lh gen\` | Content generation (text, image, video, TTS, ASR) | \`references/generate.md\` |
+| \`lh emoji\` | The user's custom emojis / stickers: draw one or a set, add images, list, remove | \`references/emoji.md\` |
+| \`lh project\` | Projects | \`references/project.md\` |
+| \`lh task\` | Tasks, dependencies and task documents | \`references/task.md\` |
+| \`lh goal\` | Long-running goal graphs | \`references/goal.md\` |
+| \`lh trace\` | Inspect and replay recorded agent runs | \`references/trace.md\` |
+| \`lh skill\` | Skill management (install, create, manage) | \`references/skill.md\` |
+| \`lh model\` | AI model management | \`references/model.md\` |
+| \`lh provider\` | AI provider management | \`references/provider.md\` |
+| \`lh connector\` / \`lh mcp\` | MCP connectors: add an MCP server (URL or stdio), sync its tools, refresh, remove | \`references/connector.md\` |
+| \`lh webhook\` | Custom webhooks: URLs any system calls to wake an agent (create, rename, edit, pause, test, new key, calls, post results to a Channel) | \`references/webhook.md\` |
+| \`lh automation\` | Automations: MCP Events subscriptions an agent made in a conversation (list, view, rename, check, delete) | \`references/automation.md\` |
+| \`lh bot\` | Bot integration management (Discord, Slack, Telegram, etc.) | \`references/bot.md\` |
+| \`lh quota\` | Subscription quota (5h / weekly windows) of the Claude Code / Codex / Kimi Code accounts agents run on | \`references/quota.md\` |
+| \`lh device\` | The user's connected machines: list them, run commands on one (\`lh device exec\`) | \`references/device.md\` |
+| \`lh widget\` / \`lh dashboard\` | Monitoring widgets (sandboxed scripts) and the dashboards they sit on | \`references/dashboard.md\` |
+| \`lh eval\` | Evaluation workflow management | \`references/eval.md\` |
+| \`lh whoami\` / \`lh usage\` / \`lh user\` / \`lh notification\` / \`lh migrate\` | Account, usage, settings, notification settings and imports (top-level commands, not a \`config\` module) | \`references/config.md\` |
 
 For \`lh acceptance\`, activate the \`acceptance\` skill instead of reading a reference here.
 
@@ -91,7 +91,7 @@ workspace. Your run starts in the scope it was launched from.
   before concluding it does not exist
 - To work in another workspace, \`lh workspace use <id|slug>\` switches the saved scope.
   Note the original scope from \`lh workspace current\` first, and switch back when you are
-  done (\`lh workspace use <original>\` or \`lh workspace use --personal\`). See \`references/workspace\`
+  done (\`lh workspace use <original>\` or \`lh workspace use --personal\`). See \`references/workspace.md\`
 
 # Usage Pattern
 

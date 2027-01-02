@@ -7,14 +7,16 @@ public struct HomeActions {
   public var highPerformance: (HomeDevice) -> Void
   public var openApp: (URL) -> Void
   public var openLobeHub: () -> Void
-  public var showAppsFolder: () -> Void
   /// Read the computers again (after "Couldn't load").
   public var retry: () -> Void
+  /// Pair this device with a computer (the stage's Pair…, the sheet's Try Again); cancel that pairing.
+  public var pair: (HomeDevice) -> Void = { _ in }
+  public var cancelPair: (String) -> Void = { _ in }
 
   public init(openDesktop: @escaping (HomeDevice) -> Void, highPerformance: @escaping (HomeDevice) -> Void, openApp: @escaping (URL) -> Void,
-              openLobeHub: @escaping () -> Void, showAppsFolder: @escaping () -> Void, retry: @escaping () -> Void) {
+              openLobeHub: @escaping () -> Void, retry: @escaping () -> Void) {
     self.openDesktop = openDesktop; self.highPerformance = highPerformance; self.openApp = openApp
-    self.openLobeHub = openLobeHub; self.showAppsFolder = showAppsFolder; self.retry = retry
+    self.openLobeHub = openLobeHub; self.retry = retry
   }
 }
 
@@ -30,12 +32,17 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
   private let split = NSSplitViewController()
   private let sidebar = HomeSidebar()
   private let content = NSViewController()
-  private let tabs = NSSegmentedControl(labels: [T("streaming.home.computers"), T("streaming.home.apps"), T("streaming.home.recent")],
-                                        trackingMode: .selectOne, target: nil, action: nil)
+  /// Computers, Apps, Recent: the toolbar's own segmented group, so it is one capsule, not one in another.
+  private var tabGroup: NSToolbarItemGroup?
+  private var selectedTab = 0 {
+    didSet { if tabGroup?.selectedIndex != selectedTab { tabGroup?.selectedIndex = selectedTab } }
+  }
   private var model: HomeModel?
   private var status: HomeStatus = .connecting
   private var selected: String?
   private var query = ""
+  private var pairSheet: HomePairSheet?
+  private weak var stage: HomeStage?
 
   public init(actions: HomeActions) {
     self.actions = actions
@@ -58,17 +65,15 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
     main.titlebarSeparatorStyle = .none
     split.addSplitViewItem(main)
     window.contentViewController = split
-    tabs.selectedSegment = 0
-    tabs.target = self
-    tabs.action = #selector(tabChanged)
     let toolbar = NSToolbar(identifier: "home")
     toolbar.delegate = self
     toolbar.displayMode = .iconOnly
     window.toolbar = toolbar
+    window.titlebarSeparatorStyle = .none
     sidebar.onSelect = { [weak self] id in
       self?.selected = id
       self?.sidebar.select(id)
-      if self?.tabs.selectedSegment != 0 { self?.tabs.selectedSegment = 0 }
+      if self?.selectedTab != 0 { self?.selectedTab = 0 }
       self?.render()
     }
     sidebar.onAddComputer = { [weak self] in self?.showAddComputer() }
@@ -81,7 +86,7 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
 
   /// Computers, Apps or Recent (0, 1, 2).
   public func select(tab: Int) {
-    tabs.selectedSegment = tab
+    selectedTab = tab
     render()
   }
 
@@ -99,7 +104,60 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
     render()
   }
 
+  /// How a pairing of this device goes: the open pair sheet follows it.
+  public func showPairState(_ state: HomePairState) {
+    pairSheet?.update(state)
+  }
+
+  /// Opens the pair sheet for `device` and asks LobeHub to pair with it.
+  func startPair(_ device: HomeDevice) {
+    pairSheet?.close()
+    let sheet = HomePairSheet(device: device)
+    sheet.onCancel = { [actions] sessionId in if let sessionId { actions.cancelPair(sessionId) } }
+    sheet.onOpenDesktop = actions.openDesktop
+    sheet.onTryAgain = { [actions] in actions.pair($0) }
+    sheet.onClose = { [weak self, weak sheet] in if self?.pairSheet === sheet { self?.pairSheet = nil } }
+    pairSheet = sheet
+    sheet.present(over: window)
+    actions.pair(device)
+  }
+
+  #if LOBEHUB_TEST_HOOKS
+  /// Screenshots: the pair sheet of `deviceId` at `state`, without LobeHub.
+  public func previewPair(_ state: HomePairState) {
+    guard let device = model?.computers.first(where: { $0.device.id == state.deviceId })?.device else { return }
+    let sheet = HomePairSheet(device: device)
+    pairSheet = sheet
+    sheet.present(over: window)
+    sheet.update(state)
+  }
+  #endif
+
+  public func windowDidResize(_ notification: Notification) { alignStage() }
+
   // MARK: -
+
+  /// The stage starts where the toolbar's tabs do and ends where its search field ends.
+  private func alignStage() {
+    guard let stage, let tabs = tabsView(), let search = window.toolbar?.items.first(where: { $0.itemIdentifier == .homeSearch }) as? NSSearchToolbarItem,
+          search.searchField.window != nil else { return }
+    content.view.layoutSubtreeIfNeeded()
+    let leading = tabs.convert(tabs.bounds, to: content.view).minX
+    let trailing = content.view.bounds.maxX - search.searchField.convert(search.searchField.bounds, to: content.view).maxX
+    guard leading > 0, trailing >= 0 else { return }
+    stage.insets = (leading, max(trailing, 8))
+  }
+
+  /// The toolbar's segmented control the tab group draws.
+  private func tabsView() -> NSView? {
+    if let view = tabGroup?.view, view.window != nil { return view }
+    func find(_ view: NSView) -> NSSegmentedControl? {
+      if let control = view as? NSSegmentedControl, control.segmentCount == 3 { return control }
+      for sub in view.subviews { if let found = find(sub) { return found } }
+      return nil
+    }
+    return window.contentView?.superview.flatMap(find)
+  }
 
   private func filtered(_ computers: [HomeComputer]) -> [HomeComputer] {
     guard !query.isEmpty else { return computers }
@@ -149,7 +207,7 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
 
   private func tabPage() -> NSView {
     guard let model else { return NSView() }
-    switch tabs.selectedSegment {
+    switch selectedTab {
     case 1:
       let page = HomeAppsPage()
       page.onOpenApp = { [actions] in actions.openApp($0.url) }
@@ -158,7 +216,7 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
       return page
     case 2:
       let page = HomeRecentPage()
-      page.picture = { [weak self] entry in self?.picture(for: entry) ?? HomeStyle.placeholder(platform: nil) }
+      page.picture = { [weak self] entry in self?.picture(for: entry) }
       page.onOpen = { [weak self] in self?.openRecent($0) }
       let sections = query.isEmpty ? model.recentSections : model.recentSections.compactMap { section in
         var only = section
@@ -169,16 +227,18 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
       return page
     default:
       let stage = HomeStage()
-      if let computer = model.computers.first(where: { $0.device.id == selected }) { stage.show(computer) }
       stage.onOpenDesktop = actions.openDesktop
       stage.onHighPerformance = actions.highPerformance
       stage.onOpenApp = { [actions] in actions.openApp($0.url) }
-      stage.onShowAppsFolder = actions.showAppsFolder
+      stage.onPair = { [weak self] in self?.startPair($0) }
+      if let computer = model.computers.first(where: { $0.device.id == selected }) { stage.show(computer) }
+      self.stage = stage
+      DispatchQueue.main.async { [weak self] in self?.alignStage() }
       return stage
     }
   }
 
-  private func picture(for entry: RecentEntry) -> NSImage {
+  private func picture(for entry: RecentEntry) -> NSImage? {
     let computer = model?.computers.first { $0.device.id == entry.deviceId }
     if let bundleId = entry.bundleId, let app = computer?.apps.first(where: { $0.bundleId == bundleId }) {
       return NSWorkspace.shared.icon(forFile: app.url.path)
@@ -203,7 +263,10 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
     sheet.present(over: window)
   }
 
-  @objc private func tabChanged() { render() }
+  @objc private func tabChanged() {
+    selectedTab = tabGroup?.selectedIndex ?? 0
+    render()
+  }
 
   @objc private func searchChanged(_ sender: NSSearchField) {
     query = sender.stringValue.trimmingCharacters(in: .whitespaces)
@@ -226,16 +289,19 @@ public final class HomeWindow: NSObject, NSToolbarDelegate, NSWindowDelegate {
                       willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
     switch identifier {
     case .homeTabs:
-      let item = NSToolbarItem(itemIdentifier: identifier)
-      item.view = tabs
-      item.label = T("streaming.home.computers")
-      return item
+      let titles = [T("streaming.home.computers"), T("streaming.home.apps"), T("streaming.home.recent")]
+      let group = NSToolbarItemGroup(itemIdentifier: identifier, titles: titles, selectionMode: .selectOne, labels: titles,
+                                     target: self, action: #selector(tabChanged))
+      group.selectedIndex = selectedTab
+      tabGroup = group
+      return group
     case .homeSearch:
       let item = NSSearchToolbarItem(itemIdentifier: identifier)
       item.searchField.placeholderString = T("streaming.home.search")
       item.searchField.target = self
       item.searchField.action = #selector(searchChanged(_:))
-      item.preferredWidthForSearchField = 200
+      item.preferredWidthForSearchField = 220
+      item.searchField.widthAnchor.constraint(lessThanOrEqualToConstant: 240).isActive = true
       return item
     default: return nil
     }

@@ -51,21 +51,29 @@ public enum InputMessage: Equatable, Sendable {
   }
   /// A trackpad gesture over the picture, as the viewer's Mac recognised it.
   public struct Gesture: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case magnify, rotate, smartMagnify, swipe }
+    /// The Dock's swipes (three or four fingers) the viewer's Mac takes in full screen: spaceSwipe
+    /// follows the fingers between spaces (phases, `value`, `velocity`); missionControl and appExpose
+    /// are what up and down open. spaceLeft and spaceRight are the View menu's, one whole swipe each.
+    public enum Kind: String, Codable, Sendable {
+      case magnify, rotate, smartMagnify, swipe, spaceSwipe, spaceLeft, spaceRight, missionControl, appExpose
+    }
     public enum Phase: String, Codable, Sendable { case began, changed, ended, cancelled }
     public var kind: Kind
-    /// magnify and rotate; smartMagnify and swipe are single events.
+    /// magnify, rotate and spaceSwipe; the others are single events.
     public var phase: Phase?
-    /// magnify: the change in scale (0.1 is 10% larger); rotate: degrees, counterclockwise.
+    /// magnify: the change in scale (0.1 is 10% larger); rotate: degrees, counterclockwise;
+    /// spaceSwipe: how far the fingers have gone, in spaces, toward the space on the right.
     public var value: Double?
+    /// spaceSwipe ended: how fast they were going, spaces a second toward the right.
+    public var velocity: Double?
     /// swipe: -1, 0 or 1 on each axis, as NSEvent's deltaX and deltaY.
     public var dx, dy: Double?
     public var s: Int
     public var x, y: Double
     public var windowId: Int?
-    public init(kind: Kind, phase: Phase? = nil, value: Double? = nil, dx: Double? = nil, dy: Double? = nil,
+    public init(kind: Kind, phase: Phase? = nil, value: Double? = nil, velocity: Double? = nil, dx: Double? = nil, dy: Double? = nil,
                 x: Double, y: Double, s: Int = 0, windowId: Int? = nil) {
-      self.kind = kind; self.phase = phase; self.value = value; self.dx = dx; self.dy = dy
+      self.kind = kind; self.phase = phase; self.value = value; self.velocity = velocity; self.dx = dx; self.dy = dy
       self.x = x; self.y = y; self.s = s; self.windowId = windowId
     }
   }
@@ -138,7 +146,7 @@ extension InputMessage: Validated {
     case let .mouseMove(p): isUnit(p.x) && isUnit(p.y) && validWindow(p.windowId)
     case let .wheel(p): p.dx.isFinite && p.dy.isFinite && isUnit(p.x) && isUnit(p.y) && validWindow(p.windowId)
     case let .gesture(p):
-      (p.value?.isFinite ?? true) && [p.dx, p.dy].allSatisfy { $0.map { (-1...1).contains($0) } ?? true }
+      (p.value?.isFinite ?? true) && (p.velocity?.isFinite ?? true) && [p.dx, p.dy].allSatisfy { $0.map { (-1...1).contains($0) } ?? true }
         && isUnit(p.x) && isUnit(p.y) && validWindow(p.windowId)
     case let .key(p): p.code.within(32) && validWindow(p.windowId)
     case .button: true

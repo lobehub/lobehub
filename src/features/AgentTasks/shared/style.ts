@@ -1,32 +1,169 @@
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the Breadcrumb's ol and each item's crumb node have no slot
 import { createStaticStyles } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
-export const styles = createStaticStyles(({ css, cssVar }) => ({
+import { commentCardMarker } from './markers.stylex';
+
+export const styles = stylex.create({
+  breadcrumb: {
+    overflow: 'hidden',
+    minWidth: 0,
+  },
+
+  /** `classNames.item` of the Breadcrumb: each <li>. */
+  breadcrumbItem: {
+    overflow: 'hidden',
+    display: 'flex',
+    flexShrink: 1,
+    alignItems: 'center',
+    minWidth: 0,
+  },
+
+  /** `classNames.separator` of the Breadcrumb: the aria-hidden chevron. */
+  breadcrumbSeparator: {
+    overflow: 'visible',
+    flexShrink: 0,
+    minWidth: 'auto',
+    marginInline: '2px',
+  },
+
+  subtaskTreeTitle: {
+    fontSize: densityTokens['--lobe-density-font-size'],
+    color: cssVar.colorTextSecondary,
+  },
+
+  /**
+   * One line of the activity timeline. The rail is drawn per line so a run of
+   * lines joins up; the first and last line of a run only draw their inner
+   * half, so the rail starts and ends at a mark.
+   */
+  activityLine: {
+    'position': 'relative',
+
+    /*
+     * Fixed 16px start padding puts the 16px mark's centre at 24px (matching
+     * the 24px avatar inside 12px-padded cards across both density modes) and
+     * keeps the hairline rail at 23.5px dead-centre on every mark.
+     */
+    'paddingBlock': '4px',
+    'paddingInlineStart': '16px',
+
+    '::before': {
+      content: '""',
+
+      position: 'absolute',
+      insetBlockStart: { 'default': 0, ':first-child': '50%' },
+      insetBlockEnd: { 'default': 0, ':last-child': '50%' },
+      insetInlineStart: '23.5px',
+
+      display: { 'default': null, ':only-child': 'none' },
+
+      width: '1px',
+
+      backgroundColor: cssVar.colorBorderSecondary,
+      backgroundImage: 'none',
+    },
+  },
+
+  /** The 16px mark on the rail: a type icon or a face. Opaque so it covers the rail. */
+  activityMark: {
+    position: 'relative',
+    zIndex: 1,
+
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+
+    width: '16px',
+    height: '16px',
+    borderRadius: '50%',
+
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+
+  /** A run of adjacent lines; cancels the feed's card gap so they sit tight. */
+  activityTimeline: {
+    marginBlock: '-4px',
+  },
+
+  activityAvatar: {
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+
+    width: '24px',
+    height: '24px',
+    borderRadius: '50%',
+
+    color: cssVar.colorTextQuaternary,
+
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+
+  /** Carries `commentCardMarker`: its actions show while it is hovered or holds focus. */
+  commentCard: {
+    position: 'relative',
+  },
+
+  commentActions: {
+    position: 'absolute',
+    insetBlockStart: '8px',
+    insetInlineEnd: '8px',
+
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(':hover', commentCardMarker)]: 1,
+      [stylex.when.ancestor(':focus-within', commentCardMarker)]: 1,
+    },
+    transition: 'opacity 0.15s ease',
+  },
+
+  profileAuthorName: {
+    cursor: 'pointer',
+    color: { 'default': null, ':hover': cssVar.colorText },
+    transition: 'color 0.15s ease',
+  },
+
+  commentInputCard: {
+    paddingBlock: '6px',
+    paddingInline: '12px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: {
+      'default': cssVar.colorBorderSecondary,
+      ':hover': cssVar.colorBorder,
+      ':focus-within': cssVar.colorBorder,
+    },
+    borderRadius: cssVar.borderRadiusLG,
+
+    backgroundColor: {
+      'default': cssVar.colorBgContainerSecondary,
+      ':hover': cssVar.colorBgContainer,
+      ':focus-within': cssVar.colorBgContainer,
+    },
+    backgroundImage: 'none',
+
+    transition: 'background-color 0.15s ease, border-color 0.15s ease',
+  },
+});
+
+/**
+ * The Breadcrumb renders its <ol> and each item's crumb node without a slot,
+ * so these rules stay nested under the root class.
+ */
+export const breadcrumbFallback = createStaticStyles(({ css, cssVar }) => ({
   breadcrumb: css`
-    overflow: hidden;
-    min-width: 0;
-
     ol {
       flex-wrap: nowrap;
       align-items: center;
       min-width: 0;
-    }
-
-    li {
-      overflow: hidden;
-      display: flex;
-      flex-shrink: 1;
-      align-items: center;
-
-      min-width: 0;
-    }
-
-    li > [aria-hidden='true'] {
-      overflow: visible;
-      flex-shrink: 0;
-      min-width: auto;
-      margin-inline: 2px;
     }
 
     li > :not([aria-hidden='true']) {
@@ -38,141 +175,6 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
       padding-block: 2px;
       padding-inline: 6px;
       border-radius: ${cssVar.borderRadius};
-    }
-  `,
-
-  subtaskTreeTitle: css`
-    font-size: ${densityVars.fontSize};
-    color: ${cssVar.colorTextSecondary};
-  `,
-
-  /**
-   * One line of the activity timeline. The rail is drawn per line so a run of
-   * lines joins up; the first and last line of a run only draw their inner
-   * half, so the rail starts and ends at a mark.
-   */
-  activityLine: css`
-    position: relative;
-
-    /*
-     * Fixed 16px start padding puts the 16px mark's centre at 24px (matching
-     * the 24px avatar inside 12px-padded cards across both density modes) and
-     * keeps the hairline rail at 23.5px dead-centre on every mark.
-     */
-    padding-block: 4px;
-    padding-inline-start: 16px;
-
-    &::before {
-      content: '';
-
-      position: absolute;
-      inset-block: 0;
-      inset-inline-start: 23.5px;
-
-      width: 1px;
-
-      background: ${cssVar.colorBorderSecondary};
-    }
-
-    &:first-child::before {
-      inset-block-start: 50%;
-    }
-
-    &:last-child::before {
-      inset-block-end: 50%;
-    }
-
-    &:only-child::before {
-      display: none;
-    }
-  `,
-
-  /** The 16px mark on the rail: a type icon or a face. Opaque so it covers the rail. */
-  activityMark: css`
-    position: relative;
-    z-index: 1;
-
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-
-    background: ${cssVar.colorBgContainer};
-  `,
-
-  /** A run of adjacent lines; cancels the feed's card gap so they sit tight. */
-  activityTimeline: css`
-    margin-block: -4px;
-  `,
-
-  activityAvatar: css`
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-
-    color: ${cssVar.colorTextQuaternary};
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-
-  commentCard: css`
-    position: relative;
-
-    .comment-actions {
-      opacity: 0;
-      transition: opacity 0.15s ease;
-    }
-
-    &:hover .comment-actions,
-    &:focus-within .comment-actions {
-      opacity: 1;
-    }
-  `,
-
-  commentActions: css`
-    position: absolute;
-    inset-block-start: 8px;
-    inset-inline-end: 8px;
-  `,
-
-  profileAuthorName: css`
-    cursor: pointer;
-    transition: color 0.15s ease;
-
-    &:hover {
-      color: ${cssVar.colorText};
-    }
-  `,
-
-  commentInputCard: css`
-    padding-block: 6px;
-    padding-inline: 12px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    background: ${cssVar.colorBgContainerSecondary};
-
-    transition:
-      background-color 0.15s ease,
-      border-color 0.15s ease;
-
-    &:hover {
-      border-color: ${cssVar.colorBorder};
-      background: ${cssVar.colorBgContainer};
-    }
-
-    &:focus-within {
-      border-color: ${cssVar.colorBorder};
-      background: ${cssVar.colorBgContainer};
     }
   `,
 }));

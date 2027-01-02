@@ -1,105 +1,29 @@
 import { randomUUID } from 'node:crypto';
 
-import type {
-  StreamIceServer,
-  StreamRelayQuota,
-  StreamSignalDeliveryMessage,
-  StreamSignalMessage,
-} from '@lobechat/device-gateway-client';
-import type { MessagePortMain } from 'electron';
+import type { StreamIceServer, StreamSignalDeliveryMessage } from '@lobechat/device-gateway-client';
 
-import type { DesktopConsentResult } from '../consent/desktopConsent';
-import type { PublishingSessionInfo } from '../consent/publishingPresence';
-import type { HostCommand, HostEvent, PublishingSource } from '../host/hostCommands';
-import type { SignalMessage } from '../transport/signaling';
+import type { HostCommand, HostEvent } from '../host/hostCommands';
+import type { InviteSignal } from './pairInvites';
+import { answerConsent } from './sessionConsent';
+import {
+  checkDescription,
+  hostIdentity,
+  type SessionIdentity,
+  signDescription,
+} from './sessionIdentity';
+import type { GatewayLink, HostHandle, Session, StreamingSessionDeps } from './sessionTypes';
 import { fromStreamSignal, toStreamSignal } from './signalPayload';
 
-/** The personal Device Gateway connection, as far as streaming needs it. */
-export interface GatewayLink {
-  readonly connected: boolean;
-  onStreamSignal: (listener: (message: StreamSignalDeliveryMessage) => void) => void;
-  sendStreamSignal: (signal: Omit<StreamSignalMessage, 'type'>) => void;
-}
-
-/** One stream host utility process. */
-export interface HostHandle {
-  kill: () => void;
-  onEvent: (listener: (event: HostEvent) => void) => void;
-  send: (command: HostCommand, transfer?: MessagePortMain[]) => void;
-}
-
-interface Session {
-  /** Runs until the peer connection first connects. */
-  connectTimer?: NodeJS.Timeout;
-  disconnectTimer?: NodeJS.Timeout;
-  hasRelay?: boolean;
-  host: HostHandle;
-  id: string;
-  localNetworkBlocked?: boolean;
-  localNetworkTimer?: NodeJS.Timeout;
-  /** The other device's id, as stamped by the gateway. */
-  peer: string;
-  /** Signals that arrived before the host was started. */
-  pending: SignalMessage[];
-  pendingOpen?: boolean;
-  /** Viewer role: connect through TURN only. */
-  relayOnly?: boolean;
-  /** The plan's relay limits for this session, from the gateway. */
-  relayQuota?: StreamRelayQuota;
-  /** The gateway gave this session no relay, so a network that needs one cannot connect. */
-  relayUnavailable?: boolean;
-  /** Viewer role: the next open while the PC asks to turn remote control on. */
-  reopenTimer?: NodeJS.Timeout;
-  role: 'publisher' | 'viewer';
-  /** Publisher role: what the viewer is shown. */
-  source?: PublishingSource;
-  started: boolean;
-  startedAt: number;
-  /** Publisher role: the viewer's name from its hello; set once it has connected. */
-  viewerName?: string;
-}
-
-export interface StreamingSessionDeps {
-  /** Publisher role: may `viewerDeviceId` stream this Mac's desktop? */
-  authorizeDesktop?: (
-    viewerDeviceId: string,
-    viewerName: string,
-    credential: string | undefined,
-  ) => Promise<DesktopConsentResult>;
-  /**
-   * Publisher role: whether this desktop publishes at all (see publishesDesktop). An open from a
-   * viewer is turned down without starting a host when it does not; absent means it does.
-   */
-  canPublish?: () => boolean;
-  createHost: () => HostHandle;
-  log?: (message: string) => void;
-  now?: () => number;
-  onEnded?: (sessionId: string, reason: string) => void;
-  onLocalNetworkDenied?: (role: Session['role']) => void;
-  /** Publisher role: guide the person at this Mac to a permission streaming lacks. */
-  onPermissionNeeded?: (permission: 'accessibility' | 'screen') => void;
-  /** Publisher role: the connected viewers changed, for the streaming indicator. */
-  onPublishingChanged?: (sessions: PublishingSessionInfo[]) => void;
-  /**
-   * Publisher role: the code an open is turned down with when `canPublish` says no, for the viewer
-   * to word (see publishRefusal); `publishing_unavailable` when absent.
-   */
-  refusal?: (viewerDeviceId: string) => string;
-  /** Viewer role: unattended credentials issued by the publishers, per publisher device. */
-  viewerCredentials?: {
-    get: (publisherDeviceId: string) => string | undefined;
-    save: (publisherDeviceId: string, credential: string) => void;
-  };
-}
-
-/** How long ICE may stay disconnected before the session is given up. */
-const DISCONNECT_GRACE_MS = 10_000;
+export type { GatewayLink, HostHandle, StreamingSessionDeps } from './sessionTypes';
 
 /**
  * How long a session may take to connect at all. The peer can stay silent for good: a gateway
  * without the streaming relay drops the open, and so does a desktop too old to publish.
  */
 export const CONNECT_TIMEOUT_MS = 30_000;
+
+/** How long ICE may stay disconnected before the session is given up. */
+const DISCONNECT_GRACE_MS = 10_000;
 
 /** Viewer role: how often to open again while the PC asks to turn remote control on. */
 export const REOPEN_WHILE_ASKING_MS = 2000;
@@ -127,18 +51,31 @@ export class StreamingSessionManager {
     gateway.onStreamSignal((message) => this.onSignal(message));
   }
 
-  /** Starts viewing `targetDeviceId`; the caller wires the viewer window to the returned host. */
+  /**
+   * Starts viewing `targetDeviceId`; the caller wires the viewer window (or, pairing, the main
+   * process's own port) to the returned host. `sessionId` answers an invite with its id.
+   */
   openViewer(
     targetDeviceId: string,
-    options: { relayOnly?: boolean } = {},
+    options: { purpose?: 'pair'; relayOnly?: boolean; retrust?: boolean; sessionId?: string } = {},
   ): { host: HostHandle; sessionId: string } {
     if (!this.gateway) throw new Error('Device Gateway is not connected');
-    const session = this.create(randomUUID(), 'viewer', targetDeviceId);
+    const id = options.sessionId ?? randomUUID();
+    if (this.sessions.has(id)) throw new Error('A stream session with this id is open already');
+    const session = this.create(id, 'viewer', targetDeviceId);
+    session.purpose = options.purpose;
     session.relayOnly = options.relayOnly;
+    session.retrust = options.retrust;
     session.pendingOpen = true;
     this.gatewayConnected();
     this.log(session, options.relayOnly ? 'opened, relay only' : 'opened');
     return { host: session.host, sessionId: session.id };
+  }
+
+  /** Asks another device to open a pairing session to this one (see pairInvites). */
+  sendInvite(signal: InviteSignal) {
+    if (!this.gateway?.connected) throw new Error('Device Gateway is not connected');
+    this.gateway.sendStreamSignal(signal);
   }
 
   /** Flush only unsent opens. Replaying an active open would replace the publisher. */
@@ -147,11 +84,7 @@ export class StreamingSessionManager {
     for (const session of this.sessions.values()) {
       if (!session.pendingOpen) continue;
       session.pendingOpen = false;
-      this.gateway.sendStreamSignal({
-        kind: 'open',
-        sessionId: session.id,
-        targetDeviceId: session.peer,
-      });
+      this.gateway.sendStreamSignal(openSignal(session));
     }
   }
 
@@ -168,6 +101,7 @@ export class StreamingSessionManager {
 
   private create(id: string, role: Session['role'], peer: string): Session {
     const session: Session = {
+      consentEnded: new AbortController(),
       host: this.deps.createHost(),
       id,
       peer,
@@ -190,19 +124,31 @@ export class StreamingSessionManager {
       !session.relayUnavailable &&
       iceServers.some(({ urls }) => [urls].flat().some((url) => /^turns?:/i.test(url)));
     session.host.send({
+      ...(session.role === 'viewer' && session.retrust && { confirmCode: true }),
       iceServers,
       relayOnly: session.relayOnly,
       relayQuota: session.relayQuota,
       role: session.role,
       type: 'start',
+      // A viewer without identities presents its credential at once, as it always did; one with
+      // them only once the publisher proved it holds the key it was pinned with (acceptIdentity).
       unattendedCredential:
-        session.role === 'viewer' ? this.deps.viewerCredentials?.get(session.peer) : undefined,
+        session.role === 'viewer' && !this.deps.identity
+          ? this.deps.viewerCredentials?.get(session.peer)
+          : undefined,
     });
     session.started = true;
+    // An offer checked before the ICE servers came: its identity (and credential) reach the host now.
+    if (session.identityCommand) session.host.send(session.identityCommand);
     for (const message of session.pending.splice(0)) session.host.send({ message, type: 'signal' });
   }
 
   private onSignal(message: StreamSignalDeliveryMessage) {
+    // Another device asks this one to open a pairing session to it: the app decides (pairInvites).
+    if (message.kind === 'invite') {
+      this.deps.onInvite?.(message.fromDeviceId, message.sessionId, message.payload);
+      return;
+    }
     if (message.kind === 'open') {
       if (this.deps.canPublish && !this.deps.canPublish()) {
         const reason = this.deps.refusal?.(message.fromDeviceId) ?? 'publishing_unavailable';
@@ -231,6 +177,14 @@ export class StreamingSessionManager {
     }
 
     const session = this.sessions.get(message.sessionId);
+    if (!session && message.kind === 'reject') {
+      this.deps.onStrayReject?.(
+        message.sessionId,
+        message.fromDeviceId,
+        rejectReason(message.payload),
+      );
+      return;
+    }
     if (!session || session.peer !== message.fromDeviceId) return;
     switch (message.kind) {
       case 'ice_servers': {
@@ -243,17 +197,16 @@ export class StreamingSessionManager {
         return;
       }
       case 'reject': {
-        const payload = message.payload;
-        const reason =
-          typeof payload === 'object' &&
-          payload !== null &&
-          'reason' in payload &&
-          typeof payload.reason === 'string'
-            ? payload.reason
-            : 'rejected';
+        const reason = rejectReason(message.payload);
         this.log(session, `rejected: ${reason}`);
         if (reason === 'remote_control_asking' && session.role === 'viewer') {
           this.waitForPc(session);
+          return;
+        }
+        // The Mac's LobeHub is restarting: nobody there signs until it is back. Open again within
+        // the connect deadline, without waiting longer for it.
+        if (reason === 'publisher_app_away' && session.role === 'viewer') {
+          this.reopenSoon(session);
           return;
         }
         this.end(session, reason, false);
@@ -266,6 +219,7 @@ export class StreamingSessionManager {
       default: {
         const signal = fromStreamSignal(message.kind, message.payload);
         if (!signal) return;
+        if (signal.kind === 'description' && !this.acceptIdentity(session, message.payload)) return;
         if (session.started) session.host.send({ message: signal, type: 'signal' });
         else session.pending.push(signal);
       }
@@ -275,8 +229,17 @@ export class StreamingSessionManager {
   private onHostEvent(session: Session, event: HostEvent) {
     if (!this.sessions.has(session.id)) return;
     if (event.type === 'signal') {
+      const signal = toStreamSignal(event.message);
+      if (event.message.kind === 'description' && this.deps.identity) {
+        const signed = signDescription(this.deps.identity, session, {
+          sdp: event.message.sdp,
+          type: event.message.type,
+        });
+        signal.payload = signed.payload;
+        session.ownKey = signed.ownKey ?? session.ownKey;
+      }
       this.gateway?.sendStreamSignal({
-        ...toStreamSignal(event.message),
+        ...signal,
         sessionId: session.id,
         targetDeviceId: session.peer,
       });
@@ -288,7 +251,10 @@ export class StreamingSessionManager {
         return;
       }
       case 'consent-request': {
-        void this.answerConsent(session, event);
+        void answerConsent(this.deps, session, event, {
+          live: () => this.sessions.has(session.id),
+          ownKey: this.ownKeyOf(session),
+        });
         return;
       }
       case 'publishing': {
@@ -298,9 +264,22 @@ export class StreamingSessionManager {
         this.publishingChanged();
         return;
       }
+      case 'code-confirmed': {
+        this.retrusted(session);
+        return;
+      }
       case 'unattended-credential': {
-        if (session.role === 'viewer')
+        if (session.role !== 'viewer') return;
+        if (!this.deps.identity) {
           this.deps.viewerCredentials?.save(session.peer, event.credential);
+          return;
+        }
+        // Issued only after both screens showed the same digits: keep it, and the key as compared.
+        // A pairing never trusts a changed key: it ended before it got here.
+        if (session.identity?.status !== 'verified') return;
+        this.deps.identity.peers.upgrade(session.peer, session.identity.peerKey);
+        this.deps.viewerCredentials?.save(session.peer, event.credential);
+        if (session.purpose === 'pair') this.deps.onPairCredential?.(session.id);
         return;
       }
       case 'permission-needed': {
@@ -346,6 +325,77 @@ export class StreamingSessionManager {
     }
   }
 
+  /**
+   * The key the six digits are made from on this end: the one it signed with. A viewer that has not
+   * answered yet uses the key it will sign with; a publisher whose offer went out unsigned has none,
+   * since the viewer could not show digits made from it.
+   */
+  private ownKeyOf(session: Session) {
+    if (session.ownKey || session.role === 'publisher') return session.ownKey;
+    return this.deps.identity?.ownPublicKey();
+  }
+
+  /**
+   * Viewer role: the publisher allowed a session opened to trust its changed key again, right after
+   * the person there compared the six digits. Its new key is kept from now on, as compared.
+   */
+  private retrusted(session: Session) {
+    const identity = session.identity;
+    if (session.role !== 'viewer' || !session.retrust || !this.deps.identity) return;
+    if (identity?.status !== 'changed' || !identity.peerKey) return;
+    this.deps.identity.peers.pin(session.peer, identity.peerKey, Date.now(), 'code');
+    session.identity = { peerKey: identity.peerKey, status: 'verified' };
+    this.log(session, 'peer identity: trusted again');
+    this.tellIdentity(session);
+  }
+
+  /** What the peer's device identity showed in this session so far. */
+  identityOf(sessionId: string): SessionIdentity | undefined {
+    return this.sessions.get(sessionId)?.identity;
+  }
+
+  /**
+   * Checks the identity on a description from the peer before its host sees it. A viewer ends the
+   * session when the publisher's key changed (unless the person asked to compare digits); a
+   * publisher goes on and leaves it to the consent dialog, which no longer honours that viewer's
+   * credential. A signature that does not verify ends the session either way.
+   */
+  private acceptIdentity(session: Session, payload: unknown): boolean {
+    if (!this.deps.identity) return true;
+    const result = checkDescription(this.deps.identity, session, payload, session.identity);
+    if (!result.ok) {
+      this.log(session, `peer identity: ${result.reason}`);
+      this.end(session, result.reason, true);
+      return false;
+    }
+    if (result.identity.status === 'changed' && session.role === 'viewer' && !session.retrust) {
+      this.log(session, 'peer identity: changed');
+      this.end(session, 'identity_changed', true);
+      return false;
+    }
+    const changed = session.identity?.status !== result.identity.status;
+    session.identity = result.identity;
+    if (changed) this.log(session, `peer identity: ${result.identity.status}`);
+    this.tellIdentity(session);
+    return true;
+  }
+
+  /** Tells the host what the peer's identity showed, with the credential a verified publisher gets. */
+  private tellIdentity(session: Session) {
+    if (!session.identity) return;
+    const credential =
+      session.role === 'viewer' && session.identity.status === 'verified'
+        ? this.deps.viewerCredentials?.get(session.peer)
+        : undefined;
+    const command: Extract<HostCommand, { type: 'identity' }> = {
+      identity: hostIdentity(session, session.identity, this.ownKeyOf(session)),
+      type: 'identity',
+      ...(credential && { unattendedCredential: credential }),
+    };
+    session.identityCommand = command;
+    if (session.started) session.host.send(command);
+  }
+
   private failedToConnect(session: Session, reason: string) {
     if (session.localNetworkBlocked) return 'local_network_denied';
     return session.relayUnavailable ? 'relay_unavailable' : reason;
@@ -373,20 +423,6 @@ export class StreamingSessionManager {
 
   private log(session: Session, message: string) {
     this.deps.log?.(`stream session ${session.id} (${session.role}): ${message}`);
-  }
-
-  private async answerConsent(
-    session: Session,
-    request: Extract<HostEvent, { type: 'consent-request' }>,
-  ) {
-    const result =
-      session.role === 'publisher' && this.deps.authorizeDesktop
-        ? await this.deps
-            .authorizeDesktop(session.peer, request.viewerName, request.credential)
-            .catch(() => ({ granted: false }))
-        : { granted: false };
-    if (!this.sessions.has(session.id)) return;
-    session.host.send({ ...result, requestId: request.requestId, type: 'consent-result' });
   }
 
   private publishingChanged() {
@@ -418,19 +454,21 @@ export class StreamingSessionManager {
       () => this.end(session, this.failedToConnect(session, 'connect_timeout'), true),
       CONNECT_TIMEOUT_MS,
     );
+    this.reopenSoon(session);
+  }
+
+  /** Sends the same session's open again in a moment. */
+  private reopenSoon(session: Session) {
     clearTimeout(session.reopenTimer);
     session.reopenTimer = setTimeout(() => {
       if (!this.sessions.has(session.id)) return;
-      this.gateway?.sendStreamSignal({
-        kind: 'open',
-        sessionId: session.id,
-        targetDeviceId: session.peer,
-      });
+      this.gateway?.sendStreamSignal(openSignal(session));
     }, REOPEN_WHILE_ASKING_MS);
   }
 
   private end(session: Session, reason: string, notifyPeer: boolean) {
     if (!this.sessions.delete(session.id)) return;
+    session.consentEnded.abort();
     if (session.viewerName !== undefined) this.publishingChanged();
     clearTimeout(session.connectTimer);
     clearTimeout(session.reopenTimer);
@@ -447,3 +485,19 @@ export class StreamingSessionManager {
     if (reason === 'local_network_denied') this.deps.onLocalNetworkDenied?.(session.role);
   }
 }
+
+/** A viewer's `open`; one that only pairs says so, so the gateway never lets it end a remote view. */
+const openSignal = (session: Session) => ({
+  kind: 'open' as const,
+  ...(session.purpose && { payload: { purpose: session.purpose } }),
+  sessionId: session.id,
+  targetDeviceId: session.peer,
+});
+
+const rejectReason = (payload: unknown) =>
+  typeof payload === 'object' &&
+  payload !== null &&
+  'reason' in payload &&
+  typeof payload.reason === 'string'
+    ? payload.reason
+    : 'rejected';

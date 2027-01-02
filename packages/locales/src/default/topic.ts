@@ -14,14 +14,10 @@ export default {
   'actions.addNewTopic': 'Start new topic',
   'actions.addNewTopicInProject': 'Start new topic in {{directory}}',
   'actions.autoRename': 'Smart rename',
-  'engine.current': 'Engine of this topic: {{name}}',
-  'engine.new': 'New engine',
   'engine.notDeployed':
     'This deployment doesn’t have the new engine yet. Until it does, this topic uses the previous one.',
   'engine.paused':
     'The new engine is paused, so this topic uses the previous one for now. Your choice is kept.',
-  'engine.previous': 'Previous engine',
-  'engine.scope': 'Takes effect from the next message on, for everyone in this topic.',
   'engine.stop': 'Stop and switch now',
   'engine.stopFailed': 'The current reply couldn’t be stopped. Try again.',
   'engine.switchToNew': 'Switch to the new engine',

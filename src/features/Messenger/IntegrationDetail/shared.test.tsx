@@ -62,14 +62,8 @@ vi.mock('@lobehub/ui', async (importOriginal) => {
     }),
     async (importOriginal) => ({
       ...(await importOriginal<object>()),
-      createStaticStyles: () => ({
-        backButton: 'backButton',
-        card: 'card',
-        emptyRow: 'emptyRow',
-        rowIcon: 'rowIcon',
-        rowIdentity: 'rowIdentity',
-        scopeValue: 'scopeValue',
-      }),
+      // scopeOptions keeps the Select value-slot rule in a createStaticStyles fallback.
+      createStaticStyles: () => ({ scopeValue: 'scopeValue' }),
     }),
   ];
   const merged: Record<string, unknown> = { ...actual };

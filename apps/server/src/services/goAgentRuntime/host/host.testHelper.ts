@@ -11,7 +11,7 @@ import {
   type ToolResult,
 } from '@lobechat/proto/agent-runtime/signal';
 import { eq } from 'drizzle-orm';
-import { vi } from 'vitest';
+import { beforeAll, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
 import {
@@ -120,6 +120,13 @@ export async function clean(db: LobeChatDatabase) {
   await db.delete(agentOperations).where(eq(agentOperations.userId, ids.user));
   await db.delete(users).where(eq(users.id, ids.user));
 }
+
+/**
+ * For a file whose cases seed the rows themselves. The first delete of a user in a new database
+ * prepares what it deletes in every other table, which takes seconds on a busy machine. Without
+ * this it counts as the time of the first case.
+ */
+export const cleanOnceBeforeCases = (db: LobeChatDatabase) => beforeAll(() => clean(db), 60_000);
 
 export async function toolRow(db: LobeChatDatabase, id = ids.tool) {
   const [row] = await db

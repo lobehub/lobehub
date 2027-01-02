@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"testing"
 	"time"
+
+	"github.com/lobehub/lobehub/go/pkg/shutdown/shutdowntest"
 )
 
 func URL(t testing.TB) string {
@@ -24,13 +26,8 @@ func URL(t testing.TB) string {
 	if err != nil {
 		t.Skip("set GO_TEST_REDIS_URL to a disposable loopback Redis or install redis-server for this integration test")
 	}
-	sock, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := sock.Addr().String()
+	addr := shutdowntest.Address(t)
 	_, port, _ := net.SplitHostPort(addr)
-	sock.Close()
 	cmd := exec.Command(binary, "--bind", "127.0.0.1", "--port", port, "--dir", t.TempDir(), "--save", "", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction")
 	if err = cmd.Start(); err != nil {
 		t.Fatal(err)

@@ -59,6 +59,18 @@ private func connected() async throws -> (PublisherSession, ViewerSession) {
   let h265 = units.all.first { $0.codec == .h265 }!
   #expect(h265.unit.paramSets == [vps, hsps, hpps])
   #expect(h265.unit.nalUnits.last == irap)
+
+  // A diagnostic snapshot counts fragments, independently of the per-100 ms feedback stream.
+  let reports = Box<ViewerSession.Reception>()
+  viewer.onRtt = { [weak viewer] _ in
+    guard let viewer else { return }
+    reports.add(viewer.takeReception())
+    reports.add(viewer.takeReception())
+  }
+  try await waitFor(3) { reports.all.count >= 2 }
+  #expect(reports.all[0].packets > units.all.count)
+  #expect(reports.all[0].dropped == 0)
+  #expect(reports.all[1].packets == 0)
 }
 
 @Test func asksForAKeyframeOnceTheVideoTrackOpens() async throws {
@@ -88,6 +100,13 @@ private func connected() async throws -> (PublisherSession, ViewerSession) {
 
   viewer.sendControl(.listWindows)
   try await waitFor { atPublisher.all.contains(.listWindows) }
+  var encoder = ControlMessage.EncoderReport(bitrate: 6_100_000, link: .lan)
+  encoder.networkType = "Ethernet"
+  encoder.lastCut = .init(secondsAgo: 1, gapPercent: nil, riseMs: 5.5)
+  encoder.video = .init(inputFps: 53, outputFps: 52, outputBps: 120_000, skipped: 1, errors: 0,
+                        keyframes: 0, captureToOutputMs: 18.3)
+  publisher.sendControl(.encoder(encoder))
+  try await waitFor { atViewer.all.contains(.encoder(encoder)) }
   publisher.sendControl(.screenLock(.init(locked: true)))
   try await waitFor { atViewer.all.contains(.screenLock(.init(locked: true))) }
 

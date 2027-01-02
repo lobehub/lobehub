@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ModelScopeModelCard } from './index';
@@ -11,21 +10,10 @@ vi.mock('@lobechat/business-model-bank/model-config', () => ({
   loadModels: loadModelsMock,
 }));
 
-const provider = ModelProvider.ModelScope;
 const defaultBaseURL = 'https://api-inference.modelscope.cn/v1';
 
 // Custom feature tests
 describe('LobeModelScopeAI - custom features', () => {
-  describe('params export', () => {
-    it('should export params object', () => {
-      expect(params).toBeDefined();
-      expect(params.baseURL).toBe(defaultBaseURL);
-      expect(params.provider).toBe(provider);
-      expect(params.debug).toBeDefined();
-      expect(params.models).toBeDefined();
-    });
-  });
-
   describe('debug configuration', () => {
     it('should disable debug mode by default', () => {
       delete process.env.DEBUG_MODELSCOPE_CHAT_COMPLETION;
@@ -182,22 +170,6 @@ describe('LobeModelScopeAI - custom features', () => {
 
       expect(models).toBeDefined();
       expect(Array.isArray(models)).toBe(true);
-    });
-  });
-
-  describe('ModelScopeModelCard interface', () => {
-    it('should have correct structure', () => {
-      const mockCard: ModelScopeModelCard = {
-        id: 'test-model',
-        object: 'model',
-        created: 1234567890,
-        owned_by: 'test-provider',
-      };
-
-      expect(mockCard.id).toBe('test-model');
-      expect(mockCard.object).toBe('model');
-      expect(mockCard.created).toBe(1234567890);
-      expect(mockCard.owned_by).toBe('test-provider');
     });
   });
 

@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   GitHub,
-  github,
   GitHubDownloadError,
   GitHubNotFoundError,
   GitHubParseError,
@@ -464,12 +463,6 @@ describe('GitHub', () => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 404 })));
 
       await expect(gh.downloadRefZip(info)).rejects.toBeInstanceOf(GitHubNotFoundError);
-    });
-  });
-
-  describe('github singleton', () => {
-    it('should be an instance of GitHub', () => {
-      expect(github).toBeInstanceOf(GitHub);
     });
   });
 });

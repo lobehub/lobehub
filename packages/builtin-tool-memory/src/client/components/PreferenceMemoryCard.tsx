@@ -22,33 +22,36 @@ export const PreferenceMemoryCard = memo<PreferenceMemoryCardProps>(({ data, loa
   const texts = [
     // What to do from now on. The rest says where it comes from.
     {
-      label: t('builtins.lobe-user-memory.field.directive'),
+      label: t('builtins.builtin-user-memory.field.directive'),
       value: asText(conclusionDirectives),
     },
-    { label: t('builtins.lobe-user-memory.field.summary'), value: asText(summary) },
-    { label: t('builtins.lobe-user-memory.field.details'), value: asText(details) },
+    { label: t('builtins.builtin-user-memory.field.summary'), value: asText(summary) },
+    { label: t('builtins.builtin-user-memory.field.details'), value: asText(details) },
     {
-      label: t('builtins.lobe-user-memory.field.suggestions'),
+      label: t('builtins.builtin-user-memory.field.suggestions'),
       value: safeSuggestions.map((item) => `- ${item}`).join('\n'),
     },
   ];
   const fields = [
-    { label: t('builtins.lobe-user-memory.field.actor'), value: asText(originContext?.actor) },
+    { label: t('builtins.builtin-user-memory.field.actor'), value: asText(originContext?.actor) },
     {
-      label: t('builtins.lobe-user-memory.field.scenario'),
+      label: t('builtins.builtin-user-memory.field.scenario'),
       value: asText(originContext?.scenario),
     },
-    { label: t('builtins.lobe-user-memory.field.trigger'), value: asText(originContext?.trigger) },
     {
-      label: t('builtins.lobe-user-memory.field.applicableWhen'),
+      label: t('builtins.builtin-user-memory.field.trigger'),
+      value: asText(originContext?.trigger),
+    },
+    {
+      label: t('builtins.builtin-user-memory.field.applicableWhen'),
       value: asText(originContext?.applicableWhen),
     },
     {
-      label: t('builtins.lobe-user-memory.field.notApplicableWhen'),
+      label: t('builtins.builtin-user-memory.field.notApplicableWhen'),
       value: asText(originContext?.notApplicableWhen),
     },
     {
-      label: t('builtins.lobe-user-memory.field.app'),
+      label: t('builtins.builtin-user-memory.field.app'),
       value: asTextList([appContext?.app, appContext?.feature, appContext?.surface]).join(' · '),
     },
   ];

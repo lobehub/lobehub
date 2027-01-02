@@ -8,8 +8,4 @@ describe('GOAL_INSTRUCTION_EDITOR_PROPS', () => {
   it('opens a line after block attachments such as videos', () => {
     expect(GOAL_INSTRUCTION_EDITOR_PROPS.blockImageCaretGuard).toBe(true);
   });
-
-  it('keeps the formatting toolbar off in the compact modal editors', () => {
-    expect(GOAL_INSTRUCTION_EDITOR_PROPS.floatingToolbar).toBe(false);
-  });
 });

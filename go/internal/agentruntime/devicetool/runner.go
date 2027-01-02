@@ -591,7 +591,7 @@ func (c *call) finished(ctx context.Context, answer *js.Object, owner Enrollment
 			answer = answer.With("state", withTask(answer.Get("state"), command, js.AsObject(c.args).Get("description"), host, millis(time.Now())))
 		}
 	case c.usesComputer():
-		return c.withCommands(ctx, withoutReplay(answer), owner)
+		return withRepeatSignal(c.args, c.withCommands(ctx, withoutReplay(answer), owner))
 	}
 	return withoutReplay(answer)
 }

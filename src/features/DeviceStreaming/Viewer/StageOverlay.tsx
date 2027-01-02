@@ -3,12 +3,13 @@ import { Alert, Button, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { MonitorOffIcon } from 'lucide-react';
-import { memo, type ReactNode } from 'react';
+import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { ViewerSnapshot } from './client/ViewerClient';
 import { DISPLAY_SOURCE, isDesktopValue } from './client/viewerState';
 import DesktopAccessGuide, { type DesktopAccess } from './DesktopAccessGuide';
+import IdentityActions, { IDENTITY_END_REASONS } from './IdentityActions';
 import LocalNetworkActions, { LOCAL_NETWORK_END_REASONS } from './LocalNetworkActions';
 
 const styles = stylex.create({
@@ -88,50 +89,64 @@ const StageOverlay = memo<StageOverlayProps>(
     const { t } = useTranslation('device');
     const {
       boot,
+      comparingCode,
       connection,
       endCode,
       endReason,
       error,
       hasPicture,
+      identity,
       selected,
       sources,
       streaming,
       waiting,
     } = snapshot;
+    const [unverifiedDismissed, setUnverifiedDismissed] = useState(false);
+    const unverified = identity?.status === 'unsigned' && !unverifiedDismissed;
     const access = missingAccess(snapshot);
     const shown = streaming ?? selected;
     const viewOnly =
       error?.code === 'input_unavailable' && isDesktopValue(shown) ? shown : undefined;
 
     const bannerError = access ? undefined : error;
-    const banner = (connection === 'reconnecting' || bannerError) && connection !== 'ended' && (
-      <div {...stylex.props(styles.banner)}>
-        {connection === 'reconnecting' ? (
-          <Alert showIcon title={t('streaming.status.reconnecting')} type={'warning'} />
-        ) : (
-          bannerError && (
+    const banner = (connection === 'reconnecting' || bannerError || unverified) &&
+      connection !== 'ended' && (
+        <div {...stylex.props(styles.banner)}>
+          {connection === 'reconnecting' ? (
+            <Alert showIcon title={t('streaming.status.reconnecting')} type={'warning'} />
+          ) : !bannerError && unverified ? (
             <Alert
+              closable
               showIcon
-              title={t(`streaming.error.${bannerError.code}`)}
-              type={bannerError.code === 'input_unavailable' ? 'warning' : 'error'}
-              action={
-                viewOnly && {
-                  label: t('streaming.access.retry'),
-                  onClick: () => onReopenSource(viewOnly),
-                }
-              }
-              description={
-                viewOnly
-                  ? t('streaming.access.accessibility.desc', { name: deviceName })
-                  : bannerError.code === 'unknown'
-                    ? bannerError.message
-                    : undefined
-              }
+              description={t('streaming.identity.unverifiedDesc', { name: deviceName })}
+              title={t('streaming.identity.unverified')}
+              type={'warning'}
+              onClose={() => setUnverifiedDismissed(true)}
             />
-          )
-        )}
-      </div>
-    );
+          ) : (
+            bannerError && (
+              <Alert
+                showIcon
+                title={t(`streaming.error.${bannerError.code}`)}
+                type={bannerError.code === 'input_unavailable' ? 'warning' : 'error'}
+                action={
+                  viewOnly && {
+                    label: t('streaming.access.retry'),
+                    onClick: () => onReopenSource(viewOnly),
+                  }
+                }
+                description={
+                  viewOnly
+                    ? t('streaming.access.accessibility.desc', { name: deviceName })
+                    : bannerError.code === 'unknown'
+                      ? bannerError.message
+                      : undefined
+                }
+              />
+            )
+          )}
+        </div>
+      );
 
     let center: ReactNode = null;
     if (connection === 'ended') {
@@ -162,6 +177,9 @@ const StageOverlay = memo<StageOverlayProps>(
             {endReason && LOCAL_NETWORK_END_REASONS.has(endReason) && (
               <LocalNetworkActions deviceId={deviceId} deviceName={deviceName} reason={endReason} />
             )}
+            {endReason && IDENTITY_END_REASONS.has(endReason) && (
+              <IdentityActions deviceId={deviceId} deviceName={deviceName} onClose={onClose} />
+            )}
             <Button onClick={onClose}>{closeLabel}</Button>
           </Flexbox>
         </Centered>
@@ -189,6 +207,7 @@ const StageOverlay = memo<StageOverlayProps>(
         <Centered overPicture={hasPicture}>
           <DesktopAccessGuide
             access={access}
+            code={comparingCode ? identity?.pairingCode : undefined}
             deviceName={deviceName}
             onRetry={() => onReopenSource(DISPLAY_SOURCE)}
           />

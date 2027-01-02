@@ -1,6 +1,8 @@
 'use client';
 
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the virtua list ChatList renders, and its -webkit-scrollbar parts, have no prop
 import { createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo, Suspense, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,7 +19,7 @@ import { renderReadOnlyMessage } from '@/features/ChannelRunTopics/renderReadOnl
 import { useGuestRun } from '@/features/ChannelRunTopics/useGuestRun';
 import ModelFromUrl from '@/features/ChatInput/modelDeepLink/ModelFromUrl';
 import ChatMiniMap from '@/features/ChatMiniMap';
-import { ChatList, ConversationProvider } from '@/features/Conversation';
+import { ChatList, type ChatListProps, ConversationProvider } from '@/features/Conversation';
 import { VLIST_CLASS_NAME } from '@/features/Conversation/ChatList/constants';
 import { useMessageDeepLink } from '@/features/Conversation/ChatList/hooks/useMessageDeepLink';
 import ComposerDraftReceiver from '@/features/Conversation/ComposerDraftReceiver';
@@ -55,7 +57,7 @@ import { useSkillCaptureSuggestion } from './useSkillCaptureSuggestion';
 const FLOATING_HEADER_SPACE = 44;
 const HEADER_CONTENT_GAP = 16;
 
-const styles = createStaticStyles(({ css }) => ({
+const styles = stylex.create({
   // When the chat column is wide enough for the header to float above the
   // full-bleed list (see Conversation/Header), this in-list spacer keeps the
   // first message clear of it while still letting content scroll underneath.
@@ -63,13 +65,15 @@ const styles = createStaticStyles(({ css }) => ({
   // offset math. Height matches the 44px NavHeader plus a small gap so the
   // first message never hugs the header; when the header sits in flow (narrow
   // column) the spacer still leaves that gap under the header's bottom border.
-  floatingHeaderSpacer: css`
-    height: ${HEADER_CONTENT_GAP}px;
+  floatingHeaderSpacer: {
+    height: {
+      'default': `${HEADER_CONTENT_GAP}px`,
+      '@container agent-chat-layout (min-width: 1200px)': `${FLOATING_HEADER_SPACE + HEADER_CONTENT_GAP}px`,
+    },
+  },
+});
 
-    @container agent-chat-layout (min-width: 1200px) {
-      height: ${FLOATING_HEADER_SPACE + HEADER_CONTENT_GAP}px;
-    }
-  `,
+const fallback = createStaticStyles(({ css }) => ({
   // The standard scrollbar-width / scrollbar-color have no track inset, so the
   // floating list opts back into the -webkit- scrollbar to start its track at
   // the first message instead of under the floating header.
@@ -105,6 +109,24 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
 }));
+
+// Topic hydration updates the composer and operation state independently of the
+// transcript. Keep those updates from recreating the list's header and welcome slots.
+const ConversationMessages = memo<
+  Pick<ChatListProps, 'disableActionsBar' | 'footerSlot' | 'itemContent' | 'messageDeepLink'>
+>((props) => (
+  <RenderProfiler region={'messages'}>
+    <ChatList
+      enableTopicFind
+      printable
+      headerSlot={<div aria-hidden {...stylex.props(styles.floatingHeaderSpacer)} />}
+      welcome={<AgentHome />}
+      {...props}
+    />
+  </RenderProfiler>
+));
+
+ConversationMessages.displayName = 'ConversationMessages';
 
 /**
  * ConversationArea
@@ -238,7 +260,7 @@ const Conversation = memo(() => {
     >
       <SplitDropZone>
         <Flexbox
-          className={styles.messageViewport}
+          className={fallback.messageViewport}
           flex={1}
           ref={messageViewportRef}
           width={'100%'}
@@ -254,47 +276,41 @@ const Conversation = memo(() => {
           {topicPending ? (
             <TopicMigrationPlaceholder agentId={context.agentId} topicId={context.topicId} />
           ) : (
-            <RenderProfiler region={'messages'}>
-              <ChatList
-                enableTopicFind
-                printable
-                disableActionsBar={!!guestRun}
-                headerSlot={<div aria-hidden className={styles.floatingHeaderSpacer} />}
-                itemContent={guestRun ? renderReadOnlyMessage : undefined}
-                messageDeepLink={messageDeepLink}
-                welcome={<AgentHome />}
-                footerSlot={
-                  guestRun ? (
-                    <GuestRunHint run={guestRun} />
-                  ) : skillCapture.suggestion ? (
-                    <SkillCaptureBar
-                      agentId={context.agentId!}
-                      mutate={skillCapture.mutate}
-                      suggestion={skillCapture.suggestion}
-                      topicId={context.topicId!}
-                    />
-                  ) : isSubagentThread ? (
-                    <Flexbox
-                      horizontal
-                      align={'center'}
-                      justify={'center'}
-                      paddingBlock={6}
-                      paddingInline={16}
+            <ConversationMessages
+              disableActionsBar={!!guestRun}
+              itemContent={guestRun ? renderReadOnlyMessage : undefined}
+              messageDeepLink={messageDeepLink}
+              footerSlot={
+                guestRun ? (
+                  <GuestRunHint run={guestRun} />
+                ) : skillCapture.suggestion ? (
+                  <SkillCaptureBar
+                    agentId={context.agentId!}
+                    mutate={skillCapture.mutate}
+                    suggestion={skillCapture.suggestion}
+                    topicId={context.topicId!}
+                  />
+                ) : isSubagentThread ? (
+                  <Flexbox
+                    horizontal
+                    align={'center'}
+                    justify={'center'}
+                    paddingBlock={6}
+                    paddingInline={16}
+                  >
+                    <span
+                      style={{
+                        color: cssVar.colorTextDescription,
+                        fontSize: 12,
+                        textAlign: 'center',
+                      }}
                     >
-                      <span
-                        style={{
-                          color: cssVar.colorTextDescription,
-                          fontSize: 12,
-                          textAlign: 'center',
-                        }}
-                      >
-                        {t('thread.subagentReadOnlyHint')}
-                      </span>
-                    </Flexbox>
-                  ) : undefined
-                }
-              />
-            </RenderProfiler>
+                      {t('thread.subagentReadOnlyHint')}
+                    </span>
+                  </Flexbox>
+                ) : undefined
+              }
+            />
           )}
         </Flexbox>
       </SplitDropZone>

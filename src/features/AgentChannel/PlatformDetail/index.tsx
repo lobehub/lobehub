@@ -1,18 +1,10 @@
 'use client';
 
 import { agentDisplayName } from '@lobechat/types';
-import {
-  ActionIcon,
-  Alert,
-  Button,
-  confirmModal,
-  createStaticStyles,
-  Drawer,
-  Flexbox,
-  Icon,
-  toast,
-} from '@lobehub/ui';
+import { ActionIcon, Alert, Button, confirmModal, Drawer, Flexbox, Icon, toast } from '@lobehub/ui';
 import { useForm, useWatch } from '@lobehub/ui/form';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { ExternalLink, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,7 +19,7 @@ import { agentBotProviderService } from '@/services/agentBotProvider';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useServerConfigStore } from '@/store/serverConfig';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 import { BOT_RUNTIME_STATUSES, type BotRuntimeStatusSnapshot } from '@/types/botRuntimeStatus';
 
 import { platformCredentialBodyMap } from '../platform/registry';
@@ -74,82 +66,85 @@ import SleepNotice from './SleepNotice';
 import { useFoldPreviewOnRecords } from './useFoldPreviewOnRecords';
 import { useNarrowLayout } from './useNarrowLayout';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  content: css`
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    align-items: center;
+const styles = stylex.create({
+  content: {
+    display: 'flex',
+    flex: '1',
+    flexDirection: 'column',
+    alignItems: 'center',
 
-    width: 100%;
-    padding-inline: 24px;
-  `,
+    width: '100%',
+    paddingInline: '24px',
+  },
   // The page is one split from the top: the bot's header, tabs and form on the
   // left, the chat preview fixed on the right behind a divider. Below this
   // width there is no room for two columns, so the preview folds into a button
   // that opens it from the right.
-  layout: css`
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 360px;
-    flex: 1;
-    gap: 0;
-    align-items: stretch;
+  layout: {
+    display: 'grid',
+    gridTemplateColumns: {
+      'default': 'minmax(0, 1fr) 360px',
+      // The preview is folded away or the window is narrow: a single column.
+      ':is([data-preview="closed"], [data-narrow="true"])': 'minmax(0, 1fr)',
+    },
+    flex: '1',
+    gap: 0,
+    alignItems: 'stretch',
 
-    width: 100%;
+    width: '100%',
+  },
+  primary: {
+    display: 'flex',
+    gridColumn: '1',
+    gridRow: '1',
+    flexDirection: 'column',
+    alignItems: 'center',
 
-    &[data-preview='closed'],
-    &[data-narrow='true'] {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  `,
-  primary: css`
-    display: flex;
-    grid-column: 1;
-    grid-row: 1;
-    flex-direction: column;
-    align-items: center;
+    minWidth: 0,
+    paddingBlockStart: densityTokens['--lobe-density-card-padding'],
+    paddingBlockEnd: '24px',
+    paddingInlineEnd: {
+      'default': '32px',
+      ':is([data-preview="closed"], [data-narrow="true"])': 0,
+    },
+  },
+  hero: {
+    width: '100%',
+    maxWidth: '1024px',
+    paddingBlockEnd: densityTokens['--lobe-density-card-padding'],
+  },
+  tabs: {
+    width: '100%',
+    maxWidth: '1024px',
+  },
+  quickView: {
+    gridColumn: '2',
+    gridRow: '1',
+    paddingInlineStart: '32px',
+    borderInlineStartWidth: '1px',
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: cssVar.colorBorderSecondary,
+  },
+  quickViewSticky: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    paddingBlockStart: '24px',
+  },
+  main: {
+    position: 'relative',
 
-    min-width: 0;
-    padding-block: ${densityVars.cardPadding} 24px;
-    padding-inline-end: 32px;
+    display: 'flex',
+    flexGrow: '1',
+    flexShrink: '0',
+    flexBasis: 'auto',
+    flexDirection: 'column',
 
-    &[data-preview='closed'],
-    &[data-narrow='true'] {
-      padding-inline-end: 0;
-    }
-  `,
-  hero: css`
-    width: 100%;
-    max-width: 1024px;
-    padding-block-end: ${densityVars.cardPadding};
-  `,
-  tabs: css`
-    width: 100%;
-    max-width: 1024px;
-  `,
-  quickView: css`
-    grid-column: 2;
-    grid-row: 1;
-    padding-inline-start: 32px;
-    border-inline-start: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  quickViewSticky: css`
-    position: sticky;
-    inset-block-start: 0;
-    padding-block-start: 24px;
-  `,
-  main: css`
-    position: relative;
+    width: '100%',
 
-    display: flex;
-    flex: 1 0 auto;
-    flex-direction: column;
-
-    width: 100%;
-
-    background: ${cssVar.colorBgContainer};
-  `,
-}));
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+});
 
 const omitUndefinedValues = <T extends Record<string, unknown>>(record: T) =>
   Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined)) as T;
@@ -1019,8 +1014,8 @@ const PlatformDetail = memo<PlatformDetailProps>(
 
     return (
       <ChannelPostSaveContext value={postSaveRegistry}>
-        <main className={styles.main}>
-          <div className={styles.content}>
+        <main {...stylex.props(styles.main)}>
+          <div {...stylex.props(styles.content)}>
             {paidFeatureBlocked && (
               <Alert
                 showIcon
@@ -1058,16 +1053,16 @@ const PlatformDetail = memo<PlatformDetailProps>(
               onWoke={refreshRuntimeStatus}
             />
             <div
-              className={styles.layout}
               data-narrow={narrow}
               data-preview={previewInline ? 'open' : 'closed'}
+              {...stylex.props(styles.layout)}
             >
               <div
-                className={styles.primary}
                 data-narrow={narrow}
                 data-preview={previewInline ? 'open' : 'closed'}
+                {...stylex.props(styles.primary)}
               >
-                <div className={styles.hero}>
+                <div {...stylex.props(styles.hero)}>
                   <ChannelHero
                     applicationId={currentConfig?.applicationId}
                     botName={agentName}
@@ -1085,7 +1080,7 @@ const PlatformDetail = memo<PlatformDetailProps>(
                     }
                   />
                 </div>
-                <div className={styles.tabs}>
+                <div {...stylex.props(styles.tabs)}>
                   <ChannelTabBar
                     active={activeTab}
                     issues={tabIssues}
@@ -1151,8 +1146,8 @@ const PlatformDetail = memo<PlatformDetailProps>(
                 />
               </div>
               {previewInline && (
-                <aside className={styles.quickView}>
-                  <div className={styles.quickViewSticky}>
+                <aside {...stylex.props(styles.quickView)}>
+                  <div {...stylex.props(styles.quickViewSticky)}>
                     <QuickView
                       botAvatar={{ agentId, avatar: agentAvatar, background: agentBackground }}
                       botName={agentName}

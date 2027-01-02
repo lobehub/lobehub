@@ -23,10 +23,15 @@ public final class ViewerLinkClient: @unchecked Sendable {
   func sendRdpUdp(_ data: Data) { socket.send(.rdpUdp(data)) }
   public var onFiles: ((Data, _ binary: Bool) -> Void)?
   public var onLink: ((String) -> Void)?
+  /// What the helper found of the Mac's identity: verified, unsigned or changed, and the six digits
+  /// both screens show once both ends signed.
+  public var onIdentity: ((_ state: String, _ pairingCode: String?) -> Void)?
   /// The stream's round trip, about once a second.
-  public var onRtt: ((Double) -> Void)?
+  public var onStats: ((ViewerLinkMessage) -> Void)?
   /// Whether the helper took the system shortcuts for this app, else what is missing.
   public var onSystemKeys: ((Bool, String?) -> Void)?
+  /// A Dock swipe the helper took from this Mac while the window is in full screen.
+  public var onDockGesture: ((InputMessage.Gesture) -> Void)?
   public var onClose: (() -> Void)?
   /// The home page's list of computers (subscribeHome); nil devices with reason "unavailable" when unread.
   public var onDevices: ((_ devices: [HomeDevice]?, _ signedIn: Bool, _ reason: String?) -> Void)?
@@ -35,6 +40,11 @@ public final class ViewerLinkClient: @unchecked Sendable {
   public func openViewer(deviceId: String, name: String, rdp: Bool) {
     socket.send(ViewerLinkMessage(type: "open-viewer", deviceId: deviceId, name: name, rdp: rdp ? true : nil).frame())
   }
+  /// How a pairing of this device goes (one started here, or any LobeHub runs): connecting, code, paired or failed.
+  public var onPairState: ((_ deviceId: String, _ sessionId: String, _ stage: String, _ code: String?, _ reason: String?) -> Void)?
+  /// The home page pairs this device with a computer: LobeHub runs it and the helper reports pair-state.
+  public func startPair(deviceId: String) { socket.send(ViewerLinkMessage(type: "pair", deviceId: deviceId).frame()) }
+  public func cancelPair(sessionId: String) { socket.send(ViewerLinkMessage(type: "pair-cancel", sessionId: sessionId).frame()) }
   /// The stream session the helper last said this app is in; the ended card shows it.
   public private(set) var sessionId: String?
 
@@ -64,9 +74,10 @@ public final class ViewerLinkClient: @unchecked Sendable {
 
   /// `main` false: this app shows windows only and gets no frames of the selected source.
   /// `bundleId`: the remote app this proxy stands for; it gets that app's sound.
-  public func open(deviceId: String, relayOnly: Bool = false, main: Bool = true, bundleId: String? = nil) {
+  /// `retrust`: trust the Mac's changed identity key again once both screens showed the same digits.
+  public func open(deviceId: String, relayOnly: Bool = false, main: Bool = true, bundleId: String? = nil, retrust: Bool = false) {
     socket.send(ViewerLinkMessage(type: "open", deviceId: deviceId, relayOnly: relayOnly ? true : nil, main: main ? nil : false,
-                                  bundleId: bundleId).frame())
+                                  bundleId: bundleId, retrust: retrust ? true : nil).frame())
   }
 
   public func send(_ control: ControlMessage) {
@@ -80,8 +91,10 @@ public final class ViewerLinkClient: @unchecked Sendable {
 
   public func requestKeyframe() { socket.send(ViewerLinkMessage(type: "keyframe").frame()) }
   /// The window in front wants (or gives back) the system shortcuts; they arrive as this process's keys.
-  public func wantSystemKeys(_ want: Bool) {
-    socket.send(ViewerLinkMessage(type: "system-keys", taken: want, pid: want ? ProcessInfo.processInfo.processIdentifier : nil).frame())
+  /// With `gestures` (in full screen), the Dock's swipes too: they arrive at onDockGesture.
+  public func wantSystemKeys(_ want: Bool, gestures: Bool = false) {
+    socket.send(ViewerLinkMessage(type: "system-keys", taken: want, pid: want ? ProcessInfo.processInfo.processIdentifier : nil,
+                                  gestures: want && gestures ? true : nil).frame())
   }
   /// "Allow" on the notice: the helper has LobeHub guide to `missing`, or restart.
   public func allowSystemKeys(_ missing: String) { socket.send(ViewerLinkMessage(type: "allow-system-keys", missing: missing).frame()) }
@@ -101,9 +114,18 @@ public final class ViewerLinkClient: @unchecked Sendable {
         onState?(message.state ?? "", message.reason)
       case "control-open": onControlOpen?()
       case "link": if let link = message.link { onLink?(link) }
-      case "stats": if let rtt = message.rttMs { onRtt?(rtt) }
+      case "identity": onIdentity?(message.state ?? "", message.pairingCode)
+      case "stats": onStats?(message)
       case "devices": onDevices?(message.devices, message.signedIn ?? true, message.reason)
+      case "pair-state":
+        if let deviceId = message.deviceId, let sessionId = message.sessionId, let stage = message.state {
+          onPairState?(deviceId, sessionId, stage, message.pairingCode, message.reason)
+        }
       case "system-keys": onSystemKeys?(message.taken ?? false, message.missing)
+      case "dock-gesture":
+        if let data = message.message?.data, let gesture = try? JSONDecoder().decode(InputMessage.Gesture.self, from: data) {
+          onDockGesture?(gesture)
+        }
       case "control": if let data = message.message?.data, let control = StreamProtocol.parseControl(data) { onControl?(control) }
       default: break
       }

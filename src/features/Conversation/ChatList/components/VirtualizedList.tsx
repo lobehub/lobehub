@@ -39,7 +39,7 @@ import { useLaterHistoryTrigger } from '../hooks/useLaterHistoryTrigger';
 import { useReadingAnchor } from '../hooks/useReadingAnchor';
 import { useSelectionMessageIds } from '../hooks/useSelectionMessageIds';
 import { type InitialScrollPosition, useTopicScrollPersist } from '../hooks/useTopicScrollPersist';
-import { resolveAutoScrollDetached } from '../utils/autoScrollFollow';
+import { AT_REAL_BOTTOM_EPSILON, resolveAutoScrollDetached } from '../utils/autoScrollFollow';
 import type { ResolvedMessageDeepLink } from '../utils/messageDeepLink';
 import AutoScroll from './AutoScroll';
 import { AT_BOTTOM_THRESHOLD } from './AutoScroll/const';
@@ -58,8 +58,14 @@ const styles = stylex.create({
   list: {
     minHeight: 'max(var(--conversation-pinned-height, 0px), var(--conversation-steer-height, 0px))',
   },
+  // Opaque container surfaces supply `--conversation-viewport-bg` so Chromium
+  // paints the fill in scrolling-contents space (`contents_opaque`), preventing
+  // transparent GPU raster tiles from leaving scroll/update ghosts on Windows
+  // while leaving mobile `colorBgLayout` / gradient modals transparent.
   viewport: (padding: string, pinnedHeight: string) => ({
     '--conversation-pinned-height': pinnedHeight,
+    'backgroundColor': 'var(--conversation-viewport-bg, transparent)',
+    'backgroundImage': 'none',
     'contain': 'strict',
     'display': 'block',
     'height': '100%',
@@ -314,6 +320,41 @@ const VirtualizedList = memo<VirtualizedListProps>(
 
       return ref.scrollSize - ref.scrollOffset - ref.viewportSize;
     }, []);
+
+    // Opening a workflow can push the tail out of view without changing
+    // scrollTop. Keep BackBottom in sync even if the last row unmounts.
+    const detached = useConversationStore(virtuaListSelectors.autoScrollDetached);
+    useEffect(() => {
+      if (!detached) return;
+      const scroller = getScroller();
+      const content = scroller?.firstElementChild;
+      if (!scroller || !content) return;
+
+      const remaining = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+      let resume: ReturnType<typeof setTimeout> | undefined;
+      const observer = new ResizeObserver(() => {
+        clearTimeout(resume);
+        const distance = remaining();
+        const state = storeApi.getState();
+        if (!state.autoScrollDetached) return;
+        const atBottom = distance <= AT_BOTTOM_THRESHOLD;
+        if (state.atBottom !== atBottom) setScrollState({ atBottom });
+
+        // The first measurement may precede the opening transition. Resume
+        // only if the panel fits or collapses back to the real bottom.
+        if (distance <= AT_REAL_BOTTOM_EPSILON) {
+          resume = setTimeout(() => {
+            if (remaining() <= AT_REAL_BOTTOM_EPSILON)
+              setScrollState({ autoScrollDetached: false });
+          }, 150);
+        }
+      });
+      observer.observe(content);
+      return () => {
+        observer.disconnect();
+        clearTimeout(resume);
+      };
+    }, [contextKey, detached, getScroller, setScrollState, storeApi]);
 
     // Handle scroll events
     const handleScroll = useCallback(() => {
@@ -594,7 +635,9 @@ const VirtualizedList = memo<VirtualizedListProps>(
         )}
         {/* Without a hint virtua sizes unmeasured rows at 40px, so the first frame
             of a topic mounts every row that fits viewport + buffer at 40px —
-            ~20 rows of long replies, each a full markdown parse, for 1–2 visible. */}
+            ~20 rows of long replies, each a full markdown parse, for 1–2 visible.
+            With shorter user bubbles, a 300px estimate can leave the first pair
+            short of the viewport and force another mount after measurement. */}
         <div
           {...viewport}
           className={`${VLIST_CLASS_NAME} ${viewport.className}`}
@@ -604,7 +647,7 @@ const VirtualizedList = memo<VirtualizedListProps>(
             as={ListContainer}
             bufferSize={typeof window !== 'undefined' ? window.innerHeight : 0}
             data={dataWithSlots}
-            itemSize={300}
+            itemSize={240}
             keepMounted={keepMountedIndicesWithSlots}
             ref={virtuaRef}
             shift={shift}
@@ -614,7 +657,7 @@ const VirtualizedList = memo<VirtualizedListProps>(
             {(messageId, index): ReactElement => {
               if (messageId === CONVERSATION_HEADER_ID) {
                 // `shift` makes virtua unshift unmeasured sizes at index 0, so this
-                // pinned row inherits the 300px estimate. While idle it stays
+                // pinned row inherits the size estimate. While idle it stays
                 // zero-height and its ResizeObserver never fires again, leaving
                 // that much blank above the oldest message once the reader
                 // reaches the top. Re-keying it per first message remounts the

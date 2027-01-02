@@ -10,6 +10,7 @@ import {
   STREAM_VIEWER_PORT_CHANNEL,
   STREAM_VIEWER_PORT_REQUEST,
   type StreamLink,
+  type StreamPeerIdentity,
   type StreamQuality,
   type StreamWindowEntry,
   type ViewerInput,
@@ -109,6 +110,11 @@ export interface ViewerSnapshot {
   clipboardBusy?: 'fetch' | 'send';
   /** The clipboard sync switch; undefined where this viewer does not offer it. */
   clipboardSync?: boolean;
+  /**
+   * The person at the Mac compares six digits with this screen (`identity.pairingCode`) before
+   * allowing this device from now on, or trusting it again.
+   */
+  comparingCode: boolean;
   connection: ViewerConnection;
   /** The person at the Mac is being asked to allow the desktop. */
   consentPending: boolean;
@@ -127,6 +133,8 @@ export interface ViewerSnapshot {
   files: FileTransfer[];
   /** At least one frame of the current source was drawn. */
   hasPicture: boolean;
+  /** What the streamed Mac's device identity showed; undefined until its offer was checked. */
+  identity?: StreamPeerIdentity;
   /** What ⌘ sends to a PC, or Ctrl to a Mac (see keyMapping). */
   modifierMode: ModifierMode;
   /** The limits chosen for the picture; undefined where this viewer does not offer them. */
@@ -196,6 +204,7 @@ export class ViewerClient {
   /** The mapping keys go through, for the route and mode it was made for. */
   private keyMapper?: { id: string; mapper: KeyMapper };
   private snapshot: ViewerSnapshot = {
+    comparingCode: false,
     connection: 'connecting',
     consentPending: false,
     files: [],
@@ -588,6 +597,10 @@ export class ViewerClient {
         this.set({ waiting: data.reason });
         break;
       }
+      case 'identity': {
+        this.set({ identity: data.identity });
+        break;
+      }
       case 'ended': {
         this.end(data.reason);
         break;
@@ -650,6 +663,7 @@ export class ViewerClient {
         }
         this.set({
           boot: undefined,
+          comparingCode: false,
           consentPending: false,
           // A capability warning came with this source, before its first frame.
           error: isCapabilityWarning(this.snapshot.error?.code) ? this.snapshot.error : undefined,
@@ -685,7 +699,10 @@ export class ViewerClient {
         break;
       }
       case 'consent': {
-        this.set({ consentPending: message.state === 'pending' });
+        this.set({
+          comparingCode: message.state === 'confirm-code',
+          consentPending: message.state === 'pending' || message.state === 'confirm-code',
+        });
         break;
       }
       case 'cursor': {
@@ -710,6 +727,7 @@ export class ViewerClient {
         // failed one too, once fixed) can be picked again.
         this.set({
           boot: code === 'boot_failed' ? undefined : this.snapshot.boot,
+          comparingCode: false,
           consentPending: false,
           error: { code, message: message.message },
           ...(code === 'consent_denied' && { selected: this.snapshot.streaming }),
@@ -766,6 +784,7 @@ export class ViewerClient {
     this.set({
       boot: undefined,
       clipboardBusy: undefined,
+      comparingCode: false,
       connection: 'ended',
       consentPending: false,
       endCode: reason,

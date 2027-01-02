@@ -1,0 +1,572 @@
+import type { LobeChatPluginApi } from '@lobechat/types';
+import {
+  ACTIVITY_TYPES,
+  CONTEXT_OBJECT_TYPES,
+  CONTEXT_STATUS,
+  CONTEXT_SUBJECT_TYPES,
+  IDENTITY_TYPES,
+  MEMORY_TYPES,
+  RELATIONSHIPS,
+} from '@lobechat/types';
+
+import { MemoryApiName } from '../types';
+
+export const addApis: LobeChatPluginApi[] = [
+  {
+    description:
+      'Create a context memory that captures ongoing situations, projects, or environments. Include actors, resources, statuses, urgency/impact, and a clear description.',
+    name: MemoryApiName.addContextMemory,
+    parameters: {
+      additionalProperties: false,
+      properties: {
+        details: {
+          description: 'Optional detailed information',
+          type: 'string',
+        },
+        memoryCategory: {
+          description: 'Memory category',
+          type: 'string',
+        },
+        memoryType: {
+          description: 'Memory type',
+          enum: MEMORY_TYPES,
+          type: 'string',
+        },
+        summary: {
+          description: 'Concise overview of this specific memory',
+          type: 'string',
+        },
+        sourceIds: {
+          description:
+            'Stable source message ids that support this memory. Use [] when unavailable.',
+          items: { type: 'string' },
+          type: ['array', 'null'],
+        },
+        tags: {
+          description: 'User defined tags that summarize the context facets',
+          items: { type: 'string' },
+          type: 'array',
+        },
+        title: {
+          description: 'Brief descriptive title',
+          type: 'string',
+        },
+        withContext: {
+          additionalProperties: false,
+          properties: {
+            associatedObjects: {
+              description:
+                'Array of objects describing involved roles, entities, or resources, [] empty if none',
+              items: {
+                additionalProperties: false,
+                properties: {
+                  extra: {
+                    description:
+                      'Additional metadata about the object, should always be a valid JSON string if present',
+                    type: ['string', 'null'],
+                  },
+                  name: {
+                    description: 'Name of the associated object',
+                    type: 'string',
+                  },
+                  type: {
+                    description: 'Type/category of the associated object',
+                    enum: CONTEXT_OBJECT_TYPES,
+                    type: 'string',
+                  },
+                },
+                required: ['extra', 'name', 'type'],
+                type: 'object',
+              },
+              type: 'array',
+            },
+            associatedSubjects: {
+              description:
+                'Array of JSON objects describing involved subjects or participants, [] empty if none',
+              items: {
+                additionalProperties: false,
+                properties: {
+                  extra: {
+                    description:
+                      'Additional metadata about the subject, should always be a valid JSON string if present',
+                    type: ['string', 'null'],
+                  },
+                  name: {
+                    description: 'Name of the associated subject',
+                    type: 'string',
+                  },
+                  type: {
+                    description: 'Type/category of the associated subject',
+                    enum: CONTEXT_SUBJECT_TYPES,
+                    type: 'string',
+                  },
+                },
+                required: ['extra', 'name', 'type'],
+                type: 'object',
+              },
+              type: 'array',
+            },
+            currentStatus: {
+              description:
+                "High level status markers (must be one of 'planned', 'ongoing', 'completed', 'aborted', 'on_hold', 'cancelled')",
+              enum: CONTEXT_STATUS,
+              type: 'string',
+            },
+            description: {
+              description: 'Rich narrative describing the situation, timeline, or environment',
+              type: 'string',
+            },
+            labels: {
+              description: 'Model generated tags that summarize the context themes',
+              items: { type: 'string' },
+              type: 'array',
+            },
+            scoreImpact: {
+              description: 'Numeric score (0-1 (0% to 100%)) describing importance',
+              maximum: 1,
+              minimum: 0,
+              type: 'number',
+            },
+            scoreUrgency: {
+              description: 'Numeric score (0-1 (0% to 100%)) describing urgency',
+              maximum: 1,
+              minimum: 0,
+              type: 'number',
+            },
+            title: {
+              description: 'Optional synthesized context headline',
+              type: 'string',
+            },
+            type: {
+              description: "High level context archetype (e.g., 'project', 'relationship', 'goal')",
+              type: 'string',
+            },
+          },
+          required: [
+            'associatedObjects',
+            'associatedSubjects',
+            'currentStatus',
+            'description',
+            'labels',
+            'scoreImpact',
+            'scoreUrgency',
+            'title',
+            'type',
+          ],
+          type: 'object',
+        },
+      },
+      required: [
+        'details',
+        'memoryCategory',
+        'memoryType',
+        'summary',
+        'tags',
+        'title',
+        'withContext',
+      ],
+      type: 'object',
+    },
+  },
+  {
+    description:
+      'Record an activity memory capturing what happened, when, where, with whom, and how it felt. Include narrative, feedback, timing, associations, and tags.',
+    name: MemoryApiName.addActivityMemory,
+    parameters: {
+      additionalProperties: false,
+      properties: {
+        details: {
+          description: 'Optional detailed information or longer notes supporting the summary.',
+          type: 'string',
+        },
+        memoryCategory: {
+          description: 'Memory category best matching the activity (e.g., work, health).',
+          type: 'string',
+        },
+        memoryType: {
+          const: 'activity',
+          description: 'Memory type; always activity.',
+          type: 'string',
+        },
+        summary: {
+          description: 'Concise overview of this activity.',
+          type: 'string',
+        },
+        sourceIds: {
+          description:
+            'Stable source message ids that support this memory. Use [] when unavailable.',
+          items: { type: 'string' },
+          type: ['array', 'null'],
+        },
+        tags: {
+          description: 'Model generated tags summarizing key facets of the activity.',
+          items: { type: 'string' },
+          type: 'array',
+        },
+        title: {
+          description: 'Brief descriptive title for the activity.',
+          type: 'string',
+        },
+        withActivity: {
+          additionalProperties: false,
+          properties: {
+            associatedLocations: {
+              description: 'Places linked to this activity.',
+              items: {
+                additionalProperties: false,
+                properties: {
+                  address: { type: ['string', 'null'] },
+                  extra: { type: ['string', 'null'] },
+                  name: { type: 'string' },
+                  tags: { items: { type: 'string' }, type: ['array', 'null'] },
+                  type: { type: 'string' },
+                },
+                required: ['name'],
+                type: 'object',
+              },
+              type: 'array',
+            },
+            associatedObjects: {
+              description: 'Non-living entities or items tied to the activity.',
+              items: {
+                additionalProperties: false,
+                properties: {
+                  extra: { type: ['string', 'null'] },
+                  name: { type: 'string' },
+                  type: { type: 'string' },
+                },
+                required: ['name'],
+                type: 'object',
+              },
+              type: 'array',
+            },
+            associatedSubjects: {
+              description: 'Living beings involved (people, pets, groups).',
+              items: {
+                additionalProperties: false,
+                properties: {
+                  extra: { type: ['string', 'null'] },
+                  name: { type: 'string' },
+                  type: { type: 'string' },
+                },
+                required: ['name'],
+                type: 'object',
+              },
+              type: 'array',
+            },
+            endsAt: {
+              description: 'ISO 8601 end time if provided.',
+              format: 'date-time',
+              type: ['string', 'null'],
+            },
+            feedback: {
+              description: 'Subjective feelings or evaluation of how the activity went.',
+              type: ['string', 'null'],
+            },
+            metadata: {
+              additionalProperties: true,
+              description: 'Additional structured metadata to keep raw hints (JSON object).',
+              type: ['object', 'null'],
+            },
+            narrative: {
+              description: 'Factual story of what happened; required for recall.',
+              type: 'string',
+            },
+            notes: {
+              description: 'Short annotations distinct from narrative.',
+              type: ['string', 'null'],
+            },
+            startsAt: {
+              description: 'ISO 8601 start time if provided.',
+              format: 'date-time',
+              type: ['string', 'null'],
+            },
+            status: {
+              description:
+                'Lifecycle status when mentioned. Use planned/completed/cancelled/ongoing/on_hold/pending. Omit if unclear.',
+              enum: ['planned', 'completed', 'cancelled', 'ongoing', 'on_hold', 'pending'],
+              type: ['string', 'null'],
+            },
+            tags: {
+              description: 'Optional activity-specific tags or facets.',
+              items: { type: 'string' },
+              type: ['array', 'null'],
+            },
+            timezone: {
+              description: 'IANA timezone string for the start/end times when provided.',
+              type: ['string', 'null'],
+            },
+            type: {
+              description: 'Activity type enum; choose the closest match.',
+              enum: ACTIVITY_TYPES,
+              type: 'string',
+            },
+          },
+          required: [
+            'narrative',
+            'type',
+            'associatedLocations',
+            'associatedObjects',
+            'associatedSubjects',
+            'startsAt',
+            'endsAt',
+            'status',
+            'tags',
+            'timezone',
+            'metadata',
+            'feedback',
+            'notes',
+          ],
+          type: 'object',
+        },
+      },
+      required: [
+        'title',
+        'summary',
+        'details',
+        'memoryType',
+        'memoryCategory',
+        'tags',
+        'withActivity',
+      ],
+      type: 'object',
+    },
+  },
+  {
+    description:
+      'Add an identity memory describing enduring facts about a person, their role, relationship, and supporting evidence. Use to track self/others identities.',
+    name: MemoryApiName.addIdentityMemory,
+    parameters: {
+      additionalProperties: false,
+      properties: {
+        details: {
+          description: 'Optional detailed information',
+          type: ['string', 'null'],
+        },
+        memoryCategory: {
+          description: 'Memory category',
+          type: 'string',
+        },
+        memoryType: {
+          description: 'Memory type',
+          enum: MEMORY_TYPES,
+          type: 'string',
+        },
+        summary: {
+          description: 'Concise overview of this specific memory',
+          type: 'string',
+        },
+        tags: {
+          description: 'Model generated tags that summarize the identity facets',
+          items: { type: 'string' },
+          type: 'array',
+        },
+        title: {
+          description:
+            'Honorific-style, concise descriptor (strength + domain/milestone), avoid bare job titles; e.g., "Trusted open-source maintainer", "Specializes in low-latency infra", "Former Aliyun engineer", "Cares for rescue cats"',
+          type: 'string',
+        },
+        withIdentity: {
+          additionalProperties: false,
+          properties: {
+            description: { type: 'string' },
+            episodicDate: { type: ['string', 'null'] },
+            extractedLabels: {
+              items: { type: 'string' },
+              type: 'array',
+            },
+            relationship: {
+              enum: RELATIONSHIPS,
+              type: 'string',
+            },
+            role: {
+              description:
+                'Role explicitly mentioned for this identity entry (e.g., "platform engineer", "caregiver"); keep neutral and only use when evidence exists',
+              type: 'string',
+            },
+            scoreConfidence: { type: 'number' },
+            sourceIds: {
+              description:
+                'Stable source message ids that support this memory. Use [] when unavailable.',
+              items: { type: 'string' },
+              type: ['array', 'null'],
+            },
+            sourceEvidence: { type: ['string', 'null'] },
+            type: {
+              enum: IDENTITY_TYPES,
+              type: 'string',
+            },
+          },
+          required: [
+            'description',
+            'episodicDate',
+            'extractedLabels',
+            'relationship',
+            'role',
+            'scoreConfidence',
+            'sourceEvidence',
+            'type',
+          ],
+          type: 'object',
+        },
+      },
+      required: [
+        'details',
+        'memoryCategory',
+        'memoryType',
+        'summary',
+        'tags',
+        'title',
+        'withIdentity',
+      ],
+      type: 'object',
+    },
+  },
+  {
+    description:
+      'Create a preference memory that encodes durable directives or choices the assistant should follow. Include conclusionDirectives, scopes, and context.',
+    name: MemoryApiName.addPreferenceMemory,
+    parameters: {
+      additionalProperties: false,
+      properties: {
+        details: {
+          description: 'Optional detailed information',
+          type: 'string',
+        },
+        memoryCategory: {
+          description: 'Memory category',
+          type: 'string',
+        },
+        memoryType: {
+          description: 'Memory type',
+          enum: MEMORY_TYPES,
+          type: 'string',
+        },
+        summary: {
+          description: 'Concise overview of this specific memory',
+          type: 'string',
+        },
+        sourceIds: {
+          description:
+            'Stable source message ids that support this memory. Use [] when unavailable.',
+          items: { type: 'string' },
+          type: ['array', 'null'],
+        },
+        tags: {
+          description: 'Model generated tags that summarize the preference facets',
+          items: { type: 'string' },
+          type: 'array',
+        },
+        title: {
+          description: 'Brief descriptive title',
+          type: 'string',
+        },
+        withPreference: {
+          additionalProperties: false,
+          properties: {
+            appContext: {
+              additionalProperties: false,
+              description: 'Application/surface specific preference, if any',
+              properties: {
+                app: {
+                  description: 'App or product name this applies to',
+                  type: ['string', 'null'],
+                },
+                feature: { type: ['string', 'null'] },
+                route: { type: ['string', 'null'] },
+                surface: {
+                  description: 'e.g., chat, emails, code review, notes',
+                  type: ['string', 'null'],
+                },
+              },
+              required: ['app', 'feature', 'route', 'surface'],
+              type: ['object', 'null'],
+            },
+            conclusionDirectives: {
+              description:
+                "Direct, self-contained instruction to the assistant from the user's perspective (what to do, not how to implement)",
+              type: 'string',
+            },
+            extractedLabels: {
+              description: 'Model generated tags that summarize the preference facets',
+              items: { type: 'string' },
+              type: 'array',
+            },
+            extractedScopes: {
+              description:
+                'Array of JSON strings describing preference facets and applicable scopes',
+              items: { type: 'string' },
+              type: 'array',
+            },
+            originContext: {
+              additionalProperties: false,
+              description: 'Context of how/why this preference was expressed',
+              properties: {
+                actor: {
+                  description: "Who stated the preference; use 'User' for the user",
+                  type: 'string',
+                },
+                applicableWhen: {
+                  description: 'Conditions where this preference applies',
+                  type: ['string', 'null'],
+                },
+                notApplicableWhen: {
+                  description: 'Conditions where it does not apply',
+                  type: ['string', 'null'],
+                },
+                scenario: {
+                  description: 'Applicable scenario or use case',
+                  type: ['string', 'null'],
+                },
+                trigger: {
+                  description: 'What prompted this preference',
+                  type: ['string', 'null'],
+                },
+              },
+              required: ['actor', 'applicableWhen', 'notApplicableWhen', 'scenario', 'trigger'],
+              type: ['object', 'null'],
+            },
+            scorePriority: {
+              description:
+                'Numeric prioritization weight (0-1 (0% to 100%)) where higher means more critical to respect',
+              maximum: 1,
+              minimum: 0,
+              type: 'number',
+            },
+            suggestions: {
+              description: 'Follow-up actions or assistant guidance derived from the preference',
+              items: { type: 'string' },
+              type: 'array',
+            },
+            type: {
+              description:
+                "High level preference classification (e.g., 'lifestyle', 'communication')",
+              type: 'string',
+            },
+          },
+          required: [
+            'appContext',
+            'conclusionDirectives',
+            'extractedLabels',
+            'extractedScopes',
+            'originContext',
+            'scorePriority',
+            'suggestions',
+            'type',
+          ],
+          type: 'object',
+        },
+      },
+      required: [
+        'title',
+        'summary',
+        'tags',
+        'details',
+        'memoryCategory',
+        'memoryType',
+        'withPreference',
+      ],
+      type: 'object',
+    },
+  },
+];

@@ -2,7 +2,9 @@
 
 import { type SkillResourceTreeNode } from '@lobechat/types';
 import { Github } from '@lobehub/icons';
-import { ActionIcon, createStaticStyles, cssVar, Flexbox, Icon } from '@lobehub/ui';
+import { ActionIcon, Flexbox, Icon } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { DotIcon, ExternalLinkIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,60 +16,61 @@ import SkillAvatar from '@/components/SkillAvatar';
 import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import FileTree, { FileTreeSkeleton } from '@/features/FileTree';
 import { useToolStore } from '@/store/tool';
-import { densityVars } from '@/styles/densityVars';
+import { densityTokens } from '@/styles/density.stylex';
 
 import ContentViewer from './ContentViewer';
 import { GitHubSkillSource, GitHubSkillUpdate, hasGitHubSource } from './GitHubSkillUpdate';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  description: css`
-    overflow: hidden;
-
-    margin: 0;
-
-    font-size: 12px;
-    line-height: 16px;
-    color: ${cssVar.colorTextSecondary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
+const styles = stylex.create({
+  description: {
+    overflow: 'hidden',
+    margin: 0,
+    fontSize: '12px',
+    lineHeight: '16px',
+    color: cssVar.colorTextSecondary,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
   /**
    * Two stacked lines whose combined height matches the 40px avatar on the
    * left, so the header block reads as one row aligned with the icon instead of
    * a loose paragraph hanging beside it.
    */
-  headerText: css`
-    overflow: hidden;
-    height: 40px;
-  `,
-  divider: css`
-    flex-shrink: 0;
-    width: 1px;
-    background: ${cssVar.colorBorderSecondary};
-  `,
-  left: css`
-    overflow-y: auto;
-    flex-shrink: 0;
-    width: 240px;
-    padding: 8px;
-  `,
-  meta: css`
-    flex-shrink: 0;
-    padding: ${densityVars.cardPadding};
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  name: css`
-    font-size: ${densityVars.pageTitleFontSize};
-    font-weight: 500;
-    line-height: 20px;
-    color: ${cssVar.colorText};
-  `,
-  right: css`
-    container-type: size;
-    overflow: auto;
-    flex: 1;
-  `,
-}));
+  headerText: {
+    overflow: 'hidden',
+    height: '40px',
+  },
+  divider: {
+    flexShrink: 0,
+    width: '1px',
+    backgroundColor: cssVar.colorBorderSecondary,
+    backgroundImage: 'none',
+  },
+  left: {
+    overflowY: 'auto',
+    flexShrink: 0,
+    width: '240px',
+    padding: '8px',
+  },
+  meta: {
+    flexShrink: 0,
+    padding: densityTokens['--lobe-density-card-padding'],
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+  },
+  name: {
+    fontSize: densityTokens['--lobe-density-page-title-font-size'],
+    fontWeight: 500,
+    lineHeight: '20px',
+    color: cssVar.colorText,
+  },
+  right: {
+    containerType: 'size',
+    overflow: 'auto',
+    flex: '1',
+  },
+});
 
 interface AgentSkillDetailProps {
   skillId: string;
@@ -100,15 +103,15 @@ const AgentSkillDetail = memo<AgentSkillDetailProps>(({ skillId }) => {
   if (isLoading) {
     return (
       <Flexbox style={{ height: '100%', overflow: 'hidden' }}>
-        <div className={styles.meta}>
+        <div {...stylex.props(styles.meta)}>
           <ArticleSkeleton rows={1} style={{ margin: 0 }} title={220} />
         </div>
         <Flexbox horizontal style={{ flex: 1, overflow: 'hidden' }}>
-          <div className={styles.left}>
+          <div {...stylex.props(styles.left)}>
             <FileTreeSkeleton rows={9} />
           </div>
-          <div className={styles.divider} />
-          <div className={styles.right}>
+          <div {...stylex.props(styles.divider)} />
+          <div {...stylex.props(styles.right)}>
             <ArticleSkeleton rows={8} style={{ padding: 16 }} />
           </div>
         </Flexbox>
@@ -124,7 +127,7 @@ const AgentSkillDetail = memo<AgentSkillDetailProps>(({ skillId }) => {
   return (
     <Flexbox style={{ height: '100%', overflow: 'hidden' }}>
       {skillDetail && (
-        <div className={styles.meta}>
+        <div {...stylex.props(styles.meta)}>
           <Flexbox horizontal align={'center'} gap={12}>
             {skillDetail.source === 'market' ? (
               <MarketSkillIcon
@@ -136,9 +139,18 @@ const AgentSkillDetail = memo<AgentSkillDetailProps>(({ skillId }) => {
             ) : (
               <SkillAvatar size={40} />
             )}
-            <Flexbox className={styles.headerText} flex={1} justify={'space-between'}>
-              <Flexbox horizontal align={'center'} className={styles.description} gap={4}>
-                <span className={styles.name}>{skillDetail.name}</span>
+            <Flexbox
+              className={stylex.props(styles.headerText).className}
+              flex={1}
+              justify={'space-between'}
+            >
+              <Flexbox
+                horizontal
+                align={'center'}
+                className={stylex.props(styles.description).className}
+                gap={4}
+              >
+                <span {...stylex.props(styles.name)}>{skillDetail.name}</span>
                 {version && (
                   <>
                     <Icon icon={DotIcon} />
@@ -152,7 +164,7 @@ const AgentSkillDetail = memo<AgentSkillDetailProps>(({ skillId }) => {
                   template={'MMM DD, YYYY'}
                 />
               </Flexbox>
-              {description && <p className={styles.description}>{description}</p>}
+              {description && <p {...stylex.props(styles.description)}>{description}</p>}
             </Flexbox>
             {hasGitHubSource(skillDetail) ? (
               <Flexbox horizontal align="center" flex="none" gap={4}>
@@ -188,15 +200,15 @@ const AgentSkillDetail = memo<AgentSkillDetailProps>(({ skillId }) => {
         </div>
       )}
       <Flexbox horizontal style={{ flex: 1, overflow: 'hidden' }}>
-        <div className={styles.left}>
+        <div {...stylex.props(styles.left)}>
           <FileTree
             resourceTree={resourceTree || []}
             selectedFile={selectedFile}
             onSelectFile={setSelectedFile}
           />
         </div>
-        <div className={styles.divider} />
-        <div className={styles.right} key={selectedFile}>
+        <div {...stylex.props(styles.divider)} />
+        <div {...stylex.props(styles.right)} key={selectedFile}>
           <ContentViewer
             contentMap={contentMap}
             selectedFile={selectedFile}

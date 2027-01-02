@@ -17,6 +17,7 @@ import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { createCodexQuotaReader } from '@/services/codexQuota';
 import { heterogeneousAgentService } from '@/services/electron/heterogeneousAgent';
 
+import { getCodexCreditsView } from './codexQuotaView';
 import { QuotaAccountActions, QuotaAccountIdentityHeader } from './QuotaAccountHeader';
 import type { QuotaMenuHelpers, QuotaWindowItem } from './QuotaMenu';
 import QuotaMenu, { createQuotaSourceKey } from './QuotaMenu';
@@ -25,26 +26,6 @@ const FIVE_HOUR_WINDOW_MINUTES = 5 * 60;
 const WEEKLY_WINDOW_MINUTES = 7 * 24 * 60;
 const MONTHLY_WINDOW_MIN_MINUTES = 28 * 24 * 60;
 const MONTHLY_WINDOW_MAX_MINUTES = 31 * 24 * 60;
-
-// Reference API usage value from the published Codex token rates.
-// https://learn.chatgpt.com/docs/pricing#token-rates
-const ESTIMATED_USD_PER_CODEX_CREDIT = 0.04;
-
-const formatCreditsUsdEstimate = (credits: CodexQuotaSnapshot['credits'], locale: string) => {
-  if (credits?.unlimited || !credits?.balance?.trim()) return;
-
-  const balance = Number(credits.balance);
-  if (!Number.isFinite(balance) || balance < 0) return;
-
-  const estimate = balance * ESTIMATED_USD_PER_CODEX_CREDIT;
-  return new Intl.NumberFormat(locale, {
-    currency: 'USD',
-    currencyDisplay: 'narrowSymbol',
-    maximumFractionDigits: estimate < 1 ? 2 : 0,
-    minimumFractionDigits: 0,
-    style: 'currency',
-  }).format(estimate);
-};
 
 const isConnectionError = (quota: CodexQuotaSnapshot) =>
   /error sending request for url|fetch failed|\b(?:ECONNREFUSED|ENOTFOUND|ETIMEDOUT)\b/i.test(
@@ -110,8 +91,10 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorSuccessBg,
     backgroundImage: 'none',
   },
+  // Sections sit the popover's 12px gap below the one above; the same space
+  // under the divider keeps every divider centred between its neighbours.
   footerSection: {
-    paddingBlockStart: '8px',
+    paddingBlockStart: '12px',
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorBorderSecondary,
@@ -236,9 +219,20 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
     [getWindowLabel, t],
   );
 
+  const getCreditsView = useCallback(
+    (quota: CodexQuotaSnapshot) =>
+      getCodexCreditsView(quota.credits, {
+        exhausted: getWindows(quota).some((item) => (item.window?.usedPercent ?? 0) >= 100),
+        locale: i18n.language,
+      }),
+    [getWindows, i18n.language],
+  );
+
   const hasExtraData = useCallback(
-    (quota: CodexQuotaSnapshot) => !!quota.credits || (!deviceId && !!quota.rateLimitResetCredits),
-    [deviceId],
+    (quota: CodexQuotaSnapshot) =>
+      !!getCreditsView(quota) ||
+      (!deviceId && (quota.rateLimitResetCredits?.availableCount ?? 0) > 0),
+    [deviceId, getCreditsView],
   );
 
   const getErrorText = useCallback(
@@ -339,21 +333,11 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
       { applyQuota, formatDuration, now }: QuotaMenuHelpers<CodexQuotaSnapshot>,
     ) => {
       const resetCredits = quota.rateLimitResetCredits;
+      const resetCreditCount = resetCredits?.availableCount ?? 0;
+      // A reset is something to act on; without one (or a reset just made)
+      // the section would only be a row that opens onto nothing.
+      if (!resetCredits || (resetCreditCount <= 0 && !resetFeedback)) return null;
 
-      if (!resetCredits) {
-        return (
-          <Flexbox className={stylex.props(styles.footerSection).className} gap={4}>
-            <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
-              <Icon icon={RotateCcwIcon} />
-              <Text style={{ fontSize: 12 }} type="secondary">
-                {t('heteroAgent.codexQuota.resetCreditsUnavailable')}
-              </Text>
-            </Flexbox>
-          </Flexbox>
-        );
-      }
-
-      const resetCreditCount = resetCredits.availableCount;
       const availableCredits = getAvailableResetCredits(resetCredits.credits, now).slice(
         0,
         resetCreditCount,
@@ -370,6 +354,8 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
             className={stylex.props(styles.creditCollapse).className}
             defaultValue={[]}
             indicatorPlacement={'end'}
+            // The section owns the spacing; the trigger's own block padding doubled it.
+            styles={{ content: { paddingBlockEnd: 0 }, trigger: { paddingBlock: 0 } }}
             variant={'borderless'}
             items={[
               {
@@ -456,7 +442,6 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
                     )}
                   </Flexbox>
                 ),
-                disabled: !(resetCreditCount > 0 || !!resetFeedback),
                 key: 'reset-credits',
                 title: (
                   <Flexbox gap={2}>
@@ -491,15 +476,12 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
       fetchQuota={fetchQuota}
       getErrorText={getErrorText}
       getWindows={getWindows}
-      hasExtraData={hasExtraData}
-      renderIdentity={(quota, meta) => <QuotaAccountIdentityHeader meta={meta} snapshot={quota} />}
       retainLastSnapshotOnError={false}
       sourceKey={sourceKey}
       title={t('heteroAgent.codexQuota.title')}
       tooltip={t('heteroAgent.codexQuota.tooltip')}
       renderFooter={(quota, helpers) => {
-        const { credits } = quota;
-        const usdEstimate = formatCreditsUsdEstimate(credits, i18n.language);
+        const credits = getCreditsView(quota);
 
         return (
           <>
@@ -520,13 +502,13 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
                 </Flexbox>
                 <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'} wrap={'wrap'}>
                   <Text style={{ fontSize: 12 }}>
-                    {credits.unlimited
+                    {credits.kind === 'unlimited'
                       ? t('heteroAgent.codexQuota.creditsUnlimited')
-                      : credits.balance}
+                      : credits.amount}
                   </Text>
-                  {usdEstimate && (
+                  {credits.kind === 'balance' && credits.usd && (
                     <Text style={{ fontSize: 12, whiteSpace: 'nowrap' }} type="secondary">
-                      {t('heteroAgent.codexQuota.creditsUsdEstimate', { amount: usdEstimate })}
+                      {t('heteroAgent.codexQuota.creditsUsdEstimate', { amount: credits.usd })}
                     </Text>
                   )}
                 </Flexbox>
@@ -538,6 +520,13 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
       renderHeaderActions={(quota) => (
         <QuotaAccountActions deviceId={deviceId} provider="codex" snapshot={quota} />
       )}
+      hasExtraData={hasExtraData}
+      // Codex has no account manager, so without a signed-in name the panel keeps its own title.
+      renderIdentity={(quota, meta) =>
+        quota.identity?.displayName || quota.identity?.email ? (
+          <QuotaAccountIdentityHeader meta={meta} snapshot={quota} />
+        ) : null
+      }
     />
   );
 });

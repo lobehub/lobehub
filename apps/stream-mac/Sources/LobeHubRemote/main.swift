@@ -45,12 +45,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let devices = (fixture["devices"] as? [[String: Any]])?.map {
         HomeDevice(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", platform: $0["platform"] as? String,
                    online: $0["online"] as? Bool ?? false, lastSeen: ($0["minutesAgo"] as? Double).map { Date().addingTimeInterval(-$0 * 60) },
-                   canStream: $0["canStream"] as? Bool ?? ($0["online"] as? Bool ?? false), remoteControl: $0["remoteControl"] as? String)
+                   canStream: $0["canStream"] as? Bool ?? ($0["online"] as? Bool ?? false), remoteControl: $0["remoteControl"] as? String,
+                   paired: $0["paired"] as? Bool)
       }
       let home = HomeController(host: nil, socketPath: { nil })
       self.home = home
       installHomeMenu()
       home.show(devices: devices, signedIn: fixture["signedIn"] as? Bool, tab: fixture["tab"] as? Int ?? 0)
+      if let pair = fixture["pair"] as? [String: Any], let deviceId = pair["deviceId"] as? String, let stage = pair["stage"] as? String {
+        home.previewPair(HomePairState(deviceId: deviceId, sessionId: "preview", stage: stage, code: pair["code"] as? String,
+                                       reason: pair["reason"] as? String))
+      }
       return
     }
     #endif
@@ -112,6 +117,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 first: setting("--udid", "LHRemoteUdid").map { .simulator(udid: $0) })
       self.remote = remote
       if CommandLine.arguments.contains("--rdp") { remote.requestRdp() }
+      // LobeHub's "compare digits and trust again" for this Mac: open again, asking for the digits.
+      DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.lobehub.remote.retrust"),
+                                                          object: Bundle.main.bundleIdentifier, queue: .main) { _ in
+        remote.openAgain(retrust: true)
+        NSApp.activate()
+      }
       DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.lobehub.remote.rdp"),
                                                           object: Bundle.main.bundleIdentifier, queue: .main) { _ in
         remote.requestRdp()
@@ -132,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         remote.click(atScreen: NSPoint(x: x, y: top - y))
       }
       #endif
-      remote.start()
+      remote.start(retrust: CommandLine.arguments.contains("--retrust"))
     }
     NSApp.activate()
   }

@@ -1,6 +1,7 @@
 'use client';
 
-import { cx, stopPropagation } from '@lobehub/ui';
+import { stopPropagation } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { Command, defaultFilter } from 'cmdk';
 import { CornerDownLeft } from 'lucide-react';
 import { type CSSProperties, memo, useCallback, useEffect, useRef, useState } from 'react';
@@ -10,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import AgentAvatar from '@/components/AgentAvatar';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
 import { useGlobalStore } from '@/store/global';
+import { sx } from '@/styles/sx';
 
 import { buildSearchQueryKey, useCommandMenuAnalytics } from './analytics';
 import AskAgentCommands from './AskAgentCommands';
@@ -28,7 +30,7 @@ import {
 import { useIsPreviewViewportWide } from './hooks/useWidePreviewViewport';
 import MainMenu from './MainMenu';
 import SearchResults from './SearchResults';
-import { styles } from './styles';
+import { fallbackStyles, styles } from './styles';
 import ThemeMenu from './ThemeMenu';
 import type { TopicPreviewTarget } from './types';
 import { useCommandMenu } from './useCommandMenu';
@@ -287,15 +289,15 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   const hasActionableItems = !showEmptySearchHint && !isSearchEmptyOrError;
 
   return (
-    <div className={styles.overlay} data-closing={isClosing} onClick={onClose}>
+    <div data-closing={isClosing} {...stylex.props(styles.overlay)} onClick={onClose}>
       <div ref={dialogContainerRef} onClick={stopPropagation}>
         <Command
-          className={styles.commandRoot}
           data-closing={isClosing}
           data-wide={showTopicPreviewPane || undefined}
           filter={commandFilter}
           shouldFilter={!selectedAgent && !isMentionMode}
           value={selection.value}
+          {...sx(styles.commandRoot, fallbackStyles.commandRoot)}
           onKeyDown={(e) => {
             // Portaled FilterBar dropdowns bubble React key events here; let menus
             // consume Escape/Tab/arrows without closing the palette or cycling chips.
@@ -382,13 +384,12 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
           )}
 
           <div
-            className={cx(styles.splitBody, showTopicPreviewPane && styles.splitBodyWide)}
             ref={splitBodyRef}
-            style={
-              showTopicPreviewPane
-                ? ({ '--cmdk-list-width': `${listRatio}%` } as CSSProperties)
-                : undefined
-            }
+            {...sx(
+              styles.splitBody,
+              showTopicPreviewPane && styles.splitBodyWide,
+              showTopicPreviewPane && ({ '--cmdk-list-width': `${listRatio}%` } as CSSProperties),
+            )}
           >
             <Command.List ref={listRef}>
               {/* SearchResults owns all 4 states whenever search is active */}
@@ -411,12 +412,12 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
                       shape="square"
                       size={20}
                     />
-                    <div className={styles.itemContent}>
-                      <div className={styles.itemLabel}>
+                    <div {...stylex.props(styles.itemContent)}>
+                      <div {...stylex.props(styles.itemLabel)}>
                         {t('cmdk.sendToAgent', { agent: selectedAgent.title } as any)}
                       </div>
                     </div>
-                    <CornerDownLeft className={styles.icon} />
+                    <CornerDownLeft className={stylex.props(styles.icon).className} />
                   </Command.Item>
                 </Command.Group>
               )}
@@ -447,7 +448,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
 
               {/* Empty search view: concise prompt only, no recent-topics list */}
               {showEmptySearchHint && (
-                <div className={styles.emptyHint}>
+                <div {...stylex.props(styles.emptyHint)}>
                   {activeAgentId ? t('cmdk.search.emptyHintInAgent') : t('cmdk.search.emptyHint')}
                 </div>
               )}
@@ -465,7 +466,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
                 aria-valuemax={MAX_SPLIT_LIST_RATIO}
                 aria-valuemin={MIN_SPLIT_LIST_RATIO}
                 aria-valuenow={Math.round(listRatio)}
-                className={styles.splitDivider}
+                {...stylex.props(styles.splitDivider)}
                 data-dragging={isDragging || undefined}
                 data-lobe-focus-ring="off"
                 data-testid="cmdk-split-divider"

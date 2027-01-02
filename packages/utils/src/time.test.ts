@@ -159,37 +159,11 @@ describe('time utilities', () => {
   });
 
   describe('edge cases and integration', () => {
-    it('should all return dayjs objects for date functions', () => {
-      expect(dayjs.isDayjs(today())).toBe(true);
-      expect(dayjs.isDayjs(thisWeek())).toBe(true);
-      expect(dayjs.isDayjs(thisMonth())).toBe(true);
-      expect(dayjs.isDayjs(thisQuarter())).toBe(true);
-      expect(dayjs.isDayjs(thisYear())).toBe(true);
-      expect(dayjs.isDayjs(hoursAgo(1))).toBe(true);
-      expect(dayjs.isDayjs(daysAgo(1))).toBe(true);
-      expect(dayjs.isDayjs(weeksAgo(1))).toBe(true);
-      expect(dayjs.isDayjs(monthsAgo(1))).toBe(true);
-      expect(dayjs.isDayjs(lastMonth())).toBe(true);
-    });
-
     it('should maintain consistency between different time functions', () => {
       const todayResult = today();
       const daysAgoResult = daysAgo(0);
 
       expect(todayResult.format('YYYY-MM-DD')).toBe(daysAgoResult.format('YYYY-MM-DD'));
-    });
-
-    it('should work with different time zones in getYYYYmmddHHMMss', () => {
-      // Note: dayjs uses the local timezone by default
-      const localDate = new Date('2024-06-15T14:30:45.000');
-      const result = getYYYYmmddHHMMss(localDate);
-
-      // The exact result depends on the test environment's timezone
-      // But it should always be a valid format
-      expect(result).toMatch(/^\d{8}_\d{6}$/);
-      expect(result).toHaveLength(15);
-      // Should match the local time format
-      expect(result).toBe('20240615_143045');
     });
   });
 

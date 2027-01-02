@@ -49,28 +49,76 @@ const realpathOrAncestor = async (target: string): Promise<string> => {
   }
 };
 
+const ANTIGRAVITY_TOKEN_FILES = [
+  'antigravity-oauth-token',
+  'antigravity-oauth-token-unified',
+  'antigravity-oauth-token-unified-session',
+] as const;
+
 /**
- * Whether `target` lies inside the agent-credential store at `rootDir`, after
- * resolving `..` and symlinks on both sides. Relative targets resolve against
- * `baseDir` (the RPC's working directory) when given.
+ * Derive the home directory for a credential store root: when `rootDir` is the
+ * standard `<home>/.lobehub/agent-credentials` layout (including temp homes in
+ * tests), use `<home>`; otherwise fall back to `os.homedir()`.
+ */
+const homeDirForCredentialRoot = (resolvedRoot: string, homeDir?: string): string => {
+  if (homeDir) return path.resolve(homeDir);
+  if (
+    path.basename(resolvedRoot) === 'agent-credentials' &&
+    path.basename(path.dirname(resolvedRoot)) === '.lobehub'
+  ) {
+    return path.dirname(path.dirname(resolvedRoot));
+  }
+  return os.homedir();
+};
+
+/**
+ * Native CLI credential files outside `~/.lobehub/agent-credentials` that hold
+ * bearer/refresh tokens (Antigravity's OAuth token under `~/.gemini/antigravity-cli`
+ * and Codex's default `~/.codex/auth.json`). Guarded by file path so non-secret
+ * sibling settings (`settings.json`, `config.toml`) remain accessible, while
+ * subtree operations (copy/move/rename/trash) on parent dirs are refused.
+ */
+const extraAgentCredentialFiles = (resolvedRoot: string, homeDir?: string): string[] => {
+  const home = homeDirForCredentialRoot(resolvedRoot, homeDir);
+  const antigravityDir = path.join(home, '.gemini', 'antigravity-cli');
+  return [
+    ...ANTIGRAVITY_TOKEN_FILES.map((name) => path.join(antigravityDir, name)),
+    path.join(home, '.codex', 'auth.json'),
+  ];
+};
+
+/**
+ * Whether `target` touches the agent-credential store at `rootDir` or any
+ * native CLI credential file (Antigravity OAuth tokens, Codex `auth.json`),
+ * after resolving `..` and symlinks on both sides. Relative targets resolve
+ * against `baseDir` (the RPC's working directory) when given.
  */
 export const isPathInsideAgentCredentialRoot = async (
   target: string,
   rootDir: string,
   baseDir?: string,
-  /** Also true when `target` contains the store: an operation on a whole tree reaches it. */
+  /** Also true when `target` contains a protected path: an operation on a whole tree reaches it. */
   subtree = false,
+  homeDir?: string,
 ): Promise<boolean> => {
   const resolvedRoot = path.resolve(rootDir);
-  const realRoot = await realpathOrAncestor(resolvedRoot);
+  const protectedPaths = [resolvedRoot, ...extraAgentCredentialFiles(resolvedRoot, homeDir)];
+  const protectedPairs = await Promise.all(
+    protectedPaths.map(async (item) => ({
+      real: await realpathOrAncestor(item),
+      resolved: item,
+    })),
+  );
   const expanded = expandHomePath(target);
   const resolved = baseDir ? path.resolve(baseDir, expanded) : path.resolve(expanded);
   const real = await realpathOrAncestor(resolved);
-  return [resolved, real].some(
-    (candidate) =>
-      contains(resolvedRoot, candidate) ||
-      contains(realRoot, candidate) ||
-      (subtree && (contains(candidate, resolvedRoot) || contains(candidate, realRoot))),
+  return [resolved, real].some((candidate) =>
+    protectedPairs.some(
+      ({ real: realProtected, resolved: resolvedProtected }) =>
+        contains(resolvedProtected, candidate) ||
+        contains(realProtected, candidate) ||
+        (subtree && (contains(candidate, resolvedProtected) || contains(candidate, realProtected))),
+    ),
   );
 };
 

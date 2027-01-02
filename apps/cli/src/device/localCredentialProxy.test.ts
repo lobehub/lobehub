@@ -558,5 +558,68 @@ describe('localCredentialProxy', () => {
       expect(reportedPosts[2]?.body).toEqual({ upstreamStatus: 401 });
       expect(events).toHaveLength(3);
     });
+
+    it('defaults normal rate-limit reporting throttle to 15 seconds', async () => {
+      let clock = NOW;
+      const reportedPosts: Array<{ body: unknown }> = [];
+
+      const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith('/api/agent/cc-bundle-relay/usage')) {
+          reportedPosts.push({ body: JSON.parse(String(init?.body ?? '{}')) });
+          return new Response(JSON.stringify({ result: 'recorded' }), { status: 200 });
+        }
+        return new Response('{"ok":true}', {
+          headers: {
+            'anthropic-ratelimit-unified-5h-utilization': '0.35',
+            'anthropic-ratelimit-unified-status': 'allowed',
+            'content-type': 'application/json',
+          },
+          status: 200,
+        });
+      });
+
+      const proxy = await startClaudeOAuthLocalProxy(
+        {
+          accountKey: 'purchase-telemetry-default-interval',
+          expiresAt: FUTURE,
+          reportRateLimit: true,
+          token: 'sk-ant-oat-telemetry-default',
+          type: 'claude-oauth-local-proxy',
+        },
+        {
+          fetch: mockFetch as typeof fetch,
+          now: () => clock,
+          reportAuthToken: 'hetero-op-jwt-default',
+          reportServerUrl: 'https://api.lobehub.com',
+        },
+      );
+
+      await fetch(`${proxy.baseUrl}/v1/messages`, {
+        body: '{}',
+        headers: { authorization: `Bearer ${proxy.runToken}` },
+        method: 'POST',
+      });
+      await vi.waitFor(() => expect(reportedPosts).toHaveLength(1));
+
+      // Still throttled at 14s.
+      clock += 14_000;
+      await fetch(`${proxy.baseUrl}/v1/messages`, {
+        body: '{}',
+        headers: { authorization: `Bearer ${proxy.runToken}` },
+        method: 'POST',
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(reportedPosts).toHaveLength(1);
+
+      // Allowed again once 15s has elapsed.
+      clock += 1_000;
+      await fetch(`${proxy.baseUrl}/v1/messages`, {
+        body: '{}',
+        headers: { authorization: `Bearer ${proxy.runToken}` },
+        method: 'POST',
+      });
+      await vi.waitFor(() => expect(reportedPosts).toHaveLength(2));
+    });
   });
 });
