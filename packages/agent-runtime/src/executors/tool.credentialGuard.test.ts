@@ -311,4 +311,23 @@ describe('credential injection failure execution guard', () => {
     expect(runTool).toHaveBeenCalledTimes(1);
     expect(createToolMessage.mock.calls.at(-1)?.[0].content).toContain('Blocked before execution');
   });
+
+  it('recognizes upcoming builtin-vaults injection failures identically to lobe-creds', async () => {
+    runTool.mockResolvedValueOnce(PERMISSION_ERROR_RESULT);
+
+    const first = await runSingle(
+      createState(),
+      makeCall('builtin-vaults', 'injectCredsToSandbox', { keys: ['DC_CLI_TOKEN'] }),
+    );
+    expect(first.newState.failedCredentialInjections?.DC_CLI_TOKEN?.errorType).toBe(
+      'CredentialEnvironmentPermissionError',
+    );
+
+    await runSingle(
+      first.newState,
+      makeCall('lobe-cloud-sandbox', 'runCommand', { command: 'dc status' }),
+    );
+    expect(runTool).toHaveBeenCalledTimes(1);
+    expect(createToolMessage.mock.calls.at(-1)?.[0].content).toContain('Blocked before execution');
+  });
 });

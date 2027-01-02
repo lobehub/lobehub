@@ -201,7 +201,7 @@ export const classifyToolInterventionPresentation = (
   // Keep ordinary approval semantics, but require the card: a batch or push
   // action would skip secret entry or the review of the exact device grant.
   if (
-    identifier === 'lobe-creds' &&
+    (identifier === 'lobe-creds' || identifier === 'builtin-vaults') &&
     (apiName === 'requestCredsInput' || apiName === 'authorizeDeviceCredential')
   ) {
     return { interactionKind: 'tool_approval', surface: 'form' };

@@ -1,4 +1,4 @@
-import { CredsApiName, CredsIdentifier } from '@lobechat/builtin-tool-creds';
+import { CredsApiName, isCredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { LocalSystemApiName, LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import type { MessagePluginItem } from '@lobechat/types';
 import { readChannelRun } from '@lobechat/types';
@@ -31,7 +31,7 @@ export const approvedCredentialReferences = async (
       plugin.intervention?.operationId !== sourceOperationId
     )
       continue;
-    if (plugin.identifier !== CredsIdentifier && plugin.identifier !== LocalSystemIdentifier)
+    if (!isCredsIdentifier(plugin.identifier) && plugin.identifier !== LocalSystemIdentifier)
       continue;
     let args;
     try {
@@ -40,7 +40,7 @@ export const approvedCredentialReferences = async (
       continue;
     }
     if (
-      plugin.identifier === CredsIdentifier &&
+      isCredsIdentifier(plugin.identifier) &&
       plugin.apiName === CredsApiName.authorizeDeviceCredential
     ) {
       const ref = credentialReference.safeParse(args);

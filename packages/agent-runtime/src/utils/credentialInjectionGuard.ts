@@ -3,7 +3,7 @@ import type { ChatToolPayload } from '@lobechat/types';
 import type { ToolRunExecution, ToolRunResult } from '../transport';
 import type { AgentState, FailedCredentialInjection } from '../types';
 
-const CREDS_IDENTIFIER = 'lobe-creds';
+const CREDS_IDENTIFIERS = new Set(['lobe-creds', 'builtin-vaults']);
 const INJECT_CREDS_API_NAME = 'injectCredsToSandbox';
 const SANDBOX_UNREACHABLE_ERROR_TYPE = 'SandboxUnreachable';
 
@@ -34,7 +34,7 @@ type ToolIdentity = Pick<ChatToolPayload, 'apiName' | 'arguments' | 'identifier'
 
 export const isCredentialInjectionCall = (
   tool: Pick<ChatToolPayload, 'apiName' | 'identifier'>,
-): boolean => tool.identifier === CREDS_IDENTIFIER && tool.apiName === INJECT_CREDS_API_NAME;
+): boolean => CREDS_IDENTIFIERS.has(tool.identifier) && tool.apiName === INJECT_CREDS_API_NAME;
 
 const parseArgumentsObject = (rawArgs: ChatToolPayload['arguments']): Record<string, unknown> => {
   try {
@@ -211,7 +211,7 @@ export const getCredentialInjectionBlock = (
   if (!failed) return undefined;
   const failedEntries = Object.entries(failed);
   if (failedEntries.length === 0) return undefined;
-  if (tool.identifier === CREDS_IDENTIFIER) return undefined;
+  if (CREDS_IDENTIFIERS.has(tool.identifier)) return undefined;
 
   const failedKeys = failedEntries.map(([key]) => key);
   const isCommandTool = Boolean(COMMAND_EXECUTION_APIS[tool.identifier]?.has(tool.apiName));

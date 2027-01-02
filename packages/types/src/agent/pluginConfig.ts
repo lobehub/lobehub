@@ -56,6 +56,11 @@ const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
   // new name shows its question as approve / reject, so released clients must learn it
   // first. Swap the pair when the tool itself is renamed.
   ['builtin-user-interaction', 'lobe-user-interaction'],
+  // Reversed on purpose: the credentials tool is not renamed yet. A client that does
+  // not know `builtin-vaults` renders generic approve / reject instead of the secure
+  // credential input or device consent form, so released clients must learn it first.
+  // Swap the pair when the tool itself is renamed.
+  ['builtin-vaults', 'lobe-creds'],
   ['lobe-acceptance-evidence', 'builtin-acceptance-evidence'],
   ['lobe-agent-builder', 'builtin-agent-builder'],
   ['lobe-agent-database', 'builtin-agent-database'],

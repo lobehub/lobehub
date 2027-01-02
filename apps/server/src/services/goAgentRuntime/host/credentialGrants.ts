@@ -1,4 +1,4 @@
-import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
+import { isCredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import type { ExecuteToolRequest } from '@lobechat/proto/agent-runtime/host';
 import { and, eq, sql } from 'drizzle-orm';
@@ -21,7 +21,7 @@ export async function renewCredentialGrants(
   { identifier, toolMessageId }: Pick<ExecuteToolRequest, 'identifier' | 'toolMessageId'>,
 ) {
   const held = metadata?.managedCredentialApprovals;
-  const mayUse = identifier === CredsIdentifier || identifier === LocalSystemIdentifier;
+  const mayUse = isCredsIdentifier(identifier) || identifier === LocalSystemIdentifier;
   if (!topicId || !toolMessageId || (!mayUse && !(Array.isArray(held) && held.length))) return;
 
   const approved = and(

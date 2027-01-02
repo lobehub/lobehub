@@ -9,9 +9,14 @@ import (
 
 const (
 	credsIdentifier             = "lobe-creds"
+	upcomingVaultsIdentifier    = "builtin-vaults"
 	injectCredsAPIName          = "injectCredsToSandbox"
 	sandboxUnreachableErrorType = "SandboxUnreachable"
 )
+
+func isCredsIdentifier(identifier string) bool {
+	return identifier == credsIdentifier || identifier == upcomingVaultsIdentifier
+}
 
 var commandExecutionAPIs = map[string]map[string]bool{
 	"builtin-skills":     {"execScript": true, "runCommand": true},
@@ -29,9 +34,10 @@ var localCredentialTargetPattern = regexp.MustCompile(
 	`(?i)(?:^|[/\\])(?:\.creds\b|\.env(?:\.[^/\\]+)?|\.netrc\b|\.dc\b|\.sheaf\b)|(?:^|[/\\._-])(?:token|secret|cred|creds|credential|credentials|auth)(?:$|[/\\._-])`,
 )
 
-// IsCredentialInjectionCall reports whether a tool call invokes lobe-creds/injectCredsToSandbox.
+// IsCredentialInjectionCall reports whether a tool call invokes lobe-creds/injectCredsToSandbox
+// (or upcoming builtin-vaults/injectCredsToSandbox).
 func IsCredentialInjectionCall(call *js.Object) bool {
-	return js.String(call.Get("identifier")) == credsIdentifier && js.String(call.Get("apiName")) == injectCredsAPIName
+	return isCredsIdentifier(js.String(call.Get("identifier"))) && js.String(call.Get("apiName")) == injectCredsAPIName
 }
 
 func toNonEmptyStrings(value any) []string {
@@ -218,7 +224,7 @@ func CredentialInjectionBlock(failed, call *js.Object) *js.Object {
 		return nil
 	}
 	identifier := js.String(call.Get("identifier"))
-	if identifier == credsIdentifier {
+	if isCredsIdentifier(identifier) {
 		return nil
 	}
 	apiName := js.String(call.Get("apiName"))

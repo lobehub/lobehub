@@ -30,5 +30,11 @@ describe('resolveToolInterventionPresentation', () => {
     expect(resolveToolInterventionPresentation('lobe-creds', 'requestCredsInput').surface).toBe(
       'form',
     );
+    expect(resolveToolInterventionPresentation('builtin-vaults', 'requestCredsInput').surface).toBe(
+      'form',
+    );
+    expect(
+      resolveToolInterventionPresentation('builtin-vaults', 'authorizeDeviceCredential').surface,
+    ).toBe('form');
   });
 });

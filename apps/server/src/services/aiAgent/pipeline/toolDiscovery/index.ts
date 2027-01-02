@@ -158,9 +158,9 @@ export const discoverTools = async (
   const exclusivePluginIds =
     requestedExclusivePluginIds && normalizeBuiltinToolIdentifiers(requestedExclusivePluginIds);
   // Gated builtin tools (e.g. builtin-dashboard) leave the pool while they are
-  // off for this user.
+  // off for this user. Normalize caller-supplied ids so aliased ids still disable them.
   const disabledPluginIds = [
-    ...requestedDisabledPluginIds,
+    ...normalizeBuiltinToolIdentifiers(requestedDisabledPluginIds),
     ...(await listGatedToolIds({ userId: deps.userId, workspaceId: deps.workspaceId })),
   ];
 

@@ -124,6 +124,10 @@ describe('builtin tool registry', () => {
   it('shows the exact device credential reference and blocks approval without a scope', () => {
     const Review = getBuiltinIntervention('lobe-creds', 'authorizeDeviceCredential');
     if (!Review) throw new Error('Device credential consent would use the collapsed fallback');
+    expect(getBuiltinIntervention('builtin-vaults', 'authorizeDeviceCredential')).toBe(Review);
+    expect(getBuiltinIntervention('builtin-vaults', 'requestCredsInput')).toBe(
+      getBuiltinIntervention('lobe-creds', 'requestCredsInput'),
+    );
 
     const args = { credentialId: 42, deviceId: 'test-computer', key: 'test-key' };
     let blocked: boolean | undefined;
