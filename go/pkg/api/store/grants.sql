@@ -10,3 +10,6 @@ GRANT SELECT (workspace_id, user_id, deleted_at) ON workspace_members TO lobehub
 
 -- Who has signed in to the website. Nothing here can begin, prolong or end that.
 GRANT SELECT (token, user_id, expires_at) ON auth_sessions TO lobehub_api;
+
+-- Which passkeys a user has: not the keys that their signatures are checked with.
+GRANT SELECT (id, "userId", "credentialID", name, "rpId", "createdAt") ON passkey TO lobehub_api;

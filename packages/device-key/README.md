@@ -50,7 +50,11 @@ the master key's ID), so a server cannot make one for a master key of its own.
 | Passkey       | Standard | The PRF extension of WebAuthn, for a fixed input; HKDF makes two secrets of it  |
 | Recovery code | Low      | 50 random Base32 characters: the first half is `auth`, the second half `secret` |
 
-- The passkeys are those that sign in to the website, so an app cannot use them. It makes a key pair for one
+- The passkeys are those that sign in to the website. An app asks the system for them (`src/nativePasskey.ts`),
+  on macOS 15 or later if it is signed for the domain of the website, and on Windows. What the passkey derives
+  then stays in the main process. Windows lets an app ask for the passkeys of any domain, so the app only asks
+  for those of the server it is connected to.
+- Everywhere else, and for passkeys that only a browser has, the browser does it. The app makes a key pair for one
   request (`src/passkeyRequests.ts`) and opens the website with the hash of the public key. The page has the
   passkey derive its secret and seals that for the app (`src/passkey.ts`). Both show a code made from the
   public key. The page never has the master key, but it does see what the passkey derives: the website has to

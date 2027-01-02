@@ -361,6 +361,12 @@ describe('getServerGlobalConfig', () => {
     await expect(loadServerConfig(false)).resolves.toHaveProperty('enableGoApi', true);
   });
 
+  it('names the domain of its passkeys, for the apps', async () => {
+    await expect(
+      loadServerConfig(false, { appUrl: 'https://chat.example.com' }),
+    ).resolves.toHaveProperty('passkeyDomain', 'chat.example.com');
+  });
+
   it('reports internal device gateway configuration independently of its public URL', async () => {
     vi.stubEnv('DEVICE_GATEWAY_URL', undefined);
     vi.stubEnv('DEVICE_GATEWAY_PUBLIC_URL', 'https://public-gateway.example.com');

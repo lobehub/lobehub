@@ -15,6 +15,8 @@ import type {
   RecoverMasterKeyParams,
   RecoverMasterKeyResult,
   RecoveryCodeResult,
+  UsePasskeyParams,
+  UsePasskeyResult,
 } from '@lobechat/electron-client-ipc';
 
 import { ensureElectronIpc } from '@/utils/electron/ipc';
@@ -66,6 +68,11 @@ class DeviceSecurityService {
   /** Prepare to ask for a passkey in the browser. The request before cannot be answered any more. */
   requestPasskey = async (): Promise<PasskeyRequestInfo> => {
     return ensureElectronIpc().deviceSecurity.requestPasskey();
+  };
+
+  /** Ask the system for a passkey in this app. The request before cannot be answered any more. */
+  usePasskey = async (params: UsePasskeyParams): Promise<UsePasskeyResult> => {
+    return ensureElectronIpc().deviceSecurity.usePasskey(params);
   };
 
   addPasskeyRecovery = async (params: AddPasskeyRecoveryParams): Promise<PasskeyRecoveryResult> => {

@@ -7,6 +7,8 @@ import type {
 
 import { deviceKeyService, type PasskeyPurpose, type RecoveryMethod } from '@/services/deviceKey';
 import { deviceSecurityService } from '@/services/electron/deviceSecurity';
+import { passkeyService } from '@/services/passkey';
+import { useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
@@ -15,6 +17,14 @@ import { useMasterKeyShares } from './useMasterKeyShares';
 
 /** `mismatch`: the account has nothing that this recovery code or passkey opens. */
 export type RecoveryFailure = MasterKeyFailure | 'mismatch';
+
+/**
+ * `ended`: the person dismissed the prompt, or has none of the passkeys here. `unsupported`: the
+ * passkey cannot derive a secret. `unavailable`: this app cannot ask for it, a browser may.
+ */
+export type PasskeyHereResult =
+  | { failure?: RecoveryFailure; state: 'answered' }
+  | { state: 'ended' | 'unavailable' | 'unsupported' };
 
 export interface NewRecoveryCode {
   code: string;
@@ -31,6 +41,7 @@ export interface NewRecoveryCode {
 export const useMasterKeyRecovery = (own?: MasterKeyShare) => {
   const userId = useUserStore(userProfileSelectors.userId)!;
   const account = useMasterKeyShares();
+  const passkeyDomain = useServerConfigStore((s) => s.serverConfig.passkeyDomain);
 
   /** `make` works on this computer, `save` with the account. */
   const attempt = async (run: () => Promise<RecoveryFailure | undefined>) => {
@@ -71,18 +82,37 @@ export const useMasterKeyRecovery = (own?: MasterKeyShare) => {
     return save(() => deviceKeyService.shareMasterKey(made.share));
   };
 
+  const addPasskey = (requestId: string, answer: string) =>
+    attempt(async () => {
+      const made = await deviceSecurityService.addPasskeyRecovery({
+        answer,
+        own: own!,
+        requestId,
+        userId,
+      });
+      if (made.failure) return made.failure;
+      return save(() => deviceKeyService.addRecovery(made.recovery, made.name));
+    });
+  const recoverWithPasskey = (requestId: string, answer: string) =>
+    attempt(async () => {
+      const read = await deviceSecurityService.readPasskeyAuth({ answer, requestId });
+      if (read.failure) return read.failure;
+      return recover('passkey', read.credentialId, read.auth, { answer, requestId });
+    });
+
+  /** The passkeys of the account that can be used for this, as the page in the browser picks them. */
+  const usablePasskeys = async (purpose: PasskeyPurpose) => {
+    const passkeys = await passkeyService.list();
+    const added = new Set(
+      account.data?.recoveryMethods.filter(({ kind }) => kind === 'passkey').map(({ id }) => id),
+    );
+    return passkeys
+      .filter(({ id, rpId }) => rpId === passkeyDomain && added.has(id) === (purpose !== 'add'))
+      .map(({ id, name }) => ({ id, name }));
+  };
+
   return {
-    addPasskey: (requestId: string, answer: string) =>
-      attempt(async () => {
-        const made = await deviceSecurityService.addPasskeyRecovery({
-          answer,
-          own: own!,
-          requestId,
-          userId,
-        });
-        if (made.failure) return made.failure;
-        return save(() => deviceKeyService.addRecovery(made.recovery, made.name));
-      }),
+    addPasskey,
     /** Ask for a passkey in the browser. Nothing when that could not be started. */
     askForPasskey: async (purpose: PasskeyPurpose): Promise<PasskeyRequestInfo | undefined> => {
       try {
@@ -113,12 +143,24 @@ export const useMasterKeyRecovery = (own?: MasterKeyShare) => {
         if (!halves) return 'mismatch';
         return recover('code', RECOVERY_CODE_ID, halves.auth, { code });
       }),
-    recoverWithPasskey: (requestId: string, answer: string) =>
-      attempt(async () => {
-        const read = await deviceSecurityService.readPasskeyAuth({ answer, requestId });
-        if (read.failure) return read.failure;
-        return recover('passkey', read.credentialId, read.auth, { answer, requestId });
-      }),
+    recoverWithPasskey,
     remove: ({ id, kind }: RecoveryMethod) => save(() => deviceKeyService.removeRecovery(kind, id)),
+    /** Ask for a passkey in this app, and use it. */
+    usePasskeyHere: async (purpose: PasskeyPurpose): Promise<PasskeyHereResult> => {
+      try {
+        // An older server does not say which domain its passkeys have.
+        if (!passkeyDomain) return { state: 'unavailable' };
+        const passkeys = await usablePasskeys(purpose);
+        // The page says what is missing, and where passkeys are added.
+        if (passkeys.length === 0) return { state: 'unavailable' };
+        const result = await deviceSecurityService.usePasskey({ passkeys, rpId: passkeyDomain });
+        if (result.state !== 'answered') return { state: result.state };
+        const use = purpose === 'add' ? addPasskey : recoverWithPasskey;
+        return { failure: await use(result.requestId, result.answer), state: 'answered' };
+      } catch (error) {
+        console.error('[MasterKeyRecovery]', error);
+        return { state: 'unavailable' };
+      }
+    },
   };
 };

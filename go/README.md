@@ -37,6 +37,7 @@ Both engines have to behave the same. Before changing one, read the [`go-agent-e
 | `pkg/api/server`                                                                                                           | Configuration, start and stop, where the methods are, health checks, metrics                                             |
 | `pkg/api/identity`                                                                                                         | Who sent a request: the token, the account, the workspace                                                                |
 | `pkg/api/devicekey`                                                                                                        | `DeviceKeyService`: the public keys of devices, for advanced security. Not in tRPC                                       |
+| `pkg/api/passkey`                                                                                                          | `PasskeyService`: which passkeys a user has, for the apps. Not in tRPC                                                   |
 | `pkg/api/stats`                                                                                                            | `StatsService`: the numbers of the Stats page                                                                            |
 | `pkg/api/store`                                                                                                            | Queries, the generated code for them, and `grants.sql`                                                                   |
 | **Agent Runtime**                                                                                                          |                                                                                                                          |
@@ -113,7 +114,7 @@ func main() {
 
 ## API service
 
-Answers some of the tRPC procedures of the main server with [ConnectRPC](https://connectrpc.com). The definitions are in [`proto/lobehub/api`](../proto/lobehub/api/v1). The app asks it once the main server has `GO_API_URL` and the user has chosen it in Labs. `DeviceKeyService` is only here, so the app asks it without that choice.
+Answers some of the tRPC procedures of the main server with [ConnectRPC](https://connectrpc.com). The definitions are in [`proto/lobehub/api`](../proto/lobehub/api/v1). The app asks it once the main server has `GO_API_URL` and the user has chosen it in Labs. `DeviceKeyService` and `PasskeyService` are only here, so the app asks them without that choice.
 
 Each method has two addresses on the same port:
 

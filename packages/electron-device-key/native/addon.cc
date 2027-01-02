@@ -5,6 +5,7 @@
 #include <initializer_list>
 
 #include "DeviceKey.h"
+#include "Passkey.h"
 
 using device_key::Bytes;
 using device_key::Result;
@@ -142,6 +143,41 @@ Napi::Value DeleteSecret(const Napi::CallbackInfo &info) {
                      [id = Text(info, 0)] { return device_key::DeleteSecret(id); });
 }
 
+bool IsBytes(const Napi::Value &value) {
+  return value.IsTypedArray() &&
+         value.As<Napi::TypedArray>().TypedArrayType() == napi_uint8_array;
+}
+
+Bytes ToBytes(const Napi::Value &value) {
+  auto array = value.As<Napi::Uint8Array>();
+  return Bytes(array.Data(), array.Data() + array.ByteLength());
+}
+
+Napi::Value DeriveFromPasskey(const Napi::CallbackInfo &info) {
+  const auto invalid = [&info] {
+    Napi::TypeError::New(info.Env(), "Invalid arguments").ThrowAsJavaScriptException();
+    return info.Env().Undefined();
+  };
+  if (info.Length() < 1 || !info[0].IsObject()) return invalid();
+  auto query = info[0].As<Napi::Object>();
+  const Napi::Value window = query.Get("window"), rpId = query.Get("rpId"),
+                    ids = query.Get("credentialIds"), clientData = query.Get("clientData"),
+                    prfInput = query.Get("prfInput");
+  if (!IsBytes(window) || !rpId.IsString() || !ids.IsArray() || !IsBytes(clientData) ||
+      !IsBytes(prfInput))
+    return invalid();
+  device_key::PasskeyQuery asked = {ToBytes(window), rpId.As<Napi::String>().Utf8Value(), {},
+                                    ToBytes(clientData), ToBytes(prfInput)};
+  auto list = ids.As<Napi::Array>();
+  for (uint32_t i = 0; i < list.Length(); i++) {
+    const Napi::Value id = list.Get(i);
+    if (!IsBytes(id)) return invalid();
+    asked.credentialIds.push_back(ToBytes(id));
+  }
+  return Worker::Run(info.Env(), Returns::kBytes,
+                     [asked = std::move(asked)] { return device_key::DeriveFromPasskey(asked); });
+}
+
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("createKey", Napi::Function::New(env, CreateKey));
   exports.Set("signDigest", Napi::Function::New(env, SignDigest));
@@ -151,6 +187,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("readSecret", Napi::Function::New(env, ReadSecret));
   exports.Set("writeSecret", Napi::Function::New(env, WriteSecret));
   exports.Set("deleteSecret", Napi::Function::New(env, DeleteSecret));
+  exports.Set("deriveFromPasskey", Napi::Function::New(env, DeriveFromPasskey));
   return exports;
 }
 

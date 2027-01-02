@@ -21,7 +21,7 @@ import { deviceKeyService, type PasskeyPurpose } from '@/services/deviceKey';
 import { electronSystemService } from '@/services/electron/system';
 
 import type { RecoveryFailure } from '../useMasterKeyRecovery';
-import { recoveryFailureKey } from './failure';
+import { passkeyDoneKey, recoveryFailureKey } from './failure';
 
 const POLL_INTERVAL = 1500;
 
@@ -71,13 +71,7 @@ const PasskeyContent = ({ onAnswer, purpose, request, url }: PasskeyModalProps) 
       setAnswered(true);
       const failed = await onAnswer(request.id, answer);
       if (failed) return setFailure(failed);
-      toast.success(
-        t(
-          purpose === 'add'
-            ? 'deviceSecurity.recovery.passkey.added'
-            : 'deviceSecurity.recovery.done',
-        ),
-      );
+      toast.success(t(passkeyDoneKey(purpose)));
       close();
     };
     void settle();

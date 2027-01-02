@@ -12,12 +12,15 @@ import {
   REGISTER_CONTEXT,
 } from '@lobechat/device-key';
 import {
+  deriveFromNativePasskey,
   DeviceKeyError,
   DeviceKeyStore,
+  isPasskeyDomainOf,
   MasterKeyVault,
   PasskeyRequests,
   RecoveryMismatchError,
 } from '@lobechat/device-key/node';
+import { sealPasskeyAnswer } from '@lobechat/device-key/passkey';
 import type {
   AddPasskeyRecoveryParams,
   CreateRecoveryCodeParams,
@@ -33,10 +36,13 @@ import type {
   RecoverMasterKeyParams,
   RecoverMasterKeyResult,
   RecoveryCodeResult,
+  UsePasskeyParams,
+  UsePasskeyResult,
 } from '@lobechat/electron-client-ipc';
 import { native } from '@lobechat/electron-device-key';
 
 import { isDev } from '@/const/env';
+import RemoteServerConfigCtr from '@/controllers/RemoteServerConfigCtr';
 import { createLogger } from '@/utils/logger';
 
 import GatewayConnectionService from './gatewayConnectionSrv';
@@ -168,6 +174,39 @@ export default class DeviceSecuritySrv extends ServiceModule {
   /** Ask for a passkey in the browser. It replaces the request before. */
   requestPasskey(): PasskeyRequestInfo {
     return { ...this.passkeyRequests.create(), name: hostname() };
+  }
+
+  /**
+   * Ask the system for a passkey, in this app. What it derives stays in this process: the answer is
+   * encrypted for the request like that of the page in the browser, and used the same way.
+   */
+  async usePasskey({ passkeys, rpId }: UsePasskeyParams): Promise<UsePasskeyResult> {
+    try {
+      const server = await this.app.getController(RemoteServerConfigCtr).getRemoteServerUrl();
+      if (!isPasskeyDomainOf(server ?? '', rpId)) {
+        logger.warn('The server may not ask for passkeys of its domain in this app');
+        return { state: 'unavailable' };
+      }
+      const result = await deriveFromNativePasskey(native, {
+        credentialIds: passkeys.map(({ id }) => id),
+        rpId,
+        window: this.app.browserManager.getMainWindow().browserWindow.getNativeWindowHandle(),
+      });
+      if (result.state !== 'derived') {
+        if (result.state === 'unavailable' && result.error)
+          logger.warn('Could not ask for a passkey in this app:', result.error);
+        return { state: result.state };
+      }
+      const { credentialId, derived } = result;
+      const name = passkeys.find(({ id }) => id === credentialId)?.name ?? '';
+      const { encryptionKey, id } = this.passkeyRequests.create();
+      const answer = await sealPasskeyAnswer(encryptionKey, { credentialId, derived, name });
+      derived.fill(0);
+      return { answer, requestId: id, state: 'answered' };
+    } catch (error) {
+      logger.error('Using a passkey in this app failed:', error);
+      return { state: 'unavailable' };
+    }
   }
 
   /** Encrypt the master key with what the passkey derived. */

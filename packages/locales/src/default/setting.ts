@@ -164,8 +164,7 @@ export default {
     "This is the only way to recover the master key. Without it, the master key can't be brought back once every device that has it is lost.",
   'deviceSecurity.recovery.remove.confirmTitle': 'Stop recovering with "{{name}}"?',
   'deviceSecurity.recovery.passkey.title': 'Passkey',
-  'deviceSecurity.recovery.passkey.desc':
-    'Uses a passkey you sign in with. You confirm with it in the browser.',
+  'deviceSecurity.recovery.passkey.desc': 'Uses a passkey you sign in with.',
   'deviceSecurity.recovery.passkey.add': 'Add',
   'deviceSecurity.recovery.passkey.added': 'Passkey added for recovery',
   'deviceSecurity.recovery.passkey.addedAt': 'Added for recovery {{date}}',
@@ -177,6 +176,10 @@ export default {
     'Check that the page shows the same code, then confirm with your passkey. Sign in there with the same account.',
   'deviceSecurity.recovery.passkey.confirmCode': 'Code',
   'deviceSecurity.recovery.passkey.openAgain': 'Open the page again',
+  'deviceSecurity.recovery.passkey.ended': "The passkey wasn't confirmed",
+  'deviceSecurity.recovery.passkey.tryBrowser':
+    'If it is kept in your browser, or on a phone or security key, confirm with it there.',
+  'deviceSecurity.recovery.passkey.openBrowser': 'Open browser',
   'deviceSecurity.recovery.passkey.expired': 'The request has expired. Start again.',
   'deviceSecurity.recovery.code.title': 'Recovery code',
   'deviceSecurity.recovery.code.desc':

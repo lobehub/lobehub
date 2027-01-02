@@ -21,6 +21,14 @@
 | Where the keys are        | none: Redis, for as long as the feature is tried out                                                                                                                | `go/pkg/api/devicekey/store.go`     |
 | The calls of the app      | `src/services/deviceKey.ts`, with `packages/trpc/src/goApi/client.ts`                                                                                               | `go/pkg/api/devicekey/devicekey.go` |
 
+`PasskeyService` has no procedure either. It lists what Better Auth keeps in the table `passkey`, for the apps, which have no session of the website:
+
+| Behavior                   | TypeScript                                                                               | Go                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Which passkeys a user has  | written by `src/libs/better-auth/plugins/passkey.ts`                                     | `go/pkg/api/passkey/passkey.go`, `go/pkg/api/store/queries/passkey.sql` |
+| The domain an app asks for | `passkeyDomain` of the server config, from `src/libs/better-auth/utils/passkeyDomain.ts` | none: each passkey has its own                                          |
+| The calls of the app       | `src/services/passkey.ts`                                                                | `go/pkg/api/passkey/passkey.go`                                         |
+
 ## Which rows a query sees
 
 Written out in each SQL query in Go.

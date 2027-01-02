@@ -287,6 +287,8 @@ export interface GlobalServerConfig {
    * of the server itself.
    */
   oidcPublicUrl?: string;
+  /** The domain that new passkeys are bound to. An app asks the system for those of this one. */
+  passkeyDomain?: string;
   /**
    * The sandbox the page agent edits pages in: Market (needs the user's Market
    * authorization unless the trusted client is configured), Onlyboxes, or none.

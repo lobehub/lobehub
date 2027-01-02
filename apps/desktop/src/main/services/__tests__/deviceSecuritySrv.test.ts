@@ -21,6 +21,9 @@ const mocks = vi.hoisted(() => ({
   // A Linux desktop: the addon only offers the keyring there, kept here in memory.
   keyring: new Map<string, string>(),
   locked: false,
+  /** What the system answers when a passkey is asked for. */
+  passkey: undefined as undefined | ((query: any) => Promise<Uint8Array>),
+  server: 'https://app.lobehub.com',
 }));
 
 vi.mock('node:os', async (importOriginal) => ({
@@ -35,6 +38,7 @@ vi.mock('@lobechat/electron-device-key', () => {
   };
   return {
     native: {
+      deriveFromPasskey: (query: any) => mocks.passkey!(query),
       deleteSecret: async (id: string) => {
         guard();
         mocks.keyring.delete(id);
@@ -52,9 +56,14 @@ vi.mock('@lobechat/electron-device-key', () => {
 });
 
 vi.mock('../gatewayConnectionSrv', () => ({ default: class {} }));
+vi.mock('@/controllers/RemoteServerConfigCtr', () => ({ default: class {} }));
 
 const createService = () =>
   new DeviceSecuritySrv({
+    browserManager: {
+      getMainWindow: () => ({ browserWindow: { getNativeWindowHandle: () => Buffer.alloc(8, 1) } }),
+    },
+    getController: () => ({ getRemoteServerUrl: async () => mocks.server }),
     getService: () => ({ resolveCurrentDeviceId: async () => 'personal-id' }),
   } as unknown as App);
 
@@ -210,6 +219,46 @@ describe('DeviceSecuritySrv', () => {
       await rm(mocks.home, { recursive: true });
       mocks.home = firstHome;
     }
+  });
+
+  it('should use a passkey in the app like one that the browser answered with', async () => {
+    const service = createService();
+    await service.enroll();
+    const { share: own } = (await service.createMasterKey('ada')) as { share: any };
+    const derived = new Uint8Array(32).fill(7);
+    const credentialId = toBase64Url(new Uint8Array([1, 2, 3]));
+    const ask = { passkeys: [{ id: credentialId, name: 'Phone' }], rpId: 'lobehub.com' };
+    mocks.passkey = vi.fn(async () => new Uint8Array([...derived, 1, 2, 3]));
+
+    const here = (await service.usePasskey(ask)) as any;
+    expect(here.state).toBe('answered');
+    const added = (await service.addPasskeyRecovery({
+      answer: here.answer,
+      own,
+      requestId: here.requestId,
+      userId: 'ada',
+    })) as any;
+    expect(added).toMatchObject({ name: 'Phone', recovery: { id: credentialId, kind: 'passkey' } });
+
+    // The same passkey in the browser opens what was kept with it here.
+    const { encryptionKey, id } = service.requestPasskey();
+    const answer = await sealPasskeyAnswer(encryptionKey, { credentialId, derived, name: 'Phone' });
+    const back = (await service.recoverMasterKey({
+      recovery: added.recovery,
+      secret: { answer, requestId: id },
+      userId: 'ada',
+    })) as any;
+    expect(back.share.masterKeyId).toBe(own.masterKeyId);
+
+    mocks.passkey = async () => {
+      throw Object.assign(new Error('dismissed'), { code: 'ENDED' });
+    };
+    expect(await service.usePasskey(ask)).toEqual({ state: 'ended' });
+    mocks.passkey = vi.fn();
+    expect(await service.usePasskey({ ...ask, rpId: 'bank.com' })).toEqual({
+      state: 'unavailable',
+    });
+    expect(mocks.passkey).not.toHaveBeenCalled();
   });
 
   it('should not open the keyring because the app started', async () => {
