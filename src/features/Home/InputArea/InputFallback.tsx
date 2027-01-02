@@ -2,7 +2,13 @@ import { ActionIcon, Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ArrowUpIcon, PlusIcon } from 'lucide-react';
-import { type ChangeEventHandler, type CompositionEventHandler, memo } from 'react';
+import {
+  type ChangeEventHandler,
+  type CompositionEventHandler,
+  memo,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { densityTokens } from '@/styles/density.stylex';
@@ -107,6 +113,12 @@ const InputFallback = memo<InputFallbackProps>(
     value,
   }) => {
     const { t } = useTranslation('common');
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+    // A remount that restores typed text keeps typing at its end, not at offset 0.
+    useLayoutEffect(() => {
+      const textarea = textareaRef.current;
+      if (textarea) textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    }, []);
     const handleChange: ChangeEventHandler<HTMLTextAreaElement> = (event) => {
       onValueChange(event.currentTarget.value);
     };
@@ -137,6 +149,7 @@ const InputFallback = memo<InputFallbackProps>(
             autoFocus
             aria-label={placeholder}
             placeholder={placeholder}
+            ref={textareaRef}
             value={value}
             onChange={handleChange}
             onCompositionEnd={onCompositionEnd}

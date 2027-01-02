@@ -11,7 +11,6 @@ import type {
 } from '@lobechat/types';
 import { type PartialDeep } from 'type-fest';
 
-import { takeSpaBootstrap } from '@/libs/spaBootstrap';
 import { lambdaClient } from '@/libs/trpc/client';
 import {
   type SSOProvider,
@@ -55,17 +54,13 @@ export class UserService {
    * share one request: the user bootstrap sync and the builtin-tool replica both
    * read it when the app mounts. The request carries the workspace header, and
    * an account switch must not receive the previous identity's answer, so a
-   * different scope, or none, sends its own. The first call of the page answers
-   * from the server-rendered bootstrap when there is one.
+   * different scope, or none, sends its own.
    */
   getUserState = async (scope?: string): Promise<UserInitializationState> => {
     const inFlight = this.#userStateRequest;
     if (scope !== undefined && inFlight?.scope === scope) return inFlight.promise;
 
-    const bootstrap = takeSpaBootstrap('userState');
-    const promise = (
-      bootstrap ? Promise.resolve(bootstrap) : lambdaClient.user.getUserState.query()
-    ).finally(() => {
+    const promise = lambdaClient.user.getUserState.query().finally(() => {
       if (this.#userStateRequest?.promise === promise) this.#userStateRequest = undefined;
     });
     if (scope !== undefined) this.#userStateRequest = { promise, scope };

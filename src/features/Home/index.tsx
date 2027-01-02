@@ -2,7 +2,7 @@
 
 import { Flexbox } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
-import { lazy, memo, Suspense, useCallback, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useState } from 'react';
 
 import { useHomeUsageWidgetActive } from '@/business/client/features/HomeUsageWidget';
 import { useHomePromoLine } from '@/business/client/features/useHomePromoLine';
@@ -27,6 +27,7 @@ import { authSelectors } from '@/store/user/slices/auth/selectors';
 import { densityTokens } from '@/styles/density.stylex';
 
 import { HOME_ENTITY_PORTAL_SCOPE, isAcceptancePortalView } from './acceptancePortalView';
+import { readBootDraft, setBootDraft } from './bootDraft';
 import { useHomeMinimalLayout } from './CustomizeModal/useHomeCustomization';
 import { useHomeSpacing } from './homeDensity';
 import HomeHeader from './HomeHeader';
@@ -415,7 +416,14 @@ const Home = memo(() => {
   const promo = useHomePromoLine();
   const usageActive = useHomeUsageWidgetActive();
   const minimal = useHomeMinimalLayout();
-  const [inputValue, setInputValue] = useState('');
+  const [inputValue, setInputValue] = useState(readBootDraft);
+  // Adopt the text typed while the workspace context resolved, then release it.
+  useEffect(() => {
+    const draft = readBootDraft();
+    if (!draft) return;
+    useChatStore.setState({ inputMessage: draft });
+    setBootDraft('');
+  }, []);
 
   const drawerTopicId = useTaskStore(taskDetailSelectors.activeTopicDrawerTopicId);
   const portalViewType = useChatStore(chatPortalSelectors.currentViewType);

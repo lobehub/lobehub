@@ -6,7 +6,6 @@ import { type ReactNode, useEffect, useLayoutEffect } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAppPainted, setAppPainted, setPostRenderReady } from '@/spa/atoms/app';
-import type { SPABootstrap } from '@/types/spaServerConfig';
 import { setDevDockUnlocked } from '@/utils/devDockUnlock';
 
 import type SPAGlobalProviderComponent from './index';
@@ -408,36 +407,25 @@ describe('SPAGlobalProvider', () => {
     }
   });
 
-  it('preloads identity and runtimeConfig from window.__SPA_BOOTSTRAP__ in browser', async () => {
-    const globalConfig = {
-      serverConfig: { telemetry: {} },
-      serverFeatureFlags: {},
-    } as SPABootstrap['globalConfig'];
-    window.__SPA_BOOTSTRAP__ = {
-      globalConfig,
-      userState: { userId: 'user_bootstrapped' } as SPABootstrap['userState'],
-    };
-
+  it('ignores identity and runtime config in stale HTML', async () => {
+    vi.stubGlobal('__SPA_BOOTSTRAP__', {
+      globalConfig: { serverFeatureFlags: {} },
+      userState: { userId: 'other-user' },
+    });
     try {
       vi.resetModules();
       const { useUserStore } = await import('@/store/user');
-      const { default: BootstrappedProvider } = await import('./index');
-
-      expect(useUserStore.getState()).toMatchObject({
-        isLoaded: true,
-        isSignedIn: true,
-        user: { id: 'user_bootstrapped' },
-      });
-
+      const { default: Provider } = await import('./index');
       render(
-        <BootstrappedProvider>
+        <Provider>
           <div />
-        </BootstrappedProvider>,
+        </Provider>,
       );
-
-      expect(latestRuntimeConfig.current).toBe(globalConfig);
+      expect(useUserStore.getState().user?.id).not.toBe('other-user');
+      expect(useUserStore.getState().isSignedIn).not.toBe(true);
+      expect(latestRuntimeConfig.current).toBeUndefined();
     } finally {
-      Reflect.deleteProperty(window, '__SPA_BOOTSTRAP__');
+      vi.unstubAllGlobals();
     }
   });
 });

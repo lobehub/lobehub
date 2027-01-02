@@ -5,6 +5,7 @@ import { memo, type PropsWithChildren, useEffect, useLayoutEffect, useState } fr
 import { useTranslation } from 'react-i18next';
 
 import { DEFAULT_PREFERENCE } from '@/const/user';
+import { setBootDraft } from '@/features/Home/bootDraft';
 import { useSession } from '@/libs/better-auth/auth-client';
 import { useAppPainted } from '@/spa/atoms/app';
 import { removeStaticLoadingScreen } from '@/spa/loadingScreen';
@@ -104,6 +105,7 @@ const UserUpdater = memo(({ children }: PropsWithChildren) => {
     }
 
     // Clear user data when session becomes unavailable
+    setBootDraft('');
     useUserStore.setState({
       isLoaded: true,
       isSignedIn: false,

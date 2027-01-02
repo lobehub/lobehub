@@ -9,7 +9,7 @@ import {
 import { LobeHub } from '@lobehub/ui/brand';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { memo, useLayoutEffect } from 'react';
+import { memo, type ReactNode, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { retainSkeleton } from '@/components/Skeleton/skeletonHandover';
@@ -88,6 +88,18 @@ const styles = stylex.create({
     },
     animationFillMode: { 'default': 'both', '@media (prefers-reduced-motion: reduce)': 'none' },
   },
+  composer: {
+    pointerEvents: 'auto',
+    position: 'absolute',
+    inset: 0,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingInline: '24px',
+  },
+  composerColumn: {
+    width: 'min(100%, 880px)',
+  },
   brand: {
     position: 'relative',
     display: 'flex',
@@ -128,10 +140,12 @@ const LoadingHint = memo<{ enter: boolean }>(({ enter }) => {
 LoadingHint.displayName = 'AppShellLoadingHint';
 
 interface AppShellSkeletonProps {
+  /** Interactive content shown in place of the brand mark, such as the Home boot composer. */
+  composer?: ReactNode;
   id?: string;
 }
 
-const AppShellSkeleton = memo<AppShellSkeletonProps>(({ id }) => {
+const AppShellSkeleton = memo<AppShellSkeletonProps>(({ composer, id }) => {
   const { isDark, navPanelBackground, navPanelWidth, showLeftPanel } = readBootShellGeometry();
   const hint = useLoadingHint();
 
@@ -147,7 +161,7 @@ const AppShellSkeleton = memo<AppShellSkeletonProps>(({ id }) => {
   );
 
   return (
-    <div aria-hidden id={id} {...sx(styles.root, CSS_VAR_CLASS, fallback.root)}>
+    <div aria-hidden={!composer} id={id} {...sx(styles.root, CSS_VAR_CLASS, fallback.root)}>
       {isDesktop && (
         <div {...sx(styles.dragRegion, electronStylish.draggable, { height: TITLE_BAR_HEIGHT })} />
       )}
@@ -181,7 +195,13 @@ const AppShellSkeleton = memo<AppShellSkeletonProps>(({ id }) => {
             style={getInnerCssVariables({ isDark })}
             width={'100%'}
           >
-            {brand}
+            {composer ? (
+              <div {...stylex.props(styles.composer)}>
+                <div {...stylex.props(styles.composerColumn)}>{composer}</div>
+              </div>
+            ) : (
+              brand
+            )}
           </Flexbox>
         </Flexbox>
       </Flexbox>

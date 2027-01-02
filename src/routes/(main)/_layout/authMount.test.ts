@@ -26,7 +26,7 @@ vi.mock('@/features/ResourceManager/DndContextWrapper', () => ({ DndContextWrapp
 vi.mock('@/features/AlertBanner/CloudBanner', () => ({ BANNER_HEIGHT: 0, default: () => null }));
 vi.mock('@/features/RouteMeta', () => ({ RouteMetaBridge: () => null }));
 vi.mock('./style', () => ({ styles: {} }));
-vi.mock('react-router', () => ({ Outlet: () => null }));
+vi.mock('react-router', () => ({ Outlet: () => null, useLocation: () => ({ pathname: '/' }) }));
 
 vi.mock('@/components/Skeleton/RouteSegment', nullComponent);
 vi.mock('@/features/DesktopBrowserGatewayBridge', nullComponent);
@@ -41,6 +41,7 @@ vi.mock('@/features/Electron/HeterogeneousAgent/RestartRecovery', nullComponent)
 vi.mock('@/features/Electron/system/ZoomHUD', nullComponent);
 vi.mock('@/features/Electron/titlebar/TabBar/TabCacheBridges', nullComponent);
 vi.mock('@/features/Electron/titlebar/TitleBar', nullComponent);
+vi.mock('@/features/Home/HomeBootComposer', nullComponent);
 vi.mock('@/features/HotkeyHelperPanel', nullComponent);
 vi.mock('@/features/NavPanel/Shell', nullComponent);
 vi.mock('@/layout/GlobalProvider/CmdkLazy', nullComponent);

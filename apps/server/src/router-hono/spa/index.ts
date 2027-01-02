@@ -16,7 +16,6 @@ import { honoExtensions } from '@/server/router-hono/extensions';
 import { buildSignInRedirect } from '@/server/router-hono/signInRedirect';
 import { APP_SIGN_IN_PAGE_PATHS } from '@/utils/oidcAppSignIn';
 
-import { loadSpaBootstrap } from './bootstrap';
 import { compressResponse, type PublicFile, servePublicFile } from './publicFile';
 import { type PageRoute, resolvePageRoute } from './resolvePageRoute';
 
@@ -64,7 +63,7 @@ const resolvePublicFile = async (pathname: string): Promise<PublicFile | undefin
 // The Workbench shell handles a signed-out verify run itself; the main app has no such page.
 const VERIFY_RUN_PAGE = /^\/verify\/.*$/;
 
-const renderShell = (route: PageRoute, request: Request, isPublic: boolean) => {
+const renderShell = (route: PageRoute) => {
   switch (route.app) {
     case 'auth': {
       return renderAuthShell({ locale: route.locale, pathname: route.pathname });
@@ -77,7 +76,6 @@ const renderShell = (route: PageRoute, request: Request, isPublic: boolean) => {
     }
     default: {
       return renderMainShell({
-        bootstrap: isPublic || request.method !== 'GET' ? undefined : loadSpaBootstrap(request),
         isMobile: route.isMobile,
         locale: route.locale,
       });
@@ -154,7 +152,7 @@ app.on(['GET', 'HEAD'], '*', async (c) => {
     if (!session?.user) return buildSignInRedirect(url);
   }
 
-  const response = await renderShell(route, c.req.raw, isPublic);
+  const response = await renderShell(route);
   if (route.persistLocale) {
     response.headers.append(
       'set-cookie',

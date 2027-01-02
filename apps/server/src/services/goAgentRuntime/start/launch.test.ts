@@ -11,7 +11,7 @@ import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
 import { withSwitchHint } from '../admissionError';
-import { clean, cleanOnceBeforeCases, deployment, ids, seed } from '../host/host.testHelper';
+import { clean, deployment, ids, seed } from '../host/host.testHelper';
 import { toolCatalog } from '../toolCatalog';
 import { collectContext } from './collect';
 import { giveUpAfterMs, launch, restart, restartAfterMs } from './launch';
@@ -63,7 +63,6 @@ const accept = async (ageMs = 0, turn: object = {}) => {
   return row();
 };
 
-cleanOnceBeforeCases(db);
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout'] });
   vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -1,6 +1,5 @@
 import type { IFeatureFlags } from '@/config/featureFlags';
-import type { GlobalRuntimeConfig, GlobalServerConfig } from '@/types/serverConfig';
-import type { UserInitializationState } from '@/types/user';
+import type { GlobalServerConfig } from '@/types/serverConfig';
 
 export interface AnalyticsConfig {
   clarity?: { projectId: string };
@@ -42,12 +41,3 @@ export interface SPAServerConfig {
 }
 
 export type MainSPAConfig = Omit<SPAServerConfig, 'isMobile'>;
-
-/**
- * Signed-in user's data rendered into the main SPA shell, so the first render
- * does not wait for the session check, `getUserState()` and `getGlobalConfig()`.
- */
-export interface SPABootstrap {
-  globalConfig: GlobalRuntimeConfig;
-  userState: UserInitializationState & { userId: string };
-}

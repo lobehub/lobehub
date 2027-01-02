@@ -19,8 +19,7 @@ const setDesktopBusinessFeaturesFlag = (enableBusinessFeatures: boolean | undefi
 };
 
 /**
- * The store fields a runtime config answers (also the initial state when the
- * server rendered it into the page); records the desktop business flag too.
+ * Applies a runtime response or the desktop account cache to the store.
  */
 export const applyRuntimeConfig = (data: GlobalRuntimeConfig): Partial<ServerConfigStore> => {
   setDesktopBusinessFeaturesFlag(data.serverConfig.enableBusinessFeatures);
