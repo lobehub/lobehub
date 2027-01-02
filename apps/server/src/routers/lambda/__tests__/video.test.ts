@@ -1,3 +1,4 @@
+import { RequestTrigger } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AsyncTaskModel } from '@/database/models/asyncTask';
@@ -268,6 +269,10 @@ describe('videoRouter', () => {
         { ...managedInput, previousGenerationId: 'other' },
         {
           ...managedInput,
+          params: { ...managedInput.params, imageUrls: ['private-key'] },
+        },
+        {
+          ...managedInput,
           params: { ...managedInput.params, imageUrl: 'private-key' },
         },
       ]) {
@@ -298,6 +303,12 @@ describe('videoRouter', () => {
       mockCreateVideo.mockResolvedValue({ completionMode: 'webhook', inferenceId: 'inference' });
       const caller = videoRouter.createCaller(visitorCtx);
       await caller.createVideo(managedInput);
+      expect(mockCreateVideo).toHaveBeenCalledWith(
+        expect.not.objectContaining({ editReferenceImageUrls: expect.any(Array) }),
+        expect.objectContaining({
+          metadata: expect.objectContaining({ trigger: RequestTrigger.Video, visitorShare }),
+        }),
+      );
       await expect(vi.mocked(initModelRuntimeFromDB).mock.calls[0][4]?.()).resolves.toBeUndefined();
       expect(mockUpdate).toHaveBeenCalledWith(
         'async-1',
@@ -486,6 +497,41 @@ describe('videoRouter', () => {
         expect.objectContaining({
           metadata: expect.objectContaining({ previousGenerationId: 'source-generation' }),
         }),
+      );
+    });
+
+    it('forwards new references alongside the previous interaction for Omni 1.2 edits', async () => {
+      setupMocks();
+      const model = 'gemini-omni-1.2-flash';
+      const imageUrls = ['https://images.example.com/new.png'];
+      mockFindPreviousGeneration.mockResolvedValue({
+        asset: { interactionId: 'interactions/source-1', type: 'video' },
+        generationBatchId: 'source-batch',
+        id: 'source-generation',
+      });
+      mockServerDB.query.generationBatches.findFirst.mockResolvedValue({
+        generationTopicId: 'topic-1',
+        id: 'source-batch',
+        model,
+        provider: 'google',
+      });
+      mockCreateVideo.mockResolvedValue({
+        completionMode: 'webhook',
+        inferenceId: 'interactions/edit-1',
+      });
+
+      await videoRouter.createCaller(mockCtx).createVideo({
+        ...compatibleVideoEditInput(),
+        model,
+        params: { ...defaultInput.params, imageUrls },
+      });
+
+      expect(mockCreateVideo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          editReferenceImageUrls: imageUrls,
+          previousInteractionId: 'interactions/source-1',
+        }),
+        expect.objectContaining({ metadata: { trigger: RequestTrigger.Video } }),
       );
     });
 

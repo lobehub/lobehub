@@ -55,6 +55,7 @@ export const VideoGenerationBatchItem = memo<VideoGenerationBatchItemProps>(
     const startEditingVideo = useVideoStore((s) => s.startEditingVideo);
     const cancelEditingVideo = useVideoStore((s) => s.cancelEditingVideo);
     const editingGenerationId = useVideoStore(createVideoSelectors.editingGenerationId);
+    const isCreationUploadPending = useVideoStore(createVideoSelectors.isCreationUploadPending);
     const activeTopicId = useVideoStore((s) => s.activeGenerationTopicId);
     const activeWorkspaceId = useActiveWorkspaceId();
     const { shouldRenderBusinessBatchItem, businessBatchItem } =
@@ -321,6 +322,7 @@ export const VideoGenerationBatchItem = memo<VideoGenerationBatchItemProps>(
             </Flexbox>
             {canEdit && (
               <Button
+                disabled={isCreationUploadPending}
                 icon={isEditingSource ? XIcon : SquarePenIcon}
                 size={'small'}
                 variant={isEditingSource ? 'primary' : 'outline'}
