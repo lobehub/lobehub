@@ -51,10 +51,10 @@ import { syncBackingDocumentUpdateToPersona } from '../memory/userMemory/persona
 import { dropPageRooms } from '../pageCollab/notify';
 import { publishResourceEvent } from '../resourceEvents';
 import {
-  deleteDocumentBodies,
   lockDocumentBodies,
   releaseDocumentBodyKeys,
   resolveOptionalDocumentBody,
+  sweepDeletedDocumentBodies,
   toStoredDocumentBody,
 } from './bodyStorage';
 import { DocumentHistoryService } from './history';
@@ -814,7 +814,9 @@ export class DocumentService {
     // Finally delete the document itself
     const deleted = await this.documentModel.delete(id);
     if (document.workspaceId) dropPageRooms([id]);
-    await deleteDocumentBodies(id);
+    // The delete is scoped to the caller: a document moved to another workspace
+    // after the read above matches no row and keeps its stored body.
+    await sweepDeletedDocumentBodies(this.db, [id]);
     return deleted;
   }
 
