@@ -115,14 +115,29 @@ export class ClientMessageTransport implements MessageTransport {
   }
 
   async findById(id: string): Promise<RuntimeMessageRef | undefined> {
-    for (const message of this.getMessages()) {
-      if (message.id === id) return message;
+    // A compressed group keeps only its newest members hydrated, and its members
+    // are nested one level deeper: a compression group holds assistant groups,
+    // whose `children` are the step rows. The next `call_llm` may parent to any
+    // of those ids, so a shallow scan reads them as missing and the preflight
+    // fails the turn after a summary is saved.
+    const findIn = (messages: UIChatMessage[]): RuntimeMessageRef | undefined => {
+      for (const message of messages) {
+        if (message.id === id) return message;
 
-      const compressedMessage = message.compressedMessages?.find((item) => item.id === id);
-      if (compressedMessage) return compressedMessage;
-    }
+        // Still addressable though not hydrated (see `compressedOmittedIds`).
+        if (message.compressedOmittedIds?.includes(id)) return { id, role: 'assistant' };
 
-    return undefined;
+        const child = message.children?.find((item) => item.id === id);
+        if (child) return { id, role: 'assistant' };
+
+        const nested = message.compressedMessages && findIn(message.compressedMessages);
+        if (nested) return nested;
+      }
+
+      return undefined;
+    };
+
+    return findIn(this.getMessages());
   }
 
   async getToolMessage(id: string): Promise<RuntimeToolMessage | undefined> {
