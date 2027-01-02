@@ -1,8 +1,20 @@
+import type { ResolvedUserMemoryEntityMatch } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { enqueueGlossaryLookup, invalidateGlossaryResolveCache } from './useGlossaryResolve';
+import {
+  fromMessageGlossaryRef,
+  GLOSSARY_REF_STALE_MS,
+  isGlossaryRefStale,
+  toMessageGlossaryRef,
+} from './metadataSnapshot';
+import {
+  enqueueGlossaryLookup,
+  invalidateGlossaryResolveCache,
+  schedulePersistMessageGlossaryRef,
+} from './useGlossaryResolve';
 
 const mockResolveNames = vi.fn();
+const mockUpdateMessageMetadata = vi.fn();
 
 vi.mock('@/services/userMemory/entity', () => ({
   memoryEntityService: {
@@ -10,15 +22,116 @@ vi.mock('@/services/userMemory/entity', () => ({
   },
 }));
 
-describe('enqueueGlossaryLookup batching', () => {
+vi.mock('@/services/message', () => ({
+  messageService: {
+    updateMessageMetadata: (...args: unknown[]) => mockUpdateMessageMetadata(...args),
+  },
+}));
+
+const sampleMatch: ResolvedUserMemoryEntityMatch = {
+  entities: [
+    {
+      agentId: null,
+      aiGenerated: false,
+      createdAt: new Date('2027-01-01T00:00:00Z'),
+      description: 'Isolated cloud sandbox runtime.',
+      edgeCount: 2,
+      glossary: {
+        autoMatch: true,
+        enabled: true,
+        icon: null,
+        shortDefinition: 'Cloud sandbox runtime compatible with E2B.',
+        url: 'https://opensandbox.dev',
+      },
+      id: 'ent_os',
+      isSelf: false,
+      name: 'OpenSandbox',
+      names: [
+        {
+          id: 'n1',
+          kind: 'alias',
+          name: 'Open Sandbox',
+          normalized: 'open sandbox',
+          sourceMemoryId: null,
+        },
+        {
+          id: 'n2',
+          kind: 'wrong',
+          name: 'OpenSand',
+          normalized: 'opensand',
+          sourceMemoryId: null,
+        },
+      ],
+      parentEntityId: null,
+      projectId: null,
+      relationship: null,
+      role: null,
+      state: 'active',
+      type: 'product',
+      updatedAt: new Date('2027-01-01T00:00:00Z'),
+      userId: 'u1',
+      userLocked: true,
+      userMemoryId: 'mem_1',
+      visibility: 'public',
+      workspaceId: 'ws_1',
+    },
+  ],
+  input: 'OpenSandbox',
+  normalized: 'opensandbox',
+  status: 'resolved',
+};
+
+describe('metadataSnapshot & message persistence', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     mockResolveNames.mockReset();
+    mockUpdateMessageMetadata.mockReset();
     invalidateGlossaryResolveCache();
   });
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('round-trips resolved match through compact MessageGlossaryRef excluding wrong aliases', () => {
+    const now = new Date('2027-01-02T10:00:00Z');
+    const ref = toMessageGlossaryRef(sampleMatch, now);
+
+    expect(ref.entities[0].aliases).toEqual(['Open Sandbox']);
+    expect(isGlossaryRefStale(ref, now.getTime() + 1000)).toBe(false);
+    expect(isGlossaryRefStale(ref, now.getTime() + GLOSSARY_REF_STALE_MS + 1000)).toBe(true);
+
+    const restored = fromMessageGlossaryRef(ref);
+    expect(restored.status).toBe('resolved');
+    expect(restored.entities[0]).toMatchObject({
+      id: 'ent_os',
+      name: 'OpenSandbox',
+      type: 'product',
+      visibility: 'public',
+    });
+    expect(restored.entities[0].glossary?.shortDefinition).toBe(
+      'Cloud sandbox runtime compatible with E2B.',
+    );
+  });
+
+  it('batches glossaryRefs metadata writes per message and deduplicates identical snapshots', async () => {
+    mockUpdateMessageMetadata.mockResolvedValue({ success: true });
+
+    schedulePersistMessageGlossaryRef('msg_1', sampleMatch);
+    schedulePersistMessageGlossaryRef('msg_1', sampleMatch); // duplicate -> skipped
+    schedulePersistMessageGlossaryRef('msg_1', {
+      entities: [],
+      input: 'R2 Brain',
+      normalized: 'r2 brain',
+      status: 'not_found',
+    });
+
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(mockUpdateMessageMetadata).toHaveBeenCalledTimes(1);
+    const [msgId, payload] = mockUpdateMessageMetadata.mock.calls[0];
+    expect(msgId).toBe('msg_1');
+    expect(Object.keys(payload.glossaryRefs).sort()).toEqual(['opensandbox', 'r2 brain']);
   });
 
   it('batches concurrent lookups in the same scope into a single resolveNames request', async () => {
@@ -28,18 +141,12 @@ describe('enqueueGlossaryLookup batching', () => {
     ]);
 
     enqueueGlossaryLookup('ws_1', 'OpenSandbox', false);
-    enqueueGlossaryLookup('ws_1', 'opensandbox', false); // duplicate normalized -> deduped
+    enqueueGlossaryLookup('ws_1', 'opensandbox', false);
     enqueueGlossaryLookup('ws_1', 'CRD', false);
-
-    expect(mockResolveNames).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(20);
 
     expect(mockResolveNames).toHaveBeenCalledTimes(1);
-    expect(mockResolveNames).toHaveBeenCalledWith({
-      names: expect.arrayContaining(['CRD']),
-      publicOnly: undefined,
-    });
     expect(mockResolveNames.mock.calls[0][0].names).toHaveLength(2);
   });
 

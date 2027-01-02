@@ -1,6 +1,6 @@
 'use client';
 
-import type { UserMemoryEntitySummary } from '@lobechat/types';
+import type { MessageGlossaryRef, UserMemoryEntitySummary } from '@lobechat/types';
 import { ActionIcon, Button, Freeze, Icon, Popover, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -18,7 +18,11 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 import { memoryEntityService } from '@/services/userMemory/entity';
 import { openTrustedExternalUrl } from '@/utils/openTrustedExternalUrl';
 
-import { invalidateGlossaryResolveCache, useGlossaryResolve } from './useGlossaryResolve';
+import {
+  invalidateGlossaryResolveCache,
+  normalizeGlossaryKey,
+  useGlossaryResolve,
+} from './useGlossaryResolve';
 
 const styles = stylex.create({
   chip: {
@@ -151,6 +155,8 @@ const styles = stylex.create({
 
 export interface GlossaryTermElementProps {
   display?: string;
+  glossaryRefs?: Record<string, MessageGlossaryRef>;
+  id?: string;
   node?: { properties?: { display?: string; term?: string } };
   publicOnly?: boolean;
   term?: string;
@@ -259,6 +265,8 @@ const EntityCardBody = ({
 
 const GlossaryTermChip = ({
   display,
+  glossaryRefs,
+  id: messageId,
   node,
   publicOnly,
   term: directTerm,
@@ -271,7 +279,13 @@ const GlossaryTermChip = ({
   const navigate = useWorkspaceAwareNavigate();
   const [open, setOpen] = useState(false);
   const popoverKey = useCloseOnNavigate(open, () => setOpen(false));
-  const { isLoading, match } = useGlossaryResolve(term, { publicOnly });
+  const initialRef = glossaryRefs?.[normalizeGlossaryKey(term)];
+  const { isLoading, match } = useGlossaryResolve(term, {
+    initialRef,
+    messageId,
+    publicOnly,
+    revalidate: open,
+  });
 
   if (!term) return null;
 

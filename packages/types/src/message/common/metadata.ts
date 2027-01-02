@@ -2,6 +2,11 @@ import { z } from 'zod';
 
 import { RequestTrigger } from '../../agentRuntime';
 import type { ConversationMode } from '../../topic';
+import type {
+  UserMemoryEntityResolveStatus,
+  UserMemoryEntityType,
+  UserMemoryVisibility,
+} from '../../userMemory';
 import type { WorkRegistrationIntent } from '../../work';
 import type { MessageContextAccounting } from './contextAccounting';
 import { MessageContextAccountingSchema } from './contextAccounting';
@@ -499,7 +504,41 @@ export interface BotSenderMetadata {
   username?: string;
 }
 
+const MessageGlossaryEntitySnapshotSchema = z.object({
+  aiGenerated: z.boolean().optional(),
+  aliases: z.array(z.string()).optional(),
+  description: z.string().nullable().optional(),
+  id: z.string(),
+  name: z.string(),
+  shortDefinition: z.string().nullable().optional(),
+  type: z.enum([
+    'self',
+    'person',
+    'org',
+    'customer',
+    'investor',
+    'product',
+    'repo',
+    'project',
+    'place',
+    'concept',
+    'term',
+    'other',
+  ]),
+  url: z.string().nullable().optional(),
+  visibility: z.enum(['private', 'public']),
+});
+
+export const MessageGlossaryRefSchema = z.object({
+  entities: z.array(MessageGlossaryEntitySnapshotSchema),
+  input: z.string(),
+  normalized: z.string(),
+  resolvedAt: z.string(),
+  status: z.enum(['resolved', 'ambiguous', 'wrong_name', 'not_found']),
+});
+
 export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSchema).extend({
+  glossaryRefs: z.record(z.string(), MessageGlossaryRefSchema).optional(),
   contextReplay: ContextReplaySnapshotSchema.optional(),
   conversationMode: z.enum(['agent', 'chat']).optional(),
   botSender: BotSenderMetadataSchema.optional(),
@@ -657,6 +696,30 @@ export interface ModelPerformance {
   ttft?: number;
 }
 
+export interface MessageGlossaryEntitySnapshot {
+  aiGenerated?: boolean;
+  aliases?: string[];
+  description?: string | null;
+  id: string;
+  name: string;
+  shortDefinition?: string | null;
+  type: UserMemoryEntityType;
+  url?: string | null;
+  visibility: UserMemoryVisibility;
+}
+
+/**
+ * Persisted resolution snapshot for a `[[term]]` wikilink inside a message, keyed by normalized
+ * term name under `message.metadata.glossaryRefs` to avoid re-resolving on every render.
+ */
+export interface MessageGlossaryRef {
+  entities: MessageGlossaryEntitySnapshot[];
+  input: string;
+  normalized: string;
+  resolvedAt: string;
+  status: UserMemoryEntityResolveStatus;
+}
+
 export interface MessageMetadata {
   // ───────────────────────────────────────────────────────────────
   // Token usage + performance fields — DEPRECATED flat shape.
@@ -736,6 +799,11 @@ export interface MessageMetadata {
    */
   externalOrigin?: ExternalOriginMetadata;
   finishType?: string;
+  /**
+   * Cached `[[term]]` glossary resolution snapshots keyed by normalized term name.
+   * Hydrates chips immediately without re-querying; stale entries revalidate lazily on open.
+   */
+  glossaryRefs?: Record<string, MessageGlossaryRef>;
   /**
    * Marks a `role: 'tool'` row as one member's completion anchor under a
    * multi-member group-management tool call. See {@link GroupMemberAnchorMetadata}.

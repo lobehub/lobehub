@@ -1,11 +1,10 @@
-import type { FC } from 'react';
-
 import { GlossaryLinkElement } from '@/features/GlossaryPreview';
 
-import type { MarkdownElement, MarkdownElementProps } from '../type';
+import type { MarkdownElement } from '../type';
+import Render from './Render';
 
 const GlossaryElement: MarkdownElement = {
-  Component: GlossaryLinkElement.Component as FC<MarkdownElementProps>,
+  Component: Render,
   remarkPlugin: GlossaryLinkElement.remarkPlugin,
   scope: 'all',
   tag: GlossaryLinkElement.tag,
