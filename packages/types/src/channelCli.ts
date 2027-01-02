@@ -46,17 +46,27 @@ interface WithRequestKey {
   requestKey: string;
 }
 
-/** Text an Agent posts as itself where it is not answering, or a progress update where it is. */
+/** Text and/or A2UI cards an Agent posts as itself where it is not answering, or a progress update where it is. */
 export interface ChannelCliPostParams {
+  /** Inline A2UI 1.0 cards (each an operations array) to validate and attach to this post. */
+  cards?: unknown[];
   /** Another Channel the Agent is a member of; omit for the Channel it is answering in. */
   channelId?: string;
-  content: string;
+  /** The post's own words; may be empty when it carries cards. */
+  content?: string;
+  /**
+   * Carry unposted cards drawn earlier in this run (`lobe-a2ui.renderUI` / `lh card render`).
+   * Defaults to true when neither `cards`, `surfaceIds` nor `progress` is given; false posts none.
+   */
+  includeCards?: boolean;
   /**
    * A progress update where the Agent is answering, posted while long work runs: `update` is a
    * status line, `action` asks the person to act now and notifies them. Not with `channelId`,
    * `threadId` or `userId`.
    */
   progress?: 'action' | 'update';
+  /** Specific cards drawn in this run (by `surfaceId`) to carry, including ones already posted. */
+  surfaceIds?: string[];
   /** A Thread of that Channel; omit for its main timeline. */
   threadId?: string;
   /**
@@ -72,11 +82,17 @@ export interface ChannelCliPosted {
    * approval.
    */
   awaitingApproval?: boolean;
+  /** How many A2UI cards went out with the post. */
+  cards?: number;
   channelId: string;
   channelTitle: string;
   messageId: string;
   /** With `userId`: the person whose direct conversation it landed in. */
   person?: string;
+  /** How to reference the post in a Channel reply (`<#chn_…>` or `<#cht_…>`). */
+  reference?: string;
+  /** The `surfaceId`s of the cards carried by the post. */
+  surfaceIds?: string[];
   /** The Thread it is in; null on the main timeline. */
   threadId: string | null;
   /** Absent for a person's direct conversation, which only that person opens. */
