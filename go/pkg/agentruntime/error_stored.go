@@ -358,7 +358,7 @@ func (t storedErrorTables) failure(e, body *js.Object) (*js.Object, *js.Object) 
 	if !t.kinds.Has(kind) {
 		kind = js.AsString(body.Get("code"))
 	}
-	if !t.kinds.Has(kind) {
+	if !t.kinds.Has(kind) || kind == "server_overloaded" || kind == "agent_failed" {
 		var parts []string
 		for _, part := range []any{e.Get("message"), body.Get("message"), body.Get("error"), body.Get("stderr")} {
 			if text, ok := part.(string); ok {
@@ -366,14 +366,16 @@ func (t storedErrorTables) failure(e, body *js.Object) (*js.Object, *js.Object) 
 			}
 		}
 		said := strings.Join(parts, "\n")
-		if kind, limit = t.quota(said); kind == "" {
+		if qKind, qLimit := t.quota(said); qKind != "" {
+			kind, limit = qKind, qLimit
+		} else if !t.kinds.Has(kind) {
 			kind = js.AsString(t.guides.Get(js.AsString(body.Get("code"))))
-		}
-		if kind == "" {
-			kind = t.told(said)
-			help = js.AsObject(get(t.help, kind, js.AsString(body.Get("agentType"))))
-			if help != nil && said != "" {
-				help = help.With("stderr", said)
+			if kind == "" {
+				kind = t.told(said)
+				help = js.AsObject(get(t.help, kind, js.AsString(body.Get("agentType"))))
+				if help != nil && said != "" {
+					help = help.With("stderr", said)
+				}
 			}
 		}
 	}
