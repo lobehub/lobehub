@@ -962,6 +962,9 @@ export default {
   'plans.workspace.freeMembers': 'Up to 3 members (including you)',
   'plans.target': 'Target plan',
   'plans.unlimited': 'Unlimited',
+  'plans.walletHint.action': 'Switch to One-time',
+  'plans.walletHint.desc':
+    'Auto-renewal accepts cards only. To pay with Alipay or WeChat Pay, choose One-time.',
   'plansModal.ownDeviceLimit.desc':
     'All the devices your plan allows are in use. Upgrade to connect more of your own computers, or remove one you no longer use in Device management.',
   'plansModal.ownDeviceLimit.title': "You've reached your plan's device limit",
