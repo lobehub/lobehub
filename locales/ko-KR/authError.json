@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "이메일 또는 비밀번호가 잘못되었습니다",
   "codes.INVALID_PASSWORD": "비밀번호 형식이 유효하지 않습니다",
   "codes.INVALID_TOKEN": "토큰이 유효하지 않거나 만료되었습니다",
+  "codes.PASSKEY_NOT_FOUND": "이 패스키는 계정에서 삭제되었습니다. 다른 방법으로 로그인한 후 설정에서 새 패스키를 추가해 주세요.",
   "codes.PASSWORD_TOO_LONG": "비밀번호가 너무 깁니다",
   "codes.PASSWORD_TOO_SHORT": "비밀번호가 너무 짧습니다",
   "codes.PROVIDER_NOT_FOUND": "해당 인증 제공자 구성을 찾을 수 없습니다",

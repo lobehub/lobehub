@@ -15,6 +15,8 @@
   "desktop.showApp.title": "Mostra/Nascondi Finestra Principale",
   "editMessage.desc": "Entra in modalità modifica tenendo premuto Alt e facendo doppio clic sul messaggio",
   "editMessage.title": "Modifica Messaggio",
+  "findInTopic.desc": "Cerca in tutti i messaggi dell'argomento corrente in una barra di ricerca flottante oppure cerca testo nell'attività o nella pagina aperta",
+  "findInTopic.title": "Trova nell'argomento, nell'attività o nella pagina",
   "navigateToChat.desc": "Passa alla scheda Chat ed entra in Lobe AI",
   "navigateToChat.title": "Passa alla Chat Predefinita",
   "nextTab.desc": "Passa al successivo tab in stile browser nell'app Desktop; torna al primo tab alla fine",
