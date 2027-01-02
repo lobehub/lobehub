@@ -37,7 +37,7 @@ import { AiAgentService } from '@/server/services/aiAgent';
 import { TopicStartReservationError } from '@/server/services/aiAgent/topicStartReservation';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import {
-  createHostStores,
+  createHostStore,
   ENGINE_REDIS,
   hasEngineRedis,
 } from '@/server/services/redis/agentRuntimeHost';
@@ -419,10 +419,9 @@ describe('an accepted turn', () => {
   });
 });
 
-describe('where the keys of a turn are', () => {
+describe('the mark for servers of the last version', () => {
   const markOf = async (id: string) =>
     ((await operationOf(id)).metadata?.turn as { hostStore?: string }).hostStore;
-  /** Without it, a turn is as servers of the last version left it. */
   const settings = (known: boolean) => void vi.mocked(hasEngineRedis).mockReturnValue(known);
   afterEach(() => void vi.mocked(hasEngineRedis).mockReset().mockReturnValue(false));
 
@@ -435,50 +434,10 @@ describe('where the keys of a turn are', () => {
     expect(await markOf(operationId)).toBe(mark);
     expect('hostStore' in ((await operationOf(operationId)).metadata!.turn as object)).toBe(!!mark);
   });
-
-  it.each([true, false])(
-    'stays what it was for a request that is repeated on another server (marked: %s)',
-    async (on) => {
-      settings(on);
-      const { operationId } = await send();
-      settings(!on);
-      expect((await send()).operationId).toBe(operationId);
-      expect(await markOf(operationId)).toBe(on ? ENGINE_REDIS : undefined);
-    },
-  );
-
-  it.each([true, false])(
-    'is that of its parent, whatever a new turn gets (marked: %s)',
-    async (on) => {
-      await bindTopic();
-      settings(on);
-      let { operationId: parent } = await send(inTopic);
-      settings(!on);
-      // What it starts starts something as well.
-      for (const dispatchId of ['dsp_1', 'dsp_2']) {
-        const threadId = `thd_${dispatchId}`;
-        await db.insert(threads).values({ id: threadId, topicId, type: 'isolation', userId });
-        ({ operationId: parent } = await send({
-          appContext: { isolationThread: true, isSubAgent: true, threadId, topicId },
-          commandId: undefined,
-          interactiveStart: false,
-          parentOperationId: parent,
-          turnSource: {
-            dispatchId,
-            key: childKey(dispatchId),
-            kind: 'child' as const,
-            parentTurn: parent,
-            sourceId: dispatchId,
-          },
-        }));
-        expect(await markOf(parent)).toBe(on ? ENGINE_REDIS : undefined);
-      }
-    },
-  );
 });
 
 describe('the ID of a turn', () => {
-  const store = createHostStores('test').main;
+  const store = createHostStore('test');
   const key = commandKey({ userId }, base.commandId);
   const name = `turn:name:${key}` as const;
   const at = Date.now() - 60_000;

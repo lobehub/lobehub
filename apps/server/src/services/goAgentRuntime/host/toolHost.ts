@@ -6,7 +6,7 @@ import { isRecord } from '@lobechat/utils/object';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
-import type { HostKey, HostStore } from '@/server/services/redis/agentRuntimeHost';
+import type { HostKey } from '@/server/services/redis/agentRuntimeHost';
 import type { McpInteraction, McpQuestion } from '@/server/services/toolExecution/types';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 import { holdUntilSettled } from '@/server/utils/scheduleAfterResponse';
@@ -64,8 +64,6 @@ interface PreparedCall {
   request: ExecuteToolRequest;
   run: ToolRunFacts;
   step: ToolStepFacts;
-  /** Where the keys of its turn are. */
-  store: HostStore;
 }
 
 /** Who took a call has this long to start it. */
@@ -101,7 +99,7 @@ const lostConnection = new Error(
  * the run that exists, here or on another replica, or gets its reply.
  */
 export class ToolHost {
-  private readonly listening = new Map<HostStore, Promise<void>>();
+  private listening?: Promise<void>;
   private readonly running = new Map<string, ToolExecution>();
 
   constructor(private readonly services: HostServices) {}
@@ -131,8 +129,9 @@ export class ToolHost {
       yield* this.answerNow(call);
       return;
     }
-    const { id, index, store } = call;
-    await this.listen(store);
+    const { id, index } = call;
+    const { store } = this.services;
+    await this.listen();
 
     const deadlineMs = Number(request.deadlineMs);
     const resumed = call.continuation?.kind === 'mcp-open';
@@ -203,7 +202,8 @@ export class ToolHost {
    * Whether this attempt was started, by anybody. Redis can lose a write it has just taken when it
    * fails over, so whatever only a started call leaves behind tells as well.
    */
-  private async hasStarted({ id, index, store }: PreparedCall) {
+  private async hasStarted({ id, index }: PreparedCall) {
+    const { store } = this.services;
     const [started, alive, reply] = await Promise.all([
       store.get(startedKey(id)),
       store.get(aliveKey(id)),
@@ -213,12 +213,13 @@ export class ToolHost {
   }
 
   /** False when somebody else started it. */
-  private noteStart({ id, request, store }: PreparedCall) {
+  private noteStart({ id, request }: PreparedCall) {
     const life = Math.max(0, Number(request.deadlineMs) - Date.now()) + startedMs;
-    return store.setNew(startedKey(id), '1', life);
+    return this.services.store.setNew(startedKey(id), '1', life);
   }
 
-  private async followElsewhere({ id, index, store }: PreparedCall, stop: AbortSignal) {
+  private async followElsewhere({ id, index }: PreparedCall, stop: AbortSignal) {
+    const { store } = this.services;
     let heardAt = Date.now();
     while (!stop.aborted) {
       const claimed = await store.get(claimKey(id));
@@ -241,24 +242,20 @@ export class ToolHost {
    * children the call waits for.
    */
   async cancel(parent: HostOperation, dispatchIds: string[]) {
-    const { children, stores } = this.services;
-    const store = stores.storeOf(parent);
+    const { children, store } = this.services;
     for (const id of dispatchIds) await store.set(cancelKey(id), '1', dayMs);
     await store.publish(JSON.stringify({ cancel: dispatchIds }));
     await children.stopStarted(parent, dispatchIds);
   }
 
   /** Whoever comes last, the start or the cancellation, sees the other one. */
-  private startChild<T>(
-    { operation, request, store }: PreparedCall,
-    start: () => Promise<T>,
-  ): Promise<T> {
-    const { children } = this.services;
+  private startChild<T>({ operation, request }: PreparedCall, start: () => Promise<T>): Promise<T> {
+    const { children, store } = this.services;
     const { dispatchId } = request;
     const cancelled = async () => (await store.get(cancelKey(dispatchId))) !== null;
     const work = async () => {
       if (await cancelled()) throw new Error('The call was cancelled');
-      await keepParentCall(this.services, operation, request);
+      await keepParentCall(this.services, request);
       const started = await start();
       await untilDone('stop the children of a cancelled call', async () => {
         if (await cancelled()) await children.stopStarted(operation, [dispatchId]);
@@ -271,26 +268,22 @@ export class ToolHost {
     return child;
   }
 
-  /** Only to the stores of turns that have calls here, so that no other one has to be there. */
-  private listen(store: HostStore) {
-    const known = this.listening.get(store);
-    if (known) return known;
-    const listening = store
+  private listen() {
+    this.listening ??= this.services.store
       .subscribe((message) => {
         const { cancel } = JSON.parse(message) as { cancel?: string[] };
         for (const execution of this.running.values())
           if (cancel?.includes(execution.dispatchId)) execution.cancel('Cancelled');
       })
       .catch((error) => {
-        this.listening.delete(store);
+        this.listening = undefined;
         throw error;
       });
-    this.listening.set(store, listening);
-    return listening;
+    return this.listening;
   }
 
   private async prepare(request: ExecuteToolRequest): Promise<PreparedCall> {
-    const { db, deployment, stores } = this.services;
+    const { db, deployment } = this.services;
     const { dispatchId, turnId } = request;
     if (!dispatchId || !request.scope)
       throw new ConnectError('Incomplete tool call', Code.InvalidArgument);
@@ -316,14 +309,7 @@ export class ToolHost {
       throw new ConnectError('Turn belongs to another visitor', Code.PermissionDenied);
 
     const { run, step } = runtime;
-    const common = {
-      continuation,
-      operation,
-      request,
-      run,
-      step,
-      store: stores.storeOf(operation),
-    };
+    const common = { continuation, operation, request, run, step };
     if (continuation?.kind === 'mcp-open')
       return { ...common, id: continuation.executionId, index: continuation.index + 1 };
     // The sealed bytes differ each time, but Go returns the ones it stored.
@@ -333,8 +319,13 @@ export class ToolHost {
   }
 
   private start(call: PreparedCall) {
-    const { request, store } = call;
-    const execution = new ToolExecution(call.id, request.turnId, request.dispatchId, store);
+    const { request } = call;
+    const execution = new ToolExecution(
+      call.id,
+      request.turnId,
+      request.dispatchId,
+      this.services.store,
+    );
     this.running.set(call.id, execution);
     const over = new AbortController();
     void this.beat(call, over.signal);
@@ -362,9 +353,9 @@ export class ToolHost {
    * each time: the first word of it may be lost, and once it is, the call would run twice.
    */
   private async beat(call: PreparedCall, over: AbortSignal) {
-    const { id, store } = call;
+    const { store } = this.services;
     for (let pauseMs = secondBeatMs; !over.aborted; pauseMs = beatMs) {
-      await Promise.all([store.set(aliveKey(id), '1', aliveMs), this.noteStart(call)]).catch(
+      await Promise.all([store.set(aliveKey(call.id), '1', aliveMs), this.noteStart(call)]).catch(
         (error) => turnLog.warn('Cannot say that a tool still runs', { error }),
       );
       await wait(pauseMs, over);
@@ -372,11 +363,11 @@ export class ToolHost {
   }
 
   private async run(execution: ToolExecution, call: PreparedCall) {
-    const { request, store } = call;
+    const { request } = call;
     const startedAt = Date.now();
     execution.limit(Number(request.deadlineMs));
     const watching = new AbortController();
-    const watch = this.watchCancel(execution, store, watching.signal);
+    const watch = this.watchCancel(execution, watching.signal);
     let event: ExecuteToolEvent;
     try {
       event = await this.perform(execution, call, startedAt);
@@ -407,7 +398,8 @@ export class ToolHost {
   }
 
   /** A message can be missed while the connection to Redis is lost. */
-  private async watchCancel(execution: ToolExecution, store: HostStore, stop: AbortSignal) {
+  private async watchCancel(execution: ToolExecution, stop: AbortSignal) {
+    const { store } = this.services;
     while (!stop.aborted && !execution.signal.aborted) {
       const cancelled = await store.get(cancelKey(execution.dispatchId)).catch(() => null);
       if (cancelled) return execution.cancel('Cancelled');
@@ -420,8 +412,8 @@ export class ToolHost {
     call: PreparedCall,
     startedAt: number,
   ): Promise<ExecuteToolEvent> {
-    const { children, db, deployment } = this.services;
-    const { continuation, operation, request, run, step, store } = call;
+    const { children, db, deployment, store } = this.services;
+    const { continuation, operation, request, run, step } = call;
     const { dispatchId, turnId } = request;
     const { signal } = execution;
 
@@ -531,7 +523,7 @@ export class ToolHost {
     // Before the reply, so that a lost process cannot leave a group without an end.
     if (members.some(({ settled }) => !settled))
       await untilDone('end a group action', () =>
-        groupStarted(this.services, operation, dispatchId, request.scope!, {
+        groupStarted(this.services, dispatchId, request.scope!, {
           members,
           parentOperationId: operation.id,
           toolMessageId: request.toolMessageId,
@@ -550,8 +542,8 @@ export class ToolHost {
     call: PreparedCall,
     deadline: number,
   ): ReturnType<McpInteraction['host']> {
-    const { db, deployment } = this.services;
-    const { operation, request, store } = call;
+    const { db, deployment, store } = this.services;
+    const { operation, request } = call;
     let last: Promise<unknown> = Promise.resolve();
     return {
       request: (question, { checkpoint, signal }) => {
@@ -592,7 +584,8 @@ export class ToolHost {
     };
   }
 
-  private async answerOpenCall({ continuation, id, index, request, store }: PreparedCall) {
+  private async answerOpenCall({ continuation, id, index, request }: PreparedCall) {
+    const { store } = this.services;
     if (continuation?.kind !== 'mcp-open') return;
     const deadlineMs = Number(request.deadlineMs);
     let answers: Record<string, unknown> | undefined;
@@ -620,9 +613,10 @@ export class ToolHost {
    * the calls of one batch can be on several.
    */
   private async oneBackgroundStart(
-    { operation, request, store }: PreparedCall,
+    { operation, request }: PreparedCall,
     start: () => Promise<ToolRunReply>,
   ): Promise<ToolRunReply> {
+    const { store } = this.services;
     if (!operation.topicId || !startsInBackground(request.argumentsJson)) return start();
     const key: HostKey = `tool:background:${operation.topicId}`;
     // The key expires by itself when its owner died.

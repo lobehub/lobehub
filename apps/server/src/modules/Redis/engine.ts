@@ -39,7 +39,7 @@ export const closeEngineRedisClient = connection.close;
  * waits for a reconnect instead of failing: a claim that is given up at each short break would stop
  * a tool, and a result of several MB does not fit in a second.
  *
- * - `maxRetriesPerRequest` is that of the connection to `REDIS_URL` these keys are kept over today.
+ * - `maxRetriesPerRequest` is that of the connection to `REDIS_URL`, which has these keys without this one.
  * - `commandTimeout` bounds the wait, which that one does not: with a peer that vanished, a command
  *   would hang until the system gives the connection up. It also covers the time in the queue, so it
  *   is longer than the four attempts to connect.

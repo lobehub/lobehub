@@ -37,11 +37,11 @@ export const interventionConfigOf = ({
 
 /** The settings for the later calls of a turn that goes on with `config`. */
 export async function approvalFor(
-  { stores }: Pick<TurnServices, 'stores'>,
+  { store }: Pick<TurnServices, 'store'>,
   operation: HostOperation,
   config: UserInterventionConfig,
 ): Promise<Approval> {
-  const kept = await keptApproval(stores.storeOf(operation), operation.id);
+  const kept = await keptApproval(store, operation.id);
   return create(ApprovalSchema, {
     allowList: config.allowList,
     blacklistJson: kept?.blacklistJson,
@@ -55,13 +55,13 @@ export async function approvalFor(
  * there, which are stored by now. A visitor cannot.
  */
 export async function approvalAfterReview(
-  { db, stores }: Pick<TurnServices, 'db' | 'stores'>,
+  { db, store }: Pick<TurnServices, 'db' | 'store'>,
   operation: HostOperation,
   visitor: boolean,
 ): Promise<Approval> {
   const { id, userId } = operation;
   const [kept, settings] = await Promise.all([
-    keptApproval(stores.storeOf(operation), id),
+    keptApproval(store, id),
     visitor
       ? undefined
       : new UserModel(db, userId).getUserSettings().catch((error) => {
@@ -76,5 +76,5 @@ export async function approvalAfterReview(
         inherited,
         persisted: (settings?.tool as UserToolConfig | undefined)?.humanIntervention,
       });
-  return approvalFor({ stores }, operation, config);
+  return approvalFor({ store }, operation, config);
 }

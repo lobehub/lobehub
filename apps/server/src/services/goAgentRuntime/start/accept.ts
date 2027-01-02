@@ -405,10 +405,10 @@ async function accept(
   let afterCommit: (() => unknown)[] = [];
   let accepted: Accepted | undefined;
   let named: Awaited<ReturnType<typeof nameTurn>> | undefined;
-  const stores = turnServices(db, deployment).stores.all;
+  const { store } = turnServices(db, deployment);
   try {
     const turn = await timePart('name', () =>
-      nameTurn(stores, command, {
+      nameTurn(store, command, {
         agentId: resolvedAgentId,
         topicId: topicId ?? params.clientIds?.topicId,
       }),
@@ -436,7 +436,7 @@ async function accept(
     // It expires by itself, and what became of the turn does not depend on it. A
     // request that failed leaves the name to the one it has it from.
     if (accepted || named?.isOwn)
-      await forgetName(stores, command).catch((error) =>
+      await forgetName(store, command).catch((error) =>
         console.error('[GoAgentRuntime] The name of a turn could not be given up', error),
       );
     if (fenced === 'held') await redisService.threadStartFence.release(threadId!, fence);
@@ -725,11 +725,7 @@ const write = async (
       followUpSettings: followUpSettingsOf(params, !!shareGate),
       generation: branch.generation,
       historyRev: branch.historyRev,
-      hostStore: child
-        ? parent && acceptedTurn(parent)?.hostStore
-        : hasEngineRedis()
-          ? ENGINE_REDIS
-          : undefined,
+      ...(hasEngineRedis() && { hostStore: ENGINE_REDIS }),
       parentDispatchId: child?.dispatchId,
       ...(input.sourceCheckBy !== 'host' && { sourceCheckBy: input.sourceCheckBy }),
       stopAtMs: child?.stopAtMs,

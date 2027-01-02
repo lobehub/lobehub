@@ -76,8 +76,7 @@ async function owned(tx: Transaction, scope: DeletionScope) {
 /**
  * Notes the turns that lose their conversation, in the transaction that deletes
  * it. They are locked until that has committed or rolled back, and the deletion
- * fails when they cannot be noted, since nothing finds them afterwards. All are
- * noted in one store, whichever one has the keys of a turn.
+ * fails when they cannot be noted, since nothing finds them afterwards.
  *
  * @returns whether there are any
  */
@@ -123,7 +122,7 @@ const isDetached = (db: LobeChatDatabase, turnId: string) =>
     return attached.length === 0;
   });
 
-type DrainServices = Pick<TurnServices, 'db' | 'purge' | 'report' | 'stores'>;
+type DrainServices = Pick<TurnServices, 'db' | 'purge' | 'report' | 'store'>;
 
 /**
  * Stops the turns whose conversation was deleted, and removes what the engine
@@ -131,17 +130,7 @@ type DrainServices = Pick<TurnServices, 'db' | 'purge' | 'report' | 'stores'>;
  *
  * @returns whether more may be waiting
  */
-export async function drainDeleted(services: DrainServices) {
-  // One that cannot be reached holds up none that wait in the other.
-  const drained = await Promise.allSettled(
-    services.stores.all.map((store) => drain(services, store)),
-  );
-  if (drained.some((result) => result.status === 'fulfilled' && result.value)) return true;
-  for (const result of drained) if (result.status === 'rejected') throw result.reason;
-  return false;
-}
-
-async function drain({ db, purge, report }: DrainServices, store: HostStore) {
+export async function drainDeleted({ db, purge, report, store }: DrainServices) {
   const turns = await store.claim(queue, drainSize, leaseMs);
   await pMap(
     turns,

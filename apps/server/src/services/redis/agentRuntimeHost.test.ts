@@ -10,7 +10,7 @@ import {
 } from '@/server/modules/Redis/engine';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
-import { ENGINE_REDIS, engineStore, hostStores, memoryStore } from './agentRuntimeHost';
+import { createHostStore, hasEngineRedis } from './agentRuntimeHost';
 
 const { env } = vi.hoisted(() => ({ env: { url: undefined as string | undefined } }));
 vi.mock('@/envs/redis', async (original) => {
@@ -26,46 +26,11 @@ vi.mock('@/envs/redis', async (original) => {
   };
 });
 
-const turn = (hostStore?: unknown) => ({ metadata: { turn: { epoch: 1, hostStore } } });
 const codeOf = (work: Promise<unknown>) =>
   work.then(
     () => undefined,
     (error) => (error instanceof ConnectError ? error.code : error),
   );
-
-describe('the store of a turn', () => {
-  it('is the one its row names, and REDIS_URL without a word', () => {
-    const [main, engine] = [memoryStore(), memoryStore()];
-    const stores = hostStores(main, engine);
-    expect(stores.all).toEqual([main, engine]);
-    for (const old of [{}, { metadata: null }, { metadata: {} }, turn()])
-      expect(stores.storeOf(old)).toBe(main);
-    expect(stores.storeOf(turn(ENGINE_REDIS))).toBe(engine);
-  });
-
-  it.each([
-    ['this server does not know the Redis of', undefined, ENGINE_REDIS],
-    ['a newer server marked otherwise', memoryStore(), 'elsewhere'],
-  ])('is no other one for a turn that %s', async (_name, engine, mark) => {
-    const main = memoryStore();
-    const store = hostStores(main, engine).storeOf(turn(mark));
-    expect(store).not.toBe(main);
-    const calls = [
-      store.get('tool:a'),
-      store.set('tool:a', '1', 1000),
-      store.setNew('tool:a', '1', 1000),
-      store.delete('tool:a'),
-      store.claim('turn:deleted', 1, 1000),
-      store.enqueue('turn:deleted', ['a']),
-      store.done('turn:deleted', 'a'),
-      store.publish('hello'),
-      store.subscribe(() => {}),
-    ];
-    expect(calls).toHaveLength(Object.keys(main).length);
-    expect(await Promise.all(calls.map(codeOf))).toEqual(calls.map(() => Code.Unavailable));
-    expect(await main.get('tool:a')).toBeNull();
-  });
-});
 
 /** Speaks just enough of the protocol of Redis, and can stop doing so with its connections open. */
 async function openRedis() {
@@ -135,7 +100,16 @@ describe('the store in the Redis of the engine', () => {
     await redis.close();
     vi.restoreAllMocks();
   });
-  const open = () => engineStore(getEngineHostRedisClient()!, 'test');
+  const open = () => createHostStore('test');
+
+  it('is used whenever there is one, and then no other', async () => {
+    expect(hasEngineRedis()).toBe(true);
+    await open().set('tool:a', '1', 60_000);
+    expect(await open().get('tool:a')).toBe('1');
+    env.url = undefined;
+    expect(hasEngineRedis()).toBe(false);
+    expect(await open().get('tool:a')).toBeNull();
+  });
 
   it('says that it is away, and goes on once it is back', async () => {
     const store = open();

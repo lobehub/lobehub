@@ -6,7 +6,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import {
   type HostKey,
   type HostStore,
-  hostStores,
   memoryStore,
 } from '@/server/services/redis/agentRuntimeHost';
 import { ToolExecutionService } from '@/server/services/toolExecution';
@@ -64,7 +63,7 @@ afterAll(() => clean(db));
 
 describe('a store that lost the start of a call', () => {
   const never = new AbortController().signal;
-  const replica = (store: HostStore) => new ToolHost(services(db, { stores: hostStores(store) }));
+  const replica = (store: HostStore) => new ToolHost(services(db, { store }));
 
   /** The engine lost the connection to the replica that runs the call. */
   async function started(store: HostStore) {

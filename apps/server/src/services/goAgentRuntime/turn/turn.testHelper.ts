@@ -13,7 +13,7 @@ import {
 import { vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { type HostStores, hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
+import { type HostStore, memoryStore } from '@/server/services/redis/agentRuntimeHost';
 
 import type { SignalInit, TurnServices } from './services';
 
@@ -28,7 +28,7 @@ export const answer = (
 export const fakeTurn = (
   db: LobeChatDatabase,
   status?: SignalStatus,
-  stores: HostStores = hostStores(memoryStore()),
+  store: HostStore = memoryStore(),
 ) => ({
   db,
   estimate: vi.fn<TurnServices['estimate']>(async () => create(EstimateContextResponseSchema, {})),
@@ -39,7 +39,7 @@ export const fakeTurn = (
   })),
   report: vi.fn<TurnServices['report']>(async () => {}),
   signal: vi.fn<TurnServices['signal']>(async () => answer(status)),
-  stores,
+  store,
   view: vi.fn(async (): Promise<GetViewResponse> => create(GetViewResponseSchema, {})),
 });
 export type FakeTurn = ReturnType<typeof fakeTurn>;

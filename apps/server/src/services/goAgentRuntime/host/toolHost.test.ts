@@ -24,7 +24,7 @@ import { completeDeferredShell } from '@/server/services/agentRuntime/AgentRunti
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import { mcpService } from '@/server/services/mcp';
 import * as resume from '@/server/services/mcp/elicitation/resume';
-import { type HostStore, hostStores, memoryStore } from '@/server/services/redis/agentRuntimeHost';
+import { type HostStore, memoryStore } from '@/server/services/redis/agentRuntimeHost';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
 import { afterTaskStats, drainAfterTasks } from '@/server/utils/requestScope';
@@ -182,9 +182,7 @@ describe('sending a call again', () => {
   it('joins the run that is going on, on this replica and on another one', async () => {
     const { finish, spy, started } = slowTool();
     const store = memoryStore();
-    const [here, there] = [1, 2].map(
-      () => new ToolHost(services(db, { stores: hostStores(store) })),
-    );
+    const [here, there] = [1, 2].map(() => new ToolHost(services(db, { store })));
     const message = await request();
     const first = executeResult(here, message);
     await started;
@@ -224,9 +222,9 @@ describe('sending a call again', () => {
   it('says the tool did not start when the replica that took it is gone', async () => {
     const store = memoryStore();
     const message = await request();
-    const died = new ToolHost(services(db, { stores: hostStores(store) })).execute(message, never);
+    const died = new ToolHost(services(db, { store })).execute(message, never);
     await died.next();
-    const other = new ToolHost(services(db, { stores: hostStores(store) })).execute(message, never);
+    const other = new ToolHost(services(db, { store })).execute(message, never);
     expect((await other.next()).value?.kind.case).toBe('accepted');
     const waiting = codeOf(other);
     await died.return(undefined);
@@ -238,7 +236,7 @@ describe('sending a call again', () => {
     const store = memoryStore();
     const lost = new AbortController();
     const first = collect(
-      new ToolHost(services(db, { stores: hostStores(store) })).execute(
+      new ToolHost(services(db, { store })).execute(
         await request(undefined, { deadlineMs: BigInt(Date.now() + 60_000) }),
         lost.signal,
       ),
@@ -250,9 +248,7 @@ describe('sending a call again', () => {
     const later = Date.now() + 30 * 60 * 60_000;
     const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
     const again = await request(undefined, { deadlineMs: BigInt(later - 9_500) });
-    const code = codeOf(
-      new ToolHost(services(db, { stores: hostStores(store) })).execute(again, never),
-    );
+    const code = codeOf(new ToolHost(services(db, { store })).execute(again, never));
     await Promise.race([
       code,
       vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2)).catch(() => {}),
@@ -267,14 +263,13 @@ describe('sending a call again', () => {
     const tool = mockTool(() => ok);
     const store = memoryStore();
     const message = await request();
-    const slow = new ToolHost(services(db, { stores: hostStores(store) })).execute(message, never);
+    const slow = new ToolHost(services(db, { store })).execute(message, never);
     await slow.next();
     const now = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => now + 60_000);
-    expect(
-      (await executeResult(new ToolHost(services(db, { stores: hostStores(store) })), message))
-        .content,
-    ).toBe('done');
+    expect((await executeResult(new ToolHost(services(db, { store })), message)).content).toBe(
+      'done',
+    );
     const [reply] = await collect(slow);
     expect(reply.kind).toMatchObject({ case: 'result', value: { content: 'done' } });
     expect(tool).toHaveBeenCalledTimes(1);
@@ -285,9 +280,7 @@ describe('sending a call again', () => {
     const lost = () => Promise.reject(new Error('Connection is closed.'));
     const store = { ...memoryStore(), ...(what === 'Redis' && { setNew: lost }) };
     const broken = { select: () => ({ from: () => ({ where: lost }) }) } as never;
-    const host = new ToolHost(
-      services(what === 'Redis' ? db : broken, { stores: hostStores(store) }),
-    );
+    const host = new ToolHost(services(what === 'Redis' ? db : broken, { store }));
     expect(await codeOf(host.execute(await request(), never))).toBe(Code.Unavailable);
     expect(tool).not.toHaveBeenCalled();
   });
@@ -303,11 +296,9 @@ describe('sending a call again', () => {
     );
     let now = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => (now += 2000));
-    expect(
-      await codeOf(
-        new ToolHost(services(db, { stores: hostStores(store) })).execute(message, never),
-      ),
-    ).toBe(Code.Aborted);
+    expect(await codeOf(new ToolHost(services(db, { store })).execute(message, never))).toBe(
+      Code.Aborted,
+    );
     expect(tool).not.toHaveBeenCalled();
   }, 30_000);
 
@@ -317,15 +308,11 @@ describe('sending a call again', () => {
     const said = vi.spyOn(store, 'set');
     const message = await request();
     const lost = new AbortController();
-    const here = collect(
-      new ToolHost(services(db, { stores: hostStores(store) })).execute(message, lost.signal),
-    );
+    const here = collect(new ToolHost(services(db, { store })).execute(message, lost.signal));
     await started;
     lost.abort();
     await here;
-    const there = codeOf(
-      new ToolHost(services(db, { stores: hostStores(store) })).execute(message, never),
-    );
+    const there = codeOf(new ToolHost(services(db, { store })).execute(message, never));
     const beats = () => said.mock.calls.filter(([key]) => key.startsWith('tool:alive:')).length;
     await vi.waitFor(() => expect(beats()).toBeGreaterThan(1), 10_000);
     finish(ok);
@@ -341,11 +328,9 @@ describe('sending a call again', () => {
     vi.spyOn(store, 'get').mockImplementation(async (key) =>
       key.startsWith('tool:started:') ? '1' : null,
     );
-    expect(
-      await codeOf(
-        new ToolHost(services(db, { stores: hostStores(store) })).execute(message, never),
-      ),
-    ).toBe(Code.DeadlineExceeded);
+    expect(await codeOf(new ToolHost(services(db, { store })).execute(message, never))).toBe(
+      Code.DeadlineExceeded,
+    );
     expect(tool).not.toHaveBeenCalled();
   });
 });
@@ -466,12 +451,12 @@ describe('ending a call early', () => {
   it('cancels it on the replica that runs it and returns the real result', async () => {
     const tool = slowTool({ obeys: false });
     const store = memoryStore();
-    const host = new ToolHost(services(db, { stores: hostStores(store) }));
+    const host = new ToolHost(services(db, { store }));
     const result = executeResult(host, await request());
     await tool.started;
-    await new ToolHost(services(db, { stores: hostStores(store) })).cancel(parent, ['other']);
+    await new ToolHost(services(db, { store })).cancel(parent, ['other']);
     expect(tool.signal()!.aborted).toBe(false);
-    await new ToolHost(services(db, { stores: hostStores(store) })).cancel(parent, ['dispatch']);
+    await new ToolHost(services(db, { store })).cancel(parent, ['dispatch']);
     expect(tool.signal()!.aborted).toBe(true);
     tool.finish({ content: 'written half', success: true });
     const { content, metadataJson } = await result;
@@ -482,7 +467,7 @@ describe('ending a call early', () => {
   it('does not start a call that was cancelled before it arrived', async () => {
     const tool = mockTool(() => ok);
     const store = memoryStore();
-    const host = new ToolHost(services(db, { stores: hostStores(store) }));
+    const host = new ToolHost(services(db, { store }));
     await host.cancel(parent, ['dispatch']);
     const { content, metadataJson, success } = await executeResult(host, await request());
     expect(tool).not.toHaveBeenCalled();
@@ -611,14 +596,12 @@ describe('waiting for children', () => {
       const stopStarted = vi.fn(async () => {});
       const store = memoryStore();
       const children = launcher({ startSubAgent, stopStarted } as never);
-      const host = new ToolHost(services(db, { children, stores: hostStores(store) }));
+      const host = new ToolHost(services(db, { children, store }));
       const message = await request();
       const reply = execute(host, message);
       await starting.promise;
       // The event reaches another replica, which cannot see the child yet.
-      await new ToolHost(services(db, { children, stores: hostStores(store) })).cancel(parent, [
-        'dispatch',
-      ]);
+      await new ToolHost(services(db, { children, store })).cancel(parent, ['dispatch']);
       expect(stopStarted).toHaveBeenCalledOnce();
       stopStarted.mockRejectedValueOnce(new Error('down'));
       row.resolve();
@@ -634,7 +617,7 @@ describe('waiting for children', () => {
       const store = memoryStore();
       const values = services(db, {
         children: launcher({ startSubAgent } as never),
-        stores: hostStores(store),
+        store,
       });
       const host = new ToolHost(values);
       mockTool(async ({ subAgent }) => {
@@ -676,7 +659,7 @@ describe('waiting for children', () => {
     });
     const send = async (dispatchId: string, runInBackground: boolean) =>
       executeResult(
-        new ToolHost(services(db, { stores: hostStores(store) })),
+        new ToolHost(services(db, { store })),
         await request(undefined, {
           argumentsJson: JSON.stringify({ runInBackground }),
           dispatchId,
@@ -710,7 +693,7 @@ describe('a group action', () => {
     const children = { ...noChildren, startMember } as never;
     await db.update(agentOperations).set({ chatGroupId: 'host-group' });
     const facts = toolRunFacts({ origin: { groupId: 'host-group' } } as never);
-    const values = { children, refreshMaterials, signal, stores: hostStores(store) };
+    const values = { children, refreshMaterials, signal, store };
     return execute(new ToolHost(services(db, values)), await request(facts));
   };
   const report = async (store: HostStore, signal: HostServices['signal'], index: number) => {
@@ -733,7 +716,7 @@ describe('a group action', () => {
     const state = { messages: [], origin: { agentId: 'member', topicId: ids.topic } };
     const childScope = { ...scope, parentDispatchId: 'dispatch' };
     await reportChild(
-      { db, deployment, refreshMaterials, signal, stores: hostStores(store) },
+      { db, deployment, refreshMaterials, signal, store },
       child as never,
       childScope as never,
       state as never,
@@ -1060,14 +1043,14 @@ describe('questions of an MCP server', () => {
       });
       return { content: `got ${reply.content?.name ?? reply.action}`, state: {}, success: true };
     });
-    const owner = new ToolHost(services(db, { stores: hostStores(store) }));
+    const owner = new ToolHost(services(db, { store }));
     const { continuation, requestJson } = await suspended(owner);
     expect(parse(requestJson).held).toBe(true);
     const reply = await message({
       answerJson: '{"input":{"action":"accept","content":{"name":"Ann"}}}',
       continuation,
     });
-    const other = new ToolHost(services(db, { stores: hostStores(store) }));
+    const other = new ToolHost(services(db, { store }));
     const results = await Promise.all([executeResult(other, reply), executeResult(owner, reply)]);
     expect(results.map(({ content }) => content)).toEqual(['got Ann', 'got Ann']);
     expect(callTool).toHaveBeenCalledTimes(1);
@@ -1097,7 +1080,7 @@ describe('questions of an MCP server', () => {
       ]),
     ) as unknown as HostStore;
     const hostOf = (name: string) =>
-      new ToolHost(services(db, { stores: hostStores(name === broken ? flaky : store) }));
+      new ToolHost(services(db, { store: name === broken ? flaky : store }));
     const [owner, other] = [hostOf('owner'), hostOf('other')];
     const { continuation } = await suspended(owner);
     const reply = await message({
@@ -1122,12 +1105,9 @@ describe('questions of an MCP server', () => {
       await end.promise;
       return { content: 'done', state: {}, success: true };
     });
-    const { continuation } = await suspended(
-      new ToolHost(services(db, { stores: hostStores(store) })),
-    );
+    const { continuation } = await suspended(new ToolHost(services(db, { store })));
     const reply = await message({ answerJson: '{"input":{"action":"decline"}}', continuation });
-    const send = () =>
-      executeResult(new ToolHost(services(db, { stores: hostStores(store) })), reply);
+    const send = () => executeResult(new ToolHost(services(db, { store })), reply);
     const first = send();
     await goesOn.promise;
     // The first request was cut off, and Go sends it again while the tool is at work. That is
