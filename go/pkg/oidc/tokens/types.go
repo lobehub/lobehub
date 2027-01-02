@@ -77,7 +77,7 @@ func builtinTypes(d business.Deployment) map[string]business.TokenType {
 			ID:       true,
 			Subject:  true,
 			Required: []string{"device_id"},
-			Optional: []string{"workspace_id", "single_use"},
+			Optional: []string{"workspace_id", "single_use", "device_owner_id"},
 			TTL:      5 * time.Minute, MaxTTL: 5 * time.Minute,
 		}),
 		// A colleague watches or controls the screen of one device of someone else.
@@ -92,7 +92,7 @@ func builtinTypes(d business.Deployment) map[string]business.TokenType {
 		"tunnel-access": signed(business.TokenType{
 			Purpose:  "tunnel-access",
 			Subject:  true,
-			Optional: []string{"workspace_id"},
+			Optional: []string{"workspace_id", "device_id", "device_owner_id"},
 			TTL:      10 * time.Minute, MaxTTL: 10 * time.Minute,
 		}),
 		// A device reports the result of one MCP call.

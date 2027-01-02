@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { DeviceAccessAction, DeviceDispatchContext, DeviceOwnerType } from '@lobechat/types';
 import { isHiddenBrainDevice } from '@lobechat/types';
-import { and, desc, eq, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 
 import type { WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
@@ -11,7 +11,7 @@ import {
   resolveDeviceOwner,
 } from '@/database/models/deviceWorkspaceBinding';
 import type { DeviceItem, DeviceWorkspaceBindingItem } from '@/database/schemas';
-import { devices, deviceWorkspaceBindings } from '@/database/schemas';
+import { devices, deviceWorkspaceBindings, workspaceMembers } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import {
   canEditWorkspaceDevice,
@@ -77,6 +77,29 @@ export type DeviceAccessDecision =
       code: DeviceAccessDenialCode;
       reason: string;
     };
+
+export interface ResolveDirectExecDeviceParams {
+  agentId?: string;
+  channelId?: string;
+  /** When true, atomically consumes a single-use `once` grant. */
+  consumeExecGrant?: boolean;
+  db: LobeChatDatabase;
+  now?: Date;
+  operationId?: string;
+  /** Canonical `devices.device_id` OR historical `device_workspace_bindings.legacy_device_id`. */
+  rawDeviceId: string;
+  userId: string;
+  workingDirectory?: string;
+}
+
+export type DirectExecDeviceDecision =
+  | (Extract<DeviceAccessDecision, { allowed: true }> & {
+      /** Owning/bound workspace when resolved via cross-workspace direct exec; undefined for personal devices. */
+      resolvedWorkspaceId?: string;
+    })
+  | (Extract<DeviceAccessDecision, { allowed: false }> & {
+      resolvedWorkspaceId?: string;
+    });
 
 const computeGrantRevision = (parts: Array<string | null | undefined>): string =>
   createHash('sha256')
@@ -273,25 +296,44 @@ export class DeviceAccessResolver {
     const visibility = binding?.visibility ?? device.visibility;
     const grantedBy = binding?.grantedBy ?? device.userId;
     const isUserOwner = owner.ownerType === 'user' && owner.ownerId === userId;
+    const isWorkspaceAdminOrOwner = workspaceRole === 'owner' || workspaceRole === 'admin';
+    const isPrivateLifecycleManager =
+      owner.ownerType === 'workspace'
+        ? grantedBy === userId || isWorkspaceAdminOrOwner
+        : isUserOwner || grantedBy === userId || workspaceRole === 'owner';
     const isManager =
       isUserOwner ||
-      canEditWorkspaceDevice(workspaceRole, userId, grantedBy, {
-        identitySource: device.identitySource,
-        visibility,
-      });
+      (visibility === 'private'
+        ? isPrivateLifecycleManager
+        : canEditWorkspaceDevice(workspaceRole, userId, grantedBy, {
+            identitySource: device.identitySource,
+            visibility,
+          }));
+    const canEnterPrivate = isUserOwner || grantedBy === userId;
 
-    // Visibility boundary: private bindings are visible only to their owner, enroller, or workspace owner.
-    if (
-      visibility === 'private' &&
-      !isUserOwner &&
-      grantedBy !== userId &&
-      workspaceRole !== 'owner'
-    ) {
-      return {
-        allowed: false,
-        code: 'FORBIDDEN',
-        reason: 'This device is private to its owner/enroller.',
-      };
+    // Visibility & entry boundary for private devices:
+    // - Workspace admins and owners retain visibility (`view`) and lifecycle
+    //   management (`manage`, e.g. stop/delete/quota) on workspace-owned cloud
+    //   devices (and workspace owners can unbind private user-owned shares).
+    // - Execution / entry (`operate`, `run`, `exec`, `stream`) is NEVER granted
+    //   implicitly to workspace admins or owners on another member's private device.
+    if (visibility === 'private') {
+      if (action === 'view' || action === 'manage') {
+        if (!isPrivateLifecycleManager) {
+          return {
+            allowed: false,
+            code: 'FORBIDDEN',
+            reason: 'This device is private to its owner/enroller.',
+          };
+        }
+      } else if (!canEnterPrivate) {
+        return {
+          allowed: false,
+          code: 'FORBIDDEN',
+          reason:
+            'Private devices can only be entered by their owner or assigned user; workspace admins and owners can only view or manage lifecycle.',
+        };
+      }
     }
 
     // Action-specific policy evaluation.
@@ -309,7 +351,7 @@ export class DeviceAccessResolver {
           allowed: false,
           code: 'FORBIDDEN',
           reason:
-            'Only the device owner, enrolling member, workspace owner, or workspace admin (public devices) can manage this device.',
+            'Only the device owner, enrolling member, workspace owner, or workspace admin can manage this device.',
         };
       }
     } else if (
@@ -335,10 +377,12 @@ export class DeviceAccessResolver {
       };
     }
 
-    // Layer 3 exec approval check for non-managers.
+    // Layer 3 exec approval check for non-managers (private devices never grant
+    // implicit exec rights to workspace admins or owners).
     let matchedExecGrantId: string | undefined;
     let singleUseExecGrant: boolean | undefined;
-    if (action === 'exec' && !isManager) {
+    const hasImplicitExec = visibility === 'private' ? canEnterPrivate : isManager;
+    if (action === 'exec' && !hasImplicitExec) {
       if (workspaceRole === 'viewer') {
         return {
           allowed: false,
@@ -417,6 +461,122 @@ export class DeviceAccessResolver {
       },
       singleUseExecGrant,
     };
+  };
+
+  /**
+   * Resolve a direct `lh device exec <deviceId>` call made without an explicit
+   * workspace context.
+   *
+   * 1. Personal devices owned by `userId` resolve directly in personal scope.
+   * 2. Otherwise, check ONLY the workspaces where `userId` currently holds an
+   *    active membership (`workspace_members.deleted_at IS NULL`) and enforce
+   *    the full per-device `exec` authorization check in real time.
+   *    Leaving a workspace immediately revokes direct exec access.
+   */
+  resolveDirectExecDevice = async (
+    params: ResolveDirectExecDeviceParams,
+  ): Promise<DirectExecDeviceDecision> => {
+    const {
+      agentId,
+      channelId,
+      consumeExecGrant = false,
+      db,
+      now = new Date(),
+      operationId,
+      rawDeviceId,
+      userId,
+      workingDirectory,
+    } = params;
+
+    const personal = await this.resolvePersonalDevice({ db, rawDeviceId, userId });
+    if (personal.allowed || personal.code === 'HIDDEN_BRAIN') {
+      return { ...personal, resolvedWorkspaceId: undefined };
+    }
+
+    const memberships = await db
+      .select({ role: workspaceMembers.role, workspaceId: workspaceMembers.workspaceId })
+      .from(workspaceMembers)
+      .where(and(eq(workspaceMembers.userId, userId), isNull(workspaceMembers.deletedAt)));
+
+    if (memberships.length === 0) {
+      return {
+        allowed: false,
+        code: 'NOT_FOUND',
+        reason: `Device "${rawDeviceId}" not found.`,
+      };
+    }
+
+    const roleByWorkspace = new Map<string, WorkspaceRole>(
+      memberships.map((m) => [m.workspaceId, m.role as WorkspaceRole]),
+    );
+    const activeWorkspaceIds = [...roleByWorkspace.keys()];
+
+    const [boundCandidates, legacyCandidates] = await Promise.all([
+      db
+        .select({ workspaceId: deviceWorkspaceBindings.workspaceId })
+        .from(deviceWorkspaceBindings)
+        .innerJoin(devices, eq(deviceWorkspaceBindings.deviceUuid, devices.id))
+        .where(
+          and(
+            inArray(deviceWorkspaceBindings.workspaceId, activeWorkspaceIds),
+            isNull(deviceWorkspaceBindings.revokedAt),
+            or(
+              eq(deviceWorkspaceBindings.legacyDeviceId, rawDeviceId),
+              eq(devices.deviceId, rawDeviceId),
+            ),
+          ),
+        ),
+      db
+        .select({ workspaceId: devices.workspaceId })
+        .from(devices)
+        .where(
+          and(
+            inArray(devices.workspaceId, activeWorkspaceIds),
+            eq(devices.deviceId, rawDeviceId),
+            isNull(devices.canonicalDeviceUuid),
+          ),
+        ),
+    ]);
+
+    const candidateWorkspaceIds = [
+      ...new Set([
+        ...boundCandidates.map((r) => r.workspaceId),
+        ...legacyCandidates.map((r) => r.workspaceId).filter((id): id is string => Boolean(id)),
+      ]),
+    ];
+
+    let firstDenial: DirectExecDeviceDecision | undefined;
+    for (const workspaceId of candidateWorkspaceIds) {
+      const workspaceRole = roleByWorkspace.get(workspaceId);
+      const decision = await this.resolveCallableDevice({
+        action: 'exec',
+        agentId,
+        channelId,
+        consumeExecGrant,
+        db,
+        now,
+        operationId,
+        rawDeviceId,
+        userId,
+        workingDirectory,
+        workspaceId,
+        workspaceRole,
+      });
+      if (decision.allowed) {
+        return { ...decision, resolvedWorkspaceId: workspaceId };
+      }
+      if (!firstDenial && decision.code !== 'NOT_FOUND') {
+        firstDenial = { ...decision, resolvedWorkspaceId: workspaceId };
+      }
+    }
+
+    return (
+      firstDenial ?? {
+        allowed: false,
+        code: 'NOT_FOUND',
+        reason: `Device "${rawDeviceId}" not found.`,
+      }
+    );
   };
 
   private resolvePersonalDevice = async (params: {

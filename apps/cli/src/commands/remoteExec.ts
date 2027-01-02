@@ -156,7 +156,7 @@ export async function executeRemoteDeviceCommand(params: {
       ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
       token: target.token,
       tty: params.tty,
-      workspaceId: params.workspaceId,
+      workspaceId: target.workspaceId,
     });
     await warmDeviceTargetCache(target.cacheEntries);
     process.exit(code);

@@ -16,6 +16,10 @@ const { authEnvMock } = vi.hoisted(() => ({
  * row from the caller; returning it anyway checks that the operate gate holds
  * on its own.
  */
+const personalRows: Record<string, { userId: string }> = {
+  'personal-of-a': { userId: 'member-a' },
+};
+
 const rows: Record<string, { userId: string; visibility: 'private' | 'public' }> = {
   'private-of-a': { userId: 'member-a', visibility: 'private' },
   'private-of-b': { userId: 'member-b', visibility: 'private' },
@@ -39,6 +43,16 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
 }));
 vi.mock('@/database/models/device', () => ({
   DeviceModel: class {
+    constructor(
+      _db: unknown,
+      private userId: string,
+    ) {}
+    async findPersonalByDeviceId(deviceId: string) {
+      const row = personalRows[deviceId];
+      return row && row.userId === this.userId
+        ? { deviceId, identitySource: 'machine-id', ...row }
+        : undefined;
+    }
     async findWorkspaceDeviceById(deviceId: string) {
       const row = rows[deviceId];
       return row ? { deviceId, identitySource: 'machine-id', ...row } : undefined;
@@ -123,9 +137,9 @@ describe('device.mintDeviceExecToken', () => {
     });
   });
 
-  it("lets a workspace owner use a member's private device", async () => {
-    await expect(mint('owner-1', 'owner', 'private-of-b')).resolves.toMatchObject({
-      deviceId: 'private-of-b',
+  it("refuses a workspace owner another member's private device", async () => {
+    await expect(mint('owner-1', 'owner', 'private-of-b')).rejects.toMatchObject({
+      code: 'FORBIDDEN',
     });
   });
 
@@ -278,12 +292,24 @@ describe('device.mintDeviceExecToken', () => {
     });
   });
 
-  it('refuses a call without a workspace', async () => {
+  it('mints a personal single-device exec token without a workspace, and answers NOT_FOUND for unknown devices', async () => {
+    const personalResult = await operateRouter
+      .createCaller({ userId: 'member-a' } as never)
+      .mintDeviceExecToken({ deviceId: 'personal-of-a' });
+    const claims = decodeJwt(personalResult.token);
+    expect(claims).toMatchObject({
+      device_id: 'personal-of-a',
+      purpose: DEVICE_EXEC_JWT_PURPOSE,
+      sub: 'member-a',
+    });
+    expect(claims.workspace_id).toBeUndefined();
+    expect(personalResult.workspaceId).toBeUndefined();
+
     await expect(
       operateRouter
         .createCaller({ userId: 'member-a' } as never)
         .mintDeviceExecToken({ deviceId: 'private-of-a' }),
-    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
   it('binds the token to the caller, the device and the workspace, for minutes', async () => {

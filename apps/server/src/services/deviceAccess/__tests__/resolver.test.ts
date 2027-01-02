@@ -6,7 +6,7 @@ import { getTestDB } from '@/database/core/getTestDB';
 import { DeviceModel } from '@/database/models/device';
 import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { DeviceWorkspaceBindingModel } from '@/database/models/deviceWorkspaceBinding';
-import { devices, users, workspaces } from '@/database/schemas';
+import { devices, users, workspaceMembers, workspaces } from '@/database/schemas';
 
 import { DeviceAccessResolver } from '../resolver';
 
@@ -377,6 +377,202 @@ describe('DeviceAccessResolver', () => {
         workspaceRole: 'owner',
       });
       expect(crossWsDenied).toMatchObject({ allowed: false, code: 'WORKSPACE_OWNED_ISOLATED' });
+    });
+
+    it('separates admin visibility/lifecycle from execution entry on private workspace cloud devices', async () => {
+      const [privateWsCloud] = await db
+        .insert(devices)
+        .values({
+          deviceId: 'ws-a-private-cloud',
+          identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+          ownerId: wsA,
+          ownerType: 'workspace',
+          userId: memberId,
+          visibility: 'private',
+          workspaceId: wsA,
+        })
+        .returning();
+      const bindingModel = new DeviceWorkspaceBindingModel(db);
+      await bindingModel.upsertBinding({
+        deviceUuid: privateWsCloud.id,
+        grantedBy: memberId,
+        visibility: 'private',
+        workspaceId: wsA,
+      });
+
+      // Assigned member can view, manage, operate, run, and exec
+      for (const action of ['view', 'manage', 'operate', 'run', 'exec'] as const) {
+        const res = await resolver.resolveCallableDevice({
+          action,
+          db,
+          rawDeviceId: 'ws-a-private-cloud',
+          userId: memberId,
+          workspaceId: wsA,
+          workspaceRole: 'member',
+        });
+        expect(res.allowed).toBe(true);
+      }
+
+      // Workspace admin and workspace owner can ALWAYS view and manage (stop/delete/quota),
+      // but CANNOT enter (operate/run/exec/stream) another member's private cloud device.
+      for (const [actorId, role] of [
+        [adminId, 'admin'],
+        [wsOwnerId, 'owner'],
+      ] as const) {
+        for (const allowedAction of ['view', 'manage'] as const) {
+          const res = await resolver.resolveCallableDevice({
+            action: allowedAction,
+            db,
+            rawDeviceId: 'ws-a-private-cloud',
+            userId: actorId,
+            workspaceId: wsA,
+            workspaceRole: role,
+          });
+          expect(res.allowed).toBe(true);
+        }
+        for (const blockedAction of ['operate', 'run', 'exec', 'stream'] as const) {
+          const res = await resolver.resolveCallableDevice({
+            action: blockedAction,
+            db,
+            rawDeviceId: 'ws-a-private-cloud',
+            userId: actorId,
+            workspaceId: wsA,
+            workspaceRole: role,
+          });
+          expect(res).toMatchObject({ allowed: false, code: 'FORBIDDEN' });
+        }
+      }
+
+      // Unrelated member / viewer cannot even view or manage
+      for (const action of ['view', 'manage', 'operate', 'run', 'exec'] as const) {
+        const res = await resolver.resolveCallableDevice({
+          action,
+          db,
+          rawDeviceId: 'ws-a-private-cloud',
+          userId: deviceOwnerId,
+          workspaceId: wsA,
+          workspaceRole: 'member',
+        });
+        expect(res).toMatchObject({ allowed: false, code: 'FORBIDDEN' });
+      }
+    });
+
+    it('supports cross-workspace direct exec only when caller holds active membership AND device exec rights', async () => {
+      await db.insert(workspaceMembers).values([
+        { role: 'owner', userId: wsOwnerId, workspaceId: wsA },
+        { role: 'admin', userId: adminId, workspaceId: wsA },
+        { role: 'member', userId: memberId, workspaceId: wsA },
+      ]);
+
+      await new DeviceModel(db, memberId).register({
+        deviceId: 'member-personal-mac',
+        identitySource: 'machine-id',
+      });
+
+      const [privateWsCloud] = await db
+        .insert(devices)
+        .values({
+          deviceId: 'ws-direct-private',
+          identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+          ownerId: wsA,
+          ownerType: 'workspace',
+          userId: memberId,
+          visibility: 'private',
+          workspaceId: wsA,
+        })
+        .returning();
+      const [publicWsCloud] = await db
+        .insert(devices)
+        .values({
+          deviceId: 'ws-direct-public',
+          identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+          ownerId: wsA,
+          ownerType: 'workspace',
+          userId: wsOwnerId,
+          visibility: 'public',
+          workspaceId: wsA,
+        })
+        .returning();
+      const bindingModel = new DeviceWorkspaceBindingModel(db);
+      await bindingModel.upsertBinding({
+        deviceUuid: privateWsCloud.id,
+        grantedBy: memberId,
+        visibility: 'private',
+        workspaceId: wsA,
+      });
+      await bindingModel.upsertBinding({
+        deviceUuid: publicWsCloud.id,
+        grantedBy: wsOwnerId,
+        visibility: 'public',
+        workspaceId: wsA,
+      });
+
+      // Personal device resolves without a workspace
+      const personalRes = await resolver.resolveDirectExecDevice({
+        db,
+        rawDeviceId: 'member-personal-mac',
+        userId: memberId,
+      });
+      expect(personalRes).toMatchObject({ allowed: true, resolvedWorkspaceId: undefined });
+
+      // Assigned member can direct-exec their workspace private cloud device without --workspace
+      const directPrivate = await resolver.resolveDirectExecDevice({
+        db,
+        rawDeviceId: 'ws-direct-private',
+        userId: memberId,
+      });
+      expect(directPrivate).toMatchObject({ allowed: true, resolvedWorkspaceId: wsA });
+
+      // Admin/owner cannot direct-exec another member's private workspace cloud device
+      const ownerDirectPrivate = await resolver.resolveDirectExecDevice({
+        db,
+        rawDeviceId: 'ws-direct-private',
+        userId: wsOwnerId,
+      });
+      expect(ownerDirectPrivate).toMatchObject({
+        allowed: false,
+        code: 'FORBIDDEN',
+        resolvedWorkspaceId: wsA,
+      });
+
+      // Member needs an active exec grant for a public workspace device
+      const publicBeforeGrant = await resolver.resolveDirectExecDevice({
+        db,
+        rawDeviceId: 'ws-direct-public',
+        userId: memberId,
+      });
+      expect(publicBeforeGrant).toMatchObject({
+        allowed: false,
+        code: 'EXEC_GRANT_REQUIRED',
+        resolvedWorkspaceId: wsA,
+      });
+
+      await new DeviceExecGrantModel(db, wsA).grant({
+        deviceId: 'ws-direct-public',
+        deviceUuid: publicWsCloud.id,
+        grantedBy: wsOwnerId,
+        granteeId: memberId,
+      });
+      const publicAfterGrant = await resolver.resolveDirectExecDevice({
+        db,
+        rawDeviceId: 'ws-direct-public',
+        userId: memberId,
+      });
+      expect(publicAfterGrant).toMatchObject({ allowed: true, resolvedWorkspaceId: wsA });
+
+      // Leaving the workspace (soft-deleted membership) immediately revokes direct exec
+      const { and, eq } = await import('drizzle-orm');
+      await db
+        .update(workspaceMembers)
+        .set({ deletedAt: new Date() })
+        .where(and(eq(workspaceMembers.workspaceId, wsA), eq(workspaceMembers.userId, memberId)));
+
+      const afterLeave = await resolver.resolveDirectExecDevice({
+        db,
+        rawDeviceId: 'ws-direct-private',
+        userId: memberId,
+      });
+      expect(afterLeave).toMatchObject({ allowed: false, code: 'NOT_FOUND' });
     });
   });
 });

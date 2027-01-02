@@ -1,11 +1,14 @@
 import { TUNNEL_TOKEN_PARAM } from '@lobechat/device-gateway-client';
+import { isHiddenBrainDevice, isManagedCloudDevice } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
+import { managedDeviceProvider } from '@/business/server/managedDevice';
+import { DeviceExecGrantModel, resolveExecCallerContext } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
 import { signDeviceExecToken, signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
 import { goServesDevices } from '@/server/modules/GoAgentRuntime/configuration';
+import { DeviceAccessResolver } from '@/server/services/deviceAccess/resolver';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import {
   getManagedDeviceWakeRefusal,
@@ -16,7 +19,13 @@ import {
 import { deviceTunnels, TUNNEL_MAX_TTL_SECONDS } from '@/server/services/deviceGateway/tunnels';
 
 import { relayGoTerminal } from './goTerminal';
-import { assertDeviceExecAllowed, assertDeviceOperable } from './guards';
+import {
+  assertDeviceExecAllowed,
+  assertDeviceOperable,
+  DeviceExecNeedsApproval,
+  HIDDEN_BRAIN_OPERABLE_REFUSAL,
+  operationIdOf,
+} from './guards';
 import { deviceProcedure } from './procedures';
 
 /** Exposing a port is at least as sensitive as reading the filesystem. */
@@ -401,25 +410,107 @@ export const operateRouter = router({
       return { active, success: true };
     }),
   /**
-   * Mint the ticket `lh device exec --workspace` presents to the device
-   * gateway's `POST /api/exec/open`. A remote command is a shell on the
-   * device, so it is gated exactly like a terminal: a private workspace device
-   * only for its enrolling member or a workspace owner, a public one for every
-   * member, never for a viewer. The gateway cannot see device visibility, so
-   * the token is bound to this caller and this `deviceId` and expires in
-   * minutes; it only has to reach the open call.
+   * Mint the short-lived, single-device ticket `lh device exec` presents to the
+   * device gateway's `POST /api/exec/open`.
    *
-   * Workspace only: a personal device is already reached with the caller's
-   * own login token, whose principal holds nothing but their devices.
+   * - Workspace context: gates the target device in `ctx.workspaceId` (private
+   *   devices only for their assigned/enrolling user; public devices for
+   *   members with an active exec grant, never viewers).
+   * - Personal context (no `ctx.workspaceId`): mints a personal single-device
+   *   `device-exec` token for the caller's own device, or resolves a
+   *   cross-workspace direct exec when the caller is STILL an active member of
+   *   the owning workspace AND holds valid per-device exec rights.
    */
   mintDeviceExecToken: deviceProcedure
     .input(z.object({ deviceId: z.string().min(1).max(64) }))
     .mutation(async ({ ctx, input }) => {
       if (!ctx.workspaceId) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'An exec token is only needed for a workspace device.',
-        });
+        const personal = await ctx.deviceModel.findPersonalByDeviceId?.(input.deviceId);
+        if (personal) {
+          if (isHiddenBrainDevice(personal)) {
+            throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
+          }
+          const { expiresAt, token } = await signDeviceExecToken({
+            deviceId: input.deviceId,
+            userId: ctx.userId,
+          });
+          return {
+            deviceId: input.deviceId,
+            expiresAt,
+            token,
+            workspaceId: undefined as string | undefined,
+          };
+        }
+
+        if (typeof ctx.serverDB?.select === 'function') {
+          const operationId = await operationIdOf(ctx);
+          const callerContext = await resolveExecCallerContext(ctx.serverDB, {
+            operationId,
+            userId: ctx.userId,
+          });
+          const decision = await new DeviceAccessResolver().resolveDirectExecDevice({
+            agentId: callerContext.agentId,
+            channelId: callerContext.channelId,
+            consumeExecGrant: true,
+            db: ctx.serverDB,
+            operationId: callerContext.operationId,
+            rawDeviceId: input.deviceId,
+            userId: ctx.userId,
+          });
+          if (decision.allowed) {
+            if (
+              decision.resolvedWorkspaceId &&
+              isManagedCloudDevice(decision.device) &&
+              managedDeviceProvider?.assertMemberAccess
+            ) {
+              try {
+                await managedDeviceProvider.assertMemberAccess(
+                  { userId: ctx.userId, workspaceId: decision.resolvedWorkspaceId },
+                  input.deviceId,
+                );
+              } catch (error) {
+                if (error instanceof TRPCError) throw error;
+                throw new TRPCError({
+                  cause: error,
+                  code: 'FORBIDDEN',
+                  message: error instanceof Error ? error.message : 'Cloud device access denied.',
+                });
+              }
+            }
+            if (
+              decision.matchedExecGrantId &&
+              !decision.singleUseExecGrant &&
+              decision.resolvedWorkspaceId
+            ) {
+              await new DeviceExecGrantModel(ctx.serverDB, decision.resolvedWorkspaceId).touch(
+                decision.matchedExecGrantId,
+              );
+            }
+            const { expiresAt, token } = await signDeviceExecToken({
+              deviceId: input.deviceId,
+              singleUse: decision.singleUseExecGrant,
+              userId: ctx.userId,
+              workspaceId: decision.resolvedWorkspaceId,
+            });
+            return {
+              deviceId: input.deviceId,
+              expiresAt,
+              token,
+              workspaceId: decision.resolvedWorkspaceId,
+            };
+          }
+          if (decision.code === 'EXEC_GRANT_REQUIRED') {
+            throw new DeviceExecNeedsApproval();
+          }
+          if (decision.code === 'HIDDEN_BRAIN') {
+            throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
+          }
+          if (decision.code === 'FORBIDDEN' || decision.code === 'DIRECTORY_NOT_ALLOWED') {
+            throw new TRPCError({ code: 'FORBIDDEN', message: decision.reason });
+          }
+        }
+
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Device not found.' });
       }
       await assertDeviceOperable(ctx, input.deviceId, 'run a command');
       const { grantId, singleUse } = await assertDeviceExecAllowed(ctx, input.deviceId, {
