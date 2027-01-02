@@ -101,6 +101,29 @@ describe('readWorkbook', () => {
     expect(sheet.rows[0].cells[0].t).toBe('2026-09-08');
   });
 
+  it('shows the time of cells with a time format', async () => {
+    const workbook = new Workbook();
+    const worksheet = workbook.addWorksheet('Shifts');
+
+    worksheet.addRow([
+      new Date('2026-12-28T00:00:00Z'),
+      new Date('1899-12-30T09:00:00Z'),
+      new Date('2026-12-28T17:45:00Z'),
+      { formula: 'C1-B1', result: new Date('1899-12-31T02:30:00Z') },
+    ]);
+    for (const [index, numFmt] of ['mm-dd-yy', 'h:mm', 'yyyy-mm-dd hh:mm', '[h]:mm'].entries())
+      worksheet.getCell(1, index + 1).numFmt = numFmt;
+
+    const sheet = await readWorksheet(workbook);
+
+    expect(sheet.rows[0].cells.map((cell) => cell.t)).toEqual([
+      '2026-12-28',
+      '09:00',
+      '2026-12-28 17:45',
+      '26:30',
+    ]);
+  });
+
   it('selects number format sections for negative and zero values', async () => {
     const workbook = new Workbook();
     const worksheet = workbook.addWorksheet('Sections');
