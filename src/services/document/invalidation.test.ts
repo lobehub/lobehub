@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { documentService } from '@/services/document';
 import { documentDetailResource } from '@/store/document/slices/document/projection';
 import { fileDocumentResource } from '@/store/file/slices/document/projection';
+import { pageSectionListResource, pageSectionResource } from '@/store/page/projection';
 
 import { invalidateDocumentMutation } from './invalidation';
 
@@ -78,5 +79,30 @@ describe('invalidateDocumentMutation', () => {
     expect(editorFetcher).toHaveBeenCalledTimes(editorCalls);
     expect(mutation).not.toHaveBeenCalled();
     mutation.mockRestore();
+  });
+
+  it('refreshes the Docs sidebar sections after a page title save', async () => {
+    const id = 'renamed-page';
+    let rows = [{ id, title: 'Untitled' }];
+    const sectionKey = (resource: typeof pageSectionResource | typeof pageSectionListResource) =>
+      replicaKeys.sync(resource.name, resource.version, resource.scope.get(), 'mine', {
+        sortBy: 'updatedAt',
+        type: 'all',
+      });
+    const { result } = renderHook(() => ({
+      list: useSWR(sectionKey(pageSectionListResource), async () => ({ items: rows })),
+      section: useSWR(sectionKey(pageSectionResource), async () => rows),
+    }));
+    await waitFor(() => expect(result.current.section.data?.[0].title).toBe('Untitled'));
+    await waitFor(() => expect(result.current.list.data?.items[0].title).toBe('Untitled'));
+    rows = [{ id, title: 'Compost plan' }];
+
+    // What the page editor sends once the title is saved.
+    await act(async () => {
+      await invalidateDocumentMutation({ documentId: id, refreshDocumentEditor: false });
+    });
+
+    expect(result.current.section.data?.[0].title).toBe('Compost plan');
+    expect(result.current.list.data?.items[0].title).toBe('Compost plan');
   });
 });
