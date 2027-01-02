@@ -32,6 +32,16 @@ describe('channel reply guidelines', () => {
   it('keeps routine runs with nothing to report silent', () => {
     expect(CHANNEL_CLI_INSTRUCTIONS).toContain('A scheduled or routine run that finds nothing new');
   });
+
+  it('asks for plain human language and linked specs instead of raw code dumps, including on Agent hand-offs', () => {
+    expect(CHANNEL_REPLY_GUIDELINES).toContain('Write in plain human language');
+    expect(CHANNEL_REPLY_GUIDELINES).toContain('put those details in a document, issue or PR');
+    expect(CHANNEL_REPLY_GUIDELINES).toContain('handing work to another Agent in a public Channel');
+    for (const instructions of [CHANNEL_INSTRUCTIONS, CHANNEL_CLI_INSTRUCTIONS]) {
+      expect(instructions).toContain('Write in plain human language');
+      expect(instructions).toContain('link the spec instead of pasting it inline');
+    }
+  });
 });
 
 describe('channel instructions per runtime', () => {

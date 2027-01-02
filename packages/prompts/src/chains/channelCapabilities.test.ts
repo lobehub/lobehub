@@ -158,4 +158,11 @@ describe('channel capabilities', () => {
     expect(cliGuide).toContain('lh term new --name <name> -- <command>');
     expect(nativeGuide).not.toContain('Need a one-time device password');
   });
+
+  it('keeps public Agent hand-offs in plain language with linked technical specs for both runtimes', () => {
+    for (const guide of [cliGuide, nativeGuide]) {
+      expect(guide).toContain('a brief, plain-language request');
+      expect(guide).toContain('Keep a public Channel post in plain language too');
+    }
+  });
 });
