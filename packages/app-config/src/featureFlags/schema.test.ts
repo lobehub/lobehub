@@ -517,7 +517,6 @@ describe('mapFeatureFlagsEnvToState', () => {
       showProvider: true,
       showOpenAIApiKey: true,
       showOpenAIProxyUrl: false,
-      showApiKeyManage: true,
       showAiImage: true,
       showChangelog: false,
       enableCheckUpdates: true,
@@ -632,13 +631,10 @@ describe('retired webhook flag', () => {
   });
 });
 
-describe('retired api_key_manage flag', () => {
-  it('always reports API key management as on for released clients that still read the flag', () => {
-    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'u1').showApiKeyManage).toBe(true);
-
-    // A value published before the flag was retired no longer decides anything
+describe('removed api_key_manage flag', () => {
+  it('strips stale api_key_manage values from published config', () => {
     const stale = FeatureFlagsSchema.parse({ api_key_manage: false });
     expect(stale).toEqual({});
-    expect(mapFeatureFlagsEnvToState(stale, 'u1').showApiKeyManage).toBe(true);
+    expect(mapFeatureFlagsEnvToState(stale, 'u1')).not.toHaveProperty('showApiKeyManage');
   });
 });

@@ -131,12 +131,6 @@ export type IFeatureFlagsState = {
   hideGitHub: boolean | undefined;
   isAgentEditable: boolean | undefined;
   showAiImage: boolean | undefined;
-  /**
-   * @deprecated The `api_key_manage` flag is retired and API key management is always on. Always
-   * `true` because released desktop/mobile clients still read it to show the API Key settings
-   * entry. Remove once those clients are no longer supported.
-   */
-  showApiKeyManage: boolean;
   showChangelog: boolean | undefined;
   showCloudPromotion: boolean | undefined;
   showMarket: boolean | undefined;

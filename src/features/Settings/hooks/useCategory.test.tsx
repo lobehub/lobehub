@@ -199,18 +199,7 @@ describe('settings useCategory', () => {
 
   it('always lists API Key once in the space Data group', () => {
     const { result } = renderHook(() => useCategory(), {
-      wrapper: ({ children }: { children: ReactNode }) => (
-        <Provider
-          createStore={() =>
-            initServerConfigStore({
-              featureFlags: { ...mapFeatureFlagsEnvToState({}), showApiKeyManage: false },
-              serverConfig: { aiProvider: {}, telemetry: {} },
-            })
-          }
-        >
-          {children}
-        </Provider>
-      ),
+      wrapper: createWrapper(true),
     });
 
     const allKeys = result.current.flatMap((group) => group.items.map((item) => item.key));

@@ -328,9 +328,6 @@ export const mapFeatureFlagsEnvToState = (
     showOpenAIApiKey: evaluateFeatureFlag(config.openai_api_key, userId, 'openai_api_key'),
     showOpenAIProxyUrl: evaluateFeatureFlag(config.openai_proxy_url, userId, 'openai_proxy_url'),
 
-    // Deprecated compatibility field for released desktop/mobile clients; see IFeatureFlagsState.
-    showApiKeyManage: true,
-
     showAiImage: evaluateFeatureFlag(config.ai_image, userId, 'ai_image'),
     showChangelog: evaluateFeatureFlag(config.changelog, userId, 'changelog'),
 
