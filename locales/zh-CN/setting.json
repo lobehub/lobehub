@@ -709,7 +709,7 @@
   "deviceSecurity.problem.retry": "重新检查",
   "deviceSecurity.problem.title": "这台电脑的密钥无法使用",
   "deviceSecurity.quantumResistant.desc": "密钥用 ML-DSA-65 算法签名，这种算法专为抵御未来的量子计算机设计。",
-  "deviceSecurity.quantumResistant.title": "抗量子签名",
+  "deviceSecurity.quantumResistant.title": "抗量子算法",
   "deviceSecurity.remove.action": "移出",
   "deviceSecurity.remove.confirm": "账号中的登记会被删除，这台电脑上的 LobeHub 和 Lobot 会一起移出，密钥也会被删除。重新加入会得到新的安全码。",
   "deviceSecurity.remove.confirmTitle": "移出这台电脑？",

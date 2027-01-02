@@ -90,7 +90,7 @@ export default {
   'deviceSecurity.problem.title': "This computer's key can't be used",
   'deviceSecurity.quantumResistant.desc':
     'The key signs with ML-DSA-65, which is designed to hold up against future quantum computers too.',
-  'deviceSecurity.quantumResistant.title': 'Quantum-resistant signature',
+  'deviceSecurity.quantumResistant.title': 'Quantum-resistant algorithm',
   'deviceSecurity.remove.action': 'Remove',
   'deviceSecurity.remove.confirm':
     'This deletes the registration from your account, and the key for both LobeHub and Lobot on this computer. If you add it again, it gets a new security code.',

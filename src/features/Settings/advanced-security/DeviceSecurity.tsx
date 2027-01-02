@@ -150,7 +150,7 @@ const DeviceSecurity = () => {
         children: (
           <Flexbox horizontal align={'center'} gap={8}>
             <LevelTag level={status.level} />
-            {isQuantumResistant(status.publicKey) && <QuantumResistantTag animated />}
+            {isQuantumResistant(status.publicKey) && <QuantumResistantTag />}
           </Flexbox>
         ),
         desc: status.degradedReason
