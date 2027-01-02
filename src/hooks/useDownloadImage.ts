@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { downloadFile } from '@/utils/client/downloadFile';
 
-export function useDownloadImage() {
+export function useDownloadImage({ resolveExtension = false } = {}) {
   const [isDownloading, setIsDownloading] = useState(false);
 
   const { t } = useTranslation('image');
@@ -14,7 +14,7 @@ export function useDownloadImage() {
     downloadImage: useMemoizedFn(async (url: string, fileName: string) => {
       setIsDownloading(true);
       try {
-        await downloadFile(url, fileName, false);
+        await downloadFile(url, fileName, false, { resolveExtension });
       } catch (error) {
         console.error('Failed to download image:', error);
 

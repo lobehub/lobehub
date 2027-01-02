@@ -10,7 +10,6 @@ import { useDownloadImage } from '@/hooks/useDownloadImage';
 import { useImageStore } from '@/store/image';
 import { imageGenerationConfigSelectors } from '@/store/image/selectors';
 import { AsyncTaskStatus } from '@/types/asyncTask';
-import { inferFileExtensionFromImageUrl } from '@/utils/url';
 
 import { ErrorState } from './ErrorState';
 import { openLayersModal } from './LayersModal';
@@ -29,7 +28,7 @@ export const GenerationItem = memo<GenerationItemProps>(
     const reuseSeed = useImageStore((s) => s.reuseSeed);
     const activeTopicId = useImageStore((s) => s.activeGenerationTopicId);
     const isSupportSeed = useImageStore(isSupportedParamSelector('seed'));
-    const { downloadImage } = useDownloadImage();
+    const { downloadImage } = useDownloadImage({ resolveExtension: true });
 
     const isFinalized =
       generation.task.status === AsyncTaskStatus.Success ||
@@ -60,8 +59,7 @@ export const GenerationItem = memo<GenerationItemProps>(
     const handleDownloadImage = useCallback(async () => {
       if (!generation.asset?.url) return;
 
-      const fileExtension = inferFileExtensionFromImageUrl(generation.asset.url);
-      await downloadImage(generation.asset.url, `${fileBaseName}.${fileExtension}`);
+      await downloadImage(generation.asset.url, fileBaseName);
     }, [downloadImage, generation.asset?.url, fileBaseName]);
 
     const layers =
