@@ -8,6 +8,7 @@ import { default as aihubmix } from './aihubmix';
 import { default as akashchat } from './akashchat';
 import { default as antgroup } from './antgroup';
 import { default as anthropic } from './anthropic';
+import { default as api429 } from './api429';
 import { default as azure } from './azure';
 import { default as azureai } from './azureai';
 import { default as baichuan } from './baichuan';
@@ -210,6 +211,8 @@ const staticModelMap: ModelsMap = {
   zenmux,
   zeroone,
   zhipu,
+  // Keep gateway/reseller catalogs after native provider cards so fallback lookups prefer native limits and pricing.
+  api429,
 };
 
 export const LOBE_DEFAULT_MODEL_LIST = buildDefaultModelList(staticModelMap);
@@ -270,6 +273,7 @@ export { default as aihubmix } from './aihubmix';
 export { default as akashchat } from './akashchat';
 export { default as antgroup } from './antgroup';
 export { default as anthropic } from './anthropic';
+export { default as api429 } from './api429';
 export { default as azure } from './azure';
 export { default as azureai } from './azureai';
 export { default as baichuan } from './baichuan';

@@ -6,6 +6,7 @@ export enum ModelProvider {
   AkashChat = 'akashchat',
   AntGroup = 'antgroup',
   Anthropic = 'anthropic',
+  Api429 = 'api429',
   Azure = 'azure',
   AzureAI = 'azureai',
   Baichuan = 'baichuan',

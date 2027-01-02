@@ -1069,4 +1069,27 @@ Connect to your own Unsloth Studio instance. See [Using Unsloth in LobeHub](/doc
 - Default: Unset; the browser sends the requests.
 - Example: `http://magpie.example.com:3425/v1`
 
+## API429
+
+### `API429_API_KEY`
+
+- Type: Optional for the deployment; set an API429 API key to share server-side access across users, or leave unset so users enter their own key in Provider Settings.
+- Description: The API key created in the [API429 Client Portal](https://client.api429.com). Setting a non-empty value enables the provider in server configuration (`ENABLED_API429` is derived from this key).
+- Default: `-`
+- Example: `sk-xxxxxx...xxxxxx`
+
+### `API429_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the OpenAI-compatible API base URL for API429.
+- Default: `https://gateway.api429.com/v1`
+- Example: `https://gateway.api429.com/v1`
+
+### `API429_MODEL_LIST`
+
+- Type: Optional
+- Description: Customizes the API429 model list using the shared [model-list syntax][model-list]: `+` adds a model, `-` hides a model, and `model_id=display_name` renames a model. Separate multiple entries with commas.
+- Default: `-`
+- Example: `-all,+claude-sonnet-5-6,+gpt-6.2-sol,+gemini-3.8-flash`
+
 [model-list]: /docs/self-hosting/advanced/model-list

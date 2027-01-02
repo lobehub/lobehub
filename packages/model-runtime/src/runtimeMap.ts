@@ -5,6 +5,7 @@ import { LobeAiHubMixAI } from './providers/aihubmix';
 import { LobeAkashChatAI } from './providers/akashchat';
 import { LobeAntGroupAI } from './providers/antgroup';
 import { LobeAnthropicAI } from './providers/anthropic';
+import { LobeApi429AI } from './providers/api429';
 import { LobeAzureAI } from './providers/azureai';
 import { LobeAzureOpenAI } from './providers/azureOpenai';
 import { LobeBaichuanAI } from './providers/baichuan';
@@ -98,6 +99,7 @@ export const providerRuntimeMap = {
   akashchat: LobeAkashChatAI,
   antgroup: LobeAntGroupAI,
   anthropic: LobeAnthropicAI,
+  api429: LobeApi429AI,
   bailiancodingplan: LobeBailianCodingPlanAI,
   azure: LobeAzureOpenAI,
   azureai: LobeAzureAI,

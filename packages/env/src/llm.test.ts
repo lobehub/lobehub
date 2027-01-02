@@ -44,3 +44,19 @@ describe('LobeBase enablement', () => {
     expect(getLLMConfig().ENABLED_LOBEBASE).toBe(false);
   });
 });
+
+describe('API429 deployment credentials', () => {
+  it('exposes the configured key and proxy URL to model runtime and enables the provider', () => {
+    vi.stubEnv('API429_API_KEY', 'sk-test-api429');
+    vi.stubEnv('API429_PROXY_URL', 'https://gateway.api429.com/v1');
+    const config = getLLMConfig();
+    expect(config.ENABLED_API429).toBe(true);
+    expect(config.API429_API_KEY).toBe('sk-test-api429');
+    expect(config.API429_PROXY_URL).toBe('https://gateway.api429.com/v1');
+  });
+
+  it.each([undefined, ''])('keeps API429 disabled without a key (%s)', (key) => {
+    vi.stubEnv('API429_API_KEY', key);
+    expect(getLLMConfig().ENABLED_API429).toBe(false);
+  });
+});

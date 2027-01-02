@@ -1,0 +1,38 @@
+---
+title: Using API429 in LobeHub
+description: >-
+  Configure API429 in LobeHub to access Claude, GPT, Gemini, DeepSeek, Grok, and other models
+  through one OpenAI-compatible API gateway.
+tags:
+  - LobeHub
+  - API429
+  - Provider Configuration
+  - Setup Guide
+---
+
+# Using API429 in LobeHub
+
+[API429](https://api429.com) is a unified multi-model AI API gateway providing access to Claude, GPT, Gemini, DeepSeek, Grok, and other models through an OpenAI-compatible API (`https://gateway.api429.com/v1`) with transparent per-token pricing. Browse the live catalog and rates at [API429 Models](https://api429.com/en/models).
+
+<Steps>
+  ### Step 1: Create an API429 API key
+
+  - Sign in at [client.api429.com](https://client.api429.com) and create an API key.
+
+  ### Step 2: Configure API429 in LobeHub
+
+  - Open **Settings → AI Provider** and select **API429**.
+  - Enable the provider and paste your API key.
+  - Leave **API Proxy URL** empty to use the default endpoint `https://gateway.api429.com/v1`.
+  - Click **Check** to verify the connection using `gemini-3.8-flash`.
+
+  ### Step 3: Choose or fetch models
+
+  - Featured chat models are bundled by default. Click **Fetch models** to sync the full catalog from `GET /v1/models`.
+  - Select an API429 model in the chat model picker to start chatting.
+</Steps>
+
+## Request routing and server configuration
+
+- Requests are routed through the LobeHub server (`disableBrowserRequest: true`), keeping API keys off browser-direct calls.
+- Self-hosted deployments can configure a shared key via `API429_API_KEY`, override the endpoint with `API429_PROXY_URL`, or customize visible models with `API429_MODEL_LIST`. See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#api429).

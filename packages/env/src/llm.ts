@@ -247,6 +247,10 @@ export const getLLMConfig = () => {
       NEWAPI_API_KEY: z.string().optional(),
       NEWAPI_PROXY_URL: z.string().optional(),
 
+      ENABLED_API429: z.boolean(),
+      API429_API_KEY: z.string().optional(),
+      API429_PROXY_URL: z.string().optional(),
+
       ENABLED_CEREBRAS: z.boolean(),
       CEREBRAS_API_KEY: z.string().optional(),
 
@@ -524,6 +528,10 @@ export const getLLMConfig = () => {
       ENABLED_NEWAPI: !!process.env.NEWAPI_API_KEY,
       NEWAPI_API_KEY: process.env.NEWAPI_API_KEY,
       NEWAPI_PROXY_URL: process.env.NEWAPI_PROXY_URL,
+
+      ENABLED_API429: !!process.env.API429_API_KEY,
+      API429_API_KEY: process.env.API429_API_KEY,
+      API429_PROXY_URL: process.env.API429_PROXY_URL,
 
       ENABLED_NEBIUS: !!process.env.NEBIUS_API_KEY,
       NEBIUS_API_KEY: process.env.NEBIUS_API_KEY,
