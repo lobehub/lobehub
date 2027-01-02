@@ -10,14 +10,14 @@
  * WebAssembly inlined).
  *
  * Every parser (pdfjs and its fake worker, mammoth, xlsx, officeparser, word-extractor, papaparse)
- * is inlined, so the artifact needs no `node_modules` next to it and travels by plain file copy:
+ * is inlined. Ship the directory including the PDF character maps alongside the worker:
  * Next standalone (`outputFileTracingIncludes`), and any other image that runs the server.
  *
  *   bun run build:file-parse-worker            # build + smoke check
  *   FILE_PARSE_WORKER_PATH=/app/.../fileParseWorker.mjs   # where a deployment keeps it
  */
 import { fork } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -276,6 +276,10 @@ export const buildFileParseWorker = async ({
     target: 'node24',
     tsconfig: path.join(appRoot, 'tsconfig.json'),
   });
+
+  // Preserve PDF.js's predefined CJK character maps and their license for offline parsing.
+  const pdfjsDir = path.dirname(require.resolve('pdfjs-dist/package.json'));
+  await cp(path.join(pdfjsDir, 'cmaps'), path.join(outdir, 'cmaps'), { recursive: true });
 
   const workerPath = path.join(outdir, FILE_PARSE_WORKER_FILENAME);
   const htmlWorkerPath = path.join(outdir, HTML_PARSE_WORKER_FILENAME);

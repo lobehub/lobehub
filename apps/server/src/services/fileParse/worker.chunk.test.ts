@@ -57,6 +57,20 @@ const buildDenseWorkbook = async (rows: number) => {
 };
 
 describe('chunking in the parse worker', () => {
+  it('keeps CJK text from predefined PDF character maps', async () => {
+    const content = await readFile(
+      here('../../../../../packages/file-loaders/src/loaders/pdf/fixtures/predefined-cmaps.pdf'),
+    );
+    const chunks = await chunkContentInWorker('predefined-cmaps.pdf', new Uint8Array(content));
+    const text = chunks.map((chunk) => chunk.pageContent).join('\n');
+
+    expect(text).toContain('中文');
+    expect(text).toContain('日本語');
+    expect(text).toContain('한국어');
+    expect(text).toContain('Total 42');
+    expect(chunks[0].metadata).toMatchObject({ loc: { pageNumber: 1 } });
+  });
+
   it('extracts a legacy binary Word document before splitting it', async () => {
     const content = await readFile(
       here('../../../../../packages/file-loaders/src/loaders/doc/fixtures/test.doc'),

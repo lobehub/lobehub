@@ -123,6 +123,18 @@ describe('file parse worker artifact', () => {
     expect(JSON.stringify(chunks)).not.toContain(nul);
   });
 
+  it('keeps CJK text from predefined PDF character maps', async () => {
+    const file = here(
+      '../../../../../packages/file-loaders/src/loaders/pdf/fixtures/predefined-cmaps.pdf',
+    );
+    const { content } = await parseFileInWorker(file, { mode: 'file' });
+
+    expect(content).toContain('中文');
+    expect(content).toContain('日本語');
+    expect(content).toContain('한국어');
+    expect(content).toContain('Total 42');
+  });
+
   it(
     'parses a spreadsheet with a huge declared range without stalling the main thread',
     async () => {

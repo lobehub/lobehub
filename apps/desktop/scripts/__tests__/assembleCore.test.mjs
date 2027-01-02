@@ -29,6 +29,7 @@ const setup = async () => {
   root = await mkdtemp(path.join(tmpdir(), 'assemble-core-'));
   await write('desktop/dist/main/index.js');
   await write('desktop/dist/main/chunk.js');
+  await write('desktop/dist/main/cmaps/GBK-EUC-H.bcmap');
   await write('desktop/dist/preload/index.js');
   await write('desktop/dist/renderer/index.html');
   await write('desktop/dist/renderer/assets/app.js');
@@ -47,6 +48,7 @@ const setup = async () => {
     path.join(root, 'desktop/node_modules/electron-log'),
   );
   await write('cli/dist/index.js', 'cli');
+  await write('cli/dist/cmaps/GBK-EUC-H.bcmap', 'cmap');
   await write(
     'cli/package.json',
     JSON.stringify({ name: '@lobehub/cli', version: '1.2.3', bin: {} }),
@@ -70,9 +72,11 @@ describe('assembleCore', () => {
     assembleCore(options);
 
     expect(await listFiles(options.out)).toEqual([
+      'cli/dist/cmaps/GBK-EUC-H.bcmap',
       'cli/dist/index.js',
       'cli/package.json',
       'dist/main/chunk.js',
+      'dist/main/cmaps/GBK-EUC-H.bcmap',
       'dist/main/index.js',
       'dist/preload/index.js',
       'dist/renderer/assets/app.js',
@@ -129,5 +133,11 @@ describe('assembleCore', () => {
     const options = await setup();
     await rm(path.join(options.desktopDir, 'dist/main'), { recursive: true });
     expect(() => assembleCore(options)).toThrow(/dist\/main/);
+  });
+
+  it("throws when the embedded CLI's PDF CMaps are missing", async () => {
+    const options = await setup();
+    await rm(path.join(options.cliDir, 'dist/cmaps'), { recursive: true });
+    expect(() => assembleCore(options)).toThrow(/cli\/dist\/cmaps/);
   });
 });

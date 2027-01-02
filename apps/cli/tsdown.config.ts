@@ -1,8 +1,19 @@
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { defineConfig } from 'tsdown';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const require = createRequire(path.join(repoRoot, 'packages/file-loaders/package.json'));
+const pdfjsCMapsDir = path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'cmaps');
 
 export default defineConfig({
   banner: { js: '#!/usr/bin/env node' },
   clean: true,
+  // PDF.js reads predefined CJK character maps from a directory at runtime.
+  // The CLI bundle has no node_modules, so ship them beside the bundle.
+  copy: [{ from: pdfjsCMapsDir, to: 'dist' }],
   deps: {
     // The desktop app executes this bundle directly from Resources/bin, where
     // the published package's node_modules tree does not exist. Keep the only
