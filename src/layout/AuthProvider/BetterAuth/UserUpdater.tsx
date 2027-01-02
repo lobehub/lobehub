@@ -5,9 +5,9 @@ import { memo, type PropsWithChildren, useEffect, useLayoutEffect, useState } fr
 import { useTranslation } from 'react-i18next';
 
 import { DEFAULT_PREFERENCE } from '@/const/user';
+import { setBootDraft } from '@/features/Home/bootDraft';
 import { useSession } from '@/libs/better-auth/auth-client';
 import { useAppPainted } from '@/spa/atoms/app';
-import { closeHomeDraft } from '@/spa/homeDraft';
 import { removeStaticLoadingScreen } from '@/spa/loadingScreen';
 import { useUserStore } from '@/store/user';
 import { readUserDisplaySnapshot, userFromDisplaySnapshot } from '@/store/user/displaySnapshot';
@@ -44,17 +44,6 @@ const UserUpdater = memo(({ children }: PropsWithChildren) => {
   }, [showRecovery]);
 
   const betterAuthUser = session?.user;
-  useEffect(() => {
-    const shell = document.getElementById('home-start');
-    if (!shell || !isInitialIdentityUnresolved) return;
-    const retry = (event: Event) => {
-      event.preventDefault();
-      setRetryAttempt(0);
-      void refetch();
-    };
-    shell.addEventListener('retry', retry);
-    return () => shell.removeEventListener('retry', retry);
-  }, [isInitialIdentityUnresolved, refetch]);
 
   /** A failed session check is not evidence of sign-out. Retry transient failures. */
   useEffect(() => {
@@ -92,8 +81,6 @@ const UserUpdater = memo(({ children }: PropsWithChildren) => {
     if (isPending || isRefetching || (error && error.status !== 401)) return;
 
     if (betterAuthUser && !error) {
-      const previous = useUserStore.getState().user?.id;
-      if (previous && previous !== betterAuthUser.id) closeHomeDraft();
       useUserStore.setState((state) => {
         const baseUser = state.user?.id === betterAuthUser.id ? state.user : undefined;
         /** Restore display-only data after the session has identified its owner. */
@@ -117,8 +104,8 @@ const UserUpdater = memo(({ children }: PropsWithChildren) => {
       return;
     }
 
-    closeHomeDraft();
     // Clear user data when session becomes unavailable
+    setBootDraft('');
     useUserStore.setState({
       isLoaded: true,
       isSignedIn: false,

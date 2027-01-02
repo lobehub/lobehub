@@ -1,7 +1,7 @@
 import { ActionIcon, Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { ArrowUpIcon, PlusIcon, RotateCwIcon } from 'lucide-react';
+import { ArrowUpIcon, PlusIcon } from 'lucide-react';
 import {
   type ChangeEventHandler,
   type CompositionEventHandler,
@@ -11,7 +11,6 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { closeHomeDraft, watchHomeDraft } from '@/spa/homeDraft';
 import { densityTokens } from '@/styles/density.stylex';
 
 import { HOME_INPUT_BOTTOM_PADDING, HOME_INPUT_METRICS } from './constants';
@@ -98,7 +97,6 @@ interface InputFallbackProps {
   loading: boolean;
   onCompositionEnd: CompositionEventHandler<HTMLTextAreaElement>;
   onCompositionStart: CompositionEventHandler<HTMLTextAreaElement>;
-  onRetry?: () => void;
   onValueChange: (value: string) => void;
   placeholder?: string;
   value: string;
@@ -110,40 +108,24 @@ const InputFallback = memo<InputFallbackProps>(
     loading,
     onCompositionEnd,
     onCompositionStart,
-    onRetry,
     onValueChange,
     placeholder,
     value,
   }) => {
     const { t } = useTranslation('common');
-    const textarea = useRef<HTMLTextAreaElement>(null);
-    // A failed editor import must not leave the entire application inert.
-    // The existing plain-text composer can take over after the same checks.
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+    // A remount that restores typed text keeps typing at its end, not at offset 0.
     useLayoutEffect(() => {
-      if (!onRetry) return;
-      return watchHomeDraft((input) => {
-        const target = textarea.current;
-        if (!target?.isConnected) return;
-        const focused = document.activeElement === input;
-        const { value, selectionStart, selectionEnd, selectionDirection } = input;
-        // Set the live value before restoring the selection. React will
-        // reconcile the controlled textarea with the same value.
-        target.value = value;
-        onValueChange(value);
-        closeHomeDraft();
-        if (focused) {
-          target.focus({ preventScroll: true });
-          target.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
-        }
-      })?.detach;
-    }, [onRetry, onValueChange]);
+      const textarea = textareaRef.current;
+      if (textarea) textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    }, []);
     const handleChange: ChangeEventHandler<HTMLTextAreaElement> = (event) => {
       onValueChange(event.currentTarget.value);
     };
 
     return (
       <div
-        aria-busy={!onRetry}
+        aria-busy
         data-testid="home-input-fallback"
         {...stylex.props(
           styles.root(
@@ -165,11 +147,9 @@ const InputFallback = memo<InputFallbackProps>(
         >
           <textarea
             autoFocus
-            data-home-draft
-            data-private
             aria-label={placeholder}
             placeholder={placeholder}
-            ref={textarea}
+            ref={textareaRef}
             value={value}
             onChange={handleChange}
             onCompositionEnd={onCompositionEnd}
@@ -177,9 +157,9 @@ const InputFallback = memo<InputFallbackProps>(
             {...stylex.props(styles.textarea)}
           />
           <Flexbox
+            aria-hidden
             horizontal
             align="center"
-            aria-hidden={!onRetry}
             justify="space-between"
             {...stylex.props(
               styles.actionBar(px(loose.actionBarHeight), px(compact.actionBarHeight)),
@@ -189,22 +169,13 @@ const InputFallback = memo<InputFallbackProps>(
               <ActionIcon disabled icon={PlusIcon} size={'small'} title={t('loading')} />
               <DeviceSelectSkeleton />
             </Flexbox>
-            {onRetry ? (
-              <ActionIcon
-                aria-label={t('retry')}
-                icon={RotateCwIcon}
-                title={t('retry')}
-                onClick={onRetry}
-              />
-            ) : (
-              <ActionIcon
-                disabled
-                icon={ArrowUpIcon}
-                loading={loading || isAgentConfigLoading}
-                size={'small'}
-                title={t('send')}
-              />
-            )}
+            <ActionIcon
+              disabled
+              icon={ArrowUpIcon}
+              loading={loading || isAgentConfigLoading}
+              size={'small'}
+              title={t('send')}
+            />
           </Flexbox>
         </div>
       </div>

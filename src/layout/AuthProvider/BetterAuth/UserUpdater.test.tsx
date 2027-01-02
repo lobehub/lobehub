@@ -41,22 +41,6 @@ describe('UserUpdater', () => {
     useUserStore.setState({ user: undefined, isSignedIn: false, isLoaded: false });
   });
 
-  it('discards an unclaimed home draft when the verified account changes', () => {
-    const draft = document.createElement('div');
-    draft.id = 'home-start';
-    document.body.append(draft);
-    useSessionMock.mockReturnValue(sampleSession());
-    const { rerender } = render(<UserUpdater />);
-    expect(draft.isConnected).toBe(true);
-    useSessionMock.mockReturnValue(sampleSession({ id: 'another-account' }));
-    rerender(
-      <UserUpdater>
-        <div />
-      </UserUpdater>,
-    );
-    expect(draft.isConnected).toBe(false);
-  });
-
   it.each([400, 403, 404])(
     'shows a recoverable error for terminal session status %s',
     async (status) => {

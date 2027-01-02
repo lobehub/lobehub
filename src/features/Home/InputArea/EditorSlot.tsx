@@ -7,8 +7,7 @@ import { useProgressiveEditor } from './useProgressiveEditor';
 
 export const EditorSlot = (props: HomeEditorInputProps) => {
   const { initialValue, isAgentConfigLoading, loading, onValueChange, placeholder } = props;
-  const { EditorInput, canRenderEditor, endComposition, retry, startComposition } =
-    useProgressiveEditor();
+  const { EditorInput, canRenderEditor, endComposition, startComposition } = useProgressiveEditor();
   const fallbackPlaceholder = getFallbackPlaceholder(placeholder);
 
   const handleCompositionEnd: CompositionEventHandler<HTMLTextAreaElement> = (event) => {
@@ -28,7 +27,6 @@ export const EditorSlot = (props: HomeEditorInputProps) => {
       value={initialValue}
       onCompositionEnd={handleCompositionEnd}
       onCompositionStart={startComposition}
-      onRetry={retry}
       onValueChange={onValueChange}
     />
   );

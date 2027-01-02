@@ -40,24 +40,6 @@ describe('chunk-load error listeners', () => {
     reload.mockClear();
   });
 
-  it.each(['id="home-draft"', 'data-home-draft'])(
-    'keeps the unsent Home draft when a chunk fails (%s)',
-    (attribute) => {
-      const container = document.createElement('div');
-      container.innerHTML = `<textarea ${attribute}>unsent</textarea>`;
-      document.body.append(container);
-      try {
-        const error = new Error('Failed to fetch dynamically imported module');
-        dispatchPreloadError(error);
-        dispatchRejection(error);
-        expect(reload).not.toHaveBeenCalled();
-        expect(toastError).not.toHaveBeenCalled();
-      } finally {
-        container.remove();
-      }
-    },
-  );
-
   it('keeps vite:preloadError default so the preload helper rethrows to React.lazy', () => {
     sessionStorage.setItem('lobe-chunk-reload', '1');
 

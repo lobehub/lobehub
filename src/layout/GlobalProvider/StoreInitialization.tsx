@@ -1,7 +1,7 @@
 'use client';
 
 import { INBOX_SESSION_ID } from '@lobechat/const';
-import { lazy, memo, Suspense, useEffect } from 'react';
+import { lazy, memo, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createStoreUpdater } from 'zustand-utils';
 
@@ -51,23 +51,7 @@ const StoreInitialization = memo(() => {
 
   // fetch server config
   const useFetchServerConfig = useServerConfigStore((s) => s.useInitServerConfig);
-  const configRequest = useFetchServerConfig(userId);
-  const userStateError = useUserStore((s) => s.isUserStateInitError);
-  useEffect(() => {
-    const shell = document.getElementById('home-start');
-    if (!shell || (!configRequest?.error && !userStateError)) return;
-    const retry = (event: Event) => {
-      event.preventDefault();
-      if (configRequest?.error) void configRequest.mutate().catch(() => {});
-      if (userStateError)
-        void useUserStore
-          .getState()
-          .refreshUserState()
-          .catch(() => {});
-    };
-    shell.addEventListener('retry', retry);
-    return () => shell.removeEventListener('retry', retry);
-  }, [configRequest, userStateError]);
+  useFetchServerConfig(userId);
 
   // Update NextAuth status
   const useUserStoreUpdater = createStoreUpdater(useUserStore);
