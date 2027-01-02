@@ -4,13 +4,11 @@ import { Readable } from 'node:stream';
 import debug from 'debug';
 import urlJoin from 'url-join';
 
-import { appEnv } from '@/envs/app';
 import { OIDC_DISCOVERY_PATH } from '@/libs/oidc-provider/routes';
 import { requestCookies } from '@/server/utils/requestScope';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
-import { setRequestIssuer } from './grantIssuer';
-import { legacyOidcIssuerUrl, oidcIssuerOrigin } from './issuer';
+import { oidcIssuerOrigin } from './issuer';
 
 const log = debug('lobe-oidc:http-adapter');
 
@@ -34,11 +32,8 @@ export const convertHeadersToNodeHeaders = (nextHeaders: Headers): Record<string
  * deployment's own domain, so the CLI was told to open `*.vercel.app`. Pin the
  * host to the issuer's origin (see `oidcIssuerOrigin`), which the issuer is built from.
  */
-const pinHostToIssuer = (
-  headers: Record<string, string>,
-  origin: string = oidcIssuerOrigin(),
-): Record<string, string> => {
-  const issuer = new URL(origin);
+const pinHostToIssuer = (headers: Record<string, string>): Record<string, string> => {
+  const issuer = new URL(oidcIssuerOrigin());
 
   return {
     ...headers,
@@ -60,21 +55,6 @@ const DISCOVERY_PROVIDER_PATH = '/.well-known/openid-configuration';
  */
 export const requestedHost = (headers: Record<string, string>) =>
   (headers['x-forwarded-host'] || headers['host'] || '').split(',')[0].trim().toLowerCase();
-
-/**
- * Once the issuer has moved off APP_URL, discovery asked for on APP_URL's own host still
- * describes the old issuer there: RFC 8414 §3.3 requires a document's `issuer` to equal the
- * issuer its URL was derived from, and clients that discovered the old issuer keep validating
- * against it. Returns that old origin, or undefined when the request is not such a discovery.
- */
-const legacyDiscoveryOrigin = (providerPath: string, headers: Record<string, string>) => {
-  if (providerPath !== DISCOVERY_PROVIDER_PATH || !appEnv.APP_URL) return;
-
-  const legacy = new URL(appEnv.APP_URL);
-  if (legacy.origin === oidcIssuerOrigin()) return;
-
-  return requestedHost(headers) === legacy.host.toLowerCase() ? legacy.origin : undefined;
-};
 
 export const createNodeRequest = async (req: RouteRequest): Promise<IncomingMessage> => {
   // Build URL object
@@ -109,11 +89,10 @@ export const createNodeRequest = async (req: RouteRequest): Promise<IncomingMess
    * Passing a pre-parsed `body` triggers its upstream parser warning and bypasses raw-body.
    */
   const headers = convertHeadersToNodeHeaders(req.headers);
-  const legacyOrigin = legacyDiscoveryOrigin(providerPath, headers);
 
   const nodeRequest = Object.assign(bodyStream, {
     // Basic properties
-    headers: pinHostToIssuer(headers, legacyOrigin),
+    headers: pinHostToIssuer(headers),
 
     method: req.method,
     // Add extra properties expected by the Node.js server
@@ -125,9 +104,7 @@ export const createNodeRequest = async (req: RouteRequest): Promise<IncomingMess
 
   log('Node.js request created with method %s and path %s', nodeRequest.method, nodeRequest.url);
   // Cast back to IncomingMessage for the function's return signature
-  const request = nodeRequest as unknown as IncomingMessage;
-  if (legacyOrigin) setRequestIssuer(request, legacyOidcIssuerUrl());
-  return request;
+  return nodeRequest as unknown as IncomingMessage;
 };
 
 /**
