@@ -288,7 +288,11 @@ describe('ServerLLMTransport tells people about a slow model', () => {
     expect(await run).toMatchObject({ ok: true, output: { content: 'Hello' } });
   });
 
-  it.each(['onText', 'onThinking'])('covers a summary that goes on with %s', async (callback) => {
+  it.each([
+    ['onText', 'Hm', 'HmSummary'],
+    ['onThinking', 'Hm', 'Summary'],
+    ['onContentPart', { content: 'Hm', partType: 'text' }, 'HmSummary'],
+  ])('covers a summary that goes on with %s', async (callback, data, content) => {
     const { provider, told, transport } = setup();
     const run = transport.stream({
       messages: [{ content: 'Sum up', role: 'user' }],
@@ -299,13 +303,13 @@ describe('ServerLLMTransport tells people about a slow model', () => {
     provider.comment();
     await wait(61);
     expect(states(told())).toEqual(['first_chunk']);
-    await provider.call(callback, 'Hm');
+    await provider.call(callback, data);
     await wait(1);
     expect(states(told())).toEqual(['first_chunk', 'resumed']);
     await provider.send('Summary');
     provider.end();
     await wait(1);
-    expect(await run).toMatchObject({ content: expect.stringContaining('Summary') });
+    expect(await run).toMatchObject({ content });
     expect(states(told())).toEqual(['first_chunk', 'resumed']);
   });
 

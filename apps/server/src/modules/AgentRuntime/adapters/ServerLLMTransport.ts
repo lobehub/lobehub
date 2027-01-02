@@ -580,20 +580,24 @@ export class ServerLLMTransport implements LLMTransport {
           provider,
         });
     const heard = () => watch?.heard();
+    const appendText = (text: string) => {
+      content += text;
+      if (text) wait?.wrote();
+      handlers?.onText?.(text);
+    };
     const options: ChatMethodOptions = {
       callback: {
         onCompletion: async (data: any) => {
           if (data.usage) usage = data.usage;
         },
+        onContentPart: (part) => {
+          if (part.partType === 'text') appendText(part.content);
+        },
         onError: async (errorData: unknown) => {
           streamError = errorData;
           handlers?.onError?.(errorData);
         },
-        onText: async (text: string) => {
-          content += text;
-          if (text) wait?.wrote();
-          handlers?.onText?.(text);
-        },
+        onText: appendText,
         onThinking: async (thinking: string) => {
           thinkingSize += thinking.length;
           if (thinking) wait?.wrote();
