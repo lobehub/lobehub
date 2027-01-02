@@ -1,6 +1,6 @@
 // @vitest-environment node
 import type Redis from 'ioredis';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TaskResultCallbackRedisStore } from './redisStore';
 
@@ -29,6 +29,10 @@ describe('TaskResultCallbackRedisStore', () => {
 
   beforeEach(() => {
     redis = createRedis();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('requires Redis instead of silently losing a callback', () => {
@@ -163,10 +167,9 @@ describe('TaskResultCallbackRedisStore', () => {
     expect(redis.zrem).toHaveBeenCalledWith('task-result-callback:recovery', 'expired-scope');
   });
 
-  it('requeues a stale processing batch for watchdog recovery', async () => {
-    redis.get.mockResolvedValue('1');
-    redis.lrange.mockResolvedValue(['operation-1']);
-    redis.eval.mockResolvedValue(1);
+  it('takes back a stale processing batch with a bounded number of stalled runs', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(10_000_000);
+    redis.eval.mockResolvedValue([]);
     const store = new TaskResultCallbackRedisStore(
       'user-1',
       'topic-1',
@@ -176,26 +179,37 @@ describe('TaskResultCallbackRedisStore', () => {
 
     await store.resetStaleProcessing();
 
-    expect(redis.lrange).toHaveBeenCalledWith(
-      'task-result-callback:processing:user-1:personal:topic-1',
-      0,
-      -1,
-    );
     expect(redis.eval).toHaveBeenCalledWith(
-      expect.stringContaining("'status', 'pending'"),
+      expect.stringContaining("'HINCRBY', key, 'stalls', 1"),
       4,
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
+      'task-result-callback:pending:user-1:personal:topic-1',
+      'task-result-callback:processing:user-1:personal:topic-1',
+      'task-result-callback:processing-started:user-1:personal:topic-1',
+      'task-result-callback:recovery',
+      'task-result-callback:receipt:',
       'Creator callback processing timed out',
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      'operation-1',
+      '10000000',
+      String(6 * 60 * 60),
+      String(10_000_000 + 60_000),
+      'user-1:personal:topic-1',
+      String(10_000_000 - 35 * 60_000),
+      '3',
     );
+  });
+
+  it('logs the receipts it gave up on', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    redis.eval.mockResolvedValue(['operation-1']);
+    const store = new TaskResultCallbackRedisStore(
+      'user-1',
+      'topic-1',
+      undefined,
+      redis as unknown as Redis,
+    );
+
+    await store.resetStaleProcessing();
+
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('receipts=operation-1'));
   });
 
   it('keeps a delivered marker so a delayed QStash redelivery stays deduped', async () => {
