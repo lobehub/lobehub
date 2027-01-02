@@ -184,7 +184,12 @@ export class ServerMessageTransport implements MessageTransport {
   ): Promise<UIChatMessage[]> {
     const { isolatedOperationId, postProcessUrl, run = {} } = this.options;
     const rows = await this.messageModel.query(
-      { ...RUNTIME_HISTORY_WINDOW, ...params, ...(isolatedOperationId && { skipWorks: true }) },
+      {
+        ...RUNTIME_HISTORY_WINDOW,
+        ...params,
+        expandPendingCompressionGroups: true,
+        ...(isolatedOperationId && { skipWorks: true }),
+      },
       {
         // Executors only read the operation's already-authorized topic, including
         // visitor conversations that are hidden from the creator's normal reads.

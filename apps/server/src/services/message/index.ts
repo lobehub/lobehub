@@ -1,3 +1,4 @@
+import { LOADING_FLAT } from '@lobechat/const';
 import {
   collectCompressionResources,
   collectDocumentReads,
@@ -897,7 +898,8 @@ export class MessageService {
     // 2. Create compression group with placeholder content
     const messageGroupId = await this.compressionRepository.createCompressionGroup({
       ...(options?.requireIdleBranch && { requireIdleBranch: true }),
-      content: '...', // Placeholder content
+      // Server-persisted pending groups keep this placeholder until finalize writes the summary.
+      content: LOADING_FLAT,
       messageIds: selectedIds,
       metadata,
       sourceGroupIds,

@@ -11,6 +11,7 @@ import { ServerMessageTransport } from '@/server/modules/AgentRuntime/adapters/S
 
 import {
   type MessagesDeps,
+  queryMessagesFromDB,
   queryStepEntryMessages,
   refreshMessagesFromDB,
   resolveLastAssistantMessageFromDB,
@@ -208,5 +209,66 @@ describe('reads that become the history of a run', () => {
       createState(),
     );
     expect(answer).toMatchObject({ id: 'new-2' });
+  });
+
+  it('asks model-history reads to expand pending compression groups', async () => {
+    const query = vi.fn().mockResolvedValue([]);
+    const deps = {
+      messageModel: { query, queryTopicMessageTree },
+      messageService: { prepareUiMessages: async (messages: UIChatMessage[]) => messages },
+      serverDB: {},
+      userId: 'user',
+    } as unknown as MessagesDeps;
+
+    await queryMessagesFromDB(deps, createState());
+    expect(query).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        expandPendingCompressionGroups: true,
+        skipCompressedMembers: true,
+      }),
+      expect.anything(),
+    );
+
+    query.mockClear();
+    await new ServerMessageTransport({ query, queryTopicMessageTree } as any, {}).query({
+      topicId: 'topic',
+    });
+    expect(query).toHaveBeenCalledWith(
+      expect.objectContaining({ expandPendingCompressionGroups: true }),
+      expect.anything(),
+    );
+  });
+
+  it('keeps a pending compression group in the UI snapshot but expands it for the model', async () => {
+    const uiRows = [
+      row('question', 'user', null, 1),
+      row('pending-group', 'compressedGroup', null, 2, { content: '...' }),
+      row('follow-up', 'user', null, 3),
+    ];
+    const modelRows = [
+      row('question', 'user', null, 1),
+      row('compressed-answer', 'assistant', 'question', 2),
+      row('follow-up', 'user', null, 3),
+    ];
+    const query = vi.fn().mockResolvedValueOnce(uiRows).mockResolvedValueOnce(modelRows);
+    const deps = {
+      messageModel: { query, queryTopicMessageTree },
+      messageService: {
+        prepareUiMessages: vi.fn(async (messages: UIChatMessage[]) => messages),
+      },
+      serverDB: {},
+      userId: 'user',
+    } as unknown as MessagesDeps;
+    const state = createState();
+
+    const result = await queryStepEntryMessages(deps, state);
+
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[0][0]).not.toHaveProperty('expandPendingCompressionGroups');
+    expect(query.mock.calls[1][0]).toMatchObject({ expandPendingCompressionGroups: true });
+    expect(idsOf(result.messages)).toEqual(['question', 'compressed-answer', 'follow-up']);
+    expect(result.uiMessages?.map(({ id }) => id)).toEqual(
+      expect.arrayContaining(['question', 'pending-group', 'follow-up']),
+    );
   });
 });

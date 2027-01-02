@@ -5,7 +5,8 @@ import {
   mergePersistedMessages,
   omitToolWorkRegistration,
 } from '@lobechat/agent-runtime';
-import { type ChatToolPayload, type UIChatMessage } from '@lobechat/types';
+import { LOADING_FLAT } from '@lobechat/const';
+import type { ChatToolPayload, QueryMessageParams, UIChatMessage } from '@lobechat/types';
 
 import type { MessageRowCache } from '@/database/models/message';
 import { visitorFileOwner } from '@/database/utils/visitorFile';
@@ -156,7 +157,13 @@ async function queryIsolatedMessages(
   const { agentId, topicId } = state.origin ?? {};
   if (!agentId || !topicId) return [];
   const rows = await deps.messageModel.query(
-    { ...RUNTIME_HISTORY_WINDOW, agentId, skipWorks: true, topicId },
+    {
+      ...RUNTIME_HISTORY_WINDOW,
+      agentId,
+      expandPendingCompressionGroups: true,
+      skipWorks: true,
+      topicId,
+    },
     { allowShareVisitor: true, rowCache },
   );
   return projectIsolatedVisitorMessages(rows, state.operationId);
@@ -199,6 +206,7 @@ export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState)
       // context and the provider rejects it ("at least one message is required").
       groupId: state.origin?.groupId,
       // The model sees a compression group only as its summary.
+      expandPendingCompressionGroups: true,
       skipCompressedMembers: true,
       threadId: state.origin?.threadId,
       topicId: state.origin?.topicId,
@@ -308,7 +316,8 @@ export async function resolveLastAssistantContentFromThread(
  *   consumers (e.g. `shouldCompress(state.messages)`).
  * - A populated working set is never replaced with an empty one or on a DB
  *   error, so a transient read miss can't blank the conversation mid-op.
- * Reads once for UI, model hydration and same-step device discovery.
+ * Reads once for UI, model hydration and same-step device discovery; a second
+ * time only when a pending compression group has to be expanded for the model.
  * Undefined rows mean the read was skipped or failed; [] is a successful read.
  */
 export async function queryStepEntryMessages(
@@ -320,10 +329,12 @@ export async function queryStepEntryMessages(
   uiMessages?: UIChatMessage[];
 }> {
   if (!Array.isArray(state.messages)) state.messages = [];
-  if (!state.origin?.agentId || !state.origin?.topicId) return {};
+  const origin = state.origin;
+  if (!origin?.agentId || !origin.topicId) return {};
 
   const attachmentOwner = visitorFileOwner(state.principal?.actor?.shareVisitor);
   let messages: UIChatMessage[];
+  let uiRows: UIChatMessage[];
   try {
     if (state.principal?.actor?.isolatedVisitorUserId) {
       messages = await queryIsolatedMessages(deps, state, rowCache);
@@ -350,20 +361,40 @@ export async function queryStepEntryMessages(
     // crawled pages were most of this read's bytes on long tool-heavy topics.
     // A protocol-1 snapshot is rendered unprojected, so it keeps them too.
     const messagePatch = usesGatewayMessagePatch(state);
-    messages = await deps.messageModel.query(
-      {
-        ...RUNTIME_HISTORY_WINDOW,
-        agentId: state.origin.agentId,
-        groupId: state.origin.groupId,
-        skipCompressedMembers: messagePatch,
-        skipWorks: true,
-        threadId: state.origin.threadId,
-        topicId: state.origin.topicId,
-        viewModelPluginState: messagePatch,
-      },
-      { allowShareVisitor: true, attachmentOwner, rowCache },
-    );
-    messages = messages.map(omitToolWorkRegistration);
+    const read = (query: Partial<QueryMessageParams>) =>
+      deps.messageModel
+        .query(
+          {
+            ...RUNTIME_HISTORY_WINDOW,
+            agentId: origin.agentId,
+            groupId: origin.groupId,
+            skipWorks: true,
+            threadId: origin.threadId,
+            topicId: origin.topicId,
+            ...query,
+          },
+          { allowShareVisitor: true, attachmentOwner, rowCache },
+        )
+        .then((rows) => rows.map(omitToolWorkRegistration));
+
+    // The UI snapshot keeps the pending group row (it renders the in-progress
+    // compaction). A run whose history is loaded while another compression is
+    // still summarizing must not hand that row's `...` placeholder to the model
+    // in place of the conversation, so read its history separately with the
+    // pending group expanded back to its original messages.
+    uiRows = await read({
+      skipCompressedMembers: messagePatch,
+      viewModelPluginState: messagePatch,
+    });
+    messages = uiRows.some(
+      (message) => message.role === 'compressedGroup' && message.content === LOADING_FLAT,
+    )
+      ? await read({
+          expandPendingCompressionGroups: true,
+          skipCompressedMembers: messagePatch,
+          viewModelPluginState: messagePatch,
+        })
+      : uiRows;
   } catch (error) {
     console.error('[queryStepEntryMessages] Failed to load messages: %O', error);
     return {};
@@ -372,7 +403,7 @@ export async function queryStepEntryMessages(
   const [uiResult] = await Promise.all([
     (async () => {
       try {
-        return await deps.messageService.prepareUiMessages(messages);
+        return await deps.messageService.prepareUiMessages(uiRows);
       } catch (error) {
         console.error('[queryStepEntryMessages] Failed to prepare UI messages: %O', error);
         return undefined;

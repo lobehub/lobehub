@@ -48,6 +48,8 @@ export interface QueryMessagesOptions {
    * Current page number (0-indexed)
    */
   current?: number;
+  /** See `QueryMessageParams.expandPendingCompressionGroups`. */
+  expandPendingCompressionGroups?: boolean;
   /**
    * Which conversation inside the topic the page belongs to, as a condition on
    * a group's member messages: the main conversation (`thread_id IS NULL`) or

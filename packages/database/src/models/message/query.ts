@@ -161,6 +161,7 @@ export class MessageConversationQueries extends MessageScope {
       omitReasoningContent,
       pageSize = 1000,
       sessionId,
+      expandPendingCompressionGroups,
       skipCompressedMembers,
       stableHeadChunkSize,
       skipWorks,
@@ -270,6 +271,7 @@ export class MessageConversationQueries extends MessageScope {
         attachmentOwner,
         before,
         current,
+        expandPendingCompressionGroups,
         groupMemberScope: threadCondition,
         includeArtboardWorks,
         includeFileWorks,
@@ -309,6 +311,7 @@ export class MessageConversationQueries extends MessageScope {
         attachmentOwner,
         before,
         current,
+        expandPendingCompressionGroups,
         // Main-conversation page: leave out the groups of the topic's threads.
         groupMemberScope: this.matchThread(threadId),
         includeArtboardWorks,
@@ -353,6 +356,7 @@ export class MessageConversationQueries extends MessageScope {
       attachmentOwner,
       before,
       current,
+      expandPendingCompressionGroups,
       // Main-conversation page: leave out the groups of the topic's threads.
       groupMemberScope: this.matchThread(threadId),
       includeArtboardWorks,

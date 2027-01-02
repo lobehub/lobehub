@@ -1,3 +1,4 @@
+import { LOADING_FLAT } from '@lobechat/const';
 import type {
   ChatAudioItem,
   ChatFileItem,
@@ -6,15 +7,25 @@ import type {
   UIChatMessage,
   WorkSummaryItem,
 } from '@lobechat/types';
+import { MessageGroupType } from '@lobechat/types';
 import {
   getDurationMs,
   logTimingSink as logTiming,
   runTimedSinkStage as runTimedStage,
 } from '@lobechat/utils';
 import type { SQL } from 'drizzle-orm';
-import { and, count, desc, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 
-import { messagePlugins, messages, messageTranslates, messageTTS, users } from '../../schemas';
+import {
+  messageGroups,
+  messagePlugins,
+  messages,
+  messageTranslates,
+  messageTTS,
+  users,
+} from '../../schemas';
+import { notShareVisitorTopicRef } from '../../utils/shareVisitor';
+import { buildWorkspaceWhere } from '../../utils/workspace';
 import {
   createChatImageItem,
   groupMessageFilesByKind,
@@ -33,6 +44,9 @@ import {
   omittedToolContentLength,
   viewModelToolContent,
 } from './viewModelToolContent';
+
+/** Retries when compression groups change while a model-history read is in flight. */
+const MAX_COMPRESSION_READ_RETRIES = 2;
 
 export class MessagePageQueries extends MessageScope {
   private readonly relations: MessageRelationQueries;
@@ -62,11 +76,15 @@ export class MessagePageQueries extends MessageScope {
    * @param options - Query options including where condition and pagination
    * @returns Messages with all related data, including MessageGroup nodes
    */
-  queryWithWhere = async (options: QueryMessagesOptions = {}): Promise<UIChatMessage[]> => {
+  queryWithWhere = async (
+    options: QueryMessagesOptions = {},
+    compressionReadAttempt = 0,
+  ): Promise<UIChatMessage[]> => {
     const {
       where,
       before,
       current = 0,
+      expandPendingCompressionGroups,
       includeArtboardWorks,
       includeFileWorks,
       omitOversizedToolContent,
@@ -102,10 +120,27 @@ export class MessagePageQueries extends MessageScope {
         )
       : undefined;
 
+    // A compression group stays pending until its summary is finalized; the
+    // server only ever persists the `...` placeholder before that. Model-facing
+    // reads expand such a group back into its members so a run started while
+    // compression is in flight still reads the original conversation.
+    const pendingCompressionGroupIds =
+      expandPendingCompressionGroups && topicId
+        ? await this.getPendingCompressionGroupIds(topicId, allowShareVisitor)
+        : [];
+    const pendingCompressionGroupIdSet = new Set(pendingCompressionGroupIds);
+    const memberFilter =
+      pendingCompressionGroupIds.length > 0
+        ? or(
+            isNull(messages.messageGroupId),
+            inArray(messages.messageGroupId, pendingCompressionGroupIds),
+          )
+        : isNull(messages.messageGroupId);
+
     const pageCondition = and(
       scope,
       // Filter out messages that belong to MessageGroups
-      isNull(messages.messageGroupId),
+      memberFilter,
       where,
       beforeCondition,
     );
@@ -324,7 +359,32 @@ export class MessagePageQueries extends MessageScope {
           ),
     ]);
 
-    if (messageIds.length === 0 && messageGroupNodes.length === 0) {
+    // A pending replacement compression can finalize between the member SELECT
+    // and the group-node read. In that interleaving the stale pending-id filter
+    // would hide the finalized summary while the members were already excluded,
+    // dropping the history. Recheck the pending set and retry the read when it
+    // changed so member expansion and group selection share one consistent view.
+    if (expandPendingCompressionGroups && topicId) {
+      const pendingCompressionGroupIdsAfterRead = await this.getPendingCompressionGroupIds(
+        topicId,
+        allowShareVisitor,
+      );
+      const pendingCompressionChanged =
+        pendingCompressionGroupIdsAfterRead.length !== pendingCompressionGroupIds.length ||
+        pendingCompressionGroupIdsAfterRead.some((id) => !pendingCompressionGroupIdSet.has(id));
+      if (pendingCompressionChanged && compressionReadAttempt < MAX_COMPRESSION_READ_RETRIES) {
+        return this.queryWithWhere(options, compressionReadAttempt + 1);
+      }
+    }
+
+    // A pending group was expanded to its members above, so it must not also
+    // reach the model as the placeholder node.
+    const visibleMessageGroupNodes =
+      pendingCompressionGroupIdSet.size > 0
+        ? messageGroupNodes.filter((group) => !pendingCompressionGroupIdSet.has(group.id))
+        : messageGroupNodes;
+
+    if (messageIds.length === 0 && visibleMessageGroupNodes.length === 0) {
       logTiming(timing, 'db.message.queryWithWhere:done', {
         messageGroupCount: 0,
         rowCount: 0,
@@ -444,7 +504,7 @@ export class MessagePageQueries extends MessageScope {
     // A compression group is dated at its newest summarized member, which can
     // share a millisecond with the first row kept verbatim after it. The summary
     // covers older history, so on a tie it sorts before that row.
-    const allItems = [...transformedMessages, ...messageGroupNodes];
+    const allItems = [...transformedMessages, ...visibleMessageGroupNodes];
     const isCompressedGroup = (item: UIChatMessage) => item.role === 'compressedGroup';
     allItems.sort((a, b) => {
       const aTime = new Date(a.createdAt).getTime();
@@ -453,13 +513,43 @@ export class MessagePageQueries extends MessageScope {
     });
 
     logTiming(timing, 'db.message.queryWithWhere:done', {
-      messageGroupCount: messageGroupNodes.length,
+      messageGroupCount: visibleMessageGroupNodes.length,
       resultCount: allItems.length,
       rowCount: result.length,
       stageMs: getDurationMs(totalStartedAt),
     });
 
     return allItems;
+  };
+
+  /**
+   * Compression groups of this topic whose summary has not been finalized yet.
+   * The server writes the `...` placeholder when it creates the group and only
+   * replaces it in `finalizeCompressionGroup`, so pending groups are exactly
+   * the compression groups still holding that placeholder.
+   */
+  private getPendingCompressionGroupIds = async (
+    topicId: string,
+    allowShareVisitor?: boolean,
+  ): Promise<string[]> => {
+    const includeVisitor = allowShareVisitor || this.includeShareVisitor;
+    const groups = await this.db
+      .select({ id: messageGroups.id })
+      .from(messageGroups)
+      .where(
+        and(
+          buildWorkspaceWhere(
+            { userId: this.userId, workspaceId: this.workspaceId },
+            messageGroups,
+          ),
+          eq(messageGroups.topicId, topicId),
+          eq(messageGroups.type, MessageGroupType.Compression),
+          eq(messageGroups.content, LOADING_FLAT),
+          ...(includeVisitor ? [] : [notShareVisitorTopicRef(messageGroups.topicId)]),
+        ),
+      );
+
+    return groups.map((group) => group.id);
   };
 
   private queryMessageGroupNodesForPage = async ({
