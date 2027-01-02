@@ -1,0 +1,43 @@
+---
+title: Using Orvado in LobeHub
+description: >-
+  Use Claude, GPT, Gemini, and image generation models in LobeHub with a single Orvado API key.
+tags:
+  - Orvado
+  - Provider Configuration
+  - Setup Guide
+---
+
+# Using Orvado in LobeHub
+
+[Orvado](https://orvado.dev) is a unified AI API gateway that provides OpenAI-compatible access to frontier language models and image generation models from Anthropic, OpenAI, and Google through a single API key. Current models and rates are published on the [Orvado pricing page](https://orvado.dev/pricing) (and as JSON at `https://orvado.dev/v1/pricing`).
+
+<Steps>
+  ### Create an Orvado API key
+
+  - Sign up or sign in at [orvado.dev](https://orvado.dev).
+  - Add balance to your account, then create an API key on the [Orvado tokens page](https://orvado.dev/tokens).
+  - See the [Orvado Quickstart](https://docs.orvado.dev/quickstart) for endpoint details.
+
+  ### Configure Orvado in LobeHub
+
+  - Open **Settings → AI Provider** and select **Orvado**.
+  - Turn on the provider, paste your API key, and click **Check** to verify the connection.
+  - Leave **API Proxy URL** empty to use `https://orvado.dev/v1`, or enter a custom compatible endpoint.
+
+  ### Choose a model
+
+  - Orvado's bundled catalog includes text models (such as `claude-opus-5-5`, `claude-sonnet-5-5`, `gpt-6.3-astra`, `gpt-6.1-sol`, `gemini-4-neon`, `gemini-helium`) and image models (such as `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst`, `gemini-nano-banana-3`, and `gemini-3-pro-image`).
+  - Click **Fetch models** to pull the latest model list from `GET /v1/models`.
+  - Select an Orvado model in the chat or image model picker to start using it.
+</Steps>
+
+## Server-side configuration
+
+An administrator can configure a shared key for a self-hosted deployment with `ORVADO_API_KEY`, override the endpoint with `ORVADO_PROXY_URL`, or customize the model list with `ORVADO_MODEL_LIST`. See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#orvado).
+
+## Troubleshooting
+
+- **401 Unauthorized**: Verify that your API key is copied completely without extra spaces and has not been revoked on [orvado.dev/tokens](https://orvado.dev/tokens).
+- **Insufficient balance**: Add funds in the Orvado dashboard and retry.
+- **Model not found**: Click **Fetch models** to refresh the models available to your key.

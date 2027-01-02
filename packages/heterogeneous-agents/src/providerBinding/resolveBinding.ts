@@ -48,10 +48,12 @@ const DEFAULT_PROVIDER_ENDPOINTS: Partial<
   'openai-chat-completions': {
     lobebase: 'https://api.lobebase.com/v1',
     openai: 'https://api.openai.com/v1',
+    orvado: 'https://orvado.dev/v1',
   },
   'openai-responses': {
     lobebase: 'https://api.lobebase.com/v1',
     openai: 'https://api.openai.com/v1',
+    orvado: 'https://orvado.dev/v1',
   },
 };
 

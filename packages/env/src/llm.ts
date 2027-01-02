@@ -79,6 +79,10 @@ export const getLLMConfig = () => {
       ENABLED_OPENROUTER: z.boolean(),
       OPENROUTER_API_KEY: z.string().optional(),
 
+      ENABLED_ORVADO: z.boolean(),
+      ORVADO_API_KEY: z.string().optional(),
+      ORVADO_PROXY_URL: z.string().optional(),
+
       ENABLED_TYPESAFE: z.boolean(),
       TYPESAFE_API_KEY: z.string().optional(),
 
@@ -336,6 +340,10 @@ export const getLLMConfig = () => {
 
       ENABLED_OPENROUTER: !!process.env.OPENROUTER_API_KEY,
       OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+
+      ENABLED_ORVADO: !!process.env.ORVADO_API_KEY,
+      ORVADO_API_KEY: process.env.ORVADO_API_KEY,
+      ORVADO_PROXY_URL: process.env.ORVADO_PROXY_URL,
 
       ENABLED_TYPESAFE: !!process.env.TYPESAFE_API_KEY,
       TYPESAFE_API_KEY: process.env.TYPESAFE_API_KEY,

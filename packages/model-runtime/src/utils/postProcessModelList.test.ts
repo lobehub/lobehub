@@ -187,6 +187,25 @@ describe('postProcessModelList', () => {
     );
   });
 
+  it('does not generate a duplicate :image card when the model is already typed as image', async () => {
+    const result = await postProcessModelList([
+      {
+        displayName: 'Nano Banana 2',
+        enabled: true,
+        id: 'gemini-3.1-flash-image',
+        type: 'image',
+      },
+    ]);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      displayName: 'Nano Banana 2',
+      enabled: true,
+      id: 'gemini-3.1-flash-image',
+      type: 'image',
+    });
+  });
+
   it('should handle models that partially match whitelist patterns', async () => {
     const modelsWithPartialMatch: ChatModelCard[] = [
       {

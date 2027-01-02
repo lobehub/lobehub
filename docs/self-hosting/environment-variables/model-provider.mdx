@@ -23,7 +23,7 @@ When deploying LobeHub, a rich set of environment variables related to model ser
 ### `LOBEBASE_API_KEY`
 
 - Type: Optional
-- Description: A LobeBase API key shared by every user of the deployment. Create one on the [LobeBase API keys page](https://lobebase.com/api-keys?utm_source=lobehub&utm_medium=docs); without it, each user enters their own key in Settings
+- Description: A LobeBase API key shared by every user of the deployment. Create one on the [LobeBase API keys page](https://lobebase.com/api-keys?utm_source=lobehub\&utm_medium=docs); without it, each user enters their own key in Settings
 - Default: -
 - Example: `sk-xxxxxx...xxxxxx`
 
@@ -347,6 +347,29 @@ They apply to the providers that users configure, in agent runs on the server.
 - Description: Used to specify a custom OpenRouter model list. Model definition syntax rules see [model-list][model-list]
 - Default: `-`
 - Example: `-all,+01-ai/yi-34b-chat,+huggingfaceh4/zephyr-7b-beta`
+
+## Orvado
+
+### `ORVADO_API_KEY`
+
+- Type: Optional
+- Description: An Orvado API key shared by users of the deployment. Create one on the [Orvado tokens page](https://orvado.dev/tokens); without it, users can enter their own key in Settings
+- Default: `-`
+- Example: `sk-xxxxxxxxxx`
+
+### `ORVADO_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the Orvado OpenAI-compatible API base URL
+- Default: `https://orvado.dev/v1`
+- Example: `https://orvado.dev/v1`
+
+### `ORVADO_MODEL_LIST`
+
+- Type: Optional
+- Description: Used to control the Orvado model list. Model definition syntax rules see [model-list][model-list]
+- Default: `-`
+- Example: `-all,+claude-opus-5-5,+gpt-6.1-sol,+gemini-4-neon`
 
 ## PPIO
 

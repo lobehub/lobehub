@@ -407,3 +407,39 @@ describe('LobeBase binding', () => {
     expect(result.resolution?.endpoint).toBe('https://lb.example.com/v1');
   });
 });
+
+describe('Orvado binding', () => {
+  const orvado = (config: AiProviderRuntimeConfig['config'] = {}) =>
+    runtime('openai', { config, settings: { sdkType: 'openai', supportResponsesApi: true } });
+
+  it('binds Codex over Responses at the Orvado endpoint when the base URL is empty', () => {
+    const result = resolveHeterogeneousProviderBinding({
+      agentType: 'codex',
+      apiConfig: { model: 'gpt-6.1-sol', providerId: 'orvado' },
+      providerEnabled: true,
+      runtimeConfig: orvado({ enableResponseApi: true }),
+    });
+
+    expect(result.resolution).toMatchObject({
+      endpoint: 'https://orvado.dev/v1',
+      protocol: 'openai-responses',
+    });
+  });
+
+  it.each(['pi', 'kimi-code'])(
+    'gives %s the Orvado endpoint for Chat Completions when the base URL is empty',
+    (agentType) => {
+      const result = resolveHeterogeneousProviderBinding({
+        agentType,
+        apiConfig: { model: 'claude-sonnet-5-5', providerId: 'orvado' },
+        providerEnabled: true,
+        runtimeConfig: orvado(),
+      });
+
+      expect(result.resolution).toMatchObject({
+        endpoint: 'https://orvado.dev/v1',
+        protocol: 'openai-chat-completions',
+      });
+    },
+  );
+});

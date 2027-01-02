@@ -2,6 +2,8 @@ import { Codex, LobeBase, providerMappings } from '@lobehub/icons';
 import type { ComponentProps } from 'react';
 import { createElement } from 'react';
 
+import { OrvadoIcon } from './orvadoIcon';
+
 /**
  * Brands @lobehub/icons ships artwork for but does not map to a provider id yet
  * (checked against 6.21.0). `ProviderIcon` and `ProviderCombine` look ids up in
@@ -9,7 +11,10 @@ import { createElement } from 'react';
  * the id it must resolve and is skipped once the package maps that id itself;
  * drop the entry after the installed release does.
  */
-const LOCAL_PROVIDER_MAPPINGS = [{ Icon: LobeBase, keywords: ['lobebase'], probe: 'lobebase' }];
+const LOCAL_PROVIDER_MAPPINGS = [
+  { Icon: LobeBase, keywords: ['lobebase'], probe: 'lobebase' },
+  { Icon: OrvadoIcon, keywords: ['orvado'], probe: 'orvado' },
+];
 
 type CodexCombineProps = ComponentProps<typeof Codex.Combine>;
 

@@ -44,3 +44,19 @@ describe('LobeBase enablement', () => {
     expect(getLLMConfig().ENABLED_LOBEBASE).toBe(false);
   });
 });
+
+describe('Orvado deployment credentials', () => {
+  it('exposes the configured key and proxy URL and enables the provider', () => {
+    vi.stubEnv('ORVADO_API_KEY', 'test-orvado-key');
+    vi.stubEnv('ORVADO_PROXY_URL', 'https://proxy.orvado.example/v1');
+    const config = getLLMConfig();
+    expect(config.ENABLED_ORVADO).toBe(true);
+    expect(config.ORVADO_API_KEY).toBe('test-orvado-key');
+    expect(config.ORVADO_PROXY_URL).toBe('https://proxy.orvado.example/v1');
+  });
+
+  it.each([undefined, ''])('keeps Orvado disabled without a key (%s)', (key) => {
+    vi.stubEnv('ORVADO_API_KEY', key);
+    expect(getLLMConfig().ENABLED_ORVADO).toBe(false);
+  });
+});
