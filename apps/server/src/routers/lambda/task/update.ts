@@ -153,7 +153,7 @@ export const updateRouter = router({
                 resolved.id,
                 normalizedUpdateData,
                 actor,
-                { configPatch },
+                { configPatch, finalStatus: status },
               );
               if (!updated) return null;
 
