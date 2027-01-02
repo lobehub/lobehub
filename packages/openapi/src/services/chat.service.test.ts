@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createCallbacksTransformer } from '@lobechat/model-runtime';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
@@ -44,16 +45,17 @@ vi.mock('@/utils/rbac', () => ({ getScopePermissions: () => [] }));
 const DEFAULT_MODEL = 'default-model-from-const';
 const DEFAULT_PROVIDER = 'default-provider-from-const';
 
-vi.mock('@lobechat/business-const', () => ({
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   DEFAULT_MODEL: 'default-model-from-const',
   DEFAULT_PROVIDER: 'default-provider-from-const',
 }));
-vi.mock('@/const/settings', () => ({
+vi.mock('@/const/settings', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   DEFAULT_AGENT_CHAT_CONFIG: {},
-  DEFAULT_SYSTEM_AGENT_CONFIG: {},
+  DEFAULT_SYSTEM_AGENT_CONFIG: { translation: { model: 'test', provider: 'test' } },
 }));
-vi.mock('@lobechat/model-runtime', () => ({ mergeModelRuntimeHooks: vi.fn() }));
-vi.mock('@lobechat/types', () => ({ RequestTrigger: { Api: 'api' } }));
+
 vi.mock('@/business/server/model-runtime', () => ({ getBusinessModelRuntimeHooks: vi.fn() }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: vi.fn() },
@@ -89,6 +91,113 @@ describe('ChatService payload construction', () => {
   });
 
   const messages = [{ content: 'hi', role: 'user' as const }];
+
+  // Exercise the real runtime dispatcher while draining the response body.
+  const stream = (...events: [string, unknown][]) => {
+    chatMock.mockImplementationOnce(async (_payload, { callback }) => {
+      const body = new ReadableStream<string>({
+        start(controller) {
+          for (const [event, data] of events) {
+            controller.enqueue('event: ' + event + '\n');
+            controller.enqueue('data: ' + JSON.stringify(data) + '\n\n');
+          }
+          controller.close();
+        },
+      });
+      return new Response(body.pipeThrough(createCallbacksTransformer(callback)), {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    });
+  };
+
+  it('keeps literal stop markers in an answer and drops Anthropic stop events', async () => {
+    stream(
+      ['text', 'STOP [DONE] '],
+      ['text', 'do not stop'],
+      ['stop', 'end_turn'],
+      ['stop', 'message_stop'],
+      ['usage', { totalInputTokens: 3, totalOutputTokens: 5, totalTokens: 8 }],
+    );
+    const result = await buildService().chat({ messages, model: 'claude', provider: 'anthropic' });
+    expect(result).toMatchObject({
+      content: 'STOP [DONE] do not stop',
+      usage: { completion_tokens: 5, prompt_tokens: 3, total_tokens: 8 },
+    });
+  });
+
+  it('excludes reasoning, signatures and Responses status from a translation', async () => {
+    stream(
+      ['data', 'in_progress'],
+      ['reasoning', 'private thoughts'],
+      ['reasoning_signature', 'private signature'],
+      ['text', 'hola'],
+      ['stop', 'completed'],
+    );
+    const result = await buildService().translate({
+      model: 'gpt',
+      provider: 'openai',
+      text: 'hello',
+      to: 'es',
+    });
+    expect(result).toBe('hola');
+  });
+
+  it('returns only text from a Gemini reply with mixed parts', async () => {
+    stream(
+      ['content_part', { content: 'first', partType: 'text', thoughtSignature: 'signature' }],
+      ['content_part', { content: 'image', partType: 'image' }],
+      ['text', ' second'],
+    );
+    const result = await buildService().generateReply({
+      conversationHistory: [],
+      model: 'gemini-3-pro',
+      provider: 'google',
+      sessionId: null,
+      userMessage: 'hello',
+    });
+    expect(result).toBe('first second');
+  });
+
+  it('rejects partial text with a sanitized model failure', async () => {
+    const failure = { errorType: 'RateLimitExceeded', status: 429 };
+    const sanitized = Object.assign(new Error('The model stream failed.'), failure);
+    chatMock.mockRejectedValueOnce(sanitized);
+    const direct = await buildService()
+      .chat({ messages })
+      .catch((error: Error) => error);
+    expect(direct).toBeInstanceOf(Error);
+
+    stream(['text', 'partial'], ['error', { ...failure, message: 'private provider response' }]);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = buildService().chat({ messages });
+      await expect(result).rejects.toEqual(direct);
+      await expect(result).rejects.toMatchObject({
+        message: expect.not.stringContaining('private provider response'),
+      });
+      expect(log).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          error: { ...failure, message: 'The model stream failed.', name: 'Error' },
+        }),
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('keeps the existing JSON answer and usage', async () => {
+    chatMock.mockResolvedValueOnce(
+      Response.json({
+        choices: [{ message: { content: 'json' } }],
+        usage: { total_tokens: 9 },
+      }),
+    );
+    await expect(buildService().chat({ messages })).resolves.toMatchObject({
+      content: 'json',
+      usage: { total_tokens: 9 },
+    });
+  });
 
   // The schema accepts `temperature: 0`; a `||` fallback would silently promote a
   // deterministic request to temperature 1.

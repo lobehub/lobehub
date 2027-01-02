@@ -1,6 +1,10 @@
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from '@lobechat/business-const';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
-import { mergeModelRuntimeHooks } from '@lobechat/model-runtime';
+import {
+  consumeStreamUntilDone,
+  getErrorCodeSpec,
+  mergeModelRuntimeHooks,
+} from '@lobechat/model-runtime';
 import type { LobeAgentChatConfig, LobeAgentConfig, UserSystemAgentConfig } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
@@ -238,102 +242,6 @@ export class ChatService extends BaseService {
   }
 
   /**
-   * Parse SSE-format response content
-   * @param text SSE-format text
-   * @returns Parsed content
-   */
-  private parseSSEContent(text: string): string {
-    const lines = text.split('\n');
-    let content = '';
-
-    for (const line of lines) {
-      if (line.startsWith('data: ') && !line.includes('[DONE]') && !line.includes('STOP')) {
-        try {
-          const dataJson = line.slice(6);
-          const data = JSON.parse(dataJson);
-
-          // Handle standard OpenAI Chat Completion format
-          if (data.choices?.[0]?.delta?.content) {
-            content += data.choices[0].delta.content;
-          } else if (data.choices?.[0]?.message?.content) {
-            content = data.choices[0].message.content;
-          }
-          // Handle direct string content (OpenAI Reasoning mode)
-          else if (typeof data === 'string') {
-            content += data;
-          }
-        } catch {
-          // Ignore parse errors
-        }
-      }
-    }
-
-    return content;
-  }
-
-  /**
-   * Handle streaming response
-   * @param response Response object
-   * @returns Complete response content
-   */
-  private async handleStreamResponse(response: Response): Promise<string> {
-    const reader = response.body?.getReader();
-    if (!reader) throw new Error('无法获取响应流');
-
-    let finalContent = '';
-    const decoder = new TextDecoder();
-
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        const chunk = decoder.decode(value);
-        const parsedContent = this.parseSSEContent(chunk);
-        finalContent += parsedContent;
-      }
-    } finally {
-      reader.releaseLock();
-    }
-
-    // Remove possible trailing control characters
-    return finalContent.replace(/\s*stop\s*$/i, '').trim();
-  }
-
-  /**
-   * Handle non-streaming response
-   * @param response Response object
-   * @returns Parsed JSON data
-   */
-  private async handleNonStreamResponse(response: Response): Promise<any> {
-    try {
-      return await response.json();
-    } catch {
-      // If JSON parsing fails, try reading text content
-      const text = await response.text();
-
-      // Try to extract content from text
-      if (text.includes('data: ')) {
-        const content = this.parseSSEContent(text);
-        if (content) {
-          return {
-            choices: [
-              {
-                message: {
-                  content,
-                  role: 'assistant',
-                },
-              },
-            ],
-          };
-        }
-      }
-
-      throw new Error(`响应解析失败: ${text.slice(0, 100)}`);
-    }
-  }
-
-  /**
    * General chat interface
    * @param params Chat parameters
    * @param options Additional options
@@ -392,54 +300,76 @@ export class ChatService extends BaseService {
         ...options,
       };
 
-      // Call chat API
+      let content = '';
+      let usage: ChatServiceResponse['usage'];
+      let streamError: Error | undefined;
       const response = await modelRuntime.chat(chatPayload, {
+        callback: {
+          onContentPart: (part) => {
+            if (part.partType === 'text') content += part.content;
+          },
+          onError: (error) => {
+            // Keep the classification for diagnostics, without the raw provider payload.
+            const failure = error as { errorType?: unknown; status?: unknown; type?: unknown };
+            streamError = Object.assign(new Error('The model stream failed.'), {
+              errorType: failure?.errorType ?? failure?.type,
+              status: failure?.status,
+            });
+          },
+          onText: (text) => {
+            content += text;
+          },
+          onUsage: (tokens) => {
+            usage = {
+              completion_tokens: tokens.totalOutputTokens,
+              prompt_tokens: tokens.totalInputTokens,
+              total_tokens: tokens.totalTokens,
+            };
+          },
+        },
         metadata: { trigger: RequestTrigger.Api },
         user: this.userId!,
       });
 
-      // Check response type
       const contentType = response.headers.get('content-type') || '';
-
-      // Uniformly handle streaming and non-streaming responses
-      let result;
       if (contentType.includes('text/stream') || contentType.includes('text/event-stream')) {
-        const content = await this.handleStreamResponse(response);
-        result = {
-          choices: [
-            {
-              message: {
-                content,
-                role: 'assistant',
-              },
-            },
-          ],
-        };
+        if (!response.body) throw new Error('The model response stream is missing.');
+        await consumeStreamUntilDone(response);
+        content = content.trim();
       } else {
-        result = await this.handleNonStreamResponse(response);
+        const result = await response.json();
+        content = result.choices?.[0]?.message?.content ?? '';
+        usage = result.usage;
       }
+      if (streamError) throw streamError;
 
       this.log('info', '聊天对话完成', {
-        hasContent: !!result.choices?.[0]?.message?.content,
+        hasContent: !!content,
         model,
         provider,
       });
 
       return {
-        content: result.choices?.[0]?.message?.content || '',
+        content,
         model,
         provider,
-        usage: result.usage,
+        usage,
       };
     } catch (error) {
       // Improve error logging with more detailed error information
       let errorDetails: any;
 
       if (error instanceof Error) {
+        const errorType = 'errorType' in error ? error.errorType : undefined;
+        const status = 'status' in error ? error.status : undefined;
         errorDetails = {
           message: error.message,
           name: error.name,
         };
+        if (typeof errorType === 'number') errorDetails.errorType = errorType;
+        if (typeof errorType === 'string')
+          errorDetails.errorType = getErrorCodeSpec(errorType)?.code;
+        if (typeof status === 'number') errorDetails.status = status;
       } else if (typeof error === 'object' && error !== null) {
         try {
           errorDetails = structuredClone(error);
