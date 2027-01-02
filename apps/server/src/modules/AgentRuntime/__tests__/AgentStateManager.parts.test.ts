@@ -4,6 +4,7 @@ import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFla
 
 import {
   AgentStateManager,
+  resetCrossSlotClientCache,
   resetSlimAgentStateCache,
   resetStatePartCache,
 } from '../AgentStateManager';
@@ -22,6 +23,39 @@ const { fakeRedis } = vi.hoisted(() => {
     return strings.get(key);
   };
   const commands = {
+    del: async (...keys: string[]) => {
+      let removed = 0;
+      for (const key of keys) {
+        if (strings.delete(key)) removed++;
+        if (hashes.delete(key)) removed++;
+      }
+      return removed;
+    },
+    eval: async (script: string, _numkeys: number, ...args: unknown[]) => {
+      if (script.includes('stateRevision') && script.includes('hmset')) {
+        const [metaKey, expectedRev, expectedAt, _ttlSeconds, ...kv] = args as string[];
+        const hash = hashes.get(metaKey) ?? {};
+        if (
+          (hash.stateRevision ?? '') !== expectedRev ||
+          (hash.lastActiveAt ?? '') !== expectedAt
+        ) {
+          return null;
+        }
+        const prevStatus = hash.status ?? null;
+        for (let i = 0; i < kv.length; i += 2) hash[kv[i]] = String(kv[i + 1]);
+        hashes.set(metaKey, hash);
+        return [prevStatus];
+      }
+      if (script.includes("redis.call('del', KEYS[1])") && !script.includes('KEYS[2]')) {
+        const [key, owner] = args as [string, string];
+        if (live(key)?.value === owner) {
+          strings.delete(key);
+          return 1;
+        }
+        return 0;
+      }
+      return 1;
+    },
     expire: async (key: string, seconds: number) => {
       const entry = live(key);
       if (entry) entry.expiresAt = Date.now() + seconds * 1000;
@@ -41,6 +75,15 @@ const { fakeRedis } = vi.hoisted(() => {
     lpush: async () => 1,
     ltrim: async () => 'OK',
     mget: async (...keys: string[]) => keys.map((key) => live(key)?.value ?? null),
+    set: async (key: string, value: string, ...args: unknown[]) => {
+      const isNx = args.includes('NX');
+      if (isNx && live(key)) return null;
+      const pxIndex = args.indexOf('PX');
+      const expiresAt =
+        pxIndex >= 0 ? Date.now() + Number(args[pxIndex + 1]) : Number.POSITIVE_INFINITY;
+      strings.set(key, { expiresAt, value });
+      return 'OK';
+    },
     setex: async (key: string, seconds: number, value: string) => {
       strings.set(key, { expiresAt: Date.now() + seconds * 1000, value });
       return 'OK';
@@ -86,7 +129,9 @@ const { fakeRedis } = vi.hoisted(() => {
       calls.length = 0;
     },
     strings,
-    ...Object.fromEntries((Object.keys(commands) as Name[]).map((name) => [name, record(name)])),
+    ...(Object.fromEntries(
+      (Object.keys(commands) as Name[]).map((name) => [name, record(name)]),
+    ) as typeof commands),
   };
   return { fakeRedis };
 });
@@ -547,5 +592,603 @@ describe('AgentStateManager operation metadata', () => {
     await expect(manager.getOperationMetadata('op-1', { throwOnError: true })).rejects.toThrow(
       'redis down',
     );
+  });
+});
+
+describe('Redis Cluster compatibility', () => {
+  const crossSlotError = () => new Error("CROSSSLOT Keys in request don't hash to the same slot");
+  const execAbortCrossSlot = () =>
+    Object.assign(new Error('EXECABORT Transaction discarded because of previous errors.'), {
+      previousErrors: [crossSlotError()],
+    });
+
+  /** Simulate a cluster rejecting any multi-key MULTI while recording per-batch key groups. */
+  const installClusterMulti = (makeError = crossSlotError) => {
+    const multiKeyGroups: string[][] = [];
+    const origMulti = fakeRedis.multi;
+    vi.spyOn(fakeRedis, 'multi').mockImplementation(() => {
+      const m = origMulti();
+      const keys = new Set<string>();
+      const wrap = (name: string) => {
+        const orig = m[name] as (...args: unknown[]) => unknown;
+        m[name] = (...args: unknown[]) => {
+          if (typeof args[0] === 'string') keys.add(args[0]);
+          return orig(...args);
+        };
+      };
+      for (const name of ['expire', 'hget', 'hmset', 'lpush', 'ltrim', 'setex']) wrap(name);
+      const origExec = m.exec as () => Promise<[Error | null, unknown][] | null>;
+      m.exec = async () => {
+        multiKeyGroups.push([...keys]);
+        if (keys.size > 1) throw makeError();
+        return origExec.call(m);
+      };
+      return m;
+    });
+    return multiKeyGroups;
+  };
+
+  beforeEach(() => {
+    fakeRedis.reset();
+    resetCrossSlotClientCache();
+    resetSlimAgentStateCache();
+    resetStatePartCache();
+    setLayout({ parts: true, slim: true });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete process.env.AGENT_RUNTIME_STATE_PARTS;
+  });
+
+  it('reads unseen parts via pipelined single-key GETs without calling MGET and propagates errors', async () => {
+    const manager = new AgentStateManager();
+    await manager.saveAgentState('op-cluster-get', buildState() as any);
+    resetStatePartCache();
+    fakeRedis.calls.length = 0;
+
+    const mgetSpy = vi.spyOn(fakeRedis, 'mget' as any);
+    expect(await manager.loadAgentState('op-cluster-get')).toEqual(buildState());
+    expect(mgetSpy).not.toHaveBeenCalled();
+    expect(
+      fakeRedis.calls.filter(([name, key]) => name === 'get' && String(key).startsWith(PART)),
+    ).toHaveLength(4);
+
+    resetStatePartCache();
+    fakeRedis.failing.add('get');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(manager.loadAgentState('op-cluster-get')).rejects.toThrow('get failed');
+  });
+
+  it('renews part TTLs before the save lock on cluster fallback and re-writes evicted parts', async () => {
+    const manager = new AgentStateManager();
+    const multiKeys = installClusterMulti();
+    await save(manager, 'op-cluster-renew', buildState());
+    // After the initial failed MULTI latches the client, cluster saves skip MULTI entirely.
+    expect(multiKeys).toHaveLength(1);
+
+    const worldHash = storedBlob('op-cluster-renew').__parts.world;
+    fakeRedis.strings.delete(`${PART}${worldHash}`);
+    vi.spyOn(fakeRedis, 'eval').mockRejectedValueOnce(new Error('meta eval failed'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(save(manager, 'op-cluster-renew', buildState({ stepCount: 2 }))).rejects.toThrow(
+      'meta eval failed',
+    );
+    expect(multiKeys).toHaveLength(1);
+    expect(fakeRedis.strings.has('agent_runtime_save_lock:op-cluster-renew')).toBe(false);
+    resetStatePartCache();
+    expect(await manager.loadAgentState('op-cluster-renew')).toEqual(buildState({ stepCount: 2 }));
+  });
+
+  it('does not retry LPUSH when multi.exec resolves with a CROSSSLOT error reply', async () => {
+    const manager = new AgentStateManager();
+    const origMulti = fakeRedis.multi;
+    const multiSpy = vi.spyOn(fakeRedis, 'multi').mockImplementationOnce(() => {
+      const m = origMulti();
+      const origExec = m.exec as () => Promise<[Error | null, unknown][]>;
+      m.exec = async () => {
+        await origExec.call(m);
+        return [
+          [null, 1],
+          [crossSlotError(), null],
+        ];
+      };
+      return m;
+    });
+    const pipeSpy = vi.spyOn(fakeRedis, 'pipeline');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(save(manager, 'op-resolved-crossslot', buildState())).rejects.toThrow(/CROSSSLOT/);
+    expect(fakeRedis.calls.filter(([name]) => name === 'lpush')).toHaveLength(1);
+    // Only prepareSave's renewal + upload pipelines ran; no fallback body pipeline replayed.
+    expect(pipeSpy).toHaveBeenCalledTimes(2);
+    // Resolved CROSSSLOT reply still latches the client for subsequent saves without calling MULTI.
+    multiSpy.mockClear();
+    await expect(
+      manager.saveAgentState('op-resolved-crossslot', buildState({ status: 'done' }) as any),
+    ).resolves.toEqual({ previousStatus: 'running' });
+    expect(multiSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ReplyError', crossSlotError],
+    ['ExecAbortError', execAbortCrossSlot],
+  ])(
+    'falls back cleanly in saveAgentState on %s with save lock and fenced metadata EVAL',
+    async (_, makeError) => {
+      const manager = new AgentStateManager();
+      const multiKeys = installClusterMulti(makeError);
+
+      await expect(manager.saveAgentState('op-cluster-save', buildState() as any)).resolves.toEqual(
+        { previousStatus: undefined },
+      );
+      expect(multiKeys).toHaveLength(1);
+      await expect(
+        manager.saveAgentState('op-cluster-save', buildState({ status: 'done' }) as any),
+      ).resolves.toEqual({ previousStatus: 'running' });
+
+      // Once cached as cross-slot, subsequent saves skip MULTI and use fenced single-key EVAL.
+      expect(multiKeys).toHaveLength(1);
+      const fenceEvalCalls = fakeRedis.calls.filter(
+        ([name, script, keyCount, key]) =>
+          name === 'eval' &&
+          String(script).includes('stateRevision') &&
+          keyCount === 1 &&
+          key === 'agent_runtime_meta:op-cluster-save',
+      );
+      expect(fenceEvalCalls).toHaveLength(2);
+      const luaScript = String(fenceEvalCalls[0][1]);
+      expect(luaScript).toContain(
+        "local curRev = redis.call('hget', KEYS[1], 'stateRevision') or ''",
+      );
+      expect(luaScript).toContain(
+        "local curAt = redis.call('hget', KEYS[1], 'lastActiveAt') or ''",
+      );
+      expect(luaScript).toContain('if curRev ~= ARGV[1] or curAt ~= ARGV[2] then return nil end');
+      expect(luaScript).toContain("redis.call('hmset', KEYS[1], unpack(ARGV, 4))");
+      expect(luaScript).toContain("redis.call('expire', KEYS[1], ARGV[3])");
+      expect(luaScript).toContain('return {prevStatus or false}');
+      resetStatePartCache();
+      expect(await manager.loadAgentState('op-cluster-save')).toEqual(
+        buildState({ status: 'done' }),
+      );
+    },
+  );
+
+  it('falls back once in saveStepResult, keeps savedBlobs accurate, and skips meta when body fails', async () => {
+    const manager = new AgentStateManager();
+    const multiKeys = installClusterMulti();
+
+    await expect(save(manager, 'op-cluster-step', buildState())).resolves.toEqual({
+      previousStatus: undefined,
+    });
+    fakeRedis.calls.length = 0;
+
+    await expect(
+      save(manager, 'op-cluster-step', buildState({ status: 'done', stepCount: 2 })),
+    ).resolves.toEqual({ previousStatus: 'running' });
+
+    // Once cached as cross-slot, step 2 skips combined MULTI and commits metadata with EVAL.
+    expect(multiKeys).toHaveLength(1);
+    expect(
+      fakeRedis.calls.filter(
+        ([name, script, keyCount, key]) =>
+          name === 'eval' &&
+          String(script).includes('stateRevision') &&
+          keyCount === 1 &&
+          key === 'agent_runtime_meta:op-cluster-step',
+      ),
+    ).toHaveLength(1);
+    // LPUSH runs only once on the body pipeline, never twice.
+    expect(fakeRedis.calls.filter(([name]) => name === 'lpush')).toHaveLength(1);
+    fakeRedis.calls.length = 0;
+    expect(await manager.loadAgentState('op-cluster-step')).toEqual(
+      buildState({ status: 'done', stepCount: 2 }),
+    );
+    expect(fakeRedis.calls.map(([name]) => name)).toEqual(['hmget']);
+
+    // If the body pipeline fails, neither MULTI nor fenced meta EVAL runs, save lock is released,
+    // and evicted parts were already re-written before body write.
+    const worldHash = storedBlob('op-cluster-step').__parts.world;
+    fakeRedis.strings.delete(`${PART}${worldHash}`);
+    const evalsBefore = fakeRedis.calls.filter(
+      ([name, script]) => name === 'eval' && String(script).includes('stateRevision'),
+    ).length;
+    const origPipeline = fakeRedis.pipeline;
+    vi.spyOn(fakeRedis, 'pipeline').mockImplementation(() => {
+      const pipe = origPipeline();
+      let hasStateWrite = false;
+      const origSetex = pipe.setex as (...args: unknown[]) => unknown;
+      pipe.setex = (...args: unknown[]) => {
+        if (args[0] === 'agent_runtime_state:op-cluster-step') hasStateWrite = true;
+        return origSetex(...args);
+      };
+      const origExec = pipe.exec as () => Promise<[Error | null, unknown][] | null>;
+      pipe.exec = async () => {
+        if (hasStateWrite) throw new Error('body write failed');
+        return origExec.call(pipe);
+      };
+      return pipe;
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(save(manager, 'op-cluster-step', buildState({ stepCount: 3 }))).rejects.toThrow(
+      'body write failed',
+    );
+    const evalsAfter = fakeRedis.calls.filter(
+      ([name, script]) => name === 'eval' && String(script).includes('stateRevision'),
+    ).length;
+    expect(evalsAfter - evalsBefore).toBe(0);
+    expect(fakeRedis.strings.has('agent_runtime_save_lock:op-cluster-step')).toBe(false);
+    expect(fakeRedis.strings.has(`${PART}${worldHash}`)).toBe(true);
+  });
+
+  it('supports the legacy layout (AGENT_RUNTIME_STATE_PARTS=0) on Redis Cluster', async () => {
+    setLayout({ parts: false, slim: false });
+    const manager = new AgentStateManager();
+    installClusterMulti();
+
+    await expect(manager.saveAgentState('op-cluster-legacy', buildState() as any)).resolves.toEqual(
+      { previousStatus: undefined },
+    );
+    await expect(
+      save(manager, 'op-cluster-legacy', buildState({ status: 'done', stepCount: 2 })),
+    ).resolves.toEqual({ previousStatus: 'running' });
+
+    expect(fakeRedis.strings.has('agent_runtime_toolset:op-cluster-legacy')).toBe(true);
+    expect(await manager.loadAgentState('op-cluster-legacy')).toEqual(
+      buildState({ status: 'done', stepCount: 2 }),
+    );
+  });
+
+  it('deletes all 7 operation keys via single-key pipelined DELs', async () => {
+    const manager = new AgentStateManager();
+    const keys = [
+      'agent_runtime_state:op-cluster-del',
+      'agent_runtime_toolset:op-cluster-del',
+      'agent_runtime_steps:op-cluster-del',
+      'agent_runtime_meta:op-cluster-del',
+      'agent_runtime_interrupt:op-cluster-del',
+      'agent_runtime_queued_messages:op-cluster-del',
+      'agent_runtime_inline_resume:op-cluster-del',
+    ];
+    for (const key of keys)
+      fakeRedis.strings.set(key, { expiresAt: Date.now() + 60_000, value: '1' });
+    fakeRedis.calls.length = 0;
+
+    await manager.deleteAgentOperation('op-cluster-del');
+
+    const delCalls = fakeRedis.calls.filter(([name]) => name === 'del');
+    expect(delCalls).toHaveLength(7);
+    for (const [, ...args] of delCalls) expect(args).toHaveLength(1);
+    for (const key of keys) expect(fakeRedis.strings.has(key)).toBe(false);
+  });
+
+  it('skips clearInlineResume silently on CROSSSLOT and logs other errors', async () => {
+    const manager = new AgentStateManager();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const getSpy = vi.spyOn(fakeRedis, 'get' as any);
+    const delSpy = vi.spyOn(fakeRedis, 'del' as any);
+    const evalSpy = vi.spyOn(fakeRedis, 'eval' as any);
+
+    evalSpy.mockRejectedValueOnce(crossSlotError());
+    await manager.clearInlineResume('op-cluster-resume', 'owner-1');
+    // Cached cross-slot client skips subsequent doomed EVALs without calling Redis again.
+    await manager.clearInlineResume('op-cluster-resume', 'owner-1');
+    expect(evalSpy).toHaveBeenCalledTimes(1);
+
+    resetCrossSlotClientCache();
+    evalSpy.mockRejectedValueOnce(execAbortCrossSlot());
+    await manager.clearInlineResume('op-cluster-resume', 'owner-1');
+    expect(evalSpy).toHaveBeenCalledTimes(2);
+
+    expect(getSpy).not.toHaveBeenCalled();
+    expect(delSpy).not.toHaveBeenCalled();
+    expect(errorSpy).not.toHaveBeenCalled();
+
+    resetCrossSlotClientCache();
+    evalSpy.mockRejectedValueOnce(new Error('connection reset'));
+    await manager.clearInlineResume('op-cluster-resume', 'owner-1');
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces part renewal rejection, abort, and EXPIRE errors without advancing blob TTL or re-uploading', async () => {
+    const manager = new AgentStateManager();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    installClusterMulti();
+    // Latch cluster client and confirm all parts so later saves hit renewParts directly.
+    await manager.saveAgentState('op-renew-seed', buildState() as any);
+    const origPipeline = fakeRedis.pipeline;
+    const stateBefore = fakeRedis.strings.get('agent_runtime_state:op-renew-seed')!.expiresAt;
+
+    fakeRedis.calls.length = 0;
+    vi.spyOn(fakeRedis, 'pipeline').mockImplementationOnce(() => ({
+      ...origPipeline(),
+      exec: async () => {
+        throw new Error('renew down');
+      },
+    }));
+    await expect(manager.saveAgentState('op-renew-reject', buildState() as any)).rejects.toThrow(
+      'renew down',
+    );
+    expect(fakeRedis.strings.has('agent_runtime_state:op-renew-reject')).toBe(false);
+
+    vi.spyOn(fakeRedis, 'pipeline').mockImplementationOnce(() => ({
+      ...origPipeline(),
+      exec: async () => null,
+    }));
+    await expect(manager.saveAgentState('op-renew-abort', buildState() as any)).rejects.toThrow(
+      /part renewal was aborted/,
+    );
+    expect(fakeRedis.strings.has('agent_runtime_state:op-renew-abort')).toBe(false);
+
+    fakeRedis.calls.length = 0;
+    vi.spyOn(fakeRedis, 'pipeline').mockImplementationOnce(() => ({
+      ...origPipeline(),
+      exec: async () => [[new Error('expire denied'), null]],
+    }));
+    await expect(manager.saveAgentState('op-renew-seed', buildState() as any)).rejects.toThrow(
+      'expire denied',
+    );
+    expect(partUploads()).toHaveLength(0);
+    expect(fakeRedis.strings.get('agent_runtime_state:op-renew-seed')!.expiresAt).toBe(stateBefore);
+
+    vi.spyOn(fakeRedis, 'eval').mockResolvedValueOnce(null);
+    await expect(manager.saveAgentState('op-meta-conflict', buildState() as any)).rejects.toThrow(
+      /conflicted with a concurrent update/,
+    );
+
+    resetCrossSlotClientCache();
+    const origMulti = fakeRedis.multi;
+    const multiAbortSpy = vi.spyOn(fakeRedis, 'multi').mockImplementationOnce(() => ({
+      ...origMulti(),
+      exec: async () => null,
+    }));
+    await expect(manager.saveAgentState('op-multi-abort', buildState() as any)).rejects.toThrow(
+      /save transaction was aborted/,
+    );
+    multiAbortSpy.mockRestore();
+  });
+
+  it('preserves the original standalone save error when re-writing evicted parts also fails', async () => {
+    const manager = new AgentStateManager();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await manager.saveAgentState('op-mask-test', buildState() as any);
+    const worldHash = storedBlob('op-mask-test').__parts.world;
+    fakeRedis.strings.delete(`${PART}${worldHash}`);
+    fakeRedis.failing.add('hmset');
+    const origPipeline = fakeRedis.pipeline;
+    vi.spyOn(fakeRedis, 'pipeline').mockImplementationOnce(() => ({
+      ...origPipeline(),
+      exec: async () => {
+        throw new Error('rewrite failed');
+      },
+    }));
+
+    await expect(
+      manager.saveAgentState('op-mask-test', buildState({ stepCount: 2 }) as any),
+    ).rejects.toThrow('hmset failed');
+  });
+
+  it('aborts before body write when the cross-slot save lock is within its send margin', async () => {
+    vi.useFakeTimers();
+    try {
+      const manager = new AgentStateManager();
+      installClusterMulti();
+      await manager.saveAgentState('op-lock-margin', buildState() as any);
+
+      const origHmget = fakeRedis.hmget;
+      vi.spyOn(fakeRedis, 'hmget').mockImplementationOnce(async (...args) => {
+        // Stall 4.2s after acquiring the 5s lock, inside the 1s send margin.
+        vi.advanceTimersByTime(4200);
+        return origHmget(...args);
+      });
+      fakeRedis.calls.length = 0;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await expect(
+        manager.saveAgentState('op-lock-margin', buildState({ stepCount: 2 }) as any),
+      ).rejects.toThrow('Agent state save lock expired before write');
+      expect(
+        fakeRedis.calls.some(
+          ([name, key]) => name === 'setex' && key === 'agent_runtime_state:op-lock-margin',
+        ),
+      ).toBe(false);
+      expect(fakeRedis.strings.has('agent_runtime_save_lock:op-lock-margin')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('serializes concurrent cross-slot saves so blob, metadata, and savedBlobs stay aligned', async () => {
+    const manager = new AgentStateManager();
+    installClusterMulti();
+    await manager.saveAgentState('op-cluster-race', buildState() as any);
+
+    let releaseBody!: () => void;
+    let bodyPaused!: () => void;
+    const paused = new Promise<void>((resolve) => {
+      bodyPaused = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseBody = resolve;
+    });
+    const origPipeline = fakeRedis.pipeline;
+    vi.spyOn(fakeRedis, 'pipeline').mockImplementation(() => {
+      const pipe = origPipeline();
+      let hasStateWrite = false;
+      const origSetex = pipe.setex as (...args: unknown[]) => unknown;
+      pipe.setex = (...args: unknown[]) => {
+        if (args[0] === 'agent_runtime_state:op-cluster-race') hasStateWrite = true;
+        return origSetex(...args);
+      };
+      const origExec = pipe.exec as () => Promise<[Error | null, unknown][] | null>;
+      pipe.exec = async () => {
+        if (hasStateWrite) {
+          bodyPaused();
+          await gate;
+        }
+        return origExec.call(pipe);
+      };
+      return pipe;
+    });
+
+    const writerA = save(manager, 'op-cluster-race', buildState({ status: 'done', stepCount: 2 }));
+    await paused;
+    const writerB = manager.saveAgentState(
+      'op-cluster-race',
+      buildState({ status: 'interrupted', stepCount: 2 }) as any,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(fakeRedis.hashes.get('agent_runtime_meta:op-cluster-race')?.status).toBe('running');
+
+    vi.restoreAllMocks();
+    releaseBody();
+    await Promise.all([writerA, writerB]);
+
+    const loadedStatus = await manager.loadAgentStatus('op-cluster-race');
+    const loadedState = await manager.loadAgentState('op-cluster-race');
+    expect(loadedState?.status).toBe(loadedStatus);
+    expect(loadedStatus).toBe('interrupted');
+    expect(fakeRedis.strings.has('agent_runtime_save_lock:op-cluster-race')).toBe(false);
+  });
+
+  it('rejects a stalled cross-slot metadata commit and keeps savedBlobs clean (body remains unfenced without hash tags)', async () => {
+    const manager = new AgentStateManager();
+    installClusterMulti();
+    await manager.saveAgentState('op-cluster-fence', buildState() as any);
+
+    const origPipeline = fakeRedis.pipeline;
+    vi.spyOn(fakeRedis, 'pipeline').mockImplementation(() => {
+      const pipe = origPipeline();
+      let hasStateWrite = false;
+      const origSetex = pipe.setex as (...args: unknown[]) => unknown;
+      pipe.setex = (...args: unknown[]) => {
+        if (args[0] === 'agent_runtime_state:op-cluster-fence') hasStateWrite = true;
+        return origSetex(...args);
+      };
+      const origExec = pipe.exec as () => Promise<[Error | null, unknown][] | null>;
+      pipe.exec = async () => {
+        const res = await origExec.call(pipe);
+        if (hasStateWrite) {
+          // Simulate writer A stalling past lock expiry while writer B advances metadata.
+          fakeRedis.hashes.set('agent_runtime_meta:op-cluster-fence', {
+            lastActiveAt: '2026-12-26T00:00:00.000Z',
+            stateRevision: 'rev-from-b',
+            status: 'interrupted',
+            totalCost: '0',
+            totalSteps: '2',
+          });
+        }
+        return res;
+      };
+      return pipe;
+    });
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(
+      save(manager, 'op-cluster-fence', buildState({ status: 'done', stepCount: 2 })),
+    ).rejects.toThrow(/conflicted with a concurrent update/);
+    expect(fakeRedis.hashes.get('agent_runtime_meta:op-cluster-fence')).toMatchObject({
+      stateRevision: 'rev-from-b',
+      status: 'interrupted',
+    });
+    // Stalled writer must not overwrite metadata or populate savedBlobs with its rejected state.
+    // Note: without {operationId} hash tags, a post-margin stall leaves stateKey holding writer A's blob.
+    expect(await manager.loadAgentStatus('op-cluster-fence')).toBe('interrupted');
+    fakeRedis.calls.length = 0;
+    const afterConflict = await manager.loadAgentState('op-cluster-fence');
+    expect(afterConflict?.status).toBe('done');
+    expect(fakeRedis.calls.some(([name]) => name === 'hmget')).toBe(false);
+  });
+
+  it('times out cleanly when the cross-slot save lock stays held', async () => {
+    vi.useFakeTimers();
+    try {
+      const manager = new AgentStateManager();
+      installClusterMulti();
+      await manager.saveAgentState('op-cluster-timeout', buildState() as any);
+
+      fakeRedis.strings.set('agent_runtime_save_lock:op-cluster-timeout', {
+        expiresAt: Date.now() + 60_000,
+        value: 'other-owner',
+      });
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const promise = manager.saveAgentState('op-cluster-timeout', buildState() as any);
+      const assertion = expect(promise).rejects.toThrow(
+        'Timed out waiting for agent state save lock',
+      );
+      await vi.advanceTimersByTimeAsync(6500);
+      await assertion;
+      expect(fakeRedis.strings.get('agent_runtime_save_lock:op-cluster-timeout')?.value).toBe(
+        'other-owner',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps shared part TTL strictly beyond the blob TTL across all write and renewal paths', async () => {
+    vi.useFakeTimers();
+    try {
+      const manager = new AgentStateManager();
+      const assertGrace = (op: string, worldHash: string) => {
+        const stateExpiry = fakeRedis.strings.get(`agent_runtime_state:${op}`)!.expiresAt;
+        const partExpiry = fakeRedis.strings.get(`${PART}${worldHash}`)!.expiresAt;
+        expect(partExpiry - stateExpiry).toBe(300_000);
+        const partTtls = fakeRedis.calls
+          .filter(
+            ([name, key]) =>
+              (name === 'expire' || name === 'setex') && String(key).startsWith(PART),
+          )
+          .map(([, , ttl]) => ttl);
+        expect(partTtls.length).toBeGreaterThan(0);
+        expect(partTtls.every((ttl) => ttl === 7500)).toBe(true);
+        fakeRedis.calls.length = 0;
+      };
+
+      await manager.saveAgentState('op-part-ttl', buildState() as any);
+      const worldHash = storedBlob('op-part-ttl').__parts.world;
+      assertGrace('op-part-ttl', worldHash);
+
+      vi.advanceTimersByTime(60_000);
+      await manager.saveAgentState('op-part-ttl', buildState({ stepCount: 2 }) as any);
+      assertGrace('op-part-ttl', worldHash);
+
+      // Past half-TTL (1h+): enters prepareSave's EXPIRE pipeline and still rechecks in MULTI.
+      vi.advanceTimersByTime(3_601_000);
+      await manager.saveAgentState('op-part-ttl', buildState({ stepCount: 3 }) as any);
+      assertGrace('op-part-ttl', worldHash);
+
+      installClusterMulti();
+      await manager.saveAgentState('op-part-ttl-cluster', buildState() as any);
+      assertGrace('op-part-ttl-cluster', worldHash);
+      vi.advanceTimersByTime(60_000);
+      await manager.saveAgentState('op-part-ttl-cluster', buildState({ stepCount: 2 }) as any);
+      assertGrace('op-part-ttl-cluster', worldHash);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('re-writes a freshly prepared part evicted before the standalone save MULTI runs', async () => {
+    const manager = new AgentStateManager();
+    const origMulti = fakeRedis.multi;
+    vi.spyOn(fakeRedis, 'multi').mockImplementationOnce(() => {
+      const m = origMulti();
+      const origExec = m.exec as () => Promise<[Error | null, unknown][]>;
+      m.exec = async () => {
+        const worldHash = [...fakeRedis.strings.keys()].find((k) => k.startsWith(PART))!;
+        fakeRedis.strings.delete(worldHash);
+        return origExec.call(m);
+      };
+      return m;
+    });
+
+    await manager.saveAgentState('op-fresh-evict', buildState() as any);
+    resetStatePartCache();
+    expect(await manager.loadAgentState('op-fresh-evict')).toEqual(buildState());
   });
 });
