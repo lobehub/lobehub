@@ -36,7 +36,13 @@ export function buildUnused() {
     add('agents', { id, user_id: 'me', visibility: 'public', workspace_id: 'team' });
 
   let bindings = 0;
-  const documentId = (scope: Scope, name: string) => `docs_${scope}_${name.replaceAll('-', '_')}`;
+  /** Old documents have ids that look like those of bindings. */
+  const old = {
+    personal: 'eeeeeeee-0000-4000-8000-000000000001',
+    team: 'eeeeeeee-0000-4000-8000-000000000002',
+  };
+  const documentId = (scope: Scope, name: string) =>
+    name === 'in-prompt-and-old' ? old[scope] : `docs_${scope}_${name.replaceAll('-', '_')}`;
   const bind = (name: string, scope: Scope, binding: Row = {}, document: Row = {}) => {
     const id = `abcdef00-0000-4000-8000-${(++bindings).toString(16).padStart(12, '0')}`;
     const owner = { user_id: 'me', workspace_id: SCOPES[scope] };
@@ -88,6 +94,7 @@ export function buildUnused() {
     'in-message': [],
     'in-parts': [],
     'in-prompt': [],
+    'in-prompt-and-old': [],
     'in-prompt-by-binding': [],
     'in-prompt-by-file': [{}, { file_id: 'file_' }],
     'in-state-by-file': [{}, { file_id: 'file_' }],
@@ -214,7 +221,7 @@ export function buildUnused() {
           change(
             'AgentDocumentContextInjector',
             all,
-            `<doc id="${shown('in-prompt')}"/>\n${ids['in-prompt-by-binding'].toUpperCase()}`,
+            `<doc id="${shown('in-prompt')}"/><doc id="${shown('in-prompt-and-old')}"/>\n${ids['in-prompt-by-binding'].toUpperCase()}`,
             [{ text: `"${shown('in-parts')}"`, type: 'text' }],
             shown('in-capitals').toUpperCase(),
           ),

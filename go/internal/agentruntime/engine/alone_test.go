@@ -198,39 +198,6 @@ func TestASourceThatIsClosedDuringTheWait(t *testing.T) {
 	w.equal(strings.Contains(w.sent(0), "first"), false)
 }
 
-func TestARunWhoseSourceWasClosedTellsSo(t *testing.T) {
-	const closed = "Context source access revoked before dispatch"
-	for name, by := range map[string]agentruntimev1.SourceCheck_By{"by the engine": byEngine, "by the host": 0} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			// It is closed once the request was built, before it is sent.
-			own := &judges{}
-			own.before = func(asked int) {
-				if asked == 3 {
-					own.mu.Lock()
-					own.lost = []string{document}
-					own.mu.Unlock()
-				}
-			}
-			asked := 0
-			w.absent = func(api string) bool {
-				if asked++; asked == 3 {
-					w.mu.Lock()
-					w.revoked = []string{document}
-					w.mu.Unlock()
-				}
-				return false
-			}
-			w.judges = own
-			r := judging(w, by)
-			w.start(r)
-			w.engine()
-			w.failsAlone("ContextSourceRevoked", closed)
-			w.equal(len(w.requests), 0)
-		})
-	}
-}
-
 // A host that is newer than the worker writes what the worker has no rule for.
 func TestAKindOfSourceWithoutARule(t *testing.T) {
 	w := newWorld(t)

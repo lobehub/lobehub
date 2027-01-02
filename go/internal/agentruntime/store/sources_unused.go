@@ -66,7 +66,8 @@ func (s *Store) unusedDocuments(ctx context.Context, by Reader, in Snapshots) ([
 	if len(agents) == 0 || len(bindings) == 0 {
 		return nil, true, nil
 	}
-	_, documents := partition(keysOf(shown), isUUID)
+	// An old document can have an ID like that of a binding.
+	documents := keysOf(shown)
 	files, _ := partition(documents, func(id string) bool { return strings.HasPrefix(id, "file_") })
 	// The documents of a visitor are no others here, as in LobeHub Server.
 	unused, err := q.ReadUnseenBindings(ctx, db.ReadUnseenBindingsParams{

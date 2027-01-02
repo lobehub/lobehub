@@ -249,7 +249,7 @@ func TestAKindOfSourceThatCannotBeReadStaysOpen(t *testing.T) {
 					if !whole && !slices.Contains(strings.Fields(c.some), kind) {
 						t.Fatalf("%s is open too", source)
 					}
-				case whole && named && !(kind == "document-read" && isUUID(id) && strings.ToLower(id) != id) && !(kind == "memory" && !ofMemory(id)):
+				case whole && named && !(kind == "document-read" && isUUID(id) && strings.ToLower(id) != id) && !(kind == "memory" && !ofMemory(id)) && isText(id):
 					t.Fatalf("%s was judged without its table", source)
 				case gone[source] != lost[source]:
 					t.Fatalf("%s is judged differently now", source)
@@ -292,6 +292,38 @@ func TestAMissingRightIsNotTriedForEveryRequest(t *testing.T) {
 	s.lacks.sources.Store("task", lack{time.Now().Add(-lackTime), last.(lack).err})
 	if err := reason(); err != nil {
 		t.Errorf("a right that is there now is not used: %v", err)
+	}
+}
+
+// A model can write half of a character or a NUL as the ID of what it reads. The
+// database refuses both, and would do so with every other source of the question.
+func TestAnIDThatIsNoTextIsLostAlone(t *testing.T) {
+	s, cases := open(t), readSourceCases(t)
+	s.fillSources(t, cases.Tables)
+	for _, c := range cases.Answers {
+		for _, id := range []string{"\xed\xa0\xbd", "zero\x00"} {
+			whole := s.JudgeSources(t.Context(), c.reader(), cases.Sources)
+			check(t, whole.Err)
+			var odd []string
+			for _, kind := range []string{"document", "document-read", "file", "goal", "knowledgeBase", "project", "memory:contexts", "memory-persona", "task", "topic"} {
+				odd = append(odd, kind+":"+id)
+			}
+			got := s.JudgeSources(t.Context(), c.reader(), append(slices.Clone(odd), cases.Sources...))
+			if got.Err != nil || len(got.Open) > 0 {
+				t.Fatalf("%s: %d are open, because of %v", c.Name, len(got.Open), got.Err)
+			}
+			sameSources(t, c.Name, append(odd, whole.Lost...), got.Lost)
+		}
+	}
+	held, err := s.HeldDocuments(t.Context(), cases.Answers[0].reader(), []string{"docs_\xed\xa0\xbd", "file_\x00"})
+	check(t, err)
+	if len(held) > 0 {
+		t.Errorf("held: %v", held)
+	}
+	gone, err := s.DeletedSources(t.Context(), []string{"knowledgeBase:\xed\xa0\xbd", "knowledgeBase:zero\x00"})
+	check(t, err)
+	if len(gone) != 2 {
+		t.Errorf("deleted: %q", gone)
 	}
 }
 

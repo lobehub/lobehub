@@ -654,6 +654,9 @@ export function buildSources() {
     'dddddddd-0000-4000-8000-00000000000',
     '{dddddddd-0000-4000-8000-00000000000d}',
     'FILE_ME-TEAM-PUBLIC',
+    // No text of the database, but a model can write them as the id of what it reads.
+    'zero\0',
+    'half \uD83D',
   ];
   const capitals = tables.agent_documents.slice(0, 48).map(({ id }) => String(id).toUpperCase());
   for (const id of capitals) sources.push(`document:${id}`, `document-read:${id}`);

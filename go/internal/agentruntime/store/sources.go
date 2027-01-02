@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -93,7 +94,7 @@ func (s *Store) JudgeSources(ctx context.Context, by Reader, sources []string) J
 		kind, id, named := kindOf(source)
 		// LobeHub Server looks up documents by the whole prefix, and everything else
 		// by its kind.
-		if !seen[source] && (named || kind != "document") {
+		if !seen[source] && (named || kind != "document") && isText(id) {
 			seen[source] = true
 			j.ids[kind] = append(j.ids[kind], id)
 		}
@@ -127,6 +128,11 @@ func kindOf(source string) (kind, id string, named bool) {
 	}
 	return kind, id, true
 }
+
+// isText reports whether the database can have this ID. A model can write any
+// text as the ID of what it reads. A query with one that is no text would fail,
+// for all the other sources too, and however often it is asked.
+func isText(id string) bool { return utf8.ValidString(id) && !strings.Contains(id, "\x00") }
 
 var plainKind = regexp.MustCompile(`^[A-Za-z]{1,20}(-[A-Za-z]{1,20}){0,3}$`)
 
@@ -207,6 +213,9 @@ func (j *judge) about(source string) answer {
 	case "document-read", "file", "goal", "knowledgeBase", "project", "task", "topic":
 	default:
 		return unheard
+	}
+	if !isText(id) {
+		return lost
 	}
 	return j.answers[kind][id]
 }
@@ -491,7 +500,7 @@ func (s *Store) HeldDocuments(ctx context.Context, by Reader, ids []string) (map
 		return held, nil
 	}
 	having := func(prefix string) []string {
-		out, _ := partition(ids, func(id string) bool { return strings.HasPrefix(id, prefix) })
+		out, _ := partition(ids, func(id string) bool { return strings.HasPrefix(id, prefix) && isText(id) })
 		return out
 	}
 	bindings, _ := partition(ids, isUUID)
@@ -522,12 +531,15 @@ const librarySource = "knowledgeBase:"
 // DeletedSources returns which of the sources were deleted for everybody. Only
 // libraries are. It follows `deletedContextSources`.
 func (s *Store) DeletedSources(ctx context.Context, sources []string) ([]string, error) {
-	var ids []string
+	var ids, known []string
 	named := map[string]bool{}
 	for _, source := range sources {
 		if id, ok := strings.CutPrefix(source, librarySource); ok && id != "" && !named[id] {
 			named[id] = true
 			ids = append(ids, id)
+			if isText(id) {
+				known = append(known, id)
+			}
 		}
 	}
 	if len(ids) == 0 {
@@ -535,7 +547,7 @@ func (s *Store) DeletedSources(ctx context.Context, sources []string) ([]string,
 	}
 	var rows []string
 	err := s.readSources(ctx, "deleted libraries", func() (err error) {
-		rows, err = db.New(s.pool).ReadExistingLibraries(ctx, ids)
+		rows, err = db.New(s.pool).ReadExistingLibraries(ctx, known)
 		return err
 	})
 	if err != nil {

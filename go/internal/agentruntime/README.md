@@ -433,9 +433,6 @@ decides about a kind of source` as an error, with the kind. Apply
   [CONTRACT.md](../../../apps/server/src/services/goAgentRuntime/host/CONTRACT.md)
   for how to introduce one.
 
-A request whose source was closed after it was built is not sent either. Its turn
-has the `errorType` `ContextSourceRevoked`, whoever judged.
-
 `agent_runtime_worker_source_check_seconds` has how long a turn waited, by who
 answered: `host` or `engine`. With `BY_ENGINE` it is always `engine`.
 

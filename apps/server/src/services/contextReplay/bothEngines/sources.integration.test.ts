@@ -18,11 +18,17 @@ import { clearTables, fillTables } from './tables.testHelper';
  *
  * `UPDATE_ENGINE_CASES=1` writes the answers of LobeHub Server into the file. Do that only
  * together with the same change in Go, whose test fails otherwise.
+ *
+ * Recording asks everybody about every source, one query each. Without it each person is asked about
+ * one source in seven, another one than the next person: all of them take minutes in CI.
  */
 const FILE = path.join(
   __dirname,
   '../../../modules/AgentRuntime/__tests__/bothEngines/access/sources.json.gz',
 );
+
+const recording = !!process.env.UPDATE_ENGINE_CASES;
+const PARTS = 7;
 
 const { askers, named, sources, tables } = buildSources();
 let db: LobeChatDatabase;
@@ -49,12 +55,12 @@ const ask = async (asker: Asker, apiName: string, ids: string[]) => {
   return (result as unknown as { state: Record<string, any> }).state;
 };
 
-const answer = async (asker: Asker) => {
+const answer = async (asker: Asker, asked: string[]) => {
   const { held } = await ask(asker, 'find_held_documents', named);
-  const { revoked } = await ask(asker, 'check_context_sources', sources);
+  const { revoked } = await ask(asker, 'check_context_sources', asked);
   const lost = new Set<string>(revoked);
   // In the order of the question, with what it names twice.
-  expect(revoked).toEqual(sources.filter((source) => lost.has(source)));
+  expect(revoked).toEqual(asked.filter((source) => lost.has(source)));
   return {
     ...asker,
     held: Object.fromEntries(
@@ -62,14 +68,37 @@ const answer = async (asker: Asker) => {
         .sort(([a], [b]) => (a < b ? -1 : 1))
         .map(([id, bindings]) => [id, bindings.sort()]),
     ),
-    readable: [...new Set(sources)].filter((source) => !lost.has(source)),
+    readable: [...new Set(asked)].filter((source) => !lost.has(source)),
   };
 };
 
 it('answers as the engine in Go does', { timeout: 120_000 }, async () => {
-  const answers = [];
-  for (const asker of askers) answers.push(await answer(asker));
   const { deleted } = await ask(askers[0], 'find_deleted_sources', sources);
+  let cases = {
+    answers: [] as Awaited<ReturnType<typeof answer>>[],
+    deleted,
+    named,
+    sources,
+    tables,
+  };
+  if (recording) {
+    for (const asker of askers) cases.answers.push(await answer(asker, sources));
+    writeFileSync(FILE, gzipSync(JSON.stringify(cases), { level: 9 }));
+  } else {
+    const recorded: typeof cases = JSON.parse(gunzipSync(readFileSync(FILE)).toString());
+    expect({ ...recorded, answers: [] }).toEqual(cases);
+    expect(recorded.answers).toHaveLength(askers.length);
+    for (const [at, asker] of askers.entries()) {
+      const asked = sources.filter((_, index) => index % PARTS === at % PARTS);
+      const { readable, ...rest } = recorded.answers[at];
+      expect(await answer(asker, asked)).toEqual({
+        ...rest,
+        readable: readable.filter((source) => asked.includes(source)),
+      });
+    }
+    cases = recorded;
+  }
+  const { answers } = cases;
 
   // Of every kind that the engine judges, some can be read and some cannot.
   const kindOf = (source: string) => /^(?:memory:[^:]*|[^:]*)(?=:)/.exec(source)?.[0];
@@ -103,9 +132,4 @@ it('answers as the engine in Go does', { timeout: 120_000 }, async () => {
   expect([...different.values()].filter((names) => names.length > 1)).toEqual([
     ['in the personal space', 'with an empty workspace', 'with a blank workspace'],
   ]);
-
-  const cases = { answers, deleted, named, sources, tables };
-  if (process.env.UPDATE_ENGINE_CASES)
-    writeFileSync(FILE, gzipSync(JSON.stringify(cases), { level: 9 }));
-  expect(JSON.parse(gunzipSync(readFileSync(FILE)).toString())).toEqual(cases);
 });

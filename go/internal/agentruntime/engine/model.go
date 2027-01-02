@@ -439,7 +439,7 @@ func (t *turn) seed() object {
 func (t *turn) stillReadable(ctx context.Context, sources []string) error {
 	revoked, err := t.revoked(ctx, sources)
 	if err == nil && len(revoked) > 0 {
-		err = &failure{agentruntime.Exception{Fields: js.Obj("message", "Context source access revoked before dispatch", "name", "Error"), Kind: "ContextSourceRevoked"}}
+		err = &failure{thrown("Error", "Context source access revoked before dispatch")}
 	}
 	return err
 }
