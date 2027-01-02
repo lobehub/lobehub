@@ -152,9 +152,9 @@ const instantiatePlan = async (
         })),
       ).flatMap((check) => (check.planItem ? [{ ...check.planItem, id: check.id }] : []));
       if (previousPlan.length) {
-        // Older rounds can carry an all-optional plan from before the generator
-        // guard. Reusing it verbatim traps retries in "Goal Acceptance has no
-        // required checks", so promote all items when none are required.
+        // Older rounds can carry an all-optional AI-generated plan from before
+        // the generator guard. Reusing it verbatim would bypass gating checks
+        // on retry, so promote all items when none are required.
         const retryPlan = ensureRequiredChecks(previousPlan);
         const retry = await runModel.ensureForOperation(params.operationId);
         await runModel.setPlan(retry.id, retryPlan);
