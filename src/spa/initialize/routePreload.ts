@@ -1,6 +1,8 @@
 import { AGENT_RESOURCE_PRELOAD_ID } from '@/spa/router/agentResourcePreload';
 import { preloadRegisteredRoute } from '@/spa/router/routePreloadRegistry';
 
+import { isOnboardingPathname } from './routeLocation';
+
 type RoutePreloadPriority = 'high' | 'low' | 'medium';
 
 export interface RoutePreloadTask {
@@ -186,8 +188,7 @@ const getConnection = (targetWindow: Window): NetworkInformationLike | undefined
   );
 };
 
-export const isOnboardingPathname = (pathname: string) =>
-  pathname === '/onboarding' || pathname.startsWith('/onboarding/');
+export { isOnboardingPathname } from './routeLocation';
 
 export const shouldSkipRoutePreload = (targetWindow: Window) => {
   const connection = getConnection(targetWindow);

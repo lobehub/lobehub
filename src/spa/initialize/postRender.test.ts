@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   ensureBuiltinToolSurfaces: vi.fn().mockResolvedValue(undefined),
-  isOnboardingPathname: vi.fn().mockReturnValue(false),
   notifyRoutePreloadLocationChange: vi.fn(),
   purgeLegacySWRCache: vi.fn().mockResolvedValue(undefined),
   registerBuiltinToolExecutors: vi.fn(),
@@ -32,7 +31,6 @@ vi.mock('./purgeLegacySWRCache', () => ({
 }));
 
 vi.mock('./routePreload', () => ({
-  isOnboardingPathname: mocks.isOnboardingPathname,
   notifyRoutePreloadLocationChange: mocks.notifyRoutePreloadLocationChange,
   shouldSkipRoutePreload: mocks.shouldSkipRoutePreload,
   startRoutePreload: mocks.startRoutePreload,
@@ -47,7 +45,7 @@ describe('startPostRenderInitialization', () => {
     vi.resetModules();
     vi.clearAllMocks();
     vi.useFakeTimers();
-    mocks.isOnboardingPathname.mockReturnValue(false);
+    window.history.replaceState({}, '', '/');
     mocks.shouldSkipRoutePreload.mockReturnValue(false);
 
     Object.defineProperty(window, 'requestAnimationFrame', {
@@ -118,12 +116,9 @@ describe('startPostRenderInitialization', () => {
   });
 
   it('does not preload builtin tool surfaces on onboarding routes and resumes once leaving onboarding', async () => {
-    mocks.isOnboardingPathname.mockImplementation(
-      (pathname: string) => pathname === '/onboarding' || pathname.startsWith('/onboarding/'),
-    );
     window.history.replaceState({}, '', '/onboarding');
-    const { notifyPostRenderLocationChange, startPostRenderInitialization } =
-      await import('./postRender');
+    const { notifyRouteLocationChange } = await import('./routeLocation');
+    const { startPostRenderInitialization } = await import('./postRender');
 
     startPostRenderInitialization();
     await vi.runAllTimersAsync();
@@ -131,12 +126,12 @@ describe('startPostRenderInitialization', () => {
     expect(mocks.ensureBuiltinToolSurfaces).not.toHaveBeenCalled();
     expect(mocks.setPostRenderReady).toHaveBeenCalledWith(true);
 
-    notifyPostRenderLocationChange('/');
+    notifyRouteLocationChange('/');
     expect(mocks.notifyRoutePreloadLocationChange).toHaveBeenCalledWith('/');
     expect(mocks.ensureBuiltinToolSurfaces).toHaveBeenCalledTimes(1);
 
     // Subsequent navigations do not re-trigger builtin tool surface warmup
-    notifyPostRenderLocationChange('/agent');
+    notifyRouteLocationChange('/agent');
     expect(mocks.ensureBuiltinToolSurfaces).toHaveBeenCalledTimes(1);
   });
 });

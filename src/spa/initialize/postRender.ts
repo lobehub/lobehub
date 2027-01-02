@@ -1,8 +1,8 @@
 import { setPostRenderReady } from '../atoms/app';
 import { startConnectorInitialization } from './connectors';
 import { purgeLegacySWRCache } from './purgeLegacySWRCache';
+import { isOnboardingPathname, subscribeRouteLocationChange } from './routeLocation';
 import {
-  isOnboardingPathname,
   notifyRoutePreloadLocationChange,
   shouldSkipRoutePreload,
   startRoutePreload,
@@ -75,6 +75,7 @@ const scheduleAfterFirstPaint = (task: () => void) => {
 export const startPostRenderInitialization = () => {
   if (postRenderStarted) return;
   postRenderStarted = true;
+  subscribeRouteLocationChange(notifyPostRenderLocationChange);
 
   scheduleAfterFirstPaint(() => {
     postRenderIdleCompleted = true;

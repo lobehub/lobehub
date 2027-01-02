@@ -13,7 +13,7 @@ import Loading from '@/components/Loading/BrandTextLoading';
 import { useIsDark } from '@/hooks/useIsDark';
 import SPAGlobalProvider from '@/layout/SPAGlobalProvider';
 import AppLayer from '@/spa/AppLayer';
-import { notifyPostRenderLocationChange } from '@/spa/initialize/postRender';
+import { notifyRouteLocationChange } from '@/spa/initialize/routeLocation';
 import { registerRoutePreloadLoader } from '@/spa/router/routePreloadRegistry';
 import { createSPABrowserRouter } from '@/spa/runtime';
 import { isChunkLoadError, notifyChunkError } from '@/utils/chunkError';
@@ -140,7 +140,7 @@ export function createAppRouter(routes: RouteObject[], options?: CreateAppRouter
   );
 
   router.subscribe((state) => {
-    notifyPostRenderLocationChange(state.location.pathname);
+    notifyRouteLocationChange(state.location.pathname);
   });
 
   return router;

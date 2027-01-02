@@ -30,7 +30,7 @@ import StoreInitialization, {
 import { registerNativeContextMenuInterceptor } from '@/libs/contextMenu';
 import PrePaintSignal from '@/libs/replica/PrePaintSignal';
 import { usePostRenderReady } from '@/spa/atoms/app';
-import { isOnboardingPathname } from '@/spa/initialize/routePreload';
+import { isOnboardingPathname } from '@/spa/initialize/routeLocation';
 import { readCachedRuntimeConfig } from '@/store/serverConfig/desktopCache';
 import { ServerConfigStoreProvider } from '@/store/serverConfig/Provider';
 import { useUserStore } from '@/store/user';
