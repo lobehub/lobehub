@@ -131,12 +131,12 @@ func (s *modelStream) messagesEvents(chunk any) []Event {
 		return []Event{event("data", message)}
 
 	case "content_block_start":
-		if events := s.messagesBlock(field("content_block"), event); events != nil {
+		if events := s.messagesBlock(field("content_block"), field("index"), event); events != nil {
 			return events
 		}
 
 	case "content_block_delta":
-		if events := s.messagesDelta(field("delta"), event); events != nil {
+		if events := s.messagesDelta(field("delta"), field("index"), event); events != nil {
 			return events
 		}
 
@@ -179,15 +179,16 @@ func (s *modelStream) withdrawn(event func(string, any) Event) []Event {
 	return []Event{event("reasoning_signature", "")}
 }
 
-func (s *modelStream) messagesBlock(block any, event func(string, any) Event) []Event {
+func (s *modelStream) messagesBlock(block, at any, event func(string, any) Event) []Event {
+	// A relay can reuse an app tool's block index for a server tool.
+	delete(s.responseTools, mapKey(at))
 	switch get(block, "type") {
 	case "redacted_thinking":
 		return append([]Event{event("flagged_reasoning_signature", get(block, "data"))}, s.withdrawn(event)...)
 	case "text":
 		return []Event{event("data", get(block, "text"))}
-	case "server_tool_use", "tool_use":
-		tool := responseTool{id: get(block, "id"), name: get(block, "name"), index: s.nextTool()}
-		s.lastTool = &tool
+	case "tool_use":
+		tool := s.startTool(at, get(block, "id"), get(block, "name"))
 		return []Event{event("tool_calls", []any{js.Obj(
 			"function", js.Obj("arguments", "", "name", tool.name), "id", tool.id, "index", tool.index, "type", "function",
 		)})}
@@ -207,17 +208,17 @@ func (s *modelStream) messagesBlock(block any, event func(string, any) Event) []
 	return nil
 }
 
-func (s *modelStream) messagesDelta(delta any, event func(string, any) Event) []Event {
+func (s *modelStream) messagesDelta(delta, at any, event func(string, any) Event) []Event {
 	switch get(delta, "type") {
 	case "text_delta":
 		return []Event{event("text", get(delta, "text"))}
 	case "input_json_delta":
-		index := 0.0
-		if s.lastTool != nil {
-			index = s.lastTool.index
+		tool, ok := s.responseTools[mapKey(at)]
+		if !ok {
+			return nil
 		}
 		return []Event{event("tool_calls", []any{js.Obj(
-			"function", js.Obj("arguments", get(delta, "partial_json")), "index", index, "type", "function",
+			"function", js.Obj("arguments", get(delta, "partial_json")), "index", tool.index, "type", "function",
 		)})}
 	case "signature_delta":
 		if s.thinkingBlocks > 1 {

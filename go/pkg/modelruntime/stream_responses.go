@@ -245,12 +245,7 @@ func (s *modelStream) responseItemAdded(item, at any, event func(string, any) Ev
 	if kind != "custom_tool_call" && kind != "function_call" {
 		return []Event{event("data", item)}
 	}
-	tool := responseTool{id: get(item, "call_id"), name: get(item, "name"), index: s.nextTool()}
-	s.lastTool = &tool
-	if s.responseTools == nil {
-		s.responseTools = map[any]responseTool{}
-	}
-	s.responseTools[mapKey(at)] = tool
+	tool := s.startTool(at, get(item, "call_id"), get(item, "name"))
 	input, called := "arguments", "function"
 	if kind == "custom_tool_call" {
 		input, called = "input", "custom"
@@ -301,12 +296,18 @@ func (s *modelStream) responseItemDone(item any) []Event {
 	}
 }
 
-// nextTool counts the tool calls of a response from 0.
-func (s *modelStream) nextTool() float64 {
-	if s.lastTool == nil {
-		return 0
+// startTool maps a provider's block or output index to a zero-based tool call.
+func (s *modelStream) startTool(at, id, name any) responseTool {
+	tool := responseTool{id: id, name: name}
+	if s.lastTool != nil {
+		tool.index = s.lastTool.index + 1
 	}
-	return s.lastTool.index + 1
+	s.lastTool = &tool
+	if s.responseTools == nil {
+		s.responseTools = map[any]responseTool{}
+	}
+	s.responseTools[mapKey(at)] = tool
+	return tool
 }
 
 // cite starts an empty list of citations. LobeHub passes the list by
