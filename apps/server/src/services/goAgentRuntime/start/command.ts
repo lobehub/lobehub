@@ -144,19 +144,22 @@ const nameKey = ({ key }: Command) => `turn:name:${key}` as const;
  * process that dies in between leaves them to the repeated request, which takes
  * the same ID. That this command starts one turn does not depend on it: the
  * database decides, under a lock on the key.
+ *
+ * During a deployment, other servers may know only the first of the stores, or
+ * only the last. What the first has goes on to the next, and the last decides,
+ * so all of them find the same name.
  */
 export async function nameTurn(
-  store: HostStore,
+  stores: HostStore[],
   command: Command,
   { agentId, topicId }: { agentId: string; topicId?: string },
 ) {
   if (command.reserved) return { isOwn: false, topicId, turnId: command.reserved };
   let isOwn = true;
   let name = { at: Date.now(), topicId: topicId ?? idGenerator('topics') };
-  if (command.id)
+  for (const store of command.id ? stores : [])
     try {
-      const mine = JSON.stringify(name);
-      const kept = (await store.setNew(nameKey(command), mine, nameKeptMs))
+      const kept = (await store.setNew(nameKey(command), JSON.stringify(name), nameKeptMs))
         ? null
         : await store.get(nameKey(command));
       if (kept) {
@@ -175,8 +178,9 @@ export async function nameTurn(
 }
 
 /** For a turn that is stored, which is found by its cause, or an own name that came to nothing. */
-export const forgetName = async (store: HostStore, command: Command) => {
-  if (command.id && !command.reserved) await store.delete(nameKey(command));
+export const forgetName = async (stores: HostStore[], command: Command) => {
+  if (command.id && !command.reserved)
+    await Promise.all(stores.map((store) => store.delete(nameKey(command))));
 };
 
 /** Whether a command already started its turn, which only the first answer may describe. */

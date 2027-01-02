@@ -1,7 +1,8 @@
 // @vitest-environment node
 /**
- * The switch of the host keys to the Redis of the engine, thrown while turns run: with the real Go
- * engine, two servers behind one address, and two Redis.
+ * Turns that began with their host keys in the main Redis, and turns with them in the Redis of the
+ * engine, which go on among servers that start the other kind: with the real Go engine, two servers
+ * behind one address, and two Redis.
  *
  * Runs like start/parity.integration.test.ts, and with `AGENT_RUNTIME_HOST_REAL_ENGINE_REDIS_URL`,
  * a disposable Redis that is not the one at `AGENT_RUNTIME_INTEROP_REDIS_URL`. It may run in cluster
@@ -113,8 +114,10 @@ vi.mock('@/database/core/db-adaptor', () => ({
   getServerDB: async () => database.current,
   serverDB: undefined,
 }));
-vi.mock('@/business/server/agent-run/agentRuntimeHostStore', () => ({
-  areHostKeysInAgentRuntimeRedis: async () => keysMove.on,
+// Off, a turn begins as on a server of the last version, which did not mark it.
+vi.mock('@/server/services/redis/agentRuntimeHost', async (original) => ({
+  ...(await original<object>()),
+  hasEngineRedis: () => keysMove.on,
 }));
 
 const { AGENT_RUNTIME_HOST_REAL_ENGINE_REDIS_URL: engineUrl } = process.env;
@@ -183,14 +186,14 @@ const forget = async () => {
   for (const of of [redis.main, redis.engine]) for (const key of await kept(of)) await of.del(key);
 };
 
-/** `on` is how the switch is when the turn begins, and it is thrown right after. */
+/** `on` is whether new turns are marked when the turn begins. It changes right after. */
 const cases: [string, boolean][] = [
-  ['before it is turned on', false],
-  ['before it is turned off again', true],
+  ['in the main Redis', false],
+  ['in the Redis of the engine', true],
 ];
 
 describe.skipIf(!redisUrl || !engineUrl)(
-  'the switch of the host keys, thrown while a turn runs',
+  'the host keys of turns that begin differently',
   { timeout: 120_000 },
   () => {
     beforeAll(async () => {
@@ -258,7 +261,7 @@ describe.skipIf(!redisUrl || !engineUrl)(
       expect(await kept(unused)).toEqual([]);
     };
 
-    describe.each(cases)('a turn that begins %s', (_when, on) => {
+    describe.each(cases)('a turn that has them %s', (_when, on) => {
       beforeEach(() => {
         keysMove.on = on;
       });
@@ -479,9 +482,9 @@ describe.skipIf(!redisUrl || !engineUrl)(
       it('is cleaned up when its conversation is deleted', async () => {
         const { promise, resolve } = Promise.withResolvers<void>();
         const { AGENT_RUNTIME_DEPLOYMENT_ID: deploymentId } = worker.deployment;
-        const { main } = services().stores;
+        const { all, shared } = services().stores;
         registerTurnDeletion(async (tx, deleted) => {
-          await noteDeleted(tx, deleted, { deploymentId, store: main });
+          await noteDeleted(tx, deleted, { deploymentId, store: shared });
         });
         vendor.plan([{ calls: [listSkills], hold: promise }, { text: 'Done.' }]);
         const turnId = await send('What can you do?');
@@ -498,7 +501,7 @@ describe.skipIf(!redisUrl || !engineUrl)(
         resolve();
         await reached(turnId, 'interrupted');
         expect(vendor.requests).toHaveLength(1);
-        expect(await main.claim('turn:deleted', 10, 1)).toEqual([]);
+        for (const store of all) expect(await store.claim('turn:deleted', 10, 1)).toEqual([]);
       });
     });
 

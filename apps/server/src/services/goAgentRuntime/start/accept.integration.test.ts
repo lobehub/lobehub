@@ -4,7 +4,6 @@ import { channelRunMetadata, RequestTrigger, ThreadType } from '@lobechat/types'
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
-import { areHostKeysInAgentRuntimeRedis } from '@/business/server/agent-run/agentRuntimeHostStore';
 import {
   acquireAgentRunSlot,
   releaseAgentRunSlot,
@@ -74,7 +73,6 @@ vi.mock('@/server/modules/GoAgentRuntime/configuration', async (original) => ({
 vi.mock('@/business/server/agent-share/runtime', async () =>
   (await import('./shareSlot.testHelper')).shareRuntimeSlot(),
 );
-vi.mock('@/business/server/agent-run/agentRuntimeHostStore', { spy: true });
 vi.mock('@/server/services/redis/agentRuntimeHost', async (original) => ({
   ...(await original<object>()),
   hasEngineRedis: vi.fn(() => false),
@@ -424,62 +422,59 @@ describe('an accepted turn', () => {
 describe('where the keys of a turn are', () => {
   const markOf = async (id: string) =>
     ((await operationOf(id)).metadata?.turn as { hostStore?: string }).hostStore;
-  const settings = (known: boolean, on: boolean) => {
-    vi.mocked(hasEngineRedis).mockReturnValue(known);
-    vi.mocked(areHostKeysInAgentRuntimeRedis).mockResolvedValue(on);
-  };
-  afterEach(() => {
-    vi.mocked(hasEngineRedis).mockReset().mockReturnValue(false);
-    vi.mocked(areHostKeysInAgentRuntimeRedis).mockReset().mockResolvedValue(false);
-  });
+  /** Without it, a turn is as servers of the last version left it. */
+  const settings = (known: boolean) => void vi.mocked(hasEngineRedis).mockReturnValue(known);
+  afterEach(() => void vi.mocked(hasEngineRedis).mockReset().mockReturnValue(false));
 
   it.each([
-    ['only when it is turned on and this server has that Redis', true, true, ENGINE_REDIS],
-    ['nothing without that Redis', false, true, undefined],
-    ['nothing while it is turned off', true, false, undefined],
-  ])('is said on its row: %s', async (_name, known, on, mark) => {
-    settings(known, on);
+    ['whenever this server has the Redis of the engine', true, ENGINE_REDIS],
+    ['nothing without that Redis', false, undefined],
+  ])('is said on its row: %s', async (_name, known, mark) => {
+    settings(known);
     const { operationId } = await send();
     expect(await markOf(operationId)).toBe(mark);
     expect('hostStore' in ((await operationOf(operationId)).metadata!.turn as object)).toBe(!!mark);
   });
 
   it.each([true, false])(
-    'stays what it was for a request that is repeated after the switch (from %s)',
+    'stays what it was for a request that is repeated on another server (marked: %s)',
     async (on) => {
-      settings(true, on);
+      settings(on);
       const { operationId } = await send();
-      settings(true, !on);
+      settings(!on);
       expect((await send()).operationId).toBe(operationId);
       expect(await markOf(operationId)).toBe(on ? ENGINE_REDIS : undefined);
     },
   );
 
-  it.each([true, false])('is that of its parent, whatever the switch says (%s)', async (on) => {
-    await bindTopic();
-    settings(true, on);
-    let { operationId: parent } = await send(inTopic);
-    settings(true, !on);
-    // What it starts starts something as well.
-    for (const dispatchId of ['dsp_1', 'dsp_2']) {
-      const threadId = `thd_${dispatchId}`;
-      await db.insert(threads).values({ id: threadId, topicId, type: 'isolation', userId });
-      ({ operationId: parent } = await send({
-        appContext: { isolationThread: true, isSubAgent: true, threadId, topicId },
-        commandId: undefined,
-        interactiveStart: false,
-        parentOperationId: parent,
-        turnSource: {
-          dispatchId,
-          key: childKey(dispatchId),
-          kind: 'child' as const,
-          parentTurn: parent,
-          sourceId: dispatchId,
-        },
-      }));
-      expect(await markOf(parent)).toBe(on ? ENGINE_REDIS : undefined);
-    }
-  });
+  it.each([true, false])(
+    'is that of its parent, whatever a new turn gets (marked: %s)',
+    async (on) => {
+      await bindTopic();
+      settings(on);
+      let { operationId: parent } = await send(inTopic);
+      settings(!on);
+      // What it starts starts something as well.
+      for (const dispatchId of ['dsp_1', 'dsp_2']) {
+        const threadId = `thd_${dispatchId}`;
+        await db.insert(threads).values({ id: threadId, topicId, type: 'isolation', userId });
+        ({ operationId: parent } = await send({
+          appContext: { isolationThread: true, isSubAgent: true, threadId, topicId },
+          commandId: undefined,
+          interactiveStart: false,
+          parentOperationId: parent,
+          turnSource: {
+            dispatchId,
+            key: childKey(dispatchId),
+            kind: 'child' as const,
+            parentTurn: parent,
+            sourceId: dispatchId,
+          },
+        }));
+        expect(await markOf(parent)).toBe(on ? ENGINE_REDIS : undefined);
+      }
+    },
+  );
 });
 
 describe('the ID of a turn', () => {

@@ -40,11 +40,13 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
 - `agentRuntimeHost`: what the replicas share about the tools they run for the Go agent engine — who runs a
   call, its reply for one hour, answers on their way to the process that waits for them, and
   cancellations as pub/sub messages. It takes the agent-runtime connection, because pub/sub needs
-  one of its own. A server without Redis uses process memory. Its keys are moving to the Redis of the
-  Go agent engine, turn by turn: `metadata.turn.hostStore` of a turn says where its keys are, and
-  `storeOf(turn)` is the only way to them. A turn that cannot reach its Redis fails with `Unavailable`
-  and is tried again; it never falls back to `REDIS_URL` or memory. Keys that belong to no turn stay
-  in `stores.main`. The connection is `getEngineHostRedisClient()`: values may be megabytes, so it
+  one of its own. A server without Redis uses process memory. With `AGENT_RUNTIME_REDIS_URL`, the keys
+  of a new turn are in the Redis of the Go agent engine, and in `REDIS_URL` without it. A turn may have
+  begun under another rule: `metadata.turn.hostStore` says where its keys are, and `storeOf(turn)` is
+  the only way to them. A turn that cannot reach its Redis fails with `Unavailable` and is tried
+  again; it never falls back to `REDIS_URL` or memory. What belongs to no turn is in `stores.shared`.
+  Claims of it are made in `stores.all`, in that order, while servers of the last version may run.
+  The connection is `getEngineHostRedisClient()`: values may be megabytes, so it
   waits longer than `getEngineRedisClient()` does.
 - `linear`: single-use OAuth state for "Connect Linear" (ten minutes, deleted on first read).
 - `managedCredentialCommand`: a command and its credential reference (never the resolved env),

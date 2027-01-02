@@ -6,7 +6,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { goOperation } from '@/database/utils/operationSource';
 import { registerTurnDeletion } from '@/database/utils/turnDeletion';
 import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
-import type { HostStore } from '@/server/services/redis/agentRuntimeHost';
+import type { HostStore, HostStores } from '@/server/services/redis/agentRuntimeHost';
 import { turnLog } from '@/server/utils/goAgentRuntimeLog';
 
 import {
@@ -25,6 +25,7 @@ import { reportUnstarted } from './unstarted';
 import { tellEnd, type UntoldEnd, untoldEnds } from './untoldEnds';
 
 export const scanEveryMs = 60_000;
+const scanMarginMs = 5000;
 /** As far back as the reaper of the previous engine looks, for the same index. */
 const oldestMs = 7 * 24 * 60 * 60_000;
 /** The process that ended a turn reports it at once. */
@@ -37,8 +38,7 @@ interface ScanOptions {
   deploymentId: string;
   report: TurnServices['report'];
   restart: (turnId: string) => Promise<void>;
-  /** The main one: it has what belongs to no turn. */
-  store: HostStore;
+  stores: Pick<HostStores, 'all'>;
   tellEnd: (end: UntoldEnd) => Promise<void>;
 }
 
@@ -152,6 +152,20 @@ async function keepAlive(db: LobeChatDatabase, deploymentId: string) {
 }
 
 /**
+ * One server does the scan of this minute. During a deployment, others may ask only the first of the
+ * stores, or only the last, so this one asks for both. The second claim ends earlier: one that
+ * outlasts the first would leave the next minute to nobody. The first is enough without an answer.
+ */
+async function takeScan([first, ...others]: HostStore[]) {
+  const claim = (store: HostStore, ms: number) => store.setNew('turn:scan', String(Date.now()), ms);
+  if (!(await claim(first, scanEveryMs))) return false;
+  const taken = await Promise.all(
+    others.map((store) => claim(store, scanEveryMs - scanMarginMs).catch(() => true)),
+  );
+  return taken.every(Boolean);
+}
+
+/**
  * Keeps running turns alive and picks up those a lost process left behind. Each
  * server calls it once a minute, and one of them does the work. Doing it twice
  * changes nothing.
@@ -161,10 +175,10 @@ export async function scanTurns({
   deploymentId,
   report,
   restart,
-  store,
+  stores,
   tellEnd,
 }: ScanOptions) {
-  if (!(await store.setNew('turn:scan', String(Date.now()), scanEveryMs))) return;
+  if (!(await takeScan(stores.all))) return;
   const results = await Promise.allSettled([
     keepAlive(db, deploymentId),
     waitingTurns(db, deploymentId).then((turns) =>
@@ -186,17 +200,14 @@ export async function startTurnScan(env: Record<string, string | undefined>) {
   started = true;
   const db = await getServerDB();
   const services = turnServices(db, deployment);
-  const {
-    report,
-    stores: { main: store },
-  } = services;
+  const { report, stores } = services;
   const deploymentId = deployment.AGENT_RUNTIME_DEPLOYMENT_ID;
   const purgeDeleted = () => drainDeleted(services);
   const purgeFailed = (error: unknown) =>
     turnLog.error('Deleted turns could not be purged', { error });
   registerTurnDeletion(async (tx, scope) => {
     // Starts now, and waits for this transaction to end.
-    if (await noteDeleted(tx, scope, { deploymentId, store }))
+    if (await noteDeleted(tx, scope, { deploymentId, store: stores.shared }))
       void purgeDeleted().catch(purgeFailed);
   });
   startQueuePoll(purgeDeleted, purgeFailed);
@@ -213,7 +224,7 @@ export async function startTurnScan(env: Record<string, string | undefined>) {
         deploymentId,
         report,
         restart: (turnId) => restart(db, turnId, deployment),
-        store,
+        stores,
         tellEnd: (end) => tellEnd(db, end),
       });
     },
