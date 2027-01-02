@@ -27,7 +27,7 @@ import { isMacOS } from '@/utils/platform';
 
 import { NavPanelDensityContext } from '../density';
 import { useNavPanelSizeChangeHandler } from '../hooks/useNavPanel';
-import { useShowLeftPanel } from '../useShowLeftPanel';
+import { useIsNavPanelOverlay, useShowLeftPanel } from '../useShowLeftPanel';
 import { BACK_BUTTON_ID } from './BackButton';
 
 const styles = stylex.create({
@@ -134,11 +134,13 @@ const classNames = {
 const hiddenLayerStyle = { display: 'none' };
 
 export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, homeContent }) => {
-  const [togglePanel, isStatusInit] = useGlobalStore((s) => [
+  const [togglePanel, isStatusInit, isFloating] = useGlobalStore((s) => [
     s.toggleLeftPanel,
     systemStatusSelectors.isStatusInit(s),
+    systemStatusSelectors.isNavPanelFloating(s),
   ]);
   const expand = useShowLeftPanel();
+  const isOverlay = useIsNavPanelOverlay();
   const handleSizeChange = useNavPanelSizeChangeHandler();
   const interfaceDensity = useInterfaceDensity();
 
@@ -151,10 +153,10 @@ export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, 
 
   const panelStyle = useMemo(
     () => ({
-      background: isDesktop && isMacOS() ? MAC_VIBRANCY_BACKGROUND : cssVar.colorBgLayout,
-      zIndex: 11,
+      background: isVibrancyPanel && !isFloating ? MAC_VIBRANCY_BACKGROUND : cssVar.colorBgLayout,
+      ...(isOverlay ? { boxShadow: cssVar.boxShadowSecondary } : isFloating ? {} : { zIndex: 11 }),
     }),
-    [],
+    [isFloating, isOverlay],
   );
 
   if (defaultWidthRef.current === 0) {
@@ -174,13 +176,14 @@ export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, 
       expandable={false}
       maxWidth={NAV_PANEL_MAX_WIDTH}
       minWidth={NAV_PANEL_MIN_WIDTH}
+      mode={isFloating ? 'float' : 'fixed'}
       placement="left"
-      showBorder={false}
+      showBorder={isOverlay}
       style={panelStyle}
       className={
         sx(
           styles.panel,
-          isVibrancyPanel ? styles.panelBackgroundVibrancy : styles.panelBackground,
+          isVibrancyPanel && !isFloating ? styles.panelBackgroundVibrancy : styles.panelBackground,
           fallback.panel,
         ).className
       }

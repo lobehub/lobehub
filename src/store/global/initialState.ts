@@ -735,6 +735,18 @@ export interface GlobalState {
   /** Imperative router navigate; see `NavigatorRegistrar` in `src/utils/router.tsx`. */
   navigationRef: GlobalNavigationRef;
   /**
+   * Active surfaces currently requesting the left nav panel to fold (e.g. an open
+   * side Portal). Keeping owner tokens prevents a concurrent unmount/remount or
+   * split-view pane from restoring the panel while another surface still needs it folded.
+   */
+  navPanelFoldOwners?: readonly symbol[];
+  /**
+   * Session-only visibility override for the left nav panel while a side portal is open.
+   * `undefined` falls through to persisted `status.showLeftPanel`; `false` means folded
+   * beside the portal; `true` means manually reopened as an overlay while the portal stays open.
+   */
+  navPanelOverride?: boolean;
+  /**
    * Server version number, used to detect client-server version consistency
    */
   serverVersion?: string;
