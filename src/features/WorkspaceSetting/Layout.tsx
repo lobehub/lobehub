@@ -30,6 +30,7 @@ const COMPACT_HEADER_TABS = new Set<string>([
   WorkspaceSettingsTabs.Environments,
   WorkspaceSettingsTabs.General,
   WorkspaceSettingsTabs.Hotkey,
+  WorkspaceSettingsTabs.Invoices,
   WorkspaceSettingsTabs.Labels,
   WorkspaceSettingsTabs.Labs,
   WorkspaceSettingsTabs.Members,

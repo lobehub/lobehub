@@ -3,6 +3,12 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { DOCUMENT_LOCK_HEARTBEAT_MS } from '@/const/documentLock';
+import {
+  type RealtimeTopic,
+  type ResourceTopic,
+  useRealtimeTopics,
+  useRealtimeTopicsStatus,
+} from '@/libs/realtime';
 
 /**
  * Lock health from the holding editor's perspective:
@@ -59,7 +65,16 @@ interface UseEditLockOptions {
    */
   pollWhileViewing?: boolean;
   resourceId: string | undefined;
+  /**
+   * The resource's change stream (its database id), which announces `lock.changed`. A viewer
+   * re-peeks on each notice; while the stream is up and nobody holds the lock it peeks only as a
+   * safety net, since taking the lock is always announced. A held lock can lapse unannounced (the
+   * holder's tab died), so a viewer facing one keeps the fast peek.
+   */
+  stream?: Pick<ResourceTopic, 'id' | 'type'>;
 }
+
+const NO_TOPICS: RealtimeTopic[] = [];
 
 const UNLOCKED: EditLockState = { holderId: null, lockedByOther: false };
 const LOCK_REFRESH_SAFETY_MS = 8000;
@@ -114,6 +129,7 @@ export const useEditLock = ({
   ownerId,
   pollWhileViewing = true,
   resourceId,
+  stream,
 }: UseEditLockOptions): EditLockResult => {
   const [state, setState] = useState<EditLockState>(UNLOCKED);
   const [editIntent, setEditIntent] = useState(false);
@@ -142,9 +158,34 @@ export const useEditLock = ({
 
   // Viewer: poll the lock so an already-edited resource is read-only up front
   // and so we notice when someone else starts/stops editing.
+  const viewing = active && !!resourceId && !editIntent;
+  const streamTopics: RealtimeTopic[] = stream
+    ? [{ events: ['lock.changed'], id: stream.id, kind: 'resource', type: stream.type }]
+    : NO_TOPICS;
+  const streamLive = useRealtimeTopicsStatus(streamTopics) === 'live';
+  const peekRef = useRef<() => void>(undefined);
+  useRealtimeTopics(viewing ? streamTopics : NO_TOPICS, () => peekRef.current?.());
+  // Surfaces with a realtime push channel still need a low-frequency safety
+  // net: SSE may drop events on reconnect, and the holder's release request
+  // can be aborted by navigation — without this poll, a viewer could be
+  // stranded on a stale holder until the lease expires (up to 30 s).
+  const viewerInterval =
+    !pollWhileViewing || (streamLive && !state.lockedByOther)
+      ? VIEWER_FALLBACK_POLL_MS
+      : DOCUMENT_LOCK_HEARTBEAT_MS;
+  const viewerIntervalRef = useRef(viewerInterval);
+  viewerIntervalRef.current = viewerInterval;
+  const rescheduleRef = useRef<() => void>(undefined);
+
   useEffect(() => {
-    if (!active || !resourceId || editIntent) return;
+    if (!viewing || !resourceId) return;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Each wait reads the cadence anew: a lock taken or the stream dropping changes it.
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(tick, viewerIntervalRef.current);
+    };
     const tick = () => {
       client
         .peek(resourceId, ownerId)
@@ -157,19 +198,22 @@ export const useEditLock = ({
         .catch(() => {
           if (!cancelled) setResolved(true);
         });
+      schedule();
     };
+    peekRef.current = tick;
+    rescheduleRef.current = schedule;
     tick();
-    // Surfaces with a realtime push channel still need a low-frequency safety
-    // net: SSE may drop events on reconnect, and the holder's release request
-    // can be aborted by navigation — without this poll, a viewer could be
-    // stranded on a stale holder until the lease expires (up to 30 s).
-    const interval = pollWhileViewing ? DOCUMENT_LOCK_HEARTBEAT_MS : VIEWER_FALLBACK_POLL_MS;
-    const timer = setInterval(tick, interval);
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      peekRef.current = undefined;
+      rescheduleRef.current = undefined;
+      clearTimeout(timer);
     };
-  }, [active, resourceId, editIntent, client, ownerId, pollWhileViewing]);
+  }, [viewing, resourceId, client, ownerId]);
+  // A lock someone just took (or push going down) shortens the pending wait at once.
+  useEffect(() => {
+    rescheduleRef.current?.();
+  }, [viewerInterval]);
 
   // Editor: acquire/refresh the lock while editing; track health; auto-reclaim
   // after loss; release on unmount.

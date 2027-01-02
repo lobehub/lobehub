@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   getAgentSkill: vi.fn(),
   locateAgentSkill: vi.fn(),
   listAgentSkills: vi.fn(),
+  listVersions: vi.fn(),
   moveSkillToAgent: vi.fn(),
   promoteAgentSkill: vi.fn(),
   registryConstructor: vi.fn(),
@@ -50,6 +51,11 @@ vi.mock('@/business/server/trpc-middlewares/rbacPermission', async () => {
 vi.mock('@/database/models/agentSkill', () => ({
   AgentSkillModel: class {
     findById = mocks.findLibrarySkill;
+  },
+}));
+vi.mock('@/database/models/agentSkillRegistry', () => ({
+  AgentSkillRegistryModel: class {
+    listVersions = mocks.listVersions;
   },
 }));
 vi.mock('@/database/repositories/agentSkillDeletion', () => ({
@@ -190,6 +196,36 @@ describe('agentSkills.getAgentOwned', () => {
     ]);
   });
 
+  it('shows people the summary of a version, and the note only where there is none', async () => {
+    const version = { createdAt: null, origin: { kind: 'agent' }, skillId: 'skill-1' };
+    mocks.getAgentSkill.mockResolvedValue({
+      ...ownedSkill,
+      versions: [
+        {
+          ...version,
+          id: 'v2',
+          note: 'generalize: add pre-authorization to triage.md',
+          summary: '修好的 issue 会直接关闭，不再先问你。',
+          version: 2,
+        },
+        {
+          ...version,
+          id: 'v1',
+          note: 'generalize: 去掉署名行 · correct: 修复查询',
+          summary: null,
+          version: 1,
+        },
+      ],
+    });
+
+    const { versions } = await caller().getAgentOwned({ agentId: 'agent-1', id: 'skill-1' });
+
+    expect(versions.map((item) => item.note)).toEqual([
+      '修好的 issue 会直接关闭，不再先问你。',
+      '去掉署名行 · 修复查询',
+    ]);
+  });
+
   it('takes the title from the leading heading of SKILL.md', async () => {
     mocks.getAgentSkill.mockResolvedValue({
       ...ownedSkill,
@@ -208,6 +244,43 @@ describe('agentSkills.getAgentOwned', () => {
     await expect(
       caller().getAgentOwned({ agentId: 'agent-1', id: 'missing' }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
+
+describe('agentSkills.listVersions', () => {
+  it('lists the versions of a library skill with what people read', async () => {
+    const version = { createdAt: updatedAt, origin: { kind: 'cli' }, skillId: 'skl_lib' };
+    mocks.findLibrarySkill.mockResolvedValue({ id: 'skl_lib' });
+    mocks.listVersions.mockResolvedValue([
+      { ...version, id: 'v2', note: 'correct: fix the query', summary: null, version: 2 },
+      { ...version, id: 'v1', note: 'internal', summary: 'First version', version: 1 },
+    ]);
+
+    await expect(caller().listVersions({ id: 'skl_lib' })).resolves.toEqual([
+      {
+        createdAt: updatedAt,
+        id: 'v2',
+        note: 'fix the query',
+        origin: { kind: 'cli' },
+        version: 2,
+      },
+      {
+        createdAt: updatedAt,
+        id: 'v1',
+        note: 'First version',
+        origin: { kind: 'cli' },
+        version: 1,
+      },
+    ]);
+  });
+
+  it('answers NOT_FOUND for a skill the library read does not show, its history unread', async () => {
+    mocks.findLibrarySkill.mockResolvedValue(undefined);
+
+    await expect(caller().listVersions({ id: 'skl_hidden' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(mocks.listVersions).not.toHaveBeenCalled();
   });
 });
 

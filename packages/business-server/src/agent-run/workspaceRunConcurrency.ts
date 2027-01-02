@@ -10,6 +10,8 @@ export interface AcquireWorkspaceAgentRunSlotParams {
   holderId: string;
   /** The member the run executes as. */
   userId: string;
+  /** When the caller started waiting; earlier waiters take freed slots first. */
+  waitingSince?: Date;
   workspaceId: string;
 }
 

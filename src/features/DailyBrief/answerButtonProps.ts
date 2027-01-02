@@ -1,4 +1,5 @@
 import { cssVar } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 
 import { styles } from './style';
 
@@ -33,6 +34,10 @@ export const answerButtonProps = (
         };
 
   return recommended
-    ? { className: styles.actionBtnPrimary, shape: 'round' as const, type: 'primary' as const }
+    ? {
+        className: stylex.props(styles.actionBtnPrimary).className,
+        shape: 'round' as const,
+        type: 'primary' as const,
+      }
     : { shape: 'round' as const, type: 'default' as const };
 };

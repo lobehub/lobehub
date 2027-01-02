@@ -16,6 +16,7 @@ import DeferredFallback from './DeferredFallback';
 import { FlowPanelHostContext } from './Flow/FlowPanelHost';
 import AcceptanceLedgerRail from './History/AcceptanceLedgerRail';
 import { RunsPanelContext } from './History/runsPanel';
+import ReportSketch from './Skeleton/Report';
 
 // Focus mode is a per-check deep dive; the overview never needs its code.
 const AcceptanceFocusWorkspace = lazy(() => import('./Focus/AcceptanceFocusWorkspace'));
@@ -67,7 +68,7 @@ const AcceptancePage = ({
 
   return (
     <AcceptanceScope acceptanceId={acceptanceId} embedded={embedded}>
-      <AcceptanceBundleGate>
+      <AcceptanceBundleGate loading={focused ? <DeferredFallback /> : <ReportSketch />}>
         <RunsPanelContext value>
           <FlowPanelHostContext value={flowPanelHost}>
             <Flexbox horizontal {...stylex.props(styles.page)}>

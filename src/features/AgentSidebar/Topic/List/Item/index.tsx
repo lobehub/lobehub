@@ -1,24 +1,14 @@
 import { AGENT_CHAT_TOPIC_URL, DEFAULT_INBOX_AVATAR } from '@lobechat/const';
-import type { ChatTopicMetadata, ChatTopicStatus } from '@lobechat/types';
+import type { ChannelRunTopicSource, ChatTopicMetadata, ChatTopicStatus } from '@lobechat/types';
 import { formatElapsedClockTime } from '@lobechat/utils';
 import {
   getTopicMetadataWorkingDirectoryEffectivePath,
   getTopicMetadataWorkingDirectorySourcePath,
   isTopicRunningOnServer,
 } from '@lobechat/utils/client/topic';
-import {
-  createStaticStyles,
-  cssVar,
-  cx,
-  Flexbox,
-  Icon,
-  Popover,
-  Skeleton,
-  Tag,
-  Text,
-  Tooltip,
-  useTheme,
-} from '@lobehub/ui';
+import { Flexbox, Icon, Popover, Skeleton, Tag, Text, Tooltip, useTheme } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import isEqual from 'fast-deep-equal';
 import { MessageSquareDashed, TargetIcon, WebhookIcon } from 'lucide-react';
@@ -36,7 +26,9 @@ import { ICON_SIZE } from '@/const/iconSize';
 import { TopicTrigger } from '@/const/topic';
 import { isDesktop } from '@/const/version';
 import { getPlatformIcon } from '@/features/AgentChannel/const';
+import { channelRunTopicTitle } from '@/features/AgentTopicManager/utils';
 import { TopicMigrationIndicator } from '@/features/AgentTransferMigration';
+import ChannelRunAvatar from '@/features/ChannelRunTopics/ChannelRunAvatar';
 import DirIcon from '@/features/ChatInput/ControlBar/DirIcon';
 import { useHasDraft } from '@/features/ChatInput/draftStorage';
 import { startTopicDrag } from '@/features/ChatInput/InputEditor/ReferTopic/topicDragData';
@@ -44,6 +36,7 @@ import NavItem from '@/features/NavPanel/components/NavItem';
 import { getProjectTopicPath } from '@/features/Projects/Layout/navigation';
 import TopicCreatorAvatar, { useTopicCreator } from '@/features/TopicCreatorAvatar';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
+import { isOrphanedGoRun } from '@/helpers/agentHarness';
 import { getWorkingDirectoryName } from '@/helpers/workingDirectoryPath';
 import { useTopicOnlyMine } from '@/hooks/useTopicOnlyMine';
 import { useAgentStore } from '@/store/agent';
@@ -83,40 +76,23 @@ const META_HOVER_CARD_STYLES = {
   } as CSSProperties,
 };
 
-const styles = createStaticStyles(({ css }) => ({
-  /* Keyboard focus marks the row with the hover fill instead of an outline ring,
-     so arrow-key navigation reads like moving the hover. Only inactive rows get
-     focusFill: the active row keeps its own fill. A mouse click shows nothing.
-     Rows also carry `data-lobe-focus-ring="self-off"`: lobe-ui draws a global
-     focus ring overlay on any :focus-visible element, which `outline: none`
-     does not reach. */
-  focusVisible: css`
-    &:focus-visible {
-      outline: none;
-    }
-  `,
-  focusFill: css`
-    &:focus-visible {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  markerIcon: css`
-    position: relative;
-    display: inline-flex;
-    flex: none;
-  `,
-  runningElapsedTime: css`
-    flex: none;
-
-    min-width: 42px;
-
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    line-height: 1;
-    color: ${cssVar.colorTextTertiary};
-    text-align: end;
-  `,
-}));
+const styles = stylex.create({
+  focusVisible: { outline: { 'default': null, ':focus-visible': 'none' } },
+  focusFill: {
+    backgroundColor: { 'default': null, ':focus-visible': cssVar.colorFillTertiary },
+    backgroundImage: { 'default': null, ':focus-visible': 'none' },
+  },
+  markerIcon: { position: 'relative', display: 'inline-flex', flex: 'none' },
+  runningElapsedTime: {
+    flex: 'none',
+    minWidth: '42px',
+    fontSize: '12px',
+    fontVariantNumeric: 'tabular-nums',
+    lineHeight: 1,
+    color: cssVar.colorTextTertiary,
+    textAlign: 'end',
+  },
+});
 
 /**
  * The mobile surface renders its topic list in a modal and never mounts the
@@ -197,13 +173,17 @@ const RunningElapsedTime = memo<RunningElapsedTimeProps>(({ agentId, runStartedA
   if (!startTime) return null;
 
   return (
-    <span className={styles.runningElapsedTime}>{formatElapsedClockTime(now - startTime)}</span>
+    <span {...stylex.props(styles.runningElapsedTime)}>
+      {formatElapsedClockTime(now - startTime)}
+    </span>
   );
 });
 
 RunningElapsedTime.displayName = 'RunningElapsedTime';
 
 interface TopicItemProps {
+  /** Set for a Channel run: its row leads with the requester and a `#` badge. */
+  channelRun?: ChannelRunTopicSource;
   fav?: boolean;
   /** A goal was planned in this conversation — marks the row's identity slot. */
   hasGoal?: boolean;
@@ -251,7 +231,8 @@ interface TopicItemRowProps extends TopicItemProps {
 const TopicItemRow = memo<TopicItemRowProps>(
   ({
     id,
-    title,
+    title: topicTitle,
+    channelRun,
     fav,
     hasGoal,
     metadata,
@@ -270,6 +251,10 @@ const TopicItemRow = memo<TopicItemRowProps>(
     const scope = useTopicListScope();
     const inboxId = useAgentStore(builtinAgentSelectors.inboxAgentId);
     const { t } = useTranslation('topic');
+    const title = channelRun
+      ? channelRunTopicTitle({ preview: channelRun.preview, title: topicTitle }) ||
+        t('channelRunTopics.untitled')
+      : topicTitle;
     const { isDarkMode } = useTheme();
     const showRunningTime = useUserStore(preferenceSelectors.topicShowRunningTime);
     // Rows render by the dozen, so agent-level reads share ONE subscription.
@@ -346,7 +331,14 @@ const TopicItemRow = memo<TopicItemRowProps>(
     // input in place. The first click of a double click has already switched
     // to the topic.
     const [editing, setEditing] = useState(false);
-    const { autoRename, canRename, saveTitle } = useRenameTopic(id, title, activeAgentId);
+    const {
+      autoRename,
+      canRename: canEditTitle,
+      saveTitle,
+    } = useRenameTopic(id, title, activeAgentId);
+    // A guest's Channel run belongs to the guest: the server refuses every write to it.
+    const isGuestRun = !!channelRun?.forGuest;
+    const canRename = canEditTitle && !isGuestRun;
     const startEditing = useCallback(() => setEditing(true), []);
     const stopEditing = useCallback(() => setEditing(false), []);
     const handleKeyDown = useCallback(
@@ -388,7 +380,8 @@ const TopicItemRow = memo<TopicItemRowProps>(
     const isFailed = status === 'failed';
     // A run started elsewhere (CLI, another device or tab) may only carry the
     // server's run marker while the persisted status is still `active`.
-    const isRunning = isTopicRunningOnServer({ metadata, runStartedAt, status });
+    const isRunning =
+      isTopicRunningOnServer({ metadata, runStartedAt, status }) && !isOrphanedGoRun(metadata);
     const isScheduled = status === 'scheduled';
     // Post-visible-output tail: the user-visible answer is complete but the run
     // is still doing terminal bookkeeping (unread persist, title summary) —
@@ -425,7 +418,10 @@ const TopicItemRow = memo<TopicItemRowProps>(
 
     // `status` is the row's own copy: a project list keeps its topics outside
     // the chat store, so `isUnreadCompleted` never sees them there.
-    const hasUnread = id && (isUnreadCompleted || status === 'unread' || isRunningTailUnread);
+    // A Channel run is read in its Channel, which counts it there and never clears the topic's
+    // own mark, so a dot here would stay on for good.
+    const hasUnread =
+      id && !channelRun && (isUnreadCompleted || status === 'unread' || isRunningTailUnread);
     const hoverPrefetchHandlers = useTopicHoverPrefetch({
       agentId: activeAgentId,
       status,
@@ -475,12 +471,14 @@ const TopicItemRow = memo<TopicItemRowProps>(
       return (
         <NavItem
           active={defaultTopicActive}
-          className={cx(styles.focusVisible, !defaultTopicActive && styles.focusFill)}
           data-lobe-focus-ring="self-off"
           data-topic-row=""
           slots={{ titlePrefix: draftPrefix }}
           tabIndex={0}
           titleColor={cssVar.colorText}
+          className={
+            stylex.props(styles.focusVisible, !defaultTopicActive && styles.focusFill).className
+          }
           icon={
             isLoading ? (
               <RingLoadingIcon
@@ -519,8 +517,12 @@ const TopicItemRow = memo<TopicItemRowProps>(
       // so its clock outranks the other states.
       if (isScheduled) {
         const visual = TOPIC_STATUS_VISUALS.scheduled;
-        const runAt = metadata?.scheduledRun?.runAt;
+        const scheduledRun = metadata?.scheduledRun;
+        const runAt = scheduledRun?.runAt;
         const icon = <Icon icon={visual.icon} size={'small'} style={{ color: visual.color }} />;
+        if (scheduledRun?.kind === 'waiting_run_slot') {
+          return <Tooltip title={t('waitingRunSlotStatusTip')}>{icon}</Tooltip>;
+        }
         return runAt ? (
           <Tooltip title={t('scheduledStatusTip', { time: dayjs(runAt).format('MM-DD HH:mm') })}>
             {icon}
@@ -559,7 +561,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
       // topics cannot be mistaken for merely open / merged / closed PRs.
       // `running` is handled exclusively by shouldShowRunningIcon above so
       // the masked post-output tail cannot fall back to a static running icon.
-      if (status && status !== 'active' && status !== 'running') {
+      if (status && status !== 'active' && status !== 'running' && status !== 'unread') {
         const visual = TOPIC_STATUS_VISUALS[status];
         return <Icon icon={visual.icon} size={'small'} style={{ color: visual.color }} />;
       }
@@ -576,7 +578,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
       if (hasGoal) {
         return (
           <Tooltip title={t('metaCard.goal')}>
-            <span aria-label={t('metaCard.goal')} className={styles.markerIcon}>
+            <span aria-label={t('metaCard.goal')} {...stylex.props(styles.markerIcon)}>
               <Icon
                 icon={TargetIcon}
                 size={'small'}
@@ -596,7 +598,7 @@ const TopicItemRow = memo<TopicItemRowProps>(
         const label = t('management.filters.trigger.webhook');
         return (
           <Tooltip title={label}>
-            <span aria-label={label} className={styles.markerIcon}>
+            <span aria-label={label} {...stylex.props(styles.markerIcon)}>
               <Icon
                 icon={WebhookIcon}
                 size={'small'}
@@ -617,28 +619,28 @@ const TopicItemRow = memo<TopicItemRowProps>(
     // shrinks into a bottom-right corner badge. Personal mode keeps the
     // original layout untouched.
     const ownIconNode = statusIconNode ?? identityIconNode;
-    const leadingIconNode =
-      scopedTopic && !suppressAgentAvatar ? (
-        <AgentAvatar
-          agentId={scopedTopic.agentId}
-          name={scopedTopic.agentName || scopedTopic.agentTitle || undefined}
-          shape={'circle'}
-          size={20}
-          title={scopedTopic.agentName || scopedTopic.agentTitle || undefined}
-          avatar={
-            scopedTopic.agentAvatar ||
-            (activeAgentId === inboxId ? DEFAULT_INBOX_AVATAR : undefined)
-          }
-        />
-      ) : author ? (
-        <TopicCreatorAvatar
-          botCreator={metadata?.botCreator}
-          corner={ownIconNode}
-          userId={creatorUserId}
-        />
-      ) : (
-        (ownIconNode ?? idleIconPlaceholder)
-      );
+    const leadingIconNode = channelRun ? (
+      <ChannelRunAvatar corner={statusIconNode} run={channelRun} />
+    ) : scopedTopic && !suppressAgentAvatar ? (
+      <AgentAvatar
+        agentId={scopedTopic.agentId}
+        name={scopedTopic.agentName || scopedTopic.agentTitle || undefined}
+        shape={'circle'}
+        size={20}
+        title={scopedTopic.agentName || scopedTopic.agentTitle || undefined}
+        avatar={
+          scopedTopic.agentAvatar || (activeAgentId === inboxId ? DEFAULT_INBOX_AVATAR : undefined)
+        }
+      />
+    ) : author ? (
+      <TopicCreatorAvatar
+        botCreator={metadata?.botCreator}
+        corner={ownIconNode}
+        userId={creatorUserId}
+      />
+    ) : (
+      (ownIconNode ?? idleIconPlaceholder)
+    );
 
     const navItem = (
       <TopicItemContextMenu fav={fav} id={id} status={status} title={title} onRename={startEditing}>
@@ -646,7 +648,6 @@ const TopicItemRow = memo<TopicItemRowProps>(
           draggable
           titleMarquee
           active={isTopicActive}
-          className={cx(styles.focusVisible, !isTopicActive && styles.focusFill)}
           data-lobe-focus-ring="self-off"
           data-topic-row=""
           description={workingDirectoryNode}
@@ -660,12 +661,15 @@ const TopicItemRow = memo<TopicItemRowProps>(
               fav={fav}
               id={id}
               // Archiving a topic mid-run would hide work that is still going.
-              showInlineArchive={!shouldShowRunningIcon}
+              showInlineArchive={!shouldShowRunningIcon && !isGuestRun}
               status={status}
               title={title}
               onRename={startEditing}
             />
           )}
+          className={
+            stylex.props(styles.focusVisible, !isTopicActive && styles.focusFill).className
+          }
           extra={
             <>
               {scopedTopic && !suppressAgentAvatar && ownIconNode}

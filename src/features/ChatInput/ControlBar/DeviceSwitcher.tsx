@@ -4,6 +4,7 @@ import { isWakeableManagedDevice } from '@lobechat/types';
 import { confirmModal, toast } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
+import SafeBoundary from '@/components/ErrorBoundary';
 import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { deviceService } from '@/services/device';
@@ -222,7 +223,7 @@ const AgentDeviceSwitcher = ({ agentId, placement }: DeviceSwitcherProps) => (
  * everything else gets the general execution-target picker. Every bar that shows a device control mounts this,
  * so no surface can fall back to the general picker for a project topic.
  */
-const DeviceSwitcher = ({ agentId, placement }: DeviceSwitcherProps) => {
+const DeviceSwitcherInner = ({ agentId, placement }: DeviceSwitcherProps) => {
   const projectTopicId = useActiveProjectDirectoryTopicId();
   const stagedDirectoryId = useStagedProjectDirectoryId(agentId);
   const sandboxProject = useProjectWithoutFolder(agentId);
@@ -248,5 +249,11 @@ const DeviceSwitcher = ({ agentId, placement }: DeviceSwitcherProps) => {
     );
   return <AgentDeviceSwitcher agentId={agentId} placement={placement} />;
 };
+
+const DeviceSwitcher = ({ agentId, placement }: DeviceSwitcherProps) => (
+  <SafeBoundary minHeight={22} resetKeys={[agentId]}>
+    <DeviceSwitcherInner agentId={agentId} placement={placement} />
+  </SafeBoundary>
+);
 
 export default DeviceSwitcher;

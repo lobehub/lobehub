@@ -8,13 +8,14 @@ import { CollapsedMessage } from '../../AssistantGroup/components/CollapsedMessa
 import DisplayContent from '../../components/DisplayContent';
 import FileChunks from '../../components/FileChunks';
 import ImageFileListViewer from '../../components/ImageFileListViewer';
+import ModelWaitNotice from '../../components/ModelWaitNotice';
 import { NoReplyNotice, resolveNoReplyReason } from '../../components/NoReplyNotice';
 import Reasoning, { hasRenderableReasoning } from '../../components/Reasoning';
 import SearchGrounding from '../../components/SearchGrounding';
 import { useMarkdown } from '../useMarkdown';
 
-const MessageContent = memo<UIChatMessage>(
-  ({ id, tools, content, chunksList, search, imageList, metadata, ...props }) => {
+const MessageContent = memo<UIChatMessage & { isLatestItem?: boolean }>(
+  ({ id, tools, content, chunksList, search, imageList, metadata, isLatestItem, ...props }) => {
     const { drawer, markdownProps } = useMarkdown(id, !!tools?.length, content);
     // Use ConversationStore instead of ChatStore
     const generating = useConversationStore(messageStateSelectors.isMessageGenerating(id));
@@ -71,6 +72,7 @@ const MessageContent = memo<UIChatMessage>(
           />
         )}
         {showImageItems && <ImageFileListViewer items={imageList} />}
+        <ModelWaitNotice ids={[id]} isLatestItem={isLatestItem} rowId={id} />
       </Flexbox>
     );
   },

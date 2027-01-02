@@ -135,12 +135,11 @@ interface CredentialRequestsProps {
 const CredentialRequests = memo<CredentialRequestsProps>(({ agentId, messageIds }) => {
   const { t } = useTranslation('chat');
   const topicId = useConversationStore((s) => s.context.topicId);
-  const visitor = useConversationStore((s) => !!s.context.agentShareId);
   const sendMessage = useConversationStore((s) => s.sendMessage);
   const external = useAgentStore((s) =>
     agentId ? agentByIdSelectors.isAgentHeterogeneousById(agentId)(s) : false,
   );
-  const { data } = useTopicCredentialRequests(external && !visitor ? topicId : null);
+  const { data } = useTopicCredentialRequests(external ? topicId : null);
 
   const requests = useMemo(
     () => pickMessageRequests(data?.requests, messageIds),

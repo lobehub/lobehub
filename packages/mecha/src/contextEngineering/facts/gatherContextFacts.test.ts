@@ -1,9 +1,10 @@
+import { builtinTools } from '@lobechat/builtin-tools';
 import { DEFAULT_MODEL } from '@lobechat/business-const';
 import { getConnectorCatalog } from '@lobechat/const';
 import { describe, expect, it, vi } from 'vitest';
 
 import { gatherContextFacts } from './gatherContextFacts';
-import { listOfficialTools } from './officialTools';
+import { listAvailablePlugins, listOfficialTools } from './officialTools';
 import type { ContextFactProviders, ContextFactRequest } from './types';
 
 const request = (overrides: Partial<ContextFactRequest> = {}): ContextFactRequest => ({
@@ -528,7 +529,68 @@ describe('gatherContextFacts', () => {
       expect(ctx.availableProviders).toEqual([{ id: 'openai', models: [], name: 'OpenAI' }]);
       const types = new Set(ctx.availablePlugins?.map((p) => p.type));
       expect(types).toEqual(new Set(['builtin', 'composio', 'lobehub-skill', 'custom']));
-      expect(ctx.availablePlugins?.map((p) => p.identifier)).not.toContain('builtin-agent-builder');
+      const pluginIds = ctx.availablePlugins?.map((p) => p.identifier) ?? [];
+      expect(pluginIds).not.toContain('builtin-agent-builder');
+      expect(pluginIds).not.toContain('builtin-group-management');
+      expect(pluginIds).not.toContain('builtin-verify');
+      expect(pluginIds).not.toContain('builtin-acceptance-evidence');
+      expect(pluginIds).not.toContain('agent-signal-review');
+      expect(pluginIds).not.toContain('builtin-skills');
+      expect(pluginIds).not.toContain('lobe-activator');
+      expect(pluginIds).toContain('lobe-web-browsing');
+      expect(pluginIds).toContain('lobe-cloud-sandbox');
+      expect(pluginIds).toContain('lobe-task');
+    });
+
+    it('excludes every discoverable: false builtin and lobe-agent-management from listAvailablePlugins', () => {
+      const pluginIds = new Set(
+        listAvailablePlugins({ composio: false, lobehubSkill: false }).map((p) => p.identifier),
+      );
+
+      for (const tool of builtinTools) {
+        if (tool.discoverable === false) {
+          expect(pluginIds.has(tool.identifier)).toBe(false);
+        }
+      }
+      expect(pluginIds.has('lobe-agent-management')).toBe(false);
+      expect(pluginIds.has('lobe-web-browsing')).toBe(true);
+      expect(pluginIds.has('lobe-cloud-sandbox')).toBe(true);
+      expect(pluginIds.has('lobe-task')).toBe(true);
+    });
+
+    it('automatically excludes newly added discoverable: false tools without a static blocklist', () => {
+      const syntheticTools = [
+        {
+          discoverable: false,
+          identifier: 'builtin-future-internal-role',
+          manifest: { meta: { description: 'Internal only', title: 'Future Internal' } },
+        },
+        {
+          discoverable: true,
+          identifier: 'lobe-agent-management',
+          manifest: { meta: { description: 'Manage agents', title: 'Agent Management' } },
+        },
+        {
+          discoverable: true,
+          identifier: 'builtin-future-public-tool',
+          manifest: { meta: { description: 'Public capability', title: 'Future Public' } },
+        },
+        {
+          identifier: 'builtin-default-discoverable-tool',
+          manifest: { meta: { description: 'Default discoverable', title: 'Default Public' } },
+        },
+      ] as unknown as typeof builtinTools;
+
+      const pluginIds = listAvailablePlugins(
+        { composio: false, lobehubSkill: false },
+        undefined,
+        syntheticTools,
+      ).map((p) => p.identifier);
+
+      expect(pluginIds).toEqual([
+        'builtin-future-public-tool',
+        'builtin-default-discoverable-tool',
+      ]);
     });
 
     it('leaves tools gated off for the user out of the plugin catalog', async () => {

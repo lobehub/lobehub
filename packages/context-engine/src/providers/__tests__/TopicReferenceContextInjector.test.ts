@@ -74,6 +74,27 @@ describe('TopicReferenceContextInjector', () => {
     expect(result.metadata.topicReferenceCount).toBe(1);
   });
 
+  it('puts the messages sent after the summary next to it', async () => {
+    const injector = new TopicReferenceContextInjector({
+      enabled: true,
+      topicReferences: [
+        {
+          recentMessages: [{ content: 'We chose Redis instead.', role: 'user' }],
+          summary: 'The team chose Postgres.',
+          topicId: 'topic-1',
+        },
+      ],
+    });
+
+    const result = await injector.process(
+      createContext([{ content: 'Continue', id: 'user-1', role: 'user' }]),
+    );
+
+    expect(result.messages[0].content).toContain(
+      'The team chose Postgres.\n\nLatest messages, sent after this summary was written:\n\n**User**: We chose Redis instead.',
+    );
+  });
+
   it('should inject pending hint for topics without summaries', async () => {
     const injector = new TopicReferenceContextInjector({
       enabled: true,

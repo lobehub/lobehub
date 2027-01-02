@@ -70,12 +70,14 @@ const SectionTime = ({ at }: { at: Date }) => {
 
 interface RoundSectionProps {
   children: ReactNode;
+  /** Its messages are still loading, so there is no count to give. */
+  loading?: boolean;
   onToggle: () => void;
   open: boolean;
   section: DiscussionSection;
 }
 
-const RoundSection = memo<RoundSectionProps>(({ children, onToggle, open, section }) => {
+const RoundSection = memo<RoundSectionProps>(({ children, loading, onToggle, open, section }) => {
   const { t } = useTranslation('verify');
   const label =
     section.roundIndex === null
@@ -103,10 +105,10 @@ const RoundSection = memo<RoundSectionProps>(({ children, onToggle, open, sectio
         )}
         <span {...stylex.props(styles.rule)} />
         <span {...stylex.props(styles.meta)}>
-          {t('acceptance.comments.sectionMessages', { count: section.messageCount })}
+          {!loading && t('acceptance.comments.sectionMessages', { count: section.messageCount })}
           {section.landedAt && (
             <>
-              {' · '}
+              {!loading && ' · '}
               <SectionTime at={section.landedAt} />
             </>
           )}

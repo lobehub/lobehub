@@ -25,7 +25,16 @@ export const resourceChannelId = (ref: ResourceRef): string => `resource:${ref.t
  * Evaluated per call so it picks up Redis becoming (un)available.
  */
 const getManager = (): IStreamEventManager =>
-  getAgentRuntimeRedisClient() !== null ? new StreamEventManager() : inMemoryStreamEventManager;
+  isResourceEventsReliable() ? new StreamEventManager() : inMemoryStreamEventManager;
+
+/**
+ * Whether every instance hears every published event. Without Redis each instance fans out in
+ * its own memory, so a client connected to one instance misses what another published: the
+ * stream stays useful, but a client must not relax its polling on it.
+ */
+export function isResourceEventsReliable(): boolean {
+  return getAgentRuntimeRedisClient() !== null;
+}
 
 /**
  * Realtime event fan-out for editable resources, keyed by (resourceType, id).

@@ -50,6 +50,36 @@ describe('BriefCardDecision', () => {
     expect(screen.queryByText('brief.decision.draft')).toBeNull();
   });
 
+  it('shows what follows from the decision and what each answer means', () => {
+    render(
+      <BriefCardDecision
+        decision={{ points: [{ label: 'If not', note: 'Open for 24 days', text: 'It stays.' }] }}
+        actions={[
+          {
+            key: 'ours',
+            label: 'Ours',
+            note: 'One check left',
+            points: [{ label: 'First', text: 'fix the check' }],
+            type: 'resolve',
+          },
+          { key: 'feedback', label: 'Change something', type: 'comment' },
+        ]}
+      />,
+    );
+
+    for (const line of ['If not', 'It stays.', 'Open for 24 days', 'One check left'])
+      expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.getByText('First: fix the check')).toBeInTheDocument();
+    expect(screen.getAllByText('brief.decision.ifPicked')).toHaveLength(1);
+  });
+
+  it('shows nothing for a decision without details', () => {
+    const { container } = render(
+      <BriefCardDecision actions={[{ key: 'approve', label: 'Yes', type: 'resolve' }]} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it('shows evidence that is not code: a quoted message, a figure and an in-app document', () => {
     render(
       <BriefCardDecision

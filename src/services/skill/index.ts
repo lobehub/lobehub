@@ -1,4 +1,5 @@
 import type {
+  BuiltinSkillManifest,
   CreateSkillInput,
   GitHubSkillBatchInput,
   GitHubSkillDiscovery,
@@ -17,6 +18,16 @@ import type {
 } from '@lobechat/types';
 
 import { lambdaClient } from '@/libs/trpc/client';
+import { readSkillMarkdownTitle } from '@/utils/skillMarkdown';
+
+export interface SkillLocation {
+  /** The agent whose own skill it is; a library skill has none. */
+  agentId?: string;
+  description?: string | null;
+  id: string;
+  name: string;
+  title?: string;
+}
 
 class AgentSkillService {
   // ===== Create =====
@@ -68,6 +79,11 @@ class AgentSkillService {
     return lambdaClient.agentSkills.importFromMarket.mutate({ identifier });
   }
 
+  /** Skills the server provides on top of the bundled ones, without their content. */
+  async listProvided(): Promise<BuiltinSkillManifest[]> {
+    return lambdaClient.agentSkills.listProvided.query();
+  }
+
   /**
    * Make sure the Market skills an agent references are installed in the active
    * scope. Per-identifier outcomes; a failed one never throws.
@@ -82,7 +98,9 @@ class AgentSkillService {
     return lambdaClient.agentSkills.getById.query({ id });
   }
 
-  async getZipUrl(id: string): Promise<{ name: string; url: string | null }> {
+  async getZipUrl(
+    id: string,
+  ): Promise<{ name: string; url: string | null; zipHash?: string | null }> {
     return lambdaClient.agentSkills.getByIdWithZipUrl.query({ id });
   }
 
@@ -100,6 +118,11 @@ class AgentSkillService {
 
   async search(query: string): Promise<{ data: SkillListItem[]; total: number }> {
     return lambdaClient.agentSkills.search.query({ query });
+  }
+
+  /** The versions a library skill keeps, newest first. */
+  async listVersions(id: string) {
+    return lambdaClient.agentSkills.listVersions.query({ id });
   }
 
   // ===== Resources =====
@@ -124,9 +147,26 @@ class AgentSkillService {
     return lambdaClient.agentSkills.listAllAgentOwned.query();
   }
 
-  /** Which agent owns a skill, for a link that carries only its id (`/skills/:id`). */
+  /** Which agent owns a skill; rejects with NOT_FOUND for one in the library. */
   locateAgentOwned(id: string) {
     return lambdaClient.agentSkills.locateAgentOwned.query({ id });
+  }
+
+  /**
+   * Where a skill lives, for a link that carries only its id (`/skills/:id`): in
+   * the library, or with one agent. The library goes first because it answers a
+   * miss with nothing, while the owner lookup rejects.
+   */
+  async locate(id: string): Promise<SkillLocation> {
+    const skill = await this.getById(id);
+    if (!skill) return this.locateAgentOwned(id);
+
+    return {
+      description: skill.description,
+      id: skill.id,
+      name: skill.name,
+      title: readSkillMarkdownTitle(skill.content),
+    };
   }
 
   /** One of an agent's own skills, with its `SKILL.md`, files and versions. */
@@ -185,5 +225,8 @@ export type AgentOwnedSkillWithAgent = Awaited<
 >[number];
 
 export type AgentOwnedSkillDetail = Awaited<ReturnType<AgentSkillService['getAgentOwned']>>;
+
+/** One saved version of a skill, the library's or an agent's own. */
+export type SkillVersion = Awaited<ReturnType<AgentSkillService['listVersions']>>[number];
 
 export const agentSkillService = new AgentSkillService();

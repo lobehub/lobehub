@@ -2,7 +2,11 @@ import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { BrowserManifest } from '@lobechat/builtin-tool-browser';
 import { LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
 import { RemoteDeviceManifest } from '@lobechat/builtin-tool-remote-device';
-import type { DeviceClient, LobeBuiltinTool } from '@lobechat/types';
+import {
+  type DeviceClient,
+  type LobeBuiltinTool,
+  normalizeBuiltinToolIdentifier,
+} from '@lobechat/types';
 
 /** Builtin tools that only exist for a run with a device (local machine or routed device). */
 export const DEVICE_TOOL_MANIFESTS = [
@@ -21,8 +25,9 @@ export const REMOTE_DEVICE_TOOL_IDENTIFIERS: ReadonlySet<string> = new Set([
   RemoteDeviceManifest.identifier,
 ]);
 
+/** Also true for the legacy id of a renamed device tool: a pending call may still carry it. */
 export const isDeviceToolIdentifier = (identifier: string): boolean =>
-  DEVICE_TOOL_IDENTIFIERS.has(identifier);
+  DEVICE_TOOL_IDENTIFIERS.has(normalizeBuiltinToolIdentifier(identifier));
 
 const DEVICE_TOOL_CLIENTS: ReadonlyMap<string, DeviceClient[] | undefined> = new Map(
   DEVICE_TOOL_MANIFESTS.map((m) => [m.identifier, m.deviceClients]),
@@ -33,7 +38,7 @@ const DEVICE_TOOL_CLIENTS: ReadonlyMap<string, DeviceClient[] | undefined> = new
  * `deviceClients`; `undefined` means any client (or not a device tool).
  */
 export const deviceToolClients = (identifier: string): DeviceClient[] | undefined =>
-  DEVICE_TOOL_CLIENTS.get(identifier);
+  DEVICE_TOOL_CLIENTS.get(normalizeBuiltinToolIdentifier(identifier));
 
 export interface DeviceToolWallParams {
   /** The run's access policy allows a device at all (external bot senders do not). */

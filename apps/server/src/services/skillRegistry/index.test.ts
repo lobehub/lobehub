@@ -20,6 +20,9 @@ import type { LobeChatDatabase } from '@/database/type';
 import { SkillRegistryError, SkillRegistryService } from './index';
 import { skillRegistryStorage } from './storage';
 
+const emitChange = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/realtime/emitChange', () => ({ emitChange }));
+
 const serverDB: LobeChatDatabase = await getTestDB();
 const userId = 'skill-registry-service-user';
 const agentId = 'skill-registry-service-agent';
@@ -45,7 +48,7 @@ beforeEach(async () => {
       .onConflictDoNothing();
   });
   vi.spyOn(skillRegistryStorage, 'readByHash').mockImplementation(async (_owner, hash) => {
-    const bytes = objects.get(`blob:${hash}`);
+    const bytes = objects.get(`blob:${hash}`) ?? objects.get(`skills/zip/${hash}.zip`);
     if (!bytes) throw new Error(`missing ${hash}`);
     return bytes;
   });
@@ -100,7 +103,9 @@ describe('SkillRegistryService', () => {
       'references/rules.md',
       'scripts/dedupe.py',
     ]);
-    expect(objects.has(`skills/zip/${skill.zipFileHash}.zip`)).toBe(true);
+    // Zips are materialized lazily on execution/download, not eagerly on write.
+    expect(skill.zipFileHash).toBeNull();
+    expect(skillRegistryStorage.storeZip).not.toHaveBeenCalled();
 
     // A run of this agent can load it; the library cannot see it.
     const forAgent = new AgentSkillModel(serverDB, userId, undefined, agentId);
@@ -170,6 +175,77 @@ describe('SkillRegistryService', () => {
     ]);
   });
 
+  it('updates a skill of many files incrementally without re-reading unchanged files or zipping', async () => {
+    const files = Array.from({ length: 40 }, (_, i) => ({
+      content: `# Note ${i}`,
+      path: `learnings/${i}.md`,
+    }));
+    const v1 = await service().createAgentSkill({
+      agentId,
+      body: 'Read the notes.',
+      description: 'Notes',
+      files,
+      name: 'notes',
+    });
+    vi.mocked(skillRegistryStorage.readByHash).mockClear();
+    vi.mocked(skillRegistryStorage.storeFiles).mockClear();
+    vi.mocked(skillRegistryStorage.storeZip).mockClear();
+
+    const v2 = await service().updateAgentSkill({
+      agentId,
+      files: {
+        remove: ['learnings/0.md'],
+        upsert: [{ content: '# Note 1, again', path: 'learnings/1.md' }],
+      },
+      target: { id: v1.id },
+    });
+
+    // Incremental write: zero storage reads for unchanged files, only the 1 changed file stored, no zip built.
+    expect(skillRegistryStorage.readByHash).not.toHaveBeenCalled();
+    expect(skillRegistryStorage.storeZip).not.toHaveBeenCalled();
+    expect(v2.zipFileHash).toBeNull();
+    const storedMap = vi.mocked(skillRegistryStorage.storeFiles).mock.lastCall?.[2];
+    expect([...(storedMap?.keys() ?? [])]).toEqual(['learnings/1.md']);
+    expect(vi.mocked(skillRegistryStorage.storeFiles).mock.lastCall?.[3]).toEqual(v1.resources);
+
+    const detail = await service().getAgentSkill(agentId, { id: v1.id }, { includeFiles: true });
+    expect(detail.files).toHaveLength(39);
+    expect(detail.files).toContainEqual({ content: '# Note 1, again', path: 'learnings/1.md' });
+    expect(detail.files).toContainEqual({ content: '# Note 39', path: 'learnings/39.md' });
+  });
+
+  it('short-circuits a no-op update without publishing a duplicate version', async () => {
+    const v1 = await createBom();
+    vi.mocked(skillRegistryStorage.storeFiles).mockClear();
+
+    const same = await service().updateAgentSkill({
+      agentId,
+      body: v1.content ?? '',
+      description: v1.description,
+      files: { upsert: [{ content: '# Rules', path: 'references/rules.md' }] },
+      note: 'no actual change',
+      target: { id: v1.id },
+    });
+
+    expect(same.latestVersion).toBe(1);
+    const detail = await service().getAgentSkill(agentId, { id: v1.id }, { includeVersions: true });
+    expect(detail.versions?.map((v) => v.version)).toEqual([1]);
+  });
+
+  it('caps version history when versionLimit is specified', async () => {
+    const v1 = await createBom();
+    await service().updateAgentSkill({ agentId, body: 'v2', target: { id: v1.id } });
+    await service().updateAgentSkill({ agentId, body: 'v3', target: { id: v1.id } });
+
+    const detail = await service().getAgentSkill(
+      agentId,
+      { id: v1.id },
+      { includeVersions: true, versionLimit: 2 },
+    );
+
+    expect(detail.versions?.map((v) => v.version)).toEqual([3, 2]);
+  });
+
   it('refuses an update built on an older version', async () => {
     await createBom();
     await service().updateAgentSkill({ agentId, body: 'v2', target: { name: 'bom-dedupe' } });
@@ -236,6 +312,87 @@ describe('SkillRegistryService', () => {
       code: 'STALE',
       message: expect.stringContaining('scripts/dedupe.py'),
     });
+  });
+
+  // Production: three runs of one task agent appended to the same log within
+  // minutes; each got STALE three times and gave up on the skill.
+  it('merges runs that add to the same log and edit different steps', async () => {
+    const log = '# Log\n\n- v1\n';
+    const created = await service().createAgentSkill({
+      agentId,
+      body: 'step one\n\nstep two\n\nstep three',
+      description: 'Weekly report',
+      files: [{ content: log, path: 'learnings/LOG.md' }],
+      name: 'weekly-report',
+    });
+    const target = { id: created.id };
+    const append = (body: string, entry: string) =>
+      service().updateAgentSkill({
+        agentId,
+        baseVersion: 1,
+        body,
+        files: { upsert: [{ content: `${log}- ${entry}\n`, path: 'learnings/LOG.md' }] },
+        target,
+      });
+
+    await append('step 1\n\nstep two\n\nstep three', 'run a');
+    const updated = await append('step one\n\nstep two\n\nstep 3', 'run b');
+
+    expect(updated.latestVersion).toBe(3);
+    expect(updated.content).toBe('step 1\n\nstep two\n\nstep 3');
+    const detail = await service().getAgentSkill(agentId, target, { includeFiles: true });
+    expect(detail.files).toEqual([
+      { content: `${log}- run a\n- run b\n`, path: 'learnings/LOG.md' },
+    ]);
+  });
+
+  it('answers an edit to the same lines with the text that is there now', async () => {
+    const skill = await createBom();
+    const edit = (content: string) =>
+      service().updateAgentSkill({
+        agentId,
+        baseVersion: 1,
+        files: { upsert: [{ content, path: 'scripts/dedupe.py' }] },
+        target: { id: skill.id },
+      });
+    await edit('print("theirs")');
+
+    await expect(edit('print("mine")')).rejects.toMatchObject({
+      code: 'STALE',
+      latest: { content: 'print("theirs")', path: 'scripts/dedupe.py', version: 2 },
+    });
+  });
+
+  it('gives no text to redo on when more parts of the update changed', async () => {
+    const skill = await createBom();
+    const edit = (who: string) =>
+      service().updateAgentSkill({
+        agentId,
+        baseVersion: 1,
+        body: `rewritten by ${who}`,
+        files: { upsert: [{ content: `print("${who}")`, path: 'scripts/dedupe.py' }] },
+        target: { id: skill.id },
+      });
+    await edit('theirs');
+
+    // With the body alone, a retry would overwrite the script unchecked.
+    const error = await edit('mine').catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'STALE' });
+    expect((error as { latest?: unknown }).latest).toBeUndefined();
+  });
+
+  it('does not join two additions to one place in a script', async () => {
+    const skill = await createBom();
+    const append = (line: string) =>
+      service().updateAgentSkill({
+        agentId,
+        baseVersion: 1,
+        files: { upsert: [{ content: `print("dedupe")\n${line}`, path: 'scripts/dedupe.py' }] },
+        target: { id: skill.id },
+      });
+    await append('main()');
+
+    await expect(append('run()')).rejects.toMatchObject({ code: 'STALE' });
   });
 
   it('retries on a newer version when another write lands while publishing', async () => {
@@ -323,6 +480,22 @@ describe('SkillRegistryService', () => {
         name: 'other',
       }),
     ).rejects.toBeInstanceOf(SkillRegistryError);
+    await expect(
+      service().createAgentSkill({
+        agentId,
+        body: 'x',
+        description: 'd',
+        files: [{ content: 'x', path: 'scripts/constructor/run.py' }],
+        name: 'other-proto',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID' });
+    await expect(
+      service().updateAgentSkill({
+        agentId,
+        files: { upsert: [{ content: 'x', path: 'scripts/__proto__/run.py' }] },
+        target: { name: 'bom-dedupe' },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID' });
     await expect(
       service().createAgentSkill({ agentId, body: 'x', description: 'd', name: 'Bad Name' }),
     ).rejects.toMatchObject({ code: 'INVALID' });
@@ -454,14 +627,29 @@ describe('SkillRegistryService', () => {
 
   it('deletes an agent’s own skill and reports a missing one', async () => {
     const skill = await createBom();
+    emitChange.mockClear();
 
     await expect(service().deleteAgentSkill(agentId, skill.id)).resolves.toMatchObject({
       id: skill.id,
     });
     expect(await service().listAgentSkills(agentId)).toEqual([]);
+    // Open clients listing the agent's skills are told to read them again; a refused delete is not news.
+    expect(emitChange).toHaveBeenCalledExactlyOnceWith('agentskills', { userIds: [userId] });
     await expect(service().deleteAgentSkill(agentId, skill.id)).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
+    expect(emitChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('announces a published version but not an update that changes nothing', async () => {
+    const skill = await createBom();
+    expect(emitChange).toHaveBeenCalledWith('agentskills', { userIds: [userId] });
+    emitChange.mockClear();
+
+    await service().updateAgentSkill({ agentId, body: 'next', target: { id: skill.id } });
+    expect(emitChange).toHaveBeenCalledTimes(1);
+    await service().updateAgentSkill({ agentId, body: 'next', target: { id: skill.id } });
+    expect(emitChange).toHaveBeenCalledTimes(1);
   });
 
   describe('rollbackAgentSkill', () => {
@@ -519,7 +707,22 @@ describe('SkillRegistryService', () => {
   it('releases the packages of the versions an update and a rollback drop', async () => {
     const release = vi.spyOn(skillRegistryStorage, 'releaseZips').mockResolvedValue();
     const v1 = await createBom();
-    // 99 more versions, each sharing the current package.
+    const materializedZip = 'materialized-v1-zip-hash';
+    await serverDB
+      .insert(globalFiles)
+      .values({
+        creator: userId,
+        fileType: 'application/zip',
+        hashId: materializedZip,
+        size: 128,
+        url: `skills/zip/${materializedZip}.zip`,
+      })
+      .onConflictDoNothing();
+    await serverDB
+      .update(agentSkillVersions)
+      .set({ zipFileHash: materializedZip })
+      .where(eq(agentSkillVersions.skillId, v1.id));
+    // 99 more versions, each sharing the materialized package.
     await serverDB.insert(agentSkillVersions).values(
       Array.from({ length: 99 }, (_, index) => ({
         content: v1.content ?? '',
@@ -528,13 +731,18 @@ describe('SkillRegistryService', () => {
         skillId: v1.id,
         userId,
         version: index + 2,
-        zipFileHash: v1.zipFileHash,
+        zipFileHash: materializedZip,
       })),
     );
-    await serverDB.update(agentSkills).set({ latestVersion: 100 }).where(eq(agentSkills.id, v1.id));
+    await serverDB
+      .update(agentSkills)
+      .set({ latestVersion: 100, zipFileHash: materializedZip })
+      .where(eq(agentSkills.id, v1.id));
 
     await service().updateAgentSkill({ agentId, body: 'v101', target: { id: v1.id } });
-    expect(release).toHaveBeenLastCalledWith(expect.objectContaining({ userId }), [v1.zipFileHash]);
+    expect(release).toHaveBeenLastCalledWith(expect.objectContaining({ userId }), [
+      materializedZip,
+    ]);
 
     release.mockClear();
     await service().rollbackAgentSkill({
@@ -543,7 +751,7 @@ describe('SkillRegistryService', () => {
       skillId: v1.id,
       toVersion: 50,
     });
-    expect(release).toHaveBeenCalledExactlyOnceWith(expect.anything(), [v1.zipFileHash]);
+    expect(release).toHaveBeenCalledExactlyOnceWith(expect.anything(), [materializedZip]);
   });
 
   describe('in a workspace', () => {

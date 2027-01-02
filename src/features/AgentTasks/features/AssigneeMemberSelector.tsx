@@ -1,5 +1,7 @@
 import { canWorkspaceRoleBeTaskAssignee } from '@lobechat/const/rbac';
-import { createStaticStyles, cssVar, Flexbox, Icon, Popover, Text, Tooltip } from '@lobehub/ui';
+import { cssVar, Flexbox, Icon, Popover, Text, Tooltip } from '@lobehub/ui';
+import { cssVar as sxVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { UserRoundX } from 'lucide-react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,6 +18,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useTaskStore } from '@/store/task';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 import { densityVars } from '@/styles/densityVars';
 import {
   getWorkspaceMemberName,
@@ -40,34 +43,39 @@ type MemberOption =
   | { key: 'unassigned'; kind: 'unassigned' }
   | { key: string; kind: 'member'; member: WorkspaceMemberRow };
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  searchInput: css`
-    width: 100%;
-    padding-block: ${densityVars.spaceXs};
-    padding-inline: 10px;
-    border: none;
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
+const styles = stylex.create({
+  searchInput: {
+    'width': '100%',
+    'paddingBlock': densityTokens['--lobe-density-space-xs'],
+    'paddingInline': '10px',
+    'borderWidth': 0,
+    'borderStyle': 'none',
+    'borderColor': 'currentcolor',
+    'borderBlockEndWidth': '1px',
+    'borderBlockEndStyle': 'solid',
+    'borderBlockEndColor': sxVar.colorBorderSecondary,
 
-    font-family: inherit;
-    font-size: 13px;
-    color: ${cssVar.colorText};
+    'fontFamily': 'inherit',
+    'fontSize': '13px',
+    'color': sxVar.colorText,
 
-    background: transparent;
-    outline: none;
+    'backgroundColor': 'transparent',
+    'backgroundImage': 'none',
+    'outline': 'none',
 
-    &::placeholder {
-      color: ${cssVar.colorTextPlaceholder};
-    }
-  `,
-  sectionHeader: css`
-    padding-block: ${densityVars.space2xs};
-    padding-inline: 8px;
+    '::placeholder': {
+      color: sxVar.colorTextPlaceholder,
+    },
+  },
+  sectionHeader: {
+    paddingBlock: densityTokens['--lobe-density-space2xs'],
+    paddingInline: '8px',
 
-    font-size: 12px;
-    line-height: 1.4;
-    color: ${cssVar.colorTextTertiary};
-  `,
-}));
+    fontSize: '12px',
+    lineHeight: 1.4,
+    color: sxVar.colorTextTertiary,
+  },
+});
 
 const memberName = (member: WorkspaceMemberRow) => getWorkspaceMemberName(member);
 
@@ -293,9 +301,9 @@ const AssigneeMemberSelector = memo<AssigneeMemberSelectorProps>(
             {activeWorkspaceId && (
               <input
                 autoFocus
-                className={styles.searchInput}
                 placeholder={t('taskList.assigneeSearch.memberPlaceholder')}
                 value={search}
+                {...stylex.props(styles.searchInput)}
                 onChange={(event) => setSearch(event.target.value)}
                 onKeyDown={handleSearchKeyDown}
               />
@@ -318,7 +326,7 @@ const AssigneeMemberSelector = memo<AssigneeMemberSelectorProps>(
                 {showUnassigned && renderOption({ key: 'unassigned', kind: 'unassigned' })}
                 {selfMember && renderOption(toMemberOption(selfMember))}
                 {otherMembers.length > 0 && (
-                  <div className={styles.sectionHeader}>
+                  <div {...stylex.props(styles.sectionHeader)}>
                     {t('taskList.assigneeSelector.workspaceMemberGroup')}
                   </div>
                 )}

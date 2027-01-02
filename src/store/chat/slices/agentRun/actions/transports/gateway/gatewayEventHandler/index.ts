@@ -16,11 +16,10 @@ import type {
 import { isSessionTerminalEvent } from '@lobechat/agent-gateway-client';
 import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agents/errors';
 import { normalizeChatMessageError } from '@lobechat/model-runtime/errors';
-import type { BuiltinToolResult, ConversationContext, UIChatMessage } from '@lobechat/types';
+import type { ConversationContext, UIChatMessage } from '@lobechat/types';
 import { isClientLlmWaitableError } from '@lobechat/types';
-import { isRecord, pickNonEmptyString, toRecord } from '@lobechat/utils/object';
+import { isRecord, pickNonEmptyString } from '@lobechat/utils/object';
 
-import { readConversationMessages } from '@/helpers/conversationMessageRead';
 import { llmRelayExecutor } from '@/services/llmRelay';
 import type { RelayProtocolChunk } from '@/services/llmRelay/protocolChunks';
 import { messageService } from '@/services/message';
@@ -35,8 +34,10 @@ import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import type { ChatStore } from '@/store/chat/store';
 import { notifyDesktopHumanApprovalRequired } from '@/store/chat/utils/desktopNotification';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { turnApplied } from '@/utils/turnBrowserTiming';
 
 import { applyMessagePatch } from '../messagePatch';
+import { createModelWaitTracker } from '../modelWait';
 import {
   findTerminalAssistantError,
   isCompletedRuntimeEnd,
@@ -45,236 +46,28 @@ import {
 import { applyStepMetrics } from '../stepMetrics';
 import { resolveStepSideEvent } from '../stepSideEvent';
 import { applyStreamStartMetadata, insertStreamStartSeeds } from '../streamStartSeed';
+import { fetchAndReplaceMessages, findNextAssistantMessageId } from './messageRefresh';
 import { refreshAfterNotify } from './notifyUpdate';
 import type { RuntimeEndData } from './runtimeEndMessages';
 import { reconcileRuntimeEndMessages } from './runtimeEndMessages';
 import { createSnapshotApplier } from './streamedSnapshot';
+import {
+  applyStreamEnd,
+  applyStreamRetryReset,
+  applyVisibleOutputEnd,
+  isDiscardedAttemptStreamRetry,
+} from './streamLifecycle';
+import {
+  dispatchOnAfterCall,
+  dispatchOnBeforeCall,
+  getToolId,
+  isToolStateChunkData,
+  preserveToolResultMessageIds,
+  unwrapToolPayload,
+} from './toolEvents';
 import { createTopicRefreshGate } from './topicRefreshGate';
 
-// Lazy-loaded to break the import cycle:
-//   gateway.ts → gatewayEventHandler/index.ts → executors/index.ts (which pulls in
-//   tool client barrels that import `@/store/chat/store`) → chat store
-//   creation → `new GatewayActionImpl(...)` while gateway.ts is still
-//   mid-evaluation, so the class binding is undefined.
-const loadGetExecutor = async () => {
-  const mod = await import('@/store/tool/slices/builtin/executors');
-  await mod.registerBuiltinToolExecutors();
-  return mod.getExecutor;
-};
-
-/**
- * Fetch messages from DB and replace them in the chat store's dbMessagesMap.
- * This updates the ConversationArea component via React subscription:
- *   dbMessagesMap → ConversationArea (messages prop) → ConversationStore → UI
- *
- * `snapshotGeneration` drops a fetch that lost the race against a newer
- * snapshot on the same handler (unqueued `step_start` vs in-flight `tool_end`).
- * Last-write-wins would otherwise paint the older list over the next step.
- *
- * A dropped fetch returns `undefined` so callers that resolve an assistant id
- * from the result (hetero / old-server `stream_start`) keep the current id
- * instead of steering later chunks onto a row the store no longer has.
- */
-const fetchAndReplaceMessages = async (
-  get: () => ChatStore,
-  context: ConversationContext,
-  options?: {
-    /**
-     * Mid-stream refetches (stream_start / tool_end / step_complete) skip the
-     * server-side Work-summary assembly — each tool round would otherwise
-     * re-run the per-type Work queries. `preserveWorks` grafts the
-     * already-rendered works back so chips don't flicker; the terminal
-     * agent_runtime_end refetch recomputes them for real.
-     */
-    skipWorks?: boolean;
-    snapshotGeneration?: { current: number };
-    /** Checked after the read: a newer operation took the conversation, so keep its list. */
-    isSuperseded?: () => boolean;
-  },
-): Promise<UIChatMessage[] | undefined> => {
-  const skipWorks = options?.skipWorks;
-  const snapshotGeneration = options?.snapshotGeneration;
-  const started = snapshotGeneration?.current;
-  const messages = await readConversationMessages(skipWorks ? { ...context, skipWorks } : context);
-  if (options?.isSuperseded?.()) return undefined;
-  if (snapshotGeneration && snapshotGeneration.current !== started) return undefined;
-  if (snapshotGeneration) snapshotGeneration.current += 1;
-  get().replaceMessages(messages, { context, preserveWorks: skipWorks });
-  return messages;
-};
-
-const getToolId = (tool: unknown): string | undefined =>
-  isRecord(tool) ? pickNonEmptyString(tool.id) : undefined;
-
-const getToolResultMessageId = (tool: unknown): string | undefined =>
-  isRecord(tool) ? pickNonEmptyString(tool.result_msg_id) : undefined;
-
-const isToolStateChunkData = (data: unknown): data is ToolStateChunkData =>
-  isRecord(data) &&
-  data.chunkType === 'tool_state' &&
-  data.snapshotMode === 'replace' &&
-  typeof data.toolCallId === 'string' &&
-  data.toolCallId.length > 0 &&
-  Number.isInteger(data.snapshotSeq) &&
-  (data.snapshotSeq as number) > 0 &&
-  isRecord(data.pluginState);
-
-const preserveToolResultMessageIds = (
-  toolsCalling: unknown[],
-  existingTools: unknown,
-): unknown[] => {
-  if (!Array.isArray(existingTools)) return toolsCalling;
-
-  const resultMsgIdByToolId = new Map<string, string>();
-  for (const tool of existingTools) {
-    const toolId = getToolId(tool);
-    const resultMsgId = getToolResultMessageId(tool);
-    if (toolId && resultMsgId) resultMsgIdByToolId.set(toolId, resultMsgId);
-  }
-
-  if (resultMsgIdByToolId.size === 0) return toolsCalling;
-
-  let changed = false;
-  const merged = toolsCalling.map((tool) => {
-    const toolId = getToolId(tool);
-    if (!toolId || getToolResultMessageId(tool)) return tool;
-
-    const resultMsgId = resultMsgIdByToolId.get(toolId);
-    if (!resultMsgId || !isRecord(tool)) return tool;
-
-    changed = true;
-    return { ...tool, result_msg_id: resultMsgId };
-  });
-
-  return changed ? merged : toolsCalling;
-};
-
-interface ChatToolPayloadLike {
-  apiName?: unknown;
-  arguments?: unknown;
-  id?: unknown;
-  identifier?: unknown;
-}
-
-interface ToolPayloadIdentity {
-  apiName: string;
-  identifier: string;
-  params: unknown;
-  toolCallId?: string;
-}
-
-/**
- * Extract `{ identifier, apiName, params, toolCallId }` from a stream event's
- * tool payload. Returns `undefined` when the payload is malformed so the
- * caller can skip dispatch without throwing.
- */
-const readToolPayload = (
-  payload: ChatToolPayloadLike | undefined,
-): ToolPayloadIdentity | undefined => {
-  const identifier = typeof payload?.identifier === 'string' ? payload.identifier : undefined;
-  const apiName = typeof payload?.apiName === 'string' ? payload.apiName : undefined;
-  if (!identifier || !apiName) return undefined;
-
-  let params: unknown = payload?.arguments;
-  if (typeof params === 'string') {
-    try {
-      params = JSON.parse(params);
-    } catch {
-      params = {};
-    }
-  } else if (params == null) {
-    params = {};
-  }
-
-  const toolCallId = typeof payload?.id === 'string' ? payload.id : undefined;
-  return { apiName, identifier, params, toolCallId };
-};
-
-/**
- * Route a `tool_start` event to the executor's optional `onBeforeCall` hook so
- * tool packages can react before their own mutations dispatch (e.g.
- * optimistic UI). Fires for both client- and server-runtime tools.
- */
-const dispatchOnBeforeCall = async (
-  data: ToolStartData | undefined,
-  topicId?: string,
-): Promise<void> => {
-  const payload = data?.toolCalling as ChatToolPayloadLike | undefined;
-  const identity = readToolPayload(payload);
-  if (!identity) return;
-
-  const getExecutor = await loadGetExecutor();
-  const executor = getExecutor(identity.identifier);
-  if (!executor?.onBeforeCall) return;
-
-  await executor.onBeforeCall({ ...identity, topicId });
-};
-
-/**
- * Real gateway `tool_end` events ship `data.payload` as the
- * `{ parentMessageId, toolCalling }` wrapper, NOT a flat `ChatToolPayload`
- * (see `apps/server/src/modules/AgentRuntime/RuntimeExecutors.ts` — both the
- * single-tool and batch publish sites). Unwrap defensively, falling back to
- * the flat shape so we tolerate test fixtures / future emission paths that
- * pass the payload directly.
- */
-const unwrapToolPayload = (raw: unknown): ChatToolPayloadLike | undefined => {
-  if (!raw || typeof raw !== 'object') return undefined;
-  const wrapper = raw as { toolCalling?: unknown };
-  if (wrapper.toolCalling && typeof wrapper.toolCalling === 'object') {
-    return wrapper.toolCalling as ChatToolPayloadLike;
-  }
-  return raw as ChatToolPayloadLike;
-};
-
-/**
- * Route a `tool_end` event to the executor's optional `onAfterCall` hook so
- * tool packages can react to their own mutations (e.g. invalidate store
- * caches) regardless of whether the tool ran client- or server-side.
- */
-const dispatchOnAfterCall = async (
-  data: ToolEndData | undefined,
-  { agentId, topicId }: Pick<ConversationContext, 'agentId' | 'topicId'>,
-): Promise<void> => {
-  const identity = readToolPayload(unwrapToolPayload(data?.payload));
-  if (!identity) return;
-
-  const getExecutor = await loadGetExecutor();
-  const executor = getExecutor(identity.identifier);
-  if (!executor?.onAfterCall) return;
-
-  const result = (data?.result ?? {}) as BuiltinToolResult;
-
-  await executor.onAfterCall({
-    ...identity,
-    agentId,
-    // Gateway/hetero tool_end events carry the outcome beside `result`; client-tool
-    // results include `result.success`. Normalize both, so hook-only heterogeneous
-    // executors do not take a successful shell command as failed and skip its effects.
-    result: { ...result, success: result.success ?? data?.isSuccess },
-    topicId: topicId ?? undefined,
-  });
-};
-
-type GatewayMessageLike = { id: string; role?: string };
 type HeteroStreamStartData = StreamStartData & { newStep?: boolean };
-
-const findNextAssistantMessageId = (
-  messages: GatewayMessageLike[] | undefined,
-  currentAssistantMessageId: string,
-) => {
-  if (!messages?.length) return;
-
-  const currentIndex = messages.findIndex((message) => message.id === currentAssistantMessageId);
-  if (currentIndex === -1) return;
-
-  for (let index = currentIndex + 1; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (message.role === 'assistant') {
-      return message.id;
-    }
-  }
-};
 
 /**
  * Creates a handler function that processes Agent Gateway events
@@ -325,16 +118,6 @@ export const createGatewayEventHandler = (
   const { context, operationId, runLifecycle } = params;
   const gatewayOperationId = params.gatewayOperationId ?? operationId;
   const runtimeType = params.runtimeType ?? 'gateway';
-
-  /**
-   * Agent self-iteration signals are an owner-side feature: the agentSignal
-   * lambda resolves the agent in the caller's own scope, so a share visitor's
-   * emission 404s with "Agent not found". Drop them for share-visitor runs.
-   */
-  const emitAgentSignal: typeof emitClientAgentSignalSourceEvent = async (input) => {
-    if (context.agentShareId) return undefined;
-    return emitClientAgentSignalSourceEvent(input);
-  };
 
   const runScope: RunScope = context.scope === 'sub_agent' ? 'sub_agent' : 'top_level';
   const lifecycleEventBase = {
@@ -426,6 +209,8 @@ export const createGatewayEventHandler = (
     readStored: (id) => dbMessageSelectors.getDbMessageById(id)(get()),
     refetch: () => refreshMessagesFromDb({ skipWorks: true }),
   }));
+
+  const trackWait = createModelWaitTracker(get, () => [operationId, currentAssistantMessageId]);
 
   const applyPushedSnapshot = (
     messages: UIChatMessage[],
@@ -634,6 +419,8 @@ export const createGatewayEventHandler = (
       llmRelayExecutor.cancelOperation(event.operationId || gatewayOperationId);
     }
 
+    enqueue(() => trackWait(event));
+
     switch (event.type) {
       case 'stream_start': {
         enqueue(async () => {
@@ -726,7 +513,7 @@ export const createGatewayEventHandler = (
 
             if (data?.newStep) {
               const resolvedAssistantMessageId = findNextAssistantMessageId(
-                messages as GatewayMessageLike[] | undefined,
+                messages,
                 currentAssistantMessageId,
               );
 
@@ -737,7 +524,7 @@ export const createGatewayEventHandler = (
             }
           }
 
-          void emitAgentSignal({
+          void emitClientAgentSignalSourceEvent({
             payload: {
               agentId: context.agentId,
               ...(currentAssistantMessageId
@@ -854,27 +641,32 @@ export const createGatewayEventHandler = (
         break;
       }
 
+      case 'stream_retry': {
+        enqueue(() => {
+          if (!isDiscardedAttemptStreamRetry(event.data)) return;
+          endReasoningIfNeeded();
+          accumulatedContent = '';
+          accumulatedReasoning = '';
+          if (relayRender?.messageId === currentAssistantMessageId) relayRender = undefined;
+          applyStreamRetryReset(get, {
+            assistantMessageId: currentAssistantMessageId,
+            dispatchContext,
+          });
+        });
+        break;
+      }
+
       case 'stream_end': {
         enqueue(() => {
-          const data = toRecord(event.data);
-          const finalContent = pickNonEmptyString(data?.finalContent);
+          const finalContent = applyStreamEnd(get, {
+            assistantMessageId: currentAssistantMessageId,
+            data: event.data,
+            dispatchContext,
+          });
           if (finalContent !== undefined) {
-            // Example: reasoning-only answers stream as reasoning chunks, then
-            // the server promotes that text into stream_end.finalContent. Apply
-            // it before ending reasoning so visible_output_end cannot leave an
-            // empty completed assistant bubble while waiting for terminal SoT.
             accumulatedContent = finalContent;
             hasStreamedContent = true;
-            get().internal_dispatchMessage(
-              {
-                id: currentAssistantMessageId,
-                type: 'updateMessage',
-                value: { content: accumulatedContent },
-              },
-              dispatchContext,
-            );
           }
-          get().internal_toggleToolCallingStreaming(currentAssistantMessageId, undefined);
           endReasoningIfNeeded();
         });
         break;
@@ -882,27 +674,12 @@ export const createGatewayEventHandler = (
 
       case 'visible_output_end': {
         enqueue(() => {
-          // Guard: only clear visible loading when the streamed content has
-          // actually landed in the store. If the message shell is missing (or
-          // text streamed but never applied), clearing here would show
-          // "loading done" with the answer still invisible —
-          // skip the hint instead and let agent_runtime_end reconcile content
-          // and loading in the same frame, i.e. the pre-early-hint behavior.
-          const stored = dbMessageSelectors.getDbMessageById(currentAssistantMessageId)(get());
-          if (!stored || (accumulatedContent && !stored.content)) return;
-
-          get().internal_toggleToolCallingStreaming(currentAssistantMessageId, undefined);
-          endReasoningIfNeeded();
-          // Example: CC/Codex may emit stream_end -> stream_start(newStep) for
-          // assistant-assistant transitions. Only this explicit producer signal
-          // means visible output is done; the operation still waits for
-          // agent_runtime_end to preserve terminal side-effect ordering.
-          get().updateOperationMetadata(operationId, { visibleLoadingDone: true });
-          // From here the sidebar item stops showing the running spinner (the
-          // answer is visibly complete) and — when the user isn't viewing the
-          // topic — shows the unread dot instead, ahead of markTopicUnread's
-          // persisted 'unread' at the terminal. See `isRunningTailUnread` in
-          // the sidebar topic Item.
+          applyVisibleOutputEnd(get, {
+            accumulatedContent,
+            assistantMessageId: currentAssistantMessageId,
+            endReasoningIfNeeded,
+            operationId,
+          });
         });
         break;
       }
@@ -1104,7 +881,7 @@ export const createGatewayEventHandler = (
         // waiting on a DB read, and the claim deadline is 15 s. Its output is
         // rendered through the queue so it keeps its order with stream_start.
         const data = event.data as LlmExecuteData | undefined;
-        if (!data?.callId || context.agentShareId) break;
+        if (!data?.callId) break;
         void llmRelayExecutor.execute(data, {
           // A sub-agent's call rides this run's channel: this run ending ends it.
           channelOperationId: event.operationId || gatewayOperationId,
@@ -1175,7 +952,7 @@ export const createGatewayEventHandler = (
         // Refresh on execution_complete unless message revisions settle the run
         if (data?.phase === 'execution_complete') {
           enqueue(async () => {
-            void emitAgentSignal({
+            void emitClientAgentSignalSourceEvent({
               payload: {
                 agentId: context.agentId,
                 operationId,
@@ -1197,7 +974,7 @@ export const createGatewayEventHandler = (
         enqueue(async () => {
           const data = event.data as RuntimeEndData | undefined;
 
-          void emitAgentSignal({
+          void emitClientAgentSignalSourceEvent({
             payload: {
               agentId: context.agentId,
               ...(currentAssistantMessageId
@@ -1257,6 +1034,7 @@ export const createGatewayEventHandler = (
               ...lifecycleEventBase,
               status,
             });
+            turnApplied(gatewayOperationId);
             if (status === 'failed') {
               // The failed row's content is the loading placeholder: announce the error.
               await runLifecycle.afterRunComplete({
@@ -1333,7 +1111,7 @@ export const createGatewayEventHandler = (
 
           const errorMessage = messageError.message;
 
-          void emitAgentSignal({
+          void emitClientAgentSignalSourceEvent({
             payload: {
               agentId: context.agentId,
               errorMessage,
@@ -1351,27 +1129,19 @@ export const createGatewayEventHandler = (
           const failedEvent = { ...lifecycleEventBase, status: 'failed' as const };
           if (runtimeType === 'gateway' && runLifecycle) {
             await runLifecycle.completeRun(failedEvent);
+            turnApplied(gatewayOperationId);
           } else {
             get().completeOperation(operationId);
           }
 
-          // Share visitors must not persist through the owner-scoped
-          // `message.update`: it resolves rows in the CALLER's scope, so the
-          // visitor call "succeeds" with 0 rows updated and its response
-          // messages (queried as the visitor) come back empty — replacing the
-          // bucket with [] and leaving the inline error overlay nothing to
-          // attach to. Fall through to the share-aware refetch + overlay;
-          // server-side error persistence for share runs is a known v1 gap.
-          const updateResult = context.agentShareId
-            ? undefined
-            : await messageService
-                .updateMessageError(currentAssistantMessageId, messageError, {
-                  agentId: context.agentId,
-                  groupId: context.groupId,
-                  threadId: context.threadId,
-                  topicId: context.topicId,
-                })
-                .catch(console.error);
+          const updateResult = await messageService
+            .updateMessageError(currentAssistantMessageId, messageError, {
+              agentId: context.agentId,
+              groupId: context.groupId,
+              threadId: context.threadId,
+              topicId: context.topicId,
+            })
+            .catch(console.error);
 
           if (updateResult?.success && updateResult.messages) {
             get().replaceMessages(updateResult.messages, { context });

@@ -17,6 +17,7 @@ export const RENDERER_PROTOCOL_HOST = 'renderer';
  * `fetch`.
  */
 export const BACKEND_PATH_PREFIXES = [
+  '/rpc',
   '/trpc',
   '/webapi',
   '/api/auth',

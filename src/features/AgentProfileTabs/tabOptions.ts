@@ -10,6 +10,7 @@ import type { BusinessAgentProfileTabItem } from '@/business/client/hooks/useBus
 export type BuiltinAgentProfileTab =
   | 'automations'
   | 'channel'
+  | 'character'
   | 'credentials'
   | 'deliveries'
   | 'engine'
@@ -19,7 +20,6 @@ export type BuiltinAgentProfileTab =
   | 'instruction'
   | 'knowledge'
   | 'mail'
-  | 'opening'
   | 'permission'
   | 'profile'
   | 'self-evolving'
@@ -54,7 +54,7 @@ export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) 
   urlJoin('/agent', agentId, tab);
 
 const PROFILE_SEGMENTS = [
-  'profile|instruction|knowledge(?:/documents)?|engine|environment|tools|skills|credentials|opening|graph|inbox',
+  'profile|character|instruction|knowledge(?:/documents)?|engine|environment|tools|skills|credentials|graph|inbox',
   'mail(?:/[^/]+)?|channel(?:/[^/]+)?|automations|webhook|self-evolving(?:/[^/]+)*',
   'deliveries|statistics|permission|share',
   ...businessAgentProfileTabs,
@@ -89,7 +89,6 @@ export const getAgentProfileTab = (pathname: string): AgentProfileTab | undefine
  */
 export const buildAgentProfileTabOptions = ({
   active,
-  automationsSupported = false,
   canConfigure,
   deliveriesSupported = false,
   graphSupported = false,
@@ -97,16 +96,12 @@ export const buildAgentProfileTabOptions = ({
   instructionSupported,
   labels,
   mailSupported,
-  openingSupported = false,
   permissionSupported = false,
   selfLearningSupported,
   shareSupported,
   heterogeneous,
-  webhookSupported = false,
 }: {
   active: AgentProfileTab;
-  /** Inbound webhooks are switched on for this member (`webhook`). */
-  automationsSupported?: boolean;
   canConfigure: boolean;
   /** This deployment records the agent's deliveries and this surface lists them (`deliveries`). */
   deliveriesSupported?: boolean;
@@ -124,8 +119,6 @@ export const buildAgentProfileTabOptions = ({
   instructionSupported?: boolean;
   labels: Record<BuiltinAgentProfileTab, string>;
   mailSupported: boolean;
-  /** This surface lists the opening page; mobile has its own settings screen. */
-  openingSupported?: boolean;
   /** The agent lives in a workspace and this surface lists the page (`permission`). */
   permissionSupported?: boolean;
   selfLearningSupported: boolean;
@@ -135,10 +128,9 @@ export const buildAgentProfileTabOptions = ({
    * skills and knowledge pages have nothing to configure for them.
    */
   heterogeneous: boolean;
-  /** Generic webhooks are switched on for this member (`webhook`). */
-  webhookSupported?: boolean;
 }): AgentProfileTabOption[] => {
   const showProfile = canConfigure || active === 'profile';
+  const showCharacter = canConfigure || active === 'character';
   // Pages that edit the agent configuration share the Profile access gate.
   const showEngine = canConfigure || active === 'engine';
   const showKnowledge = (canConfigure && !heterogeneous) || active === 'knowledge';
@@ -153,18 +145,14 @@ export const buildAgentProfileTabOptions = ({
   const showTools = (canConfigure && !heterogeneous) || active === 'tools';
   const showSkills = (canConfigure && !heterogeneous) || active === 'skills';
   const showCredentials = (canConfigure && !heterogeneous) || active === 'credentials';
-  const showOpening = (canConfigure && openingSupported) || active === 'opening';
   const showGraph = (canConfigure && graphSupported) || active === 'graph';
   // A hosted agent already lives on its own platform, with its own presence there: LobeHub reaches
   // it through its inbox alone, so it gets no LobeHub mail address and no IM bots.
   const showMail = (canConfigure && mailSupported && !hosted) || active === 'mail';
   // Channels can dispatch to a bound device; cloud sandbox support is not required.
   const showChannel = (canConfigure && !hosted) || active === 'channel';
-  // What wakes this agent without the user, as in Settings → Automations: every member who can
-  // see the agent may look, and each row says whether they may check or delete it.
-  const showAutomations = automationsSupported || active === 'automations';
   // Creating a webhook lets outsiders wake the agent, so it needs the same edit access.
-  const showWebhook = (canConfigure && webhookSupported) || active === 'webhook';
+  const showWebhook = canConfigure || active === 'webhook';
   // Sharing hands visitors real execution on the owner's account, so the
   // segment follows the same configure gate as Profile / Channels on top of the
   // capability gate (personal, non-builtin agents on deployments that allow it).
@@ -180,9 +168,9 @@ export const buildAgentProfileTabOptions = ({
 
   return [
     showProfile ? { label: labels.profile, value: 'profile' as const } : null,
+    showCharacter ? { label: labels.character, value: 'character' as const } : null,
     showInstruction ? { label: labels.instruction, value: 'instruction' as const } : null,
     showKnowledge ? { label: labels.knowledge, value: 'knowledge' as const } : null,
-    showOpening ? { label: labels.opening, value: 'opening' as const } : null,
     showEngine ? { label: labels.engine, value: 'engine' as const } : null,
     showEnvironment ? { label: labels.environment, value: 'environment' as const } : null,
     showTools ? { label: labels.tools, value: 'tools' as const } : null,
@@ -191,7 +179,9 @@ export const buildAgentProfileTabOptions = ({
     showInbox ? { label: labels.inbox, value: 'inbox' as const } : null,
     showMail ? { label: labels.mail, value: 'mail' as const } : null,
     showChannel ? { label: labels.channel, value: 'channel' as const } : null,
-    showAutomations ? { label: labels.automations, value: 'automations' as const } : null,
+    // What wakes this agent without the user, as in Settings → Automations: every member who can
+    // see the agent may look, and each row says whether they may check or delete it.
+    { label: labels.automations, value: 'automations' as const },
     showWebhook ? { label: labels.webhook, value: 'webhook' as const } : null,
     showGraph ? { label: labels.graph, value: 'graph' as const } : null,
     showSelfLearning ? { label: labels['self-evolving'], value: 'self-evolving' as const } : null,
@@ -223,7 +213,7 @@ const AGENT_PROFILE_TAB_GROUPS: {
   tabs: BuiltinAgentProfileTab[];
 }[] = [
   { key: 'profile', tabs: ['profile'] },
-  { key: 'shape', tabs: ['instruction', 'knowledge', 'opening'] },
+  { key: 'shape', tabs: ['character', 'instruction', 'knowledge'] },
   { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills', 'credentials'] },
   { key: 'connections', tabs: ['inbox', 'mail', 'channel'] },
   { key: 'advanced', tabs: ['automations', 'webhook', 'graph'] },
@@ -235,7 +225,7 @@ const AGENT_PROFILE_TAB_GROUPS: {
  * Sidebar sections for the visible tabs; a section with nothing to open is left out.
  *
  * `flat` lists every tab in one untitled section, for an agent with too few pages for headings to
- * help (a hosted agent: profile, opening, engine and its inbox).
+ * help (a hosted agent: profile, character card, opening, engine and its inbox).
  */
 export const groupAgentProfileTabOptions = (
   options: AgentProfileTabOption[],

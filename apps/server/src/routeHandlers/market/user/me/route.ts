@@ -1,3 +1,4 @@
+import { findTrustedClientUnavailable } from '@/libs/trusted-client/errors';
 import { MarketService } from '@/server/services/market';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
@@ -54,7 +55,9 @@ export const PUT = async (req: RouteRequest) => {
         message: errorMessage,
         status: 'error',
       },
-      { status: isUserNameTaken ? 409 : 500 },
+      {
+        status: isUserNameTaken ? 409 : findTrustedClientUnavailable(error) ? 503 : 500,
+      },
     );
   }
 };

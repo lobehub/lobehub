@@ -8,6 +8,8 @@ import { flattenActions } from '../utils/flattenActions';
 import { type ResetableStore, ResetableStoreAction } from '../utils/resetableStore';
 import type { TaskStoreState } from './initialState';
 import { initialState } from './initialState';
+import type { TaskCalendarSliceAction } from './slices/calendar';
+import { createTaskCalendarSlice } from './slices/calendar';
 import type { TaskConfigSliceAction } from './slices/config';
 import { createTaskConfigSlice } from './slices/config';
 import type { TaskDetailSliceAction } from './slices/detail';
@@ -23,6 +25,7 @@ import { createTaskListSlice } from './slices/list';
 
 export interface TaskStore
   extends
+    TaskCalendarSliceAction,
     TaskConfigSliceAction,
     TaskDetailSliceAction,
     TaskLabelSliceAction,
@@ -31,7 +34,8 @@ export interface TaskStore
     ResetableStore,
     TaskStoreState {}
 
-type TaskStoreAction = TaskConfigSliceAction &
+type TaskStoreAction = TaskCalendarSliceAction &
+  TaskConfigSliceAction &
   TaskDetailSliceAction &
   TaskLabelSliceAction &
   TaskLifecycleSliceAction &
@@ -52,6 +56,7 @@ const createStore: StateCreator<TaskStore, [['zustand/devtools', never]]> = (
     createTaskLifecycleSlice(...parameters),
     createTaskLabelSlice(...parameters),
     createTaskConfigSlice(...parameters),
+    createTaskCalendarSlice(...parameters),
     new TaskStoreResetAction(...parameters),
   ]),
 });

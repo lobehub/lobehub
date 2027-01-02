@@ -39,13 +39,6 @@ describe('GroupOrchestrationSupervisor', () => {
     supervisorAgentId: 'supervisor-agent-1',
   };
 
-  describe('constructor', () => {
-    it('should create instance with config', () => {
-      const supervisor = new GroupOrchestrationSupervisor(defaultConfig);
-      expect(supervisor).toBeInstanceOf(GroupOrchestrationSupervisor);
-    });
-  });
-
   describe('decide - init result', () => {
     it('should return call_supervisor instruction on init', async () => {
       const supervisor = new GroupOrchestrationSupervisor(defaultConfig);
@@ -528,27 +521,6 @@ describe('GroupOrchestrationSupervisor', () => {
         type: 'finish',
         reason: 'unknown_result_type',
       });
-    });
-  });
-
-  describe('IGroupOrchestrationSupervisor interface compliance', () => {
-    it('should implement decide method that returns Promise<SupervisorInstruction>', async () => {
-      const supervisor = new GroupOrchestrationSupervisor(defaultConfig);
-      const state = createMockState();
-
-      const result: ExecutorResult = {
-        type: 'init',
-        payload: { groupId: 'g1' },
-      };
-
-      const promise = supervisor.decide(result, state);
-
-      // Should return a Promise
-      expect(promise).toBeInstanceOf(Promise);
-
-      // Should resolve to an instruction
-      const instruction = await promise;
-      expect(instruction).toHaveProperty('type');
     });
   });
 });

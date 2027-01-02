@@ -23,6 +23,7 @@ import {
   uniqueSorted,
 } from '../../models/agentIntervention/utils';
 import { agentInterventionResolutions, agentInterventions, agentOperations } from '../../schemas';
+import { legacyOperation } from '../../utils/operationSource';
 
 /**
  * Atomically replaces the still-pending remainder of a runtime batch after a
@@ -45,6 +46,7 @@ export const createBatchWithSupersession = async (
           and(
             eq(agentOperations.id, batch.operationId),
             eq(agentOperations.userId, ctx.userId),
+            legacyOperation(),
             ctx.workspaceId
               ? eq(agentOperations.workspaceId, ctx.workspaceId)
               : isNull(agentOperations.workspaceId),
@@ -112,6 +114,7 @@ export const createBatchWithSupersession = async (
         and(
           inArray(agentOperations.id, operationIds),
           eq(agentOperations.userId, ctx.userId),
+          legacyOperation(),
           ctx.workspaceId
             ? eq(agentOperations.workspaceId, ctx.workspaceId)
             : isNull(agentOperations.workspaceId),
@@ -313,6 +316,7 @@ export const createBatchWithSupersession = async (
           eq(agentOperations.id, supersedes.operationId),
           eq(agentOperations.status, 'waiting_for_human'),
           eq(agentOperations.userId, ctx.userId),
+          legacyOperation(),
           ctx.workspaceId
             ? eq(agentOperations.workspaceId, ctx.workspaceId)
             : isNull(agentOperations.workspaceId),

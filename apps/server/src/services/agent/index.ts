@@ -3,6 +3,7 @@ import { BUILTIN_AGENTS } from '@lobechat/builtin-agents';
 import { DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { DEFAULT_MODEL, isHeterogeneousAgentModelId } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
+import { getHeterogeneousAgentSteerCapability } from '@lobechat/heterogeneous-agents';
 import {
   type AgentItem,
   type CreateAgentConfig,
@@ -30,7 +31,7 @@ import {
   getWorkspaceAgentDefaults,
   type WorkspaceAgentDefaults,
 } from '@/business/server/workspaceAgentDefaults';
-import { AgentModel } from '@/database/models/agent';
+import { type AgentCreator, AgentModel } from '@/database/models/agent';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { SessionModel } from '@/database/models/session';
 import { UserModel } from '@/database/models/user';
@@ -114,6 +115,8 @@ export class AgentService {
   /** Shared creation policy for Agent clients and the native Session adapter. */
   async createAgent(input: {
     config?: CreateAgentConfig & { pinned?: boolean };
+    /** The agent creating it, from `resolveAgentCreator`; omit when a person does. */
+    creator?: AgentCreator;
     groupId?: string;
     visibility?: 'private' | 'public';
   }) {
@@ -143,11 +146,14 @@ export class AgentService {
           }
         : input.config;
 
-    const agent = await this.agentModel.create({
-      ...config,
-      sessionGroupId: input.groupId,
-      ...(visibility || folderVisibility ? { visibility: visibility ?? folderVisibility } : {}),
-    });
+    const agent = await this.agentModel.create(
+      {
+        ...config,
+        sessionGroupId: input.groupId,
+        ...(visibility || folderVisibility ? { visibility: visibility ?? folderVisibility } : {}),
+      },
+      input.creator,
+    );
 
     if (this.workspaceId && agent.visibility !== 'private') {
       await new ResourcePermissionModel(this.db, this.workspaceId).setAccessLevel(
@@ -235,9 +241,13 @@ export class AgentService {
   private applyBuiltinIdentity<T extends LobeAgentConfig>(config: T, fallbackSlug?: string): T {
     const slug = (config as { slug?: string | null }).slug ?? fallbackSlug;
     const identity = { slug };
+    const steerCapability = getHeterogeneousAgentSteerCapability(
+      config.agencyConfig?.heterogeneousProvider?.type,
+    );
     const normalizedConfig = {
       ...config,
       avatar: normalizeInboxAgentAvatar(config.avatar, identity),
+      steerCapability,
       title: normalizeInboxAgentTitle(config.title, identity),
     };
 
@@ -473,26 +483,32 @@ export class AgentService {
    * the definition's current config: it has no `platform:` slug, so later
    * definition updates no longer reach it.
    */
-  async duplicateAgent(agentId: string, newTitle?: string) {
+  async duplicateAgent(agentId: string, newTitle?: string, creator?: AgentCreator) {
     const source = await this.agentModel.getSlugAndModelById(agentId);
     const definition = await resolvePlatformAgentDefinition(source?.slug);
-    if (!source || !definition) return this.agentModel.duplicate(agentId, newTitle);
+    if (!source || !definition)
+      return this.agentModel.duplicate(agentId, newTitle, undefined, creator);
 
-    return this.agentModel.duplicate(agentId, newTitle, {
-      avatar: definition.avatar,
-      backgroundColor: definition.backgroundColor ?? null,
-      description: definition.description,
-      editorData: null,
-      // Resolved like a read: the user's choice, else the definition's default.
-      model: source.model || definition.model || null,
-      openingMessage: definition.openingMessage ?? null,
-      openingQuestions: definition.openingQuestions ?? [],
-      plugins: getPlatformAgentPlugins(definition),
-      provider: source.provider || definition.provider || null,
-      systemRole: definition.systemRole,
-      tags: definition.tags ?? [],
-      title: newTitle || `${definition.title} (Copy)`,
-    });
+    return this.agentModel.duplicate(
+      agentId,
+      newTitle,
+      {
+        avatar: definition.avatar,
+        backgroundColor: definition.backgroundColor ?? null,
+        description: definition.description,
+        editorData: null,
+        // Resolved like a read: the user's choice, else the definition's default.
+        model: source.model || definition.model || null,
+        openingMessage: definition.openingMessage ?? null,
+        openingQuestions: definition.openingQuestions ?? [],
+        plugins: getPlatformAgentPlugins(definition),
+        provider: source.provider || definition.provider || null,
+        systemRole: definition.systemRole,
+        tags: definition.tags ?? [],
+        title: newTitle || `${definition.title} (Copy)`,
+      },
+      creator,
+    );
   }
 
   /**

@@ -14,6 +14,7 @@ export {
   isFishAudioSpeechModel,
   isFishAudioSpeechRoute,
   isMiniMaxSpeechModel,
+  isQwen3SpeechModel,
   isTokenBilledTextToSpeech,
   toFishAudioCatalogModel,
 } from './tts';

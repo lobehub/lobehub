@@ -37,7 +37,7 @@ interface ShareVisitorGuardCtx {
  * `NOT_FOUND` (never `FORBIDDEN`) is thrown on purpose: the response must not
  * confirm that the row exists.
  */
-const assertNoVisitorTargets = (visitorIds: string[], kind: 'message' | 'topic') => {
+export const assertNoVisitorTargets = (visitorIds: string[], kind: 'message' | 'topic') => {
   if (visitorIds.length === 0) return;
 
   throw new TRPCError({

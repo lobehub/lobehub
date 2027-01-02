@@ -23,7 +23,7 @@ const RemoveWebhookRouteIntervention = ({
         <Text weight={500}>{target?.name?.trim() || tAgent('webhook.defaultName')}</Text>
       </Flexbox>
       <Row label={t('builtins.builtin-webhook.intervention.routeTarget')}>
-        {args?.routeId || destination(args?.target ?? 'channel')}
+        {args?.branchId || args?.routeId || destination(args?.target ?? 'channel')}
       </Row>
       <Text style={{ fontSize: 12 }} type={'secondary'}>
         {t('builtins.builtin-webhook.intervention.routeRemoveDesc')}

@@ -1,9 +1,10 @@
 import type { AcceptanceCommentItem } from '@lobechat/types';
-import { Avatar, Button, Flexbox, Icon, Spin, Text } from '@lobehub/ui';
+import { Avatar, Button, Flexbox, Icon, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { BadgeCheck, GitCommitHorizontal, Info, MessagesSquare, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import RowsSketch from '@/components/Skeleton/Sketch/Rows';
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { sx } from '@/styles/sx';
 
@@ -73,7 +74,7 @@ const ReadDiscussion = () => {
   const { data: bundle } = useAcceptanceBundle(acceptanceId);
   const { data, error, isLoading, mutate } = useAcceptanceCommentList(acceptanceId);
 
-  if (!data && isLoading) return <Spin size="middle" />;
+  if (!data && isLoading) return <RowsSketch lead={'circle'} rows={3} />;
   if (!data && error)
     return (
       <QuietState

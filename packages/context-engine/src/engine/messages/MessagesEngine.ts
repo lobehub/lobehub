@@ -88,6 +88,7 @@ import {
   UserMemoryInjector,
   WorkspaceContextInjector,
 } from '../../providers';
+import { currentUserMessageOf } from '../../providers/AgentDocumentInjector/shared';
 import { SelectedToolInjector } from '../../providers/SelectedToolInjector';
 import type { ContextProcessor } from '../../types';
 import { parseReferDocumentTags } from '../documentReference';
@@ -289,10 +290,7 @@ export class MessagesEngine {
     const isTodoEnabled = effectiveTodos !== undefined;
 
     const toolIds = toolsConfig?.tools || [];
-    const currentUserMessage = [...messages]
-      .reverse()
-      .find((m) => m.role === 'user' && typeof m.content === 'string')?.content as
-      string | undefined;
+    const currentUserMessage = currentUserMessageOf(messages);
 
     // Mirror the injection gates of SkillContextProvider / ToolSystemRoleProvider
     // (enable flags + FC support + the shared select predicates) so
@@ -339,6 +337,7 @@ export class MessagesEngine {
       currentUserMessage,
       documents: agentDocuments,
       enabled: hasAgentDocuments,
+      injectableRefs: this.params.contextReplay?.injectableDocumentRefs,
     };
 
     return [
@@ -560,10 +559,7 @@ export class MessagesEngine {
       // Selected tools (ephemeral user-selected @tool for this request)
       new SelectedToolInjector({ enabled: hasSelectedTools, selectedTools }),
       // Generic user-attached selections from chat/code/text contexts.
-      new ContextSelectionsInjector({
-        enabled: true,
-        mcpAppsEnabled: this.params.enableMcpAppContext,
-      }),
+      new ContextSelectionsInjector({ enabled: true }),
       // When each user message was sent (`metadata.sentAt`)
       new SentAtInjector({ enabled: enableSentAt !== false }),
       // The machine each user message was sent from (`metadata.sourceDevice`)

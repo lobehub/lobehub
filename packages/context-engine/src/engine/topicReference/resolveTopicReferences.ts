@@ -13,6 +13,8 @@ export interface ParsedTopicReference {
  */
 export interface TopicLookupResult {
   historySummary?: string | null;
+  /** When `historySummary` was written; later messages are not in it. */
+  summarizedAt?: string | null;
   title?: string | null;
 }
 
@@ -21,8 +23,26 @@ export interface TopicLookupResult {
  */
 export interface TopicMessageItem {
   content?: string | null;
+  createdAt?: Date | number | string | null;
   role: string;
 }
+
+/**
+ * Messages the stored summary does not cover. The background summary stops
+ * following a topic a day after it was created, so a topic that kept going
+ * holds newer messages than its summary. Empty when the summary time is unknown.
+ */
+export const messagesAfterSummary = <T extends { createdAt?: Date | number | string | null }>(
+  messages: T[],
+  summarizedAt?: string | null,
+): T[] => {
+  const summarized = summarizedAt ? new Date(summarizedAt).getTime() : Number.NaN;
+  if (Number.isNaN(summarized)) return [];
+
+  return messages.filter(
+    ({ createdAt }) => !!createdAt && new Date(createdAt).getTime() > summarized,
+  );
+};
 
 /** Max recent messages to fetch as fallback */
 const MAX_RECENT_MESSAGES = 5;
@@ -82,11 +102,29 @@ function truncate(text: string, max: number): string {
 }
 
 /**
+ * User/assistant messages only, the last N, each truncated.
+ * Guard typeof: historical messages may carry non-string content
+ * (multimodal parts array, null tool turns) — calling `.trim()` on
+ * those throws `e.trim is not a function` and kills the whole engine.
+ */
+const toRecentMessages = (messages: TopicMessageItem[]) =>
+  messages
+    .filter((m) => m.role === 'user' || m.role === 'assistant')
+    .filter((m) => typeof m.content === 'string' && m.content.trim())
+    .slice(-MAX_RECENT_MESSAGES)
+    .map((m) => ({
+      content: truncate((m.content as string).trim(), MAX_MESSAGE_LENGTH),
+      role: m.role,
+    }));
+
+/**
  * Resolve topic references by looking up each topic via the provided function.
  * Works with both sync (client store) and async (server DB) data sources.
  *
  * When a topic has no historySummary and lookupMessages is provided,
  * fetches the last 5 user/assistant messages as fallback context (each truncated to 300 chars).
+ * When the topic went on after its summary was written, the same excerpt of the newer
+ * messages comes along with the summary.
  */
 export async function resolveTopicReferences(
   messages: Array<{ content: string | unknown }>,
@@ -104,27 +142,30 @@ export async function resolveTopicReferences(
       const title = topic?.title || topicTitle;
 
       if (topic?.historySummary) {
-        refs.push({ summary: topic.historySummary, topicId, topicTitle: title });
+        let recentMessages: TopicReferenceItem['recentMessages'];
+        if (topic.summarizedAt && lookupMessages) {
+          try {
+            const newer = toRecentMessages(
+              messagesAfterSummary(await lookupMessages(topicId), topic.summarizedAt),
+            );
+            if (newer.length > 0) recentMessages = newer;
+          } catch {
+            // the summary alone still helps
+          }
+        }
+        refs.push({
+          ...(recentMessages && { recentMessages }),
+          summary: topic.historySummary,
+          topicId,
+          topicTitle: title,
+        });
         continue;
       }
 
       // Fallback: fetch recent messages
       if (lookupMessages) {
         try {
-          const allMessages = await lookupMessages(topicId);
-
-          // Filter to user/assistant only, take last N, truncate content.
-          // Guard typeof: historical messages may carry non-string content
-          // (multimodal parts array, null tool turns) — calling `.trim()` on
-          // those throws `e.trim is not a function` and kills the whole engine.
-          const recent = allMessages
-            .filter((m) => m.role === 'user' || m.role === 'assistant')
-            .filter((m) => typeof m.content === 'string' && m.content.trim())
-            .slice(-MAX_RECENT_MESSAGES)
-            .map((m) => ({
-              content: truncate((m.content as string).trim(), MAX_MESSAGE_LENGTH),
-              role: m.role,
-            }));
+          const recent = toRecentMessages(await lookupMessages(topicId));
 
           if (recent.length > 0) {
             refs.push({ recentMessages: recent, topicId, topicTitle: title });

@@ -18,6 +18,14 @@ import type {
   PollMusicStatusResult,
 } from '../../types/music';
 import type {
+  CloneVoiceOptions,
+  CloneVoicePayload,
+  CloneVoiceResponse,
+  TextToSpeechOptions,
+  TextToSpeechPayload,
+  TextToSpeechResponse,
+} from '../../types/tts';
+import type {
   CreateVideoPayload,
   CreateVideoResult,
   PollVideoStatusResult,
@@ -26,8 +34,10 @@ import type {
 import { AgentRuntimeError } from '../../utils/createError';
 import type { ModelIdMappingOptions } from '../../utils/modelIdMapping';
 import { resolveMappedModelId } from '../../utils/modelIdMapping';
+import { fetchResponseAddress } from '../../utils/responseAddress';
 import { getFalInputSchema, listFalGenerationModels } from './catalog';
 import { FalMusicClient } from './createMusic';
+import { cloneFalVoice, createFalSpeech } from './createSpeech';
 import { createFalVideo, getFalTaskRoutedVideoEndpoints, pollFalVideoStatus } from './createVideo';
 import {
   isFalResolutionTierEndpoint,
@@ -102,6 +112,22 @@ const loadBuiltinFalEndpoints = async () => {
   );
 };
 
+/** fal's own fixed API hosts; any other host came from a provider response (e.g. upload_url). */
+const FAL_OWN_HOSTS = new Set(['api.fal.ai', 'fal.run', 'queue.fal.run', 'rest.fal.ai']);
+
+const falClientFetch: typeof fetch = (input, init) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  try {
+    if (!FAL_OWN_HOSTS.has(new URL(url).hostname.toLowerCase())) {
+      return fetchResponseAddress(url, init);
+    }
+  } catch {
+    // Let fetch surface malformed URLs directly.
+  }
+
+  return fetch(input, init);
+};
+
 // https://docs.fal.ai/model-apis/errors/
 const toFalRuntimeError = (error: unknown) => {
   if (error instanceof Error && 'status' in error && error.status === 401) {
@@ -136,20 +162,26 @@ export class LobeFalAI implements LobeRuntimeAI {
    */
   private readonly client: FalClient;
   private readonly apiKey: string;
+  private readonly id: string;
   private readonly music: FalMusicClient;
 
   // OpenAI SDK v6 widened `apiKey` to `string | ApiKeySetter`; lobehub only uses the string form.
   constructor({
     apiKey,
+    id,
     modelIdMapping,
-  }: Omit<ClientOptions, 'apiKey'> & { apiKey?: string } & ModelIdMappingOptions = {}) {
+  }: Omit<ClientOptions, 'apiKey'> & {
+    apiKey?: string;
+    id?: string;
+  } & ModelIdMappingOptions = {}) {
     if (!apiKey) throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidProviderAPIKey);
 
     fal.config({
       credentials: apiKey,
     });
     this.apiKey = apiKey;
-    this.client = createFalClient({ credentials: apiKey });
+    this.id = id || 'fal';
+    this.client = createFalClient({ credentials: apiKey, fetch: falClientFetch });
     this.modelIdMappingOptions = { modelIdMapping };
     this.music = new FalMusicClient(apiKey, (endpoint) => getFalInputSchema(apiKey, endpoint));
     log('FalAI initialized with apiKey: %s', apiKey ? '*****' : 'Not set');
@@ -199,6 +231,28 @@ export class LobeFalAI implements LobeRuntimeAI {
     options?: PollMusicStatusOptions,
   ): Promise<PollMusicStatusResult> {
     return this.music.poll(inferenceId, options?.signal);
+  }
+
+  async cloneVoice(
+    payload: CloneVoicePayload,
+    options?: CloneVoiceOptions,
+  ): Promise<CloneVoiceResponse> {
+    return cloneFalVoice(this.client, payload, {
+      ...options,
+      modelIdMapping: this.modelIdMappingOptions.modelIdMapping,
+      provider: this.id,
+    });
+  }
+
+  async textToSpeech(
+    payload: TextToSpeechPayload,
+    options?: TextToSpeechOptions,
+  ): Promise<TextToSpeechResponse> {
+    return createFalSpeech(this.client, payload, {
+      ...options,
+      modelIdMapping: this.modelIdMappingOptions.modelIdMapping,
+      provider: this.id,
+    });
   }
 
   /** Verify the key without a chat model: fal serves only generation endpoints */

@@ -7,7 +7,11 @@
  * are dashboard / partition keys.
  */
 export const TRACING_SCENARIOS = {
+  AgentCharacterCard: 'agent_character_card',
+  AgentCoverPlace: 'agent_cover_place',
   AgentSignal: 'agent_signal',
+  AgentSpeakingLines: 'agent_speaking_lines',
+  AgentVoiceSetup: 'agent_voice_setup',
   ApiObjectsGenerate: 'api_objects_generate',
   ApiTextGenerate: 'api_text_generate',
   AgentWelcome: 'agent_welcome',
@@ -22,8 +26,10 @@ export const TRACING_SCENARIOS = {
   ChannelReplyError: 'channel_reply_error',
   ChannelReplyOpener: 'channel_reply_opener',
   ChannelRouting: 'channel_routing',
+  ChannelSummary: 'channel_summary',
   DocumentToSkillMeta: 'document_to_skill_meta',
   ExpertiseConsolidation: 'expertise_consolidation',
+  ExpertiseDeduplication: 'expertise_deduplication',
   ExpertiseDomainDraft: 'expertise_domain_draft',
   ExpertiseRejectionIngestion: 'expertise_rejection_ingestion',
   ExpertiseRuleDirection: 'expertise_rule_direction',
@@ -38,6 +44,7 @@ export const TRACING_SCENARIOS = {
   HomeBrief: 'home_brief',
   InputCompletion: 'input_completion',
   MemoryExtract: 'memory_extract',
+  NextMessageSuggestion: 'next_message_suggestion',
   OnboardingTaskRecommendation: 'onboarding_task_recommendation',
   SignalFeedbackDomain: 'signal_feedback_domain',
   SignalFeedbackSatisfaction: 'signal_feedback_satisfaction',

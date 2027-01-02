@@ -10,6 +10,7 @@ import {
   STREAM_VIEWER_PORT_CHANNEL,
   STREAM_VIEWER_PORT_REQUEST,
   type StreamLink,
+  type StreamPeerIdentity,
   type StreamQuality,
   type StreamWindowEntry,
   type ViewerInput,
@@ -19,7 +20,17 @@ import {
 import { AudioPlayer, type AudioSummary } from './audioPlayer';
 import type { ClipboardSyncPreference } from './clipboardSyncPreference';
 import { HingeControl } from './hingeControl';
+import {
+  createKeyMapper,
+  DEFAULT_MODIFIER_MODE,
+  type KeyboardKind,
+  type KeyMapper,
+  keyRoute,
+  type ModifierMode,
+  publisherKeyboard,
+} from './keyMapping';
 import { readLocalClipboard, writeLocalClipboard } from './localClipboard';
+import type { ModifierModePreference } from './modifierModePreference';
 import { attachPointerInput, type PointLocator } from './pointerInput';
 import { compactQuality, type QualityPreference } from './qualityPreference';
 import type { RemoteCursor } from './remoteCursor';
@@ -99,6 +110,11 @@ export interface ViewerSnapshot {
   clipboardBusy?: 'fetch' | 'send';
   /** The clipboard sync switch; undefined where this viewer does not offer it. */
   clipboardSync?: boolean;
+  /**
+   * The person at the Mac compares six digits with this screen (`identity.pairingCode`) before
+   * allowing this device from now on, or trusting it again.
+   */
+  comparingCode: boolean;
   connection: ViewerConnection;
   /** The person at the Mac is being asked to allow the desktop. */
   consentPending: boolean;
@@ -109,12 +125,18 @@ export interface ViewerSnapshot {
    * that cannot drop never does) or once the files left the picture.
    */
   dropTarget?: DropTarget;
+  /** The code the session ended with as it came, shown under the words for agents and support. */
+  endCode?: string;
   endReason?: StreamEndReason;
   /** The publisher's last error about the chosen source; cleared when a source is streamed. */
   error?: { code: StreamErrorCode; message: string };
   files: FileTransfer[];
   /** At least one frame of the current source was drawn. */
   hasPicture: boolean;
+  /** What the streamed Mac's device identity showed; undefined until its offer was checked. */
+  identity?: StreamPeerIdentity;
+  /** What ⌘ sends to a PC, or Ctrl to a Mac (see keyMapping). */
+  modifierMode: ModifierMode;
   /** The limits chosen for the picture; undefined where this viewer does not offer them. */
   quality?: StreamQuality;
   screenLocked: boolean;
@@ -128,6 +150,8 @@ export interface ViewerSnapshot {
   /** Latest title sample, which can arrive before the source is confirmed. */
   streamWindow?: StreamWindowEntry;
   unlocking: boolean;
+  /** Opening, waiting on the other end: `remote_control_asking` while a PC asks its user. */
+  waiting?: string;
   /** The streamed desktop's windows, as last listed. */
   windows?: StreamWindowEntry[];
 }
@@ -154,6 +178,13 @@ const SYNC_NOTICE = {
 export interface ViewerClientOptions {
   /** Offers clipboard sync and keeps its switch; it needs a viewer on a Mac. */
   clipboardSync?: ClipboardSyncPreference;
+  /**
+   * The keyboard this viewer has; with the publisher's platform it decides how keys are mapped
+   * (see keyMapping). Absent: a Mac's.
+   */
+  keyboard?: KeyboardKind;
+  /** Keeps what ⌘ sends to a PC (Ctrl to a Mac); without it the default lasts the window. */
+  modifierMode?: ModifierModePreference;
   /** Transient outcomes the page shows as a toast; `detail` is the system's own message. */
   onClipboardNotice: (notice: ClipboardNotice, detail?: string) => void;
   /** The pixel size of each source the publisher starts streaming, so the window can fit it. */
@@ -169,11 +200,16 @@ export interface ViewerClientOptions {
 
 export class ViewerClient {
   readonly hinge = new HingeControl((angle) => this.send({ angle, type: 'hinge' }));
+  readonly keyboard: KeyboardKind;
+  /** The mapping keys go through, for the route and mode it was made for. */
+  private keyMapper?: { id: string; mapper: KeyMapper };
   private snapshot: ViewerSnapshot = {
+    comparingCode: false,
     connection: 'connecting',
     consentPending: false,
     files: [],
     hasPicture: false,
+    modifierMode: DEFAULT_MODIFIER_MODE,
     screenLocked: false,
     sound: false,
     stats: { decodeMs: 0, fps: 0, hostToViewerMs: 0, probe: '' },
@@ -228,7 +264,9 @@ export class ViewerClient {
           onSourceSize(this.sourceSize);
       };
     }
+    this.keyboard = options.keyboard ?? 'mac';
     this.snapshot.clipboardSync = options.clipboardSync?.read();
+    this.snapshot.modifierMode = options.modifierMode?.read() ?? DEFAULT_MODIFIER_MODE;
     this.snapshot.quality = options.quality?.read();
     if (options.probe) {
       this.probe = new TapProbe(
@@ -297,7 +335,7 @@ export class ViewerClient {
       isDisplay: () => isDesktopValue(this.snapshot.streaming),
       locate: () => this.pointLocator,
       scrollsWithWheel: () => isAndroidValue(this.snapshot.streaming),
-      sendInput: (input) => this.sendInput(input),
+      sendInput: (input, capsLock) => this.sendInput(input, capsLock),
     });
     return () => {
       this.input?.detach();
@@ -368,6 +406,13 @@ export class ViewerClient {
   setClipboardSync(enabled: boolean) {
     this.options.clipboardSync?.write(enabled);
     this.set({ clipboardSync: enabled });
+  }
+
+  /** What ⌘ sends to a PC (Ctrl to a Mac); a key the old mapping holds down is let go first. */
+  setModifierMode(modifierMode: ModifierMode) {
+    this.options.modifierMode?.write(modifierMode);
+    this.set({ modifierMode });
+    this.currentKeyMapper();
   }
 
   private onFocusChange = (event: FocusEvent) => {
@@ -541,7 +586,19 @@ export class ViewerClient {
         break;
       }
       case 'connection': {
-        this.set({ connection: connectionFromPeerState(data.state, this.snapshot.connection) });
+        const connection = connectionFromPeerState(data.state, this.snapshot.connection);
+        this.set({
+          connection,
+          ...(connection === 'connected' && { waiting: undefined }),
+        });
+        break;
+      }
+      case 'waiting': {
+        this.set({ waiting: data.reason });
+        break;
+      }
+      case 'identity': {
+        this.set({ identity: data.identity });
         break;
       }
       case 'ended': {
@@ -606,6 +663,7 @@ export class ViewerClient {
         }
         this.set({
           boot: undefined,
+          comparingCode: false,
           consentPending: false,
           // A capability warning came with this source, before its first frame.
           error: isCapabilityWarning(this.snapshot.error?.code) ? this.snapshot.error : undefined,
@@ -641,7 +699,10 @@ export class ViewerClient {
         break;
       }
       case 'consent': {
-        this.set({ consentPending: message.state === 'pending' });
+        this.set({
+          comparingCode: message.state === 'confirm-code',
+          consentPending: message.state === 'pending' || message.state === 'confirm-code',
+        });
         break;
       }
       case 'cursor': {
@@ -666,6 +727,7 @@ export class ViewerClient {
         // failed one too, once fixed) can be picked again.
         this.set({
           boot: code === 'boot_failed' ? undefined : this.snapshot.boot,
+          comparingCode: false,
           consentPending: false,
           error: { code, message: message.message },
           ...(code === 'consent_denied' && { selected: this.snapshot.streaming }),
@@ -722,8 +784,11 @@ export class ViewerClient {
     this.set({
       boot: undefined,
       clipboardBusy: undefined,
+      comparingCode: false,
       connection: 'ended',
       consentPending: false,
+      endCode: reason,
+      waiting: undefined,
       endReason: toEndReason(reason),
       files: this.snapshot.files.map((file) =>
         isFileSettled(file)
@@ -878,8 +943,28 @@ export class ViewerClient {
     this.port?.postMessage(message);
   }
 
-  private sendInput(input: ViewerInput) {
+  /**
+   * The mapping for this viewer's keyboard, the publisher's platform and the chosen mode, made anew
+   * when one of them changed; what the old one held down there is let go first.
+   */
+  private currentKeyMapper() {
+    const route = keyRoute(this.keyboard, publisherKeyboard(this.snapshot.sources?.platform));
+    const id = `${route}:${this.snapshot.modifierMode}`;
+    if (this.keyMapper?.id === id) return this.keyMapper.mapper;
+    for (const input of this.keyMapper?.mapper.release() ?? []) this.send({ input, type: 'input' });
+    const mapper = createKeyMapper(route, this.snapshot.modifierMode);
+    this.keyMapper = { id, mapper };
+    return mapper;
+  }
+
+  /** `capsLock`: the lock's state, from a key event that says it. */
+  private sendInput(input: ViewerInput, capsLock?: boolean) {
     if (this.snapshot.connection === 'ended') return;
+    if (input.t === 'key') {
+      const keys = this.currentKeyMapper().map({ capsLock, code: input.code, phase: input.phase });
+      for (const key of keys) this.send({ input: key, type: 'input' });
+      return;
+    }
     this.send({ input, type: 'input' });
   }
 

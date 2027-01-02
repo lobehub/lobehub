@@ -30,6 +30,19 @@ describe('TopicReferenceService scope resolution', () => {
         id: 'reference-personal-messages',
         userId,
       },
+      ...['reference-continued', 'reference-settled'].map((id) => ({
+        historySummary: 'Day one summary',
+        id,
+        metadata: {
+          autoSummary: {
+            lastMessageId: `${id}-old`,
+            lastMessageUpdatedAt: '2026-07-31T10:00:00.000Z',
+            summarizedAt: '2026-07-31T11:00:00.000Z',
+            version: 1,
+          },
+        },
+        userId,
+      })),
       { id: 'reference-current', userId, workspaceId },
       { id: 'reference-other-user', userId: otherUserId, historySummary: 'Foreign secret' },
       {
@@ -48,6 +61,22 @@ describe('TopicReferenceService scope resolution', () => {
       },
     ]);
     await db.insert(messages).values([
+      ...['reference-continued', 'reference-settled'].map((topicId) => ({
+        content: 'Day one message',
+        createdAt: new Date('2026-07-31T10:00:00Z'),
+        id: `${topicId}-old`,
+        role: 'user',
+        topicId,
+        userId,
+      })),
+      {
+        content: 'Day three decision',
+        createdAt: new Date('2026-08-02T10:00:00Z'),
+        id: 'reference-continued-new',
+        role: 'user',
+        topicId: 'reference-continued',
+        userId,
+      },
       {
         agentId: 'reference-personal-agent',
         content: 'Personal pitch notes',
@@ -80,6 +109,19 @@ describe('TopicReferenceService scope resolution', () => {
     });
     expect(result.success).toBe(true);
     expect(result.content).toContain('Personal summary');
+  });
+
+  it('adds the messages sent after the summary was written', async () => {
+    const { content } = await personalService.getTopicContext({ topicId: 'reference-continued' });
+    expect(content).toContain('Day one summary');
+    expect(content).toContain('## Messages after the summary');
+    expect(content).toContain('Day three decision');
+    expect(content).not.toContain('Day one message');
+  });
+
+  it('returns the summary alone when it covers the whole topic', async () => {
+    const { content } = await personalService.getTopicContext({ topicId: 'reference-settled' });
+    expect(content).toBe('# Topic: Untitled\n\n## Summary\nDay one summary');
   });
 
   it('reads personal messages using the target scope and agent', async () => {

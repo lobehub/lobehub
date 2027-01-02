@@ -3,10 +3,11 @@
 import { RunCommandInspector } from '@lobechat/shared-tool-ui/inspectors';
 import type { BuiltinInspectorProps } from '@lobechat/types';
 
+import { formatAuvCommand } from '../../commands';
 import type { AuvRunCommandParams } from '../../types';
 
 type Activity =
-  'capture' | 'focus' | 'help' | 'input' | 'inspect' | 'keyboard' | 'operate' | 'preview';
+  'capture' | 'focus' | 'help' | 'input' | 'inspect' | 'keyboard' | 'operate' | 'preview' | 'setup';
 
 // Presentation only: this does not validate argv or claim command support.
 // Help/dry-run describe inspection even when the named command would send input.
@@ -15,6 +16,7 @@ function getActivity(argv: string[] = []): Activity {
   const options = separator < 0 ? argv : argv.slice(0, separator);
   if (options.includes('--help') || options.includes('-h')) return 'help';
   if (options.includes('--dry-run')) return 'preview';
+  if (argv[0] === 'setup') return 'setup';
   const command = argv[0] === 'invoke' ? (argv[1] ?? '') : '';
   if (['display.capture', 'window.capture', 'display.captureRegion'].includes(command))
     return 'capture';
@@ -50,18 +52,14 @@ export const AuvRunCommandInspector = ({
   const argv = args?.argv ?? partialArgs?.argv;
   const activity = getActivity(argv);
   const reasoning = args?.reasoning?.trim() || partialArgs?.reasoning?.trim();
-  // Display text only. Preserve whitespace and empty arguments in the fallback;
-  // the original tool arguments remain available in the expanded tool details.
-  const command = argv?.length
-    ? `auv ${argv.map((argument) => (/^[\w./:=+-]+$/.test(argument) ? argument : JSON.stringify(argument))).join(' ')}`
-    : '';
+  const command = formatAuvCommand(argv);
   const loading = props.isArgumentsStreaming || props.isLoading;
 
   return (
     <RunCommandInspector
       {...props}
       args={{ command, description: reasoning }}
-      translationKey={`builtins.lobe-computer-use.inspector.${activity}${loading ? '.loading' : ''}`}
+      translationKey={`builtins.builtin-computer-use.inspector.${activity}${loading ? '.loading' : ''}`}
     />
   );
 };

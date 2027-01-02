@@ -9,12 +9,14 @@ import type { ToolExecutionContext } from '@/server/services/toolExecution/types
 
 import { credentialReference, findApprovedCredential } from './approval';
 import {
-  issueManagedCredentialCommand,
+  type CredentialCommandComputer,
+  issueDeviceCredentialCommand,
   ManagedComputerOfflineError,
   type ManagedCredentialUnavailableReason,
   resolveManagedCredentialOperation,
 } from './command';
-import { lookupManagedCredential } from './market';
+import { lookupManagedCredential, lookupOwnFileCredential } from './market';
+import { isOwnCredential } from './ownership';
 import { coveredByApprovalPolicy } from './policy';
 import { credentialSource } from './source';
 
@@ -31,16 +33,31 @@ type TargetUnavailableReason =
 // model off to work around a computer that is in fact managed.
 const UNAVAILABLE: Record<TargetUnavailableReason, string> = {
   device:
-    'The selected computer is not a managed cloud computer in this space. Self-connected devices cannot receive saved credentials; select a managed cloud computer in the same space.',
+    "The selected computer cannot receive saved credentials. Only a managed cloud computer in this space or a self-connected device you enrolled yourself can receive them; another member's self-connected device cannot.",
   disabled:
     'The Credentials tool is not enabled for this agent, so this run cannot use saved credentials.',
   notOnDevice:
-    'This run does not execute commands on a selected computer. Select a managed cloud computer for this conversation to use saved credentials there.',
+    'This run does not execute commands on a selected computer. Select a managed cloud computer or one of your own connected devices to use saved credentials there.',
   run: 'This run can no longer use saved credentials on the selected computer: it has ended, or it belongs to another conversation or space. Ask in a new message to start a new run.',
   scope:
-    'The selected computer belongs to a different space than this conversation. Select a managed cloud computer in the same space.',
+    'The selected computer belongs to a different space than this conversation. Select a managed cloud computer in the same space or one of your own connected devices.',
   service: 'Managed cloud computers are unavailable right now. Try again later.',
   visitor: 'Saved credentials are not available to visitors of a shared agent.',
+};
+
+const lookupForComputer = async (
+  computer: CredentialCommandComputer,
+  userId: string,
+  workspaceId: string | undefined,
+  key: string,
+  scope: { includePrivate?: boolean },
+) => {
+  const envCred = await lookupManagedCredential(userId, workspaceId, key, scope);
+  if (envCred) return envCred;
+  if (computer === 'own') {
+    return await lookupOwnFileCredential(userId, workspaceId, key, scope);
+  }
+  return null;
 };
 
 // Only a user-selected target (no auto-switching). Presence is checked on dispatch;
@@ -48,6 +65,7 @@ const UNAVAILABLE: Record<TargetUnavailableReason, string> = {
 const target = async (ctx: ToolExecutionContext) => {
   const {
     activeDeviceId: deviceId,
+    activeDeviceScope: deviceScope,
     executionPlan: plan,
     operationId,
     serverDB: db,
@@ -66,13 +84,10 @@ const target = async (ctx: ToolExecutionContext) => {
   )
     return unavailable('notOnDevice');
   const workspaceId = await resolveContentWorkspaceId(ctx);
-  if (
-    (workspaceId && ctx.activeDeviceScope === 'personal') ||
-    (!workspaceId && ctx.activeDeviceScope === 'workspace')
-  )
-    return unavailable('scope');
+  if (!workspaceId && deviceScope === 'workspace') return unavailable('scope');
   const found = await resolveManagedCredentialOperation(db, {
     deviceId,
+    deviceScope,
     operationId,
     topicId,
     userId,
@@ -81,7 +96,10 @@ const target = async (ctx: ToolExecutionContext) => {
   if ('reason' in found) return unavailable(found.reason);
   return {
     address: { deviceId, userId, workspaceId },
+    computer: found.computer,
     db,
+    deviceScope,
+    deviceWorkspaceId: found.deviceWorkspaceId,
     operation: found.operation,
     operationId,
     topicId,
@@ -102,17 +120,41 @@ export async function checkDeviceCredential(ctx: ToolExecutionContext, args: { k
       workspaceId,
     });
     if (!source) return fail(missing);
-    const cred = await lookupManagedCredential(source.userId, workspaceId, args.key, source);
+    if (selected.computer === 'own' && source.userId !== userId) {
+      return fail(
+        'Only your own personal or private vault credentials can be delivered to your self-connected device.',
+      );
+    }
+    const cred = await lookupForComputer(
+      selected.computer,
+      source.userId,
+      workspaceId,
+      args.key,
+      source,
+    );
     // A vault pinned to one credential resolves to that credential and no other.
     if (!cred || (source.credentialId !== undefined && cred.id !== source.credentialId))
       return fail(missing);
+    if (
+      selected.computer === 'own' &&
+      !(await isOwnCredential({ credentialId: cred.id, userId, workspaceId }))
+    ) {
+      return fail(
+        'Only your own personal or private vault credentials can be delivered to your self-connected device.',
+      );
+    }
     const ref = {
       credentialId: cred.id,
       deviceId,
       key: cred.key,
       workspaceId: workspaceId ?? null,
     };
-    const fields = cred.envNames?.length ? ` Environment names: ${cred.envNames.join(', ')}.` : '';
+    const fields =
+      'envNames' in cred && cred.envNames?.length
+        ? ` Environment names: ${cred.envNames.join(', ')}.`
+        : 'fileName' in cred && cred.fileName
+          ? ` File: ${cred.fileName} (staged in a protected directory for the command and removed afterwards).`
+          : '';
     return {
       content: `Found an eligible credential in this space. The device was not contacted and the credential was not injected or tested.${fields} Approval reference: ${JSON.stringify(ref)}`,
       state: ref,
@@ -128,7 +170,7 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
     const ref = credentialReference.parse(args);
     const selected = await target(ctx);
     if ('reason' in selected) return fail(UNAVAILABLE[selected.reason]);
-    const { address, db, operation, operationId, topicId } = selected;
+    const { address, computer, db, operation, operationId, topicId } = selected;
     const grant = findApprovedCredential(operation.metadata, { ...address, key: ref.key });
     const denied = 'This run has no matching approval.';
     if (grant) {
@@ -161,8 +203,9 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
         userId: address.userId,
         workspaceId: address.workspaceId,
       });
-      if (!source) return fail(denied);
-      const cred = await lookupManagedCredential(
+      if (!source || (computer === 'own' && source.userId !== address.userId)) return fail(denied);
+      const cred = await lookupForComputer(
+        computer,
         source.userId,
         address.workspaceId,
         ref.key,
@@ -171,6 +214,15 @@ export async function authorizeDeviceCredential(ctx: ToolExecutionContext, args:
       if (cred?.id !== ref.credentialId) return fail(denied);
       // A vault pinned to one credential resolves to that credential and no other.
       if (source.credentialId !== undefined && cred.id !== source.credentialId) return fail(denied);
+      if (
+        computer === 'own' &&
+        !(await isOwnCredential({
+          credentialId: cred.id,
+          userId: address.userId,
+          workspaceId: address.workspaceId,
+        }))
+      )
+        return fail(denied);
       const recorded = await new AgentOperationModel(
         db,
         address.userId,
@@ -258,8 +310,9 @@ export async function runWithDeviceCredential(ctx: ToolExecutionContext, args: u
       return fail(
         'Request authorization for this credential on the selected managed computer first.',
       );
-    const ticket = await issueManagedCredentialCommand({
+    const issued = await issueDeviceCredentialCommand({
       ...selected.address,
+      ...(selected.deviceScope && { deviceScope: selected.deviceScope }),
       command,
       credentialId: grant.credentialId,
       cwd: ctx.workingDirectory,
@@ -269,7 +322,15 @@ export async function runWithDeviceCredential(ctx: ToolExecutionContext, args: u
       sandboxNetwork: ctx.localSandboxNetwork === true,
       topicId: selected.topicId,
     });
-    const result = await deviceGateway.runManagedCredentialCommand(selected.address, ticket);
+    const result = await deviceGateway.runManagedCredentialCommand(
+      {
+        deviceId: selected.address.deviceId,
+        userId: selected.address.userId,
+        workspaceId: issued.deviceWorkspaceId,
+      },
+      issued.ticket,
+      { computer: issued.computer },
+    );
     if (!result)
       return fail(
         'The managed computer did not return a result. Do not retry automatically or fall back to another device.',

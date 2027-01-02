@@ -28,6 +28,7 @@ export const useSimulatorPortal = (options: {
 
   return {
     open: local ? openLocal : remoteView.openInPortal,
-    visible: local || remoteView.visible,
+    // A PC that still has to turn remote control on has no Simulators to show.
+    visible: local || (remoteView.visible && !remoteView.needsTurnOn),
   };
 };

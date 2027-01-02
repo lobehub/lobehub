@@ -767,8 +767,6 @@
   "share.entry": "Bu Ajanı Paylaş",
   "share.settings.modelRestriction.description": "Başka bir sağlayıcıdan model seçmek için önce paylaşımı kapatın.",
   "share.settings.modelRestriction.title": "Paylaşım açık: modeller LobeHub sağlayıcısıyla sınırlıdır",
-  "share.visitor.upload.creatorStorageBlocked": "Bu Ajanın yükleme alanı dolu. Yaratıcısından alanı boşaltmasını veya limiti artırmasını isteyin.",
-  "share.visitor.upload.fileTooLarge": "Dosyalar {{max}} boyutundan küçük olmalıdır.",
   "transfer.button": "Aktar",
   "transfer.confirm.botChannels": "Bot kanal bağlantılarının aktarım sonrası yenilenmesi gerekebilir",
   "transfer.confirm.chatGroups": "Çoklu ajan grup ilişkileri kaldırılacak",

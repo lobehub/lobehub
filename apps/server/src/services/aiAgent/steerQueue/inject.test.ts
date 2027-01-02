@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   settle: vi.fn(),
 }));
 
+vi.mock('../composerRun', () => ({ startComposerRun: vi.fn() }));
 vi.mock('@/server/services/redis', () => ({
   redisService: {
     steerQueue: {
@@ -72,6 +73,20 @@ describe('canJoinRunningTurn', () => {
 
   it('does not join a turn that has a different artboard stream capability', () => {
     expect(canJoinRunningTurn(followUp('a', 1, { acceptsArtboardWorks: true }), state)).toBe(false);
+  });
+
+  it('takes an outside event whatever the client shows, but only with the same approvals', () => {
+    const run = {
+      ...state,
+      host: { acceptsFileWorks: true },
+      userInterventionConfig: { allowList: [], approvalMode: 'manual' },
+    } as unknown as AgentState;
+    const event = (approvalMode: 'auto-run' | 'manual') => ({
+      ...followUp('a', 1, { userInterventionConfig: { allowList: [], approvalMode } }),
+      externalOrigin: { kind: 'generic', provider: 'webhook', resourceId: 'w' } as const,
+    });
+    expect(canJoinRunningTurn(event('manual') as QueuedFollowUp, run)).toBe(true);
+    expect(canJoinRunningTurn(event('auto-run') as QueuedFollowUp, run)).toBe(false);
   });
 
   it('takes a parent’s steer instruction whatever the sub-agent run’s settings', () => {
@@ -139,6 +154,17 @@ describe('canJoinRunningTurn — per-turn settings', () => {
   it('joins when every stated setting is the running turn’s, in any key order', () => {
     expect(canJoinRunningTurn(followUp('a', 1, same), configured)).toBe(true);
     expect(canJoinRunningTurn(followUp('a', 1, { acceptsFileWorks: true }), configured)).toBe(true);
+  });
+
+  it('reads a missing allow list as an empty one', () => {
+    const run = {
+      ...configured,
+      principal: { policy: { userIntervention: { approvalMode: 'manual' } } },
+    } as unknown as AgentState;
+    const entry = (allowList: string[]) =>
+      followUp('a', 1, { ...same, userInterventionConfig: { allowList, approvalMode: 'manual' } });
+    expect(canJoinRunningTurn(entry([]), run)).toBe(true);
+    expect(canJoinRunningTurn(entry(['a']), run)).toBe(false);
   });
 
   it.each([
@@ -210,7 +236,7 @@ describe('injectQueuedFollowUp', () => {
       expect.objectContaining({
         agentId: 'agt-1',
         content: 'first\n\nsecond',
-        metadata: expect.objectContaining({ steer: true }),
+        metadata: expect.objectContaining({ steer: true, steerOperationId: 'op-1' }),
         parentId: 'msg-assistant',
         role: 'user',
         topicId: 'tpc-1',

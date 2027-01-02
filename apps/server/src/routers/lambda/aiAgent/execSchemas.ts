@@ -159,6 +159,10 @@ export const ExecAgentExtensionsSchema = z
  */
 export const ExecAgentFieldsSchema = z.object({
   includeFinalState: z.boolean().optional(),
+  /** Stable across retries of one send. Never used as an authorization token. */
+  commandId: z.string().min(1).max(128).optional(),
+  /** What the client can show. The agent and the topic choose the engine, never this. */
+  clientCapabilities: z.array(z.string().min(1).max(64)).max(32).optional(),
   /**
    * Gateway stream features the calling client handles. `member_runtime_end`:
    * a group member's terminal arrives on the supervisor's channel under that
@@ -230,6 +234,8 @@ export const ExecAgentFieldsSchema = z.object({
   autoStart: z.boolean().optional().default(true),
   /** Client-minted row ids, honoured verbatim (see `execAgentClientIdsSchema`). */
   clientIds: execAgentClientIdsSchema,
+  /** Optional optimistic guard for a previously read conversation branch. */
+  historyRev: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   /** Explicit device ID to bind to the topic and activate for this run */
   deviceId: z.string().optional(),
   /**
@@ -248,6 +254,22 @@ export const ExecAgentFieldsSchema = z.object({
   sourceDeviceId: z.string().max(64).optional(),
   /** Optional existing message IDs to include in context */
   existingMessageIds: z.array(z.string()).optional().default([]),
+  /**
+   * Most LLM calls of this run, as `usage.llmCalls` of the run counts them. The
+   * last one gets no tools, so the model answers with it. Use this one for what
+   * others call steps or turns. A retry or the summary of a long conversation
+   * counts too, and one made right before the last answer goes over the limit.
+   * Scope as for {@link maxSteps}.
+   */
+  maxLlmCalls: z.int32().positive().optional(),
+  /**
+   * Step budget of this run: a model answer is one step, and the tools it calls
+   * are another, so N steps are about N / 2 LLM calls. When it is used up the model gets one last request without
+   * tools to write its answer. Unlimited when omitted. It covers this request
+   * only, so a run that continues after an approval has to be given it again,
+   * and external agents (Claude Code, Codex, …) do not follow it.
+   */
+  maxSteps: z.int32().positive().optional(),
   /** File IDs of already-uploaded attachments to attach to the new user message */
   fileIds: z.array(z.string()).optional(),
   /**

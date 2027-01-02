@@ -28,6 +28,7 @@ export type StepExit =
 
 /** One LLM call of the step, without any content. */
 export interface LlmCallNote {
+  /** How often it was tried; absent when the first attempt was the only one. */
   attempts?: number;
   finishReason?: string;
   inputTokens?: number;

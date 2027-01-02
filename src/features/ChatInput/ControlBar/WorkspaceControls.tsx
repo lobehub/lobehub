@@ -23,6 +23,12 @@ interface WorkspaceControlsProps {
    */
   alwaysShowWorkspace?: boolean;
   /**
+   * Label shown beside the workspace controls while a separate Brain cloud machine is waking up
+   * during a split Brain-Hand run. Unlike `deviceWaking`, the Hand device is already online so its
+   * folder picker stays usable alongside the hint.
+   */
+  brainWakeLabel?: string;
+  /**
    * The selected cloud machine is waking up: its folders cannot be listed yet, so the wake hint
    * takes the workspace's place until it is online.
    */
@@ -39,7 +45,7 @@ interface WorkspaceControlsProps {
  * full-access badge) stay in their respective bars.
  */
 const WorkspaceControls = memo<WorkspaceControlsProps>(
-  ({ agentId, alwaysShowWorkspace = false, deviceWaking }) => {
+  ({ agentId, alwaysShowWorkspace = false, brainWakeLabel, deviceWaking }) => {
     const { t } = useTranslation('setting');
     const { canConfigureResource, canUseResource } = useChatInputResourceAccess();
     // Resolved from the effective (override-merged) execution target so the
@@ -104,7 +110,12 @@ const WorkspaceControls = memo<WorkspaceControlsProps>(
         {deviceWaking ? (
           <DeviceWakeHint />
         ) : (
-          surfaces.map((surface) => <Fragment key={surface}>{withAccessGate(surface)}</Fragment>)
+          <>
+            {surfaces.map((surface) => (
+              <Fragment key={surface}>{withAccessGate(surface)}</Fragment>
+            ))}
+            {brainWakeLabel && <DeviceWakeHint label={brainWakeLabel} />}
+          </>
         )}
       </>
     );

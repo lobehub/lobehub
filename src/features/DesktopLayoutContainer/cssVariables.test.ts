@@ -72,4 +72,13 @@ describe('getInnerCssVariables', () => {
       'var(--lobe-color-border)',
     );
   });
+
+  it('provides the opaque container fill for nested conversation viewports', () => {
+    expect(getInnerCssVariables({ isDark: true })['--conversation-viewport-bg']).toBe(
+      'var(--lobe-color-bg-container)',
+    );
+    expect(getInnerCssVariables({ isDark: false })['--conversation-viewport-bg']).toBe(
+      'var(--lobe-color-bg-container)',
+    );
+  });
 });

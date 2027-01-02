@@ -14,6 +14,7 @@ import {
   ReactSlashOption,
   ReactSlashPlugin,
   ReactTablePlugin,
+  ReactTocPlugin,
   ReactToolbarPlugin,
   ReactVideoPlugin,
 } from '@lobehub/editor';
@@ -33,6 +34,7 @@ import { installTableObserverTeardownFix } from '@/libs/editor/tableObserverTear
 import { type EditorCanvasProps } from './EditorCanvas';
 import InlineToolbar from './InlineToolbar';
 import LinearFilePlugin from './LinearFilePlugin';
+import { openLinkInNewTab } from './openLinkInNewTab';
 import { registerAttachmentClickOpen } from './registerAttachmentClickOpen';
 import { registerBlockDecoratorCaretGuard } from './registerBlockDecoratorCaretGuard';
 import { registerBlockDecoratorClickToWrite } from './registerBlockDecoratorClickToWrite';
@@ -42,6 +44,7 @@ import { listMarkerStyles } from './richList/listMarkerStyles';
 import OrderedListNumberMenu from './richList/OrderedListNumberMenu';
 import { ReactRichListPlugin } from './richList/RichListPlugin';
 import { useFileUpload, useImageUpload } from './useImageUpload';
+import VirtualizedEditor from './VirtualizedEditor';
 
 interface FileFilter {
   extensions: string[];
@@ -79,6 +82,9 @@ const STATIC_PLUGINS = [
   Editor.withProps(ReactMentionPlugin, { markdownWriter: writeTopicCommentMentionMarkdown }),
   ReactTablePlugin,
   ReactAlertPlugin,
+  // Indexes headings from the document, so the page outline also covers blocks a
+  // virtualized body has not mounted.
+  ReactTocPlugin,
   ReactFootnotePlugin,
   ReactChartPlugin,
   // After ReactListPlugin (in the rich plugins above), whose markdown it extends.
@@ -173,6 +179,7 @@ const InternalEditor = memo<InternalEditorProps>(
     style,
     toolbarExtraItems,
     variant,
+    virtualized,
   }) => {
     const { t } = useTranslation('file');
     const editorState = useEditorState(editor);
@@ -198,7 +205,8 @@ const InternalEditor = memo<InternalEditorProps>(
         maxWidth: '100%',
         minWidth: 0,
         opacity: disabled ? 0.65 : undefined,
-        overflow: allowContentBleed ? 'visible' : 'hidden',
+        // `clip`, not `hidden`: selecting text near the edge scrolls a hidden box sideways.
+        overflow: allowContentBleed ? 'visible' : 'clip',
         pointerEvents: disabled ? 'none' : undefined,
         width: '100%',
       }),
@@ -482,29 +490,41 @@ const InternalEditor = memo<InternalEditorProps>(
           style={wrapperStyle}
           onClick={(e) => {
             e.stopPropagation();
+            if (!editable && openLinkInNewTab(e)) return;
             e.preventDefault();
           }}
         >
-          <Editor
-            content={''}
-            editable={editable && !disabled}
-            editor={editor}
-            getPopupContainer={getPopupContainer}
-            // Custom plugins replace the built-in set, slash plugin included,
-            // so those callers keep `<Editor>`'s own menus.
-            mentionOption={customPlugins ? mentionOption : undefined}
-            placeholder={finalPlaceholder}
-            plugins={plugins}
-            slashOption={customPlugins && slashItems ? { items: slashItems } : undefined}
-            type={'text'}
-            variant={variant}
-            style={{
-              paddingBottom: 32,
-              ...style,
-              ...contentStyle,
-            }}
-            {...(onPressEnter ? { onPressEnter } : {})}
-          />
+          {virtualized ? (
+            <VirtualizedEditor
+              editable={editable && !disabled}
+              editor={editor}
+              plugins={plugins}
+              scrollContainer={virtualized.scrollContainer}
+              style={{ paddingBottom: 32, ...style, ...contentStyle }}
+              variant={variant}
+            />
+          ) : (
+            <Editor
+              content={''}
+              editable={editable && !disabled}
+              editor={editor}
+              getPopupContainer={getPopupContainer}
+              // Custom plugins replace the built-in set, slash plugin included,
+              // so those callers keep `<Editor>`'s own menus.
+              mentionOption={customPlugins ? mentionOption : undefined}
+              placeholder={finalPlaceholder}
+              plugins={plugins}
+              slashOption={customPlugins && slashItems ? { items: slashItems } : undefined}
+              type={'text'}
+              variant={variant}
+              style={{
+                paddingBottom: 32,
+                ...style,
+                ...contentStyle,
+              }}
+              {...(onPressEnter ? { onPressEnter } : {})}
+            />
+          )}
         </div>
         {editable && !disabled && <OrderedListNumberMenu editor={editor} />}
       </>

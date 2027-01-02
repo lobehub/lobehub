@@ -40,8 +40,10 @@ import {
 } from '@/server/services/sandbox';
 import type { SandboxInitialization } from '@/server/services/sandbox/environmentInit';
 import { SkillResourceService } from '@/server/services/skill/resource';
+import { resolveSkillZipUrl } from '@/server/services/skill/zipMaterializer';
 import { SkillRegistryService } from '@/server/services/skillRegistry';
 import { createSkillAuthoringService } from '@/server/services/skillRegistry/skillAuthoring';
+import { mayPostToChannels } from '@/server/services/toolExecution/channelPostAccess';
 import { getToolAccessDeniedError } from '@/server/services/toolExecution/errorClassification';
 import { preprocessLarkCliCommand } from '@/server/services/toolExecution/preprocessLarkCliCommand';
 import {
@@ -148,6 +150,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     name: string,
   ) => Promise<{ fileHash: string; url: string } | undefined>;
   private isSkillGranted?: (identifier: string) => boolean;
+  private channelPost: boolean;
   private shareVisitorBlocked: boolean;
   private wrapSandbox?: SandboxWrapper;
 
@@ -193,6 +196,8 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     sandboxSpecification?: SandboxSessionSpecification;
     sandboxWorkingDir?: string;
     serverDB: LobeChatDatabase;
+    /** Whether `lh channel list|post` may act as this run's Agent. */
+    channelPost?: boolean;
     /** Agent Share only: `lh` must not mint a creator-scoped token for a visitor. */
     shareVisitorBlocked?: boolean;
     skillModel: AgentSkillModel;
@@ -224,6 +229,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     this.disabledSkillIds = options.disabledSkillIds ?? new Set();
     this.isLibrarySkillEnabled = options.isLibrarySkillEnabled;
     this.isSkillGranted = options.isSkillGranted;
+    this.channelPost = options.channelPost ?? false;
     this.shareVisitorBlocked = options.shareVisitorBlocked ?? false;
     this.wrapSandbox = options.wrapSandbox;
   }
@@ -317,13 +323,14 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     // the creator's whole CLI surface. Nothing routes here today — the gate
     // strips `runCommand` / `execScript` before dispatch — so this is the
     // backstop for the day Agent Share grows an approval step and they open.
-    const result = await preprocessLhCommand(
-      lark.command,
-      this.userId,
+    const result = await preprocessLhCommand(lark.command, this.userId, {
+      agentId: this.agentId,
+      channelPost: this.channelPost,
+      operationId: this.operationId,
+      shareVisitorBlocked: this.shareVisitorBlocked,
+      topicId: this.topicId,
       workspaceId,
-      this.shareVisitorBlocked,
-      this.operationId,
-    );
+    });
 
     return { command: result.command, error: result.error };
   };
@@ -527,14 +534,18 @@ class SkillServerRuntimeService implements SkillRuntimeService {
         continue;
       }
 
-      if (!skill.zipFileHash) continue;
-
-      const fileInfo = await this.fileModel.checkHash(skill.zipFileHash);
-      if (!fileInfo.isExist || !fileInfo.url) continue;
-
-      const fullUrl = await this.fileService.getFullFileUrl(fileInfo.url);
-      if (fullUrl) {
-        archives.push({ name: skill.name, url: fullUrl, zipHash: skill.zipFileHash });
+      const resolved = await resolveSkillZipUrl(
+        {
+          db: this.serverDB,
+          fileModel: this.fileModel,
+          fileService: this.fileService,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        },
+        skill,
+      );
+      if (resolved) {
+        archives.push({ name: skill.name, url: resolved.fullUrl, zipHash: resolved.zipHash });
         log('Resolved zipUrl for skill %s', skill.name);
       }
     }
@@ -692,6 +703,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
         provider: device.provider,
         // Inside a run `lh` uses only the run's own sign-in, never the device's login.
         runToken: await signDeviceRunToken({
+          channelPost: this.channelPost,
           deviceId: device.deviceId,
           operationId: device.operationId,
           shareVisitor: this.shareVisitorBlocked,
@@ -1145,6 +1157,7 @@ export const skillsRuntime: ServerRuntimeRegistration = {
       sandboxSpecification: sandbox.specification,
       sandboxWorkingDir: sandbox.workingDir,
       serverDB: context.serverDB,
+      channelPost: mayPostToChannels(context.botContext),
       shareVisitorBlocked: !!context.agentShareVisitor || !!context.answersSomeoneElse,
       skillModel,
       topicId: context.topicId,

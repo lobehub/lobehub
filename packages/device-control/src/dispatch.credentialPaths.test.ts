@@ -181,4 +181,61 @@ describe('file RPCs and the agent-credential store', () => {
 
     expect((error as Error).message).toBe(AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE);
   });
+
+  it('refuses file access to Antigravity OAuth tokens and Codex auth.json while allowing sibling settings', async () => {
+    const agyDir = path.join(home, '.gemini', 'antigravity-cli');
+    const agyToken = path.join(agyDir, 'antigravity-oauth-token');
+    const agyUnifiedToken = path.join(agyDir, 'antigravity-oauth-token-unified');
+    const agySettings = path.join(agyDir, 'settings.json');
+    const codexDir = path.join(home, '.codex');
+    const codexAuth = path.join(codexDir, 'auth.json');
+    const codexConfig = path.join(codexDir, 'config.toml');
+
+    await mkdir(agyDir, { recursive: true });
+    await writeFile(agyToken, '{"token":{"refresh_token":"1//secret"}}');
+    await writeFile(agyUnifiedToken, '{"token":{"refresh_token":"1//secret"}}');
+    await writeFile(agySettings, '{"theme":"dark"}');
+    await mkdir(codexDir, { recursive: true });
+    await writeFile(codexAuth, '{"tokens":{"refresh_token":"rt_secret"}}');
+    await writeFile(codexConfig, 'model = "o3"');
+
+    const deps = makeDeps();
+    await denied('getLocalFilePreview', { path: agyToken, workingDirectory: workspace }, deps);
+    await denied('readFileForExport', { path: agyUnifiedToken, workingDirectory: workspace }, deps);
+    await denied('statPath', { path: agyToken }, deps);
+    await denied('getLocalFilePreview', { path: codexAuth, workingDirectory: workspace }, deps);
+    await denied('copyLocalFiles', {
+      items: [{ sourcePath: path.join(home, '.gemini'), targetPath: path.join(workspace, 'g') }],
+      workspaceRoot: home,
+    });
+    await denied('copyLocalFiles', {
+      items: [{ sourcePath: codexDir, targetPath: path.join(workspace, 'c') }],
+      workspaceRoot: home,
+    });
+
+    if (process.platform !== 'win32') {
+      const agyLink = path.join(workspace, 'agy.json');
+      const codexLink = path.join(workspace, 'codex.json');
+      await symlink(agyToken, agyLink);
+      await symlink(codexAuth, codexLink);
+      await denied('getLocalFilePreview', { path: agyLink, workingDirectory: workspace }, deps);
+      await denied('getLocalFilePreview', { path: codexLink, workingDirectory: workspace }, deps);
+    }
+
+    // Sibling non-secret configuration files stay accessible.
+    await expect(
+      executeDeviceRpc(
+        'getLocalFilePreview',
+        { path: agySettings, workingDirectory: workspace },
+        deps,
+      ),
+    ).resolves.toEqual({ success: true });
+    await expect(
+      executeDeviceRpc(
+        'getLocalFilePreview',
+        { path: codexConfig, workingDirectory: workspace },
+        deps,
+      ),
+    ).resolves.toEqual({ success: true });
+  });
 });

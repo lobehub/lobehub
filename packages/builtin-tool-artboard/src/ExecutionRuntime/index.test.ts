@@ -81,6 +81,7 @@ describe('ArtboardExecutionRuntime', () => {
     const create = vi.fn().mockResolvedValue({
       artboard: snapshot(),
       changedIds: ['abg_1', 'brd-1'],
+      changedPaths: [],
       ok: true,
       task: { identifier: 'PRJ-3' },
     });
@@ -138,6 +139,7 @@ describe('ArtboardExecutionRuntime', () => {
     const update = vi.fn().mockResolvedValue({
       artboard: snapshot({ revision: 2 }),
       changedIds: ['brd-1'],
+      changedPaths: [],
       ok: true,
     });
     const onWorkRegistration = vi.fn();
@@ -152,6 +154,7 @@ describe('ArtboardExecutionRuntime', () => {
 
     expect(result.state).toMatchObject({ boardCount: 1, changedIds: ['brd-1'], revision: 2 });
     expect(result.content).toContain('Changed: brd-1');
+    expect(result.repeatSignal).toBeUndefined();
     expect(onWorkRegistration).toHaveBeenCalledWith({
       action: 'register',
       artboard: {
@@ -166,10 +169,11 @@ describe('ArtboardExecutionRuntime', () => {
     });
   });
 
-  it('registers nothing when an update changes nothing', async () => {
+  it('registers nothing and emits a noop repeatSignal when an update changes nothing', async () => {
     const update = vi.fn().mockResolvedValue({
       artboard: snapshot({ revision: 2 }),
       changedIds: [],
+      changedPaths: [],
       ok: true,
     });
     const onWorkRegistration = vi.fn();
@@ -180,7 +184,56 @@ describe('ArtboardExecutionRuntime', () => {
 
     expect(result.success).toBe(true);
     expect(result.content).toContain('Changed: nothing');
+    expect(result.repeatSignal).toEqual({
+      effect: 'noop',
+      hint: expect.stringContaining('already matched the current board state'),
+    });
     expect(onWorkRegistration).not.toHaveBeenCalled();
+  });
+
+  it('puts the card under a reply that only changed files, once per run', async () => {
+    const board = snapshot({ revision: 2 });
+    const onWorkRegistration = vi.fn();
+    const runtime = new ArtboardExecutionRuntime(
+      service({
+        update: vi.fn().mockResolvedValue({
+          artboard: board,
+          changedIds: [],
+          changedPaths: ['pages/empty.html'],
+          ok: true,
+        }),
+        writeFiles: vi
+          .fn()
+          .mockResolvedValueOnce({ artboard: board, ok: true, paths: ['pages/empty.html'] })
+          .mockResolvedValueOnce({ artboard: board, ok: true, paths: [] }),
+      }),
+    );
+    const files = { edits: [{ newText: 'b', oldText: 'a', path: 'pages/empty.html' }] };
+
+    const updated = await runtime.updateArtboard(
+      { files, id: 'art_1', ops: [], revision: 1 },
+      { onWorkRegistration },
+    );
+    const written = await runtime.writeArtboardFiles(
+      { ...files, id: 'art_1' },
+      { onWorkRegistration },
+    );
+    const writtenNoop = await runtime.writeArtboardFiles(
+      { ...files, id: 'art_1' },
+      { onWorkRegistration },
+    );
+
+    expect(updated.content).toContain('Changed: pages/empty.html');
+    expect(updated.repeatSignal).toBeUndefined();
+    expect(written.repeatSignal).toBeUndefined();
+    expect(writtenNoop.repeatSignal).toEqual({
+      effect: 'noop',
+      hint: expect.stringContaining('already matched their current content'),
+    });
+    expect(onWorkRegistration.mock.calls.map(([intent]) => intent.artboard)).toEqual([
+      expect.objectContaining({ oncePerRun: true, toolName: 'updateArtboard' }),
+      expect.objectContaining({ oncePerRun: true, toolName: 'writeArtboardFiles' }),
+    ]);
   });
 
   it('reads the board with the file each board shows and the artboard files', async () => {
@@ -231,7 +284,9 @@ describe('ArtboardExecutionRuntime', () => {
   });
 
   it('writes artboard files and reports what changed', async () => {
-    const writeFiles = vi.fn().mockResolvedValue({ ok: true, paths: ['pages/empty.html'] });
+    const writeFiles = vi
+      .fn()
+      .mockResolvedValue({ artboard: snapshot(), ok: true, paths: ['pages/empty.html'] });
     const result = await new ArtboardExecutionRuntime(service({ writeFiles })).writeArtboardFiles({
       edits: [{ newText: 'b', oldText: 'a', path: 'pages/empty.html' }],
       id: 'art_1',
@@ -446,5 +501,89 @@ describe('ArtboardExecutionRuntime', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ type: 'not_found' });
+  });
+});
+
+/** A journey of two screens no edge joins: two starting screens. */
+const brokenJourney = () => {
+  const base = snapshot();
+  const [first] = base.content.boards;
+  return snapshot({
+    content: {
+      ...base.content,
+      boards: [first, { ...first, id: 'brd-2', title: '已有项目' }],
+    },
+  });
+};
+
+describe('ArtboardExecutionRuntime question replies', () => {
+  it('says the question is resolved when the reply follows the user’s answer', async () => {
+    const replyComment = vi
+      .fn()
+      .mockResolvedValue({ commentId: 'cmt-2', ok: true, resolvedThread: true });
+    const result = await new ArtboardExecutionRuntime(
+      service({ replyComment }),
+    ).replyArtboardComment({ commentId: 'cmt-1', content: '已放到标题旁' });
+    expect(result.content).toContain('resolved');
+    expect(result.state).toEqual({ commentId: 'cmt-2', resolvedThread: true });
+  });
+});
+
+describe('ArtboardExecutionRuntime check', () => {
+  it('lists what keeps the board from being finalized as errors', async () => {
+    const read = vi.fn().mockResolvedValue({ artboard: brokenJourney(), files: [], ok: true });
+    const result = await new ArtboardExecutionRuntime(service({ read })).checkArtboard({
+      id: 'art_1',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('check: issues · 1 errors');
+    expect(result.content).toContain('brd-1 "空项目", brd-2 "已有项目"');
+    expect(result.state).toEqual({
+      artboardId: 'art_1',
+      errors: 1,
+      pending: 0,
+      status: 'issues',
+      warnings: 0,
+    });
+  });
+
+  it('reports a clean board as clean', async () => {
+    const read = vi.fn().mockResolvedValue({ artboard: snapshot(), files: [], ok: true });
+    const result = await new ArtboardExecutionRuntime(service({ read })).checkArtboard({
+      id: 'art_1',
+    });
+    expect(result.content).toBe('check: clean · 0 errors · 0 warnings · 0 waiting on the user');
+  });
+
+  it('accepts a write that leaves the journey broken and says what to fix', async () => {
+    const update = vi.fn().mockResolvedValue({
+      artboard: brokenJourney(),
+      changedIds: ['brd-2'],
+      changedPaths: [],
+      ok: true,
+    });
+    const result = await new ArtboardExecutionRuntime(service({ update })).updateArtboard({
+      id: 'art_1',
+      revision: 1,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('check: issues · 1 errors');
+    expect(result.content).toContain('checkArtboard');
+  });
+
+  it('adds nothing to the result of a write that leaves the board clean', async () => {
+    const update = vi.fn().mockResolvedValue({
+      artboard: snapshot(),
+      changedIds: ['brd-1'],
+      changedPaths: [],
+      ok: true,
+    });
+    const result = await new ArtboardExecutionRuntime(service({ update })).updateArtboard({
+      id: 'art_1',
+      revision: 1,
+    });
+    expect(result.content).not.toContain('check:');
   });
 });

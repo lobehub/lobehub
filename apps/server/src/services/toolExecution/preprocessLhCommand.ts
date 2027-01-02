@@ -134,7 +134,7 @@ export const buildDeviceLhEnv = ({
 };
 
 /** The server a token minted here is valid against. */
-const resolveLhServerUrl = () => (isDev ? OFFICIAL_URL : appEnv.APP_URL);
+export const resolveLhServerUrl = () => (isDev ? OFFICIAL_URL : appEnv.APP_URL);
 
 /**
  * Longest a device command's run token lives. Every use also re-checks that the
@@ -160,12 +160,15 @@ const DEVICE_RUN_TOKEN_TTL = '1h';
  * missing sign-in.
  */
 export const signDeviceRunToken = async ({
+  channelPost,
   deviceId,
   operationId,
   shareVisitor,
   userId,
   workspaceId,
 }: {
+  /** Lets `lh channel list|post` act as the run's Agent; see `mayPostToChannels`. */
+  channelPost?: boolean;
   deviceId?: string;
   operationId?: string;
   shareVisitor?: boolean;
@@ -176,7 +179,11 @@ export const signDeviceRunToken = async ({
 
   try {
     return await signHeteroOperationJWT({
-      capabilities: ['caller:act', 'work:write'],
+      capabilities: [
+        'caller:act',
+        ...(channelPost ? (['channel:post'] as const) : []),
+        'work:write',
+      ],
       deviceId,
       expiresIn: DEVICE_RUN_TOKEN_TTL,
       operationId,
@@ -294,22 +301,15 @@ const lhWrapperBody = (envAssignments: string) =>
  * workspace: without it the CLI resolves to personal scope and a workspace
  * agent cannot even find itself.
  */
-export const preprocessLhCommand = async (
-  command: string,
-  userId: string,
-  workspaceId?: string,
+export interface PreprocessLhCommandOptions {
   /**
-   * Belt-and-braces guard: true when the caller is executing inside an Agent
-   * Share visitor's run (`context.agentShareVisitor` set). The visitor's
-   * shell command is model-supplied and the visitor fully controls it, so
-   * minting `signUserJWT(userId)` here would hand them a JWT scoped to the
-   * CREATOR's own account inside a shell they control.
-   * `serverRuntimes/cloudSandbox.ts` already short-circuits before ever
-   * reaching this function for a share-visitor `lh` command — this second
-   * check exists so the refusal doesn't rely solely on that caller
-   * remembering to keep re-checking it.
+   * The agent executing this run (`context.agentId`), injected as
+   * `LOBEHUB_AGENT_ID` so CLI commands like `lh task comment` can attribute
+   * actions to the agent instead of refusing to post as the user.
    */
-  shareVisitorBlocked = false,
+  agentId?: string;
+  /** Lets `lh channel list|post` act as the run's Agent; see `mayPostToChannels`. */
+  channelPost?: boolean;
   /**
    * The run this command belongs to (`context.operationId`). Every other runtime
    * hands its process its own `LOBEHUB_OPERATION_ID`; without it here, an agent
@@ -317,8 +317,47 @@ export const preprocessLhCommand = async (
    * cannot be attributed as the sender, and the feature silently works only on
    * the device and heterogeneous runtimes.
    */
-  operationId?: string,
+  operationId?: string;
+  /**
+   * Belt-and-braces guard: true when the caller is executing inside an Agent
+   * Share visitor's run (`context.agentShareVisitor` or
+   * `context.answersSomeoneElse` set). The visitor's shell command is
+   * model-supplied and the visitor fully controls it, so minting
+   * `signUserJWT(userId)` here would hand them a JWT scoped to the CREATOR's
+   * own account inside a shell they control.
+   * `serverRuntimes/cloudSandbox.ts` already short-circuits before ever
+   * reaching this function for a share-visitor `lh` command — this second
+   * check exists so the refusal doesn't rely solely on that caller
+   * remembering to keep re-checking it.
+   */
+  shareVisitorBlocked?: boolean;
+  /**
+   * The topic this run belongs to (`context.topicId`), injected as
+   * `LOBEHUB_TOPIC_ID` so CLI commands can link comments and runs back to the
+   * originating conversation.
+   */
+  topicId?: string;
+  /**
+   * Workspace scope (`LOBEHUB_WORKSPACE_ID`). Without it the CLI resolves to
+   * personal scope and a workspace agent cannot find itself.
+   */
+  workspaceId?: string;
+}
+
+export const preprocessLhCommand = async (
+  command: string,
+  userId: string,
+  options: PreprocessLhCommandOptions = {},
 ): Promise<PreprocessResult> => {
+  const {
+    agentId,
+    channelPost,
+    operationId,
+    shareVisitorBlocked = false,
+    topicId,
+    workspaceId,
+  } = options;
+
   if (!isLhCommand(command)) {
     return { command, isLhCommand: false, skipSkillLookup: false };
   }
@@ -341,7 +380,10 @@ export const preprocessLhCommand = async (
   }
 
   try {
-    const jwt = await signUserJWT(userId);
+    const jwt =
+      channelPost && operationId
+        ? await signUserJWT(userId, undefined, { channelPostOperationId: operationId })
+        : await signUserJWT(userId);
 
     const serverUrl = resolveLhServerUrl();
 
@@ -350,6 +392,8 @@ export const preprocessLhCommand = async (
       `LOBEHUB_SERVER=${shellSingleQuote(serverUrl)}`,
       ...(workspaceId ? [`LOBEHUB_WORKSPACE_ID=${shellSingleQuote(workspaceId)}`] : []),
       ...(operationId ? [`LOBEHUB_OPERATION_ID=${shellSingleQuote(operationId)}`] : []),
+      ...(agentId ? [`LOBEHUB_AGENT_ID=${shellSingleQuote(agentId)}`] : []),
+      ...(topicId ? [`LOBEHUB_TOPIC_ID=${shellSingleQuote(topicId)}`] : []),
     ].join(' ');
 
     const finalCommand = buildCliShimCommand({

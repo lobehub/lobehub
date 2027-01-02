@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package lobehub.internal.v1;
+
+// AccessService says who may call a service. Every service with methods for
+// LobeHub's other services implements it, on the same port as those.
+service AccessService {
+  // Returns the whole table that this process checks calls with. Any service that
+  // proves who it is may ask, also one that the table does not name.
+  rpc GetAccessTable(GetAccessTableRequest) returns (GetAccessTableResponse);
+}
+
+message GetAccessTableRequest {}
+
+message GetAccessTableResponse {
+  // The name that other tables know this service by, such as "lobehub".
+  string service = 1;
+  // "production" or "staging". Empty for a service without a certificate.
+  string environment = 2;
+  string version = 3;
+  // Sorted by method. What is not listed is refused.
+  repeated AccessRule rules = 4;
+}
+
+message AccessRule {
+  // The full name of an RPC method, such as "lobehub.oidc.v1.HostService/ResolveAccount",
+  // or an HTTP method with a path, such as "GET /internal/v1/route".
+  string method = 1;
+  // The services that may call it. Without any and without any_service, nobody
+  // may.
+  repeated string callers = 2;
+  // Every service that proves who it is may call it. Only GetAccessTable is open
+  // like this.
+  bool any_service = 3;
+}

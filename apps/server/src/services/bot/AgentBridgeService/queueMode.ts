@@ -59,6 +59,14 @@ export async function executeWithHooksQueueMode(
   try {
     result = await deps.runWithStartupSignal(thread.id, (signal) =>
       aiAgentService.execAgent({
+        turnSource: {
+          kind: 'bot',
+          sourceId: JSON.stringify([
+            botContext?.applicationId,
+            thread.id,
+            webhookBody.userMessageId,
+          ]),
+        },
         agentId,
         appContext: topicId ? { topicId } : undefined,
         autoStart: true,

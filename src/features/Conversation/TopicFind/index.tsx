@@ -5,7 +5,9 @@ import { useDebounce } from 'ahooks';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useHotkeyById } from '@/hooks/useHotkeys/useHotkeyById';
+import { isElementInertOrObscured } from '@/utils/findInDom';
 
+import { VLIST_CLASS_NAME } from '../ChatList/constants';
 import TopicFindBar from './TopicFindBar';
 import { useConversationHighlight } from './useConversationHighlight';
 import { useMatchNavigation } from './useMatchNavigation';
@@ -68,7 +70,13 @@ export const TopicFind = memo<TopicFindProps>(({ onOpenChange, topicId }) => {
     setOpen(false);
   }, []);
 
-  useHotkeyById(HotkeyEnum.FindInTopic, openFind, {
+  const handleFindHotkey = useCallback(() => {
+    const list = document.querySelector(`.${VLIST_CLASS_NAME}`);
+    if (isElementInertOrObscured(list instanceof HTMLElement ? list : null)) return;
+    openFind();
+  }, [openFind]);
+
+  useHotkeyById(HotkeyEnum.FindInTopic, handleFindHotkey, {
     enableOnContentEditable: true,
     enabled: true,
   });

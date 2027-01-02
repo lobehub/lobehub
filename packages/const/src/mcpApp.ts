@@ -54,8 +54,7 @@ export const buildMcpToolMetadata = (
 /**
  * The MCP Apps metadata (`mcpAppMeta`) a client reports for a tool it listed
  * itself (`connector.syncToolsFromClient`): what a server-side sync stores, its
- * display preference, entrypoints and thread entry included. The server keeps
- * it only while the user's `mcp_apps` flag is on.
+ * display preference, entrypoints and thread entry included.
  */
 export const buildListedMcpAppMeta = (tool: {
   _meta?: unknown;
@@ -80,11 +79,8 @@ export const buildListedMcpAppMeta = (tool: {
 export const isSyncedMcpToolVisibleTo = (
   tool: { metadata?: Record<string, unknown> | null },
   audience: McpToolAudience,
-  enabled = false,
 ): boolean => {
-  const visibility = enabled
-    ? (tool.metadata?.mcpAppVisibility ?? tool.metadata?.visibility)
-    : tool.metadata?.visibility;
+  const visibility = tool.metadata?.mcpAppVisibility ?? tool.metadata?.visibility;
 
   return isMcpToolVisibleTo(
     Array.isArray(visibility)

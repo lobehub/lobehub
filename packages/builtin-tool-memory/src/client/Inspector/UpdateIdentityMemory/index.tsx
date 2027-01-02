@@ -15,7 +15,7 @@ export const UpdateIdentityMemoryInspector = memo<
   return (
     <InspectorRow
       active={isArgumentsStreaming || isLoading}
-      title={t('builtins.lobe-user-memory.apiName.updateIdentityMemory')}
+      title={t('builtins.builtin-user-memory.apiName.updateIdentityMemory')}
     />
   );
 });

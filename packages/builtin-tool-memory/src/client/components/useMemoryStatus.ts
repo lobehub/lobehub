@@ -15,5 +15,5 @@ export const useMemoryStatus = (status?: string) => {
   const { t } = useTranslation('plugin');
   const known = STATUSES.find((item) => item === status);
 
-  return known ? t(`builtins.lobe-user-memory.status.${known}`) : status;
+  return known ? t(`builtins.builtin-user-memory.status.${known}`) : status;
 };

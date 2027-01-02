@@ -2,7 +2,7 @@ const content = `# lh webhook (alias: lh webhooks) - Custom Webhooks
 
 A custom webhook is a URL any system calls with \`Authorization: Bearer <key>\` (or \`?key=<key>\` in the URL, for a system that can only take a URL). Each call wakes its agent with what was sent. Webhooks are created, changed, tested and deleted here.
 
-MCP Events subscriptions are automations, not webhooks: manage them with \`lh automation\` (see \`references/automation\`). \`lh webhook\` refuses an automation's id and names the \`lh automation\` command to use.
+MCP Events subscriptions are automations, not webhooks: manage them with \`lh automation\` (see \`references/automation.md\`). \`lh webhook\` refuses an automation's id and names the \`lh automation\` command to use.
 
 ## Name and identifier
 
@@ -18,7 +18,8 @@ MCP Events subscriptions are automations, not webhooks: manage them with \`lh au
 - \`lh webhook pause <id>\` / \`lh webhook resume <id>\` - Refuse calls (HTTP 409) until resumed
 - \`lh webhook rotate-key <id> [--yes]\` - Issue a new key; the old key stops working at once, the URL stays (a caller with \`?key=\` in its URL needs the new key there)
 - \`lh webhook test <id>\` - Send a sample call; the agent runs as it would for a real caller
-- \`lh webhook calls <id> [-L <n>] [--all] [--json [fields]]\` - Calls received, newest first: result, skip reason, topic, request preview (20 by default)
+- \`lh webhook calls <id> [-L <n>] [--all] [--json [fields]]\` - Calls received, newest first: result, delivered Channels, skip reason, topic, request preview (20 by default)
+- \`lh webhook branch list <id>\` / \`lh webhook branch set <id> [--branch <br_...>] [--condition <text>|--otherwise] [--channel <chn_...|direct>|--silent] [--thread <cht_...>] [--format <text>|--no-format] [--disabled|--enabled]\` / \`lh webhook branch remove <id> [--branch <br_...>] [--channel <chn_...|direct>] [--thread <cht_...>]\` / \`lh webhook branch reorder <id> <branchId...>\` - Manage ordered \`if / else-if / else\` delivery branches and parallel Channel targets on a webhook
 - \`lh webhook delete <id> [--yes]\` - Delete; the URL stops working at once
 
 \`<id>\` is the webhook's uuid from \`lh webhook list\`.
@@ -30,9 +31,9 @@ MCP Events subscriptions are automations, not webhooks: manage them with \`lh au
 - \`--topic-mode new|reuse\` - \`new\` (default): each run starts a new topic; \`reuse\`: every call continues one shared topic
 - \`--topic <topicId>\` - With \`reuse\`, continue this existing topic (one of your own topics of that agent); implies \`--topic-mode reuse\`
 - \`--auto-approve\` - Runs use tools without waiting for approval (tools marked to always ask still wait). Anyone with the URL and key can then make the agent act, so turn it on only when the user asks
-- \`--channel <channelId>\` - Post each run's final answer to this Channel (\`chn_...\`) as the agent's message; the run itself still works in a topic. Requires \`--auto-approve\` (nobody can approve a tool call in a Channel), and both the user and the agent must be members of the Channel
+- \`--channel <channelId>\` - Post each run's final answer to this Channel (\`chn_...\` or \`direct\` for your direct Channel with the agent) as the agent's message; the run itself still works in a topic. Both the user and the agent must be members of the Channel
 - \`--thread <threadId>\` - Post to this Thread (\`cht_...\`) of the Channel instead of its main timeline. On \`edit\`, \`--thread\` alone keeps the current Channel
-- \`edit\` only: \`--no-name\` (the webhook then shows its identifier), \`--no-instructions\`, \`--no-topic\` (forget the picked topic), \`--no-auto-approve\`, \`--no-channel\` (stop posting to a Channel). Auto-approval cannot be turned off while the webhook still posts to a Channel: pass \`--no-channel\` with it
+- \`edit\` only: \`--no-name\` (the webhook then shows its identifier), \`--no-instructions\`, \`--no-topic\` (forget the picked topic), \`--no-auto-approve\`, \`--no-channel\` (stop posting to a Channel)
 
 ## The key
 

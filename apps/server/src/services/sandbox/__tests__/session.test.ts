@@ -781,6 +781,31 @@ describe('resolveSandboxSessionConfig', () => {
       expect(config.initialization).not.toHaveProperty('cloneCredential');
     });
 
+    it.each([
+      ['granted', { header: 'Authorization: Basic eA==', urlPrefix: 'https://github.com/' }],
+      ['not granted or refused by GitHub', null],
+    ])(
+      'describes the same sandbox without asking for a credential that is %s',
+      async (_, credential) => {
+        resolveSandboxStorageClaim.mockResolvedValue(CLAIM);
+        findById.mockResolvedValue({
+          projectId: 'project-1',
+          metadata: { sandboxEnvironmentId: 'env-1', sandboxWorkingDirectory: 'app' },
+        });
+        mocks.resolveScmCloneCredential.mockResolvedValue(credential);
+
+        const { initialization, ...placement } = await resolve();
+        const { cloneCredential: _credential, ...described } = initialization!;
+        mocks.resolveScmCloneCredential.mockClear();
+
+        await expect(resolve({ omitCloneCredentials: true })).resolves.toEqual({
+          ...placement,
+          initialization: described,
+        });
+        expect(mocks.resolveScmCloneCredential).not.toHaveBeenCalled();
+      },
+    );
+
     it('initializes a temporary sandbox too, which has no drive at all', async () => {
       resolveSandboxStorageClaim.mockResolvedValue(null);
       findById.mockResolvedValue({

@@ -1,0 +1,6 @@
+{
+  "deviceId": "device-air",
+  "name": "Air",
+  "retrust": true,
+  "type": "open-viewer"
+}

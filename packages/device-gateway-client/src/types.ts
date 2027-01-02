@@ -80,8 +80,14 @@ export interface DeviceSystemInfo {
 // Client → Server
 /** What this client can do beyond tool calls, declared in the auth message. */
 export interface DeviceCapabilities {
+  /** Takes the ticket of an MCP call and fetches the call from the LobeHub server itself. */
+  mcpV1?: boolean;
   /** Speaks the device-streaming protocol; `desktop` / `simulator` say which sources it can publish. */
   streaming?: { desktop: boolean; simulator: boolean };
+  /** Serves the terminal RPCs. Only the Go gateway asks; the other one tries. */
+  terminalRpc?: boolean;
+  /** Stops a tool call when the gateway sends `tool_call_cancel`. */
+  toolCallCancelV1?: boolean;
 }
 
 export interface AuthMessage {
@@ -203,7 +209,7 @@ export interface GatewayMcpCallOptions {
   fromApp?: boolean;
   /** A thread entrypoint's call: only a tool that declares one runs, with `{}`. */
   fromEntrypoint?: boolean;
-  /** The user's `mcp_apps` flag: the session announces MCP Apps, a result names its view. */
+  /** The session announces MCP Apps, a result names its view. Left out by servers that predate them. */
   mcpApps?: boolean;
 }
 
@@ -220,6 +226,7 @@ export interface GatewayMcpStdioParams {
   /** How the call runs; see {@link GatewayMcpCallOptions}. */
   mcpCall?: GatewayMcpCallOptions;
   name: string;
+  protocolVersion?: 'legacy' | '2026-07-28';
   type: 'stdio';
 }
 
@@ -236,6 +243,8 @@ export interface GatewayMcpHttpParams {
   /** How the call runs; see {@link GatewayMcpCallOptions}. */
   mcpCall?: GatewayMcpCallOptions;
   name: string;
+  protocolVersion?: 'legacy' | '2026-07-28';
+  transport?: 'sse' | 'streamable';
   type: 'http';
   url: string;
 }
@@ -307,6 +316,12 @@ export interface ToolCallRequestMessage {
     type?: GatewayToolCallType;
   };
   type: 'tool_call_request';
+}
+
+/** Stops the call that this connection received under the same request ID. */
+export interface ToolCallCancelMessage {
+  requestId: string;
+  type: 'tool_call_cancel';
 }
 
 export interface MessageApiRequestMessage {
@@ -707,7 +722,9 @@ export interface AgentRunAckMessage {
 
 // ─── Device streaming signaling ───
 
-export type StreamSignalKind = 'answer' | 'candidate' | 'close' | 'offer' | 'open' | 'reject';
+/** `invite`: asks the target to open a pairing session to the sender (see pairInvites). */
+export type StreamSignalKind =
+  'answer' | 'candidate' | 'close' | 'invite' | 'offer' | 'open' | 'reject';
 
 export interface StreamIceServer {
   credential?: string;
@@ -776,6 +793,7 @@ export type ServerMessage =
   | RpcRequestMessage
   | StreamSignalDeliveryMessage
   | SystemInfoRequestMessage
+  | ToolCallCancelMessage
   | ToolCallCompletionAckMessage
   | ToolCallRequestMessage
   | TunnelServerFrame;
@@ -805,5 +823,8 @@ export interface GatewayClientEvents {
   status_changed: (status: ConnectionStatus) => void;
   stream_signal: (message: StreamSignalDeliveryMessage) => void;
   system_info_request: (request: SystemInfoRequestMessage) => void;
+  /** A new auth token was taken (from `getToken` before a connect, or `updateToken`). */
+  token_changed: (token: string) => void;
+  tool_call_cancel: (request: ToolCallCancelMessage) => void;
   tool_call_request: (request: ToolCallRequestMessage) => void;
 }

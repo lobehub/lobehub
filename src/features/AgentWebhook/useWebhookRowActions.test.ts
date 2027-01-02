@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useWebhookRowActions } from './useWebhookRowActions';
 
 const mocks = vi.hoisted(() => ({
+  openWebhookDetailsModal: vi.fn(),
   toast: { error: vi.fn(), success: vi.fn() },
   update: vi.fn(),
 }));
@@ -12,10 +13,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/services/inboundWebhook', () => ({ inboundWebhookService: { update: mocks.update } }));
 vi.mock('@lobehub/ui', () => ({ toast: mocks.toast }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock('./DeliveryLog', () => ({}));
 vi.mock('./KeyReveal', () => ({}));
-vi.mock('./WebhookDetails', () => ({}));
-vi.mock('./WebhookFormModal', () => ({}));
+vi.mock('./WebhookDetails', () => ({
+  openWebhookDetailsModal: mocks.openWebhookDetailsModal,
+}));
 
 const setup = (patch: Partial<InboundWebhookItem> = {}) => {
   const item: InboundWebhookItem = {
@@ -80,5 +81,17 @@ describe('useWebhookRowActions', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(mocks.toast.error).toHaveBeenCalledWith('webhook.updateFailed');
     expect(result.current.switching).toBe(false);
+  });
+
+  it('opens the unified panel on config or calls tab', () => {
+    const { item, result } = setup({ canConfigure: true });
+    result.current.openDetails();
+    expect(mocks.openWebhookDetailsModal).toHaveBeenLastCalledWith(
+      expect.objectContaining({ defaultTab: 'config', item }),
+    );
+    result.current.openDeliveries();
+    expect(mocks.openWebhookDetailsModal).toHaveBeenLastCalledWith(
+      expect.objectContaining({ defaultTab: 'calls', item }),
+    );
   });
 });

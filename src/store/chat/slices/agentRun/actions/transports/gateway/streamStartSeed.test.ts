@@ -12,15 +12,17 @@ vi.mock('@/store/chat/slices/agentRun/actions/lifecycle/steerRestart', () => ({
 const context = { agentId: 'agent-1', topicId: 'topic-1' };
 
 describe('streamStartOperationMetadata', () => {
-  it('marks a producer that steers live', () => {
+  it('marks a producer that steers live and clears any stale unsupported flag', () => {
     expect(streamStartOperationMetadata({ liveSteer: true })).toEqual({
       liveSteer: true,
+      steerUnsupported: false,
       visibleLoadingDone: false,
     });
   });
 
-  it('marks a producer whose session takes no input as unable to steer', () => {
+  it('marks a producer whose session takes no input as unable to steer and clears liveSteer', () => {
     expect(streamStartOperationMetadata({ liveSteer: false })).toEqual({
+      liveSteer: false,
       steerUnsupported: true,
       visibleLoadingDone: false,
     });
@@ -44,6 +46,7 @@ describe('applyStreamStartMetadata', () => {
     applyStreamStartMetadata(get, { context, operationId: 'op-1' }, { liveSteer: false });
 
     expect(store.updateOperationMetadata).toHaveBeenCalledWith('op-1', {
+      liveSteer: false,
       steerUnsupported: true,
       visibleLoadingDone: false,
     });

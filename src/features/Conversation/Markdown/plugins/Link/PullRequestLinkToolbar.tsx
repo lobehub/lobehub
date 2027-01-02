@@ -61,7 +61,7 @@ const Toolbar = ({
 
 export const PullRequestLinkToolbar = (props: PullRequestLinkToolbarProps) => {
   const topicId = useConversationStore(({ context, skipFetch }) =>
-    skipFetch || context.topicShareId || context.agentShareId ? undefined : context.topicId,
+    skipFetch || context.topicShareId ? undefined : context.topicId,
   );
 
   if (!topicId) return props.children;

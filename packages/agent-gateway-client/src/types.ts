@@ -1,4 +1,4 @@
-import type { UIChatMessage } from '@lobechat/types';
+import type { ModelWaitChange, UIChatMessage } from '@lobechat/types';
 
 // ─── Agent Stream Event (mirrors server StreamEvent) ───
 
@@ -101,6 +101,8 @@ export type AgentStreamEventType =
    * no content is carried in the event itself (DB is the source of truth).
    */
   | 'notify_update'
+  /** Scope-versioned projection from a Go-owned turn. */
+  | 'turn_view'
   | 'error';
 
 export interface AgentStreamEvent {
@@ -311,6 +313,16 @@ export interface OperationHeartbeatData extends StepCompleteData {
   phase: 'operation_heartbeat';
 }
 
+/**
+ * `step_complete` carrying `phase: 'model_wait'`: the model keeps the run waiting, or no longer
+ * does. The request goes on either way. It is sent once for each change, and is no step boundary:
+ * a phase, like the ones above, passes older gateways and clients that do not know it.
+ */
+export interface ModelWaitData extends StepCompleteData {
+  modelWait: ModelWaitChange;
+  phase: 'model_wait';
+}
+
 /** Semantic interaction shape, independent of the legacy tool renderer id. */
 export type AgentInterventionInteractionKind = 'permission' | 'plan' | 'question';
 
@@ -439,7 +451,10 @@ export interface ToolExecuteData {
 export interface LlmRelayDeadlines {
   /** From dispatch until the first uploaded batch (an empty batch counts). */
   claimMs: number;
-  /** From the first batch until the first non-empty chunk (model cold start). */
+  /**
+   * From the first batch until the first non-empty chunk (model cold start). Starts over
+   * whenever the client reports that the provider is alive (`providerAlive`).
+   */
   firstChunkMs: number;
   /** Longest gap between two batches; idle executors send an empty batch as heartbeat. */
   idleMs: number;
@@ -507,6 +522,11 @@ export interface LlmRelayBatch {
     error?: unknown;
     reason: 'aborted' | 'done' | 'error';
   };
+  /**
+   * On an empty batch: the provider sent something since the last batch, though no output, such
+   * as a comment in its stream. Clients from before it existed never say so.
+   */
+  providerAlive?: boolean;
   seq: number;
 }
 

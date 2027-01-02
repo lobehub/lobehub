@@ -115,6 +115,28 @@ describe('onboarding actions', () => {
       expect(secondCall.finishedAt).toBe(firstCall.finishedAt);
       expect(secondCall.currentStep).toBe(6);
     });
+
+    it('resolves finishOnboarding and setOnboardingStep without waiting on a slow refreshUserState', async () => {
+      const slowRefresh = deferred<void>();
+      const refreshUserState = vi.fn(() => slowRefresh.promise);
+      act(() => {
+        useUserStore.setState({ refreshUserState });
+      });
+      vi.mocked(userService.updateOnboarding).mockResolvedValue({} as any);
+
+      const { result } = renderHook(() => useUserStore());
+
+      await act(async () => {
+        await result.current.setOnboardingStep(2);
+        await result.current.finishOnboarding();
+      });
+
+      expect(userService.updateOnboarding).toHaveBeenCalledTimes(2);
+      expect(refreshUserState).toHaveBeenCalledTimes(2);
+      expect(result.current.onboarding?.finishedAt).toEqual(expect.any(String));
+
+      slowRefresh.resolve();
+    });
   });
 
   describe('toggleInboxAgentDefaultPlugin', () => {

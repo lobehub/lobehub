@@ -5,6 +5,7 @@ import { businessConfigEndpoints } from '@/business/server/lambda-routers/config
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import { getServerDefaultAgentConfig, getServerGlobalConfig } from '@/server/globalConfig';
+import { getGoAgentRuntimeClientConfig } from '@/server/modules/GoAgentRuntime/configuration';
 import { EdgeConfig } from '@/server/services/edgeConfig';
 import {
   type GlobalBillboard,
@@ -74,7 +75,7 @@ export const configRouter = router({
 
     return {
       billboard,
-      serverConfig,
+      serverConfig: { ...serverConfig, ...getGoAgentRuntimeClientConfig(ctx.userId || undefined) },
       serverFeatureFlags: {
         ...serverFeatureFlags,
         enableDevDock: serverFeatureFlags.enableDevDock || businessDevDockAccess,

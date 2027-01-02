@@ -6,6 +6,12 @@ import { getDesktopDeviceMetadata } from '@/utils/deviceMetadata';
 
 import type { DeviceRegistrar } from './gatewayConnectionHandlers';
 
+/** Whether the signed-in server offers remote view; StreamingCtr owns the answer. */
+let streamingOffered: () => boolean = () => true;
+export const setStreamingOffered = (check: () => boolean) => {
+  streamingOffered = check;
+};
+
 /**
  * Register this machine with the server registry before its personal
  * connection opens, so the device row exists by the time the gateway reports
@@ -26,7 +32,7 @@ export const registerBeforeConnect = async (
         deviceId: identity.deviceId,
         hostname: os.hostname(),
         identitySource: identity.identitySource,
-        metadata: getDesktopDeviceMetadata(),
+        metadata: getDesktopDeviceMetadata({ streaming: streamingOffered() }),
         platform: process.platform,
       },
       auth,

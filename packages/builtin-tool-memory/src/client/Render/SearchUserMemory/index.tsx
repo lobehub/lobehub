@@ -27,7 +27,7 @@ const SearchUserMemoryRender = memo<BuiltinRenderProps<SearchMemoryParams, Searc
           id,
         })),
         key: 'preferences',
-        label: t('builtins.lobe-user-memory.render.preferences'),
+        label: t('builtins.builtin-user-memory.render.preferences'),
       },
       {
         items: (pluginState?.identities ?? []).map(({ description, id, relationship, role }) => ({
@@ -36,7 +36,7 @@ const SearchUserMemoryRender = memo<BuiltinRenderProps<SearchMemoryParams, Searc
           title: role || relationship,
         })),
         key: 'identities',
-        label: t('builtins.lobe-user-memory.render.identities'),
+        label: t('builtins.builtin-user-memory.render.identities'),
       },
       {
         items: (pluginState?.contexts ?? []).map(({ description, id, title }) => ({
@@ -45,7 +45,7 @@ const SearchUserMemoryRender = memo<BuiltinRenderProps<SearchMemoryParams, Searc
           title,
         })),
         key: 'contexts',
-        label: t('builtins.lobe-user-memory.render.contexts'),
+        label: t('builtins.builtin-user-memory.render.contexts'),
       },
       {
         items: (pluginState?.activities ?? []).map(({ id, narrative, notes }) => ({
@@ -54,7 +54,7 @@ const SearchUserMemoryRender = memo<BuiltinRenderProps<SearchMemoryParams, Searc
           title: notes,
         })),
         key: 'activities',
-        label: t('builtins.lobe-user-memory.render.activities'),
+        label: t('builtins.builtin-user-memory.render.activities'),
       },
     ].filter(({ items }) => items.length > 0);
 

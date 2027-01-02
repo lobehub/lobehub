@@ -215,17 +215,4 @@ describe('LobeQiniuAI - custom features', () => {
       expect(models.length).toBeGreaterThan(0);
     });
   });
-
-  describe('exports', () => {
-    it('should export params with all required properties', () => {
-      expect(params).toHaveProperty('provider');
-      expect(params).toHaveProperty('baseURL');
-      expect(params).toHaveProperty('apiKey');
-      expect(params).toHaveProperty('debug');
-      expect(params).toHaveProperty('models');
-    });
-    it('should have correct apiKey placeholder', () => {
-      expect(params.apiKey).toBe('placeholder-to-avoid-error');
-    });
-  });
 });

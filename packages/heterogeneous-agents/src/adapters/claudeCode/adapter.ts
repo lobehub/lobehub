@@ -330,7 +330,8 @@ const CLI_TAIL_CLASSIFIERS: { kind: HeteroErrorKind; patterns: readonly RegExp[]
     // Arrives via the result event's `errors` array with turns=0 and no result
     // text; the spawn layer recovers it, but the run still terminates here.
     kind: 'resume_thread_not_found',
-    patterns: [/no conversation found with session id/i],
+    // An id Claude Code did not issue is refused earlier, with the usage of `--resume`.
+    patterns: [/no conversation found with session id/i, /--resume requires a valid session id/i],
   },
   {
     // `Claude Fable 5 is currently unavailable. Learn more: …` /
@@ -2114,7 +2115,9 @@ export class ClaudeCompatibleStreamAdapter implements AgentEventAdapter {
     this.hasUnhandledUserInput = false;
 
     const shouldEmitVisibleOutputEnd =
-      this.options.runtimeEndStrategy === 'on-result' || !this.taskSignals.hasActiveTasks;
+      this.options.runtimeEndStrategy === 'on-result' ||
+      finalEvent?.type === 'error' ||
+      !this.taskSignals.hasActiveTasks;
 
     return [
       ...events,

@@ -1,4 +1,5 @@
 import { A2uiIdentifier } from '@lobechat/builtin-tool-a2ui';
+import { TASK_REPORT_CARD_INSTRUCTION } from '@lobechat/prompts';
 import type {
   RunChannelPostResult,
   TaskChannelDelivery,
@@ -20,6 +21,7 @@ import { TopicTrigger } from '@/const/topic';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { TaskModel } from '@/database/models/task';
 import type { LobeChatDatabase } from '@/database/type';
+import { clearDeliveredRunUnread } from '@/server/services/inboundWebhook/deliveredRun';
 
 const log = debug('lobe-server:task:channel-delivery');
 
@@ -133,7 +135,13 @@ export const describeTaskDelivery = (delivery: TaskChannelDelivery | null) =>
  */
 export const taskChannelDeliveryRun = (config: unknown) =>
   readTaskChannelDelivery(config)
-    ? { additionalPluginIds: [A2uiIdentifier], instructions: CHANNEL_DELIVERY_INSTRUCTION }
+    ? {
+        additionalPluginIds: [A2uiIdentifier],
+        // Without Channels (the open-source slot) there is no card to post either.
+        instructions:
+          CHANNEL_DELIVERY_INSTRUCTION &&
+          `${CHANNEL_DELIVERY_INSTRUCTION}\n\n${TASK_REPORT_CARD_INSTRUCTION}`,
+      }
     : undefined;
 
 /**
@@ -179,6 +187,7 @@ export const postTaskRunToChannel = async (
     await tasks.updateContext(params.task.id, { delivery: { lastError } });
   } else if (result === 'posted' && readTaskDeliveryContext(params.task.context)?.lastError)
     await tasks.updateContext(params.task.id, { delivery: { lastError: null } });
+  await clearDeliveredRunUnread(db, params.operationId, result);
   return result;
 };
 

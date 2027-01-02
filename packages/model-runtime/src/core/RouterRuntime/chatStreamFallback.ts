@@ -152,23 +152,6 @@ export const createChatStreamFallbackResponse = async ({
                   }
                   continue;
                 }
-
-                const result = await active.observation.finished;
-                const replacementIndex = await resolveReplacementIndex(result);
-                if (replacementIndex !== undefined) {
-                  await activateAttempt(replacementIndex, result);
-                  continue;
-                }
-
-                await commitTerminalAttempt(result);
-                if (result.outcome === 'completed') {
-                  flushBufferedChunks(controller);
-                  controller.close();
-                } else {
-                  controller.error(result.error ?? new Error(`Chat attempt ${result.outcome}`));
-                }
-                onSettled?.();
-                return;
               } catch (error) {
                 // A deferred consumer callback can reject before EOF. Cancelling
                 // first lets the observer reach a terminal state without waiting
@@ -190,6 +173,27 @@ export const createChatStreamFallbackResponse = async ({
                 onSettled?.();
                 return;
               }
+
+              // Keep EOF replacement activation outside the read try/catch so a
+              // synchronous failure in the fallback chain propagates once instead
+              // of re-entering the previous attempt's catch handler and replaying
+              // the remaining channels a second time.
+              const result = await active.observation.finished;
+              const replacementIndex = await resolveReplacementIndex(result);
+              if (replacementIndex !== undefined) {
+                await activateAttempt(replacementIndex, result);
+                continue;
+              }
+
+              await commitTerminalAttempt(result);
+              if (result.outcome === 'completed') {
+                flushBufferedChunks(controller);
+                controller.close();
+              } else {
+                controller.error(result.error ?? new Error(`Chat attempt ${result.outcome}`));
+              }
+              onSettled?.();
+              return;
             }
           } catch (error) {
             onSettled?.();

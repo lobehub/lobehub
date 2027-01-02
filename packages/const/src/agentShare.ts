@@ -83,11 +83,10 @@ export const SHARE_VISITOR_MAX_FILE_SIZE = 32 * 1024 * 1024;
 export const AGENT_SHARE_DEFAULT_MAX_FILE_STORAGE = 512 * 1024 * 1024;
 
 /**
- * Message prefix of the `FORBIDDEN` error `shareChat.createUploadUrl` throws
- * when a visitor upload is refused for storage reasons — the share's
- * `maxFileStorage` cap or the creator's own account-level block. The client
- * matches the prefix only; the suffix is a visitor-safe cause, never the
- * creator's billing state.
+ * Message prefix of the `FORBIDDEN` error thrown when a visitor upload is
+ * refused for storage reasons — the share's `maxFileStorage` cap or the
+ * creator's own account-level block. The client matches the prefix only; the
+ * suffix is a visitor-safe cause, never the creator's billing state.
  */
 export const SHARE_UPLOAD_STORAGE_BLOCK_PREFIX = 'storage_block:';
 

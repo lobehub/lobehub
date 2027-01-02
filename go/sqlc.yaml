@@ -4,15 +4,15 @@ sql:
     # Every table of LobeHub, exported from the Drizzle schema. What a service
     # may touch is decided by its grants.sql, not here.
     schema: schema.sql
-    queries: oidc/store/queries
+    queries: pkg/oidc/store/queries
     gen:
       go:
         package: db
-        out: oidc/store/db
+        out: pkg/oidc/store/db
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         omit_unused_structs: true
-        overrides:
+        overrides: &overrides
           - db_type: pg_catalog.timestamptz
             go_type: time.Time
           - db_type: pg_catalog.timestamptz
@@ -28,3 +28,25 @@ sql:
           - db_type: uuid
             nullable: true
             go_type: { type: string, pointer: true }
+  - engine: postgresql
+    schema: schema.sql
+    queries: internal/agentruntime/store/queries
+    gen:
+      go:
+        package: db
+        out: internal/agentruntime/store/db
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides
+  - engine: postgresql
+    schema: schema.sql
+    queries: pkg/api/store/queries
+    gen:
+      go:
+        package: db
+        out: pkg/api/store/db
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides

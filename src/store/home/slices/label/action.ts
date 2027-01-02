@@ -7,6 +7,7 @@ import {
 import isEqual from 'fast-deep-equal';
 
 import { createReplicaSlice, type ReplicaLens, type ReplicaSyncResult } from '@/libs/replica';
+import { SYNC_DEDUPE_MS } from '@/libs/swr/dedupe';
 import { agentLabelService } from '@/services/agentLabel';
 import { type HomeStore } from '@/store/home/store';
 import { type StoreSetter } from '@/store/types';
@@ -17,6 +18,13 @@ import { AGENT_LABELS_KEY, agentLabelsResource } from './projection';
 const n = setNamespace('label');
 
 const LIST_PARAMS = {} as Record<string, never>;
+
+/**
+ * Collapse repeated mounts within this window (e.g. revealing Home inside
+ * `<Activity>`). Label mutations call `refreshAgentLabels` (`revalidate`),
+ * which bypasses SWR's deduping window.
+ */
+const AGENT_LABELS_DEDUPING_INTERVAL = SYNC_DEDUPE_MS.lowFrequencyNav;
 
 /**
  * The registry keeps its long-standing flat field (`agentLabels`) as the
@@ -186,7 +194,10 @@ export class LabelActionImpl {
    * previous scope's registry before paint on a workspace switch.
    */
   useFetchAgentLabels = (isLogin: boolean | undefined): ReplicaSyncResult =>
-    this.#labels.useSync(LIST_PARAMS, { enabled: isLogin === true });
+    this.#labels.useSync(LIST_PARAMS, {
+      dedupingInterval: AGENT_LABELS_DEDUPING_INTERVAL,
+      enabled: isLogin === true,
+    });
 }
 
 export type LabelAction = Pick<LabelActionImpl, keyof LabelActionImpl>;

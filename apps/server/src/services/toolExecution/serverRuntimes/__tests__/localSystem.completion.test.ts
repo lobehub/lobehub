@@ -50,6 +50,14 @@ describe('localSystemRuntime late-completion registration', () => {
     expect(dispatchedParams().completion).toBeUndefined();
   });
 
+  it('registers nothing for a background start, which is answered with its handle', async () => {
+    const proxy = localSystemRuntime.factory(context()) as Record<string, (a: any) => any>;
+
+    await proxy[LocalSystemApiName.runCommand]({ command: 'pnpm dev', run_in_background: true });
+
+    expect(dispatchedParams().completion).toBeUndefined();
+  });
+
   it('registers nothing without a tool call id to correlate', async () => {
     const proxy = localSystemRuntime.factory(context({ toolCallId: undefined })) as Record<
       string,
@@ -60,6 +68,24 @@ describe('localSystemRuntime late-completion registration', () => {
 
     expect(dispatchedParams().completion).toBeUndefined();
   });
+});
+
+describe('localSystemRuntime device time', () => {
+  it.each([true, false])(
+    "passes on the device's own execution time (success: %s)",
+    async (success) => {
+      mockExecuteToolCall.mockResolvedValueOnce({
+        content: 'done',
+        deviceExecutionTime: 42,
+        success,
+      } as any);
+      const proxy = localSystemRuntime.factory(context()) as Record<string, (a: any) => any>;
+
+      const result = await proxy[LocalSystemApiName.writeFile]({ content: 'a', path: 'a.txt' });
+
+      expect(result.deviceExecutionTime).toBe(42);
+    },
+  );
 });
 
 describe('localSystemRuntime background task snapshot', () => {

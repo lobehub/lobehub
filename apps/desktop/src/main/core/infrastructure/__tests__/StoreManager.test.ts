@@ -54,7 +54,6 @@ vi.mock('@/const/store', () => ({
 }));
 
 describe('StoreManager', () => {
-  let manager: StoreManager;
   let mockAppCore: AppCore;
 
   beforeEach(() => {
@@ -70,7 +69,7 @@ describe('StoreManager', () => {
     // Create mock App core
     mockAppCore = {} as unknown as AppCore;
 
-    manager = new StoreManager(mockAppCore);
+    new StoreManager(mockAppCore);
   });
 
   describe('constructor', () => {
@@ -120,77 +119,6 @@ describe('StoreManager', () => {
       runStoreMigrations(store);
 
       expect(store.set).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('get', () => {
-    it('should call store.get with key', () => {
-      mockStoreInstance.get.mockReturnValue('test-value');
-
-      const result = manager.get('locale' as any);
-
-      expect(mockStoreInstance.get).toHaveBeenCalledWith('locale', undefined);
-      expect(result).toBe('test-value');
-    });
-
-    it('should call store.get with key and default value', () => {
-      mockStoreInstance.get.mockImplementation((_key: string, defaultValue?: any) => defaultValue);
-
-      const result = manager.get('locale' as any, 'en-US' as any);
-
-      expect(mockStoreInstance.get).toHaveBeenCalledWith('locale', 'en-US');
-      expect(result).toBe('en-US');
-    });
-  });
-
-  describe('set', () => {
-    it('should call store.set with key and value', () => {
-      manager.set('locale' as any, 'zh-CN' as any);
-
-      expect(mockStoreInstance.set).toHaveBeenCalledWith('locale', 'zh-CN');
-    });
-  });
-
-  describe('delete', () => {
-    it('should call store.delete with key', () => {
-      manager.delete('locale' as any);
-
-      expect(mockStoreInstance.delete).toHaveBeenCalledWith('locale');
-    });
-  });
-
-  describe('clear', () => {
-    it('should call store.clear', () => {
-      manager.clear();
-
-      expect(mockStoreInstance.clear).toHaveBeenCalled();
-    });
-  });
-
-  describe('has', () => {
-    it('should return true when key exists', () => {
-      mockStoreInstance.has.mockReturnValue(true);
-
-      const result = manager.has('locale' as any);
-
-      expect(mockStoreInstance.has).toHaveBeenCalledWith('locale');
-      expect(result).toBe(true);
-    });
-
-    it('should return false when key does not exist', () => {
-      mockStoreInstance.has.mockReturnValue(false);
-
-      const result = manager.has('nonExistent' as any);
-
-      expect(result).toBe(false);
-    });
-  });
-
-  describe('openInEditor', () => {
-    it('should call store.openInEditor', async () => {
-      await manager.openInEditor();
-
-      expect(mockStoreInstance.openInEditor).toHaveBeenCalled();
     });
   });
 });

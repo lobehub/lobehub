@@ -1,7 +1,10 @@
 export { checkAgentCredential, type CheckAgentCredentialOptions } from './check';
 export {
   AGENT_CREDENTIAL_ACCESS_DENIED_MESSAGE,
+  assertOutsideAgentCredentialRoot,
+  assertOutsideProtectedRoots,
   isPathInsideAgentCredentialRoot,
+  localSystemToolGuardedPaths,
 } from './pathGuard';
 export {
   AGENT_CREDENTIAL_RUN_DIR_ENV,
@@ -11,6 +14,7 @@ export {
 export {
   type AgentCredentialSpawnEnv,
   ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV,
+  type AntigravityLoopbackRunSecret,
   resolveAgentCredentialSpawnEnv,
   type ResolveAgentCredentialSpawnEnvOptions,
   resolveRunCredentialSpawnEnv,

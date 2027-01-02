@@ -25,6 +25,7 @@ import { createSkillLibrary } from '../skillSync/remote';
 import { SyncState } from '../skillSync/state';
 import { outputJson, printTable } from '../utils/format';
 import { log } from '../utils/logger';
+import { resolveUrlBuilder, resourcePath, withUrls } from './resourceUrl';
 
 interface SyncCommandOptions {
   agent?: LocalSkillAgentId[];
@@ -101,19 +102,31 @@ const MARK: Record<SyncAction, string> = {
   unlinked: pc.green('−'),
 };
 
-const outcomeLine = ({ action, backup, dir, dryRun, name, reason, version }: SyncOutcome) => {
+/** `url` is the skill's page, for the reply that tells someone about it. */
+type LinkedOutcome = SyncOutcome & { url?: string };
+
+const outcomeLine = ({
+  action,
+  backup,
+  dir,
+  dryRun,
+  name,
+  reason,
+  url,
+  version,
+}: LinkedOutcome) => {
   const done = dryRun ? `would be ${action}` : action;
   const at = version ? ` (version ${version})` : '';
   const folder = action === 'pulled' && dir ? ` to ${shortPath(dir)}` : '';
   const kept = backup
     ? `. ${action === 'removed' ? 'The folder' : 'Your copy'} is kept in ${shortPath(backup)}`
     : '';
-  return `${MARK[action]} ${pc.bold(name)} ${done}${at}${folder}${reason ? `: ${reason}` : ''}${kept}`;
+  return `${MARK[action]} ${pc.bold(name)} ${done}${at}${folder}${reason ? `: ${reason}` : ''}${kept}${url ? `\n  ${pc.dim('URL:')} ${url}` : ''}`;
 };
 
 const NEEDS_ATTENTION = new Set<SyncAction>(['blocked', 'conflict', 'failed']);
 
-const report = (outcomes: SyncOutcome[], options: SyncCommandOptions, empty: string) => {
+const report = (outcomes: LinkedOutcome[], options: SyncCommandOptions, empty: string) => {
   if (outcomes.some(({ action }) => NEEDS_ATTENTION.has(action))) process.exitCode = 1;
   if (options.json) {
     outputJson(outcomes);
@@ -228,8 +241,13 @@ export const registerSkillSyncCommands = (skill: Command) => {
         const outcomes = await (
           await createSync()
         ).push({ ...options, names, note: options.message });
+        const linked = outcomes.some(({ id }) => id)
+          ? withUrls(outcomes, await resolveUrlBuilder(await getTrpcClient()), ({ id }) =>
+              resourcePath.skill(id),
+            )
+          : outcomes;
         report(
-          outcomes,
+          linked,
           options,
           'No skill is linked to your library yet. Upload one with `lh skill push <name>`, or all with `--all`.',
         );

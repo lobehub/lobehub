@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 
+import { hasGoEngine } from '@/helpers/topicHarness';
+import { useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
 import { useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
@@ -11,14 +13,24 @@ import { useUserStore } from '@/store/user';
  * re-runs when the gateway protocol arrives with the server config.
  *
  * `warmupGatewayMux` re-checks the deployment capability itself — this only
- * decides when to ask.
+ * decides when to ask. Go is dialled once an agent that starts topics there is loaded;
+ * otherwise only with a topic that runs there (see `useTopicRunEvents`).
  */
 export const useGatewayMuxWarmup = (): void => {
   const isReady = useUserStore((s) => s.isUserStateInit && !!s.isSignedIn);
   const enabled = useServerConfigStore((s) => s.serverConfig.agentGatewayProtocol === 2);
+  const deployed = useServerConfigStore((s) => hasGoEngine(s.serverConfig));
+  const hasGoAgent = useAgentStore((s) =>
+    Object.values(s.agentMap).some((agent) => agent?.chatConfig?.newTopicHarness === 'go-v1'),
+  );
+  const usesGo = deployed && hasGoAgent;
   const warmupGatewayMux = useChatStore((s) => s.warmupGatewayMux);
 
   useEffect(() => {
     if (isReady && enabled) warmupGatewayMux();
   }, [isReady, enabled, warmupGatewayMux]);
+
+  useEffect(() => {
+    if (isReady && usesGo) warmupGatewayMux('go-v1');
+  }, [isReady, usesGo, warmupGatewayMux]);
 };

@@ -1,9 +1,11 @@
 import type {
   AssistantContentBlock,
   ChatToolPayloadWithResult,
+  MessageMetadata,
   UIChatMessage,
 } from '@lobechat/types';
 
+import { isGoOperation } from '@/helpers/topicHarness';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 
@@ -225,6 +227,16 @@ const rowTailId = (id: string) => (s: State) => {
   return byHost.get(hostId)?.continuations.at(-1)?.groupId ?? hostId;
 };
 
+/** A row can include steered turns. Unlike text actions, a fork includes
+ * the final step even when it ends in tools, up to its last actual result. */
+const rowForkAnchor = (id: string) => (s: State) => {
+  const row = getDisplayMessageById(rowTailId(id)(s))(s);
+  if (!row) return;
+  const block: AssistantContentBlock = row.children?.at(-1) ?? toAssistantContentBlock(row);
+  const result = block.tools?.findLast((tool) => tool.result_msg_id || tool.result?.id);
+  return result?.result_msg_id || result?.result?.id || block.id;
+};
+
 const collectDeletableMessageIds = (message: UIChatMessage | undefined): string[] => {
   if (!message) return [];
   if ((message.role !== 'assistantGroup' && message.role !== 'supervisor') || !message.children) {
@@ -261,6 +273,12 @@ const getRowLatestMessageWithoutTools = (id: string) => (s: State) => {
   return toAssistantContentBlock(tail);
 };
 
+const stampedOperationId = (metadata?: MessageMetadata | null) => {
+  const id = metadata?.operationId;
+  // A Go operation belongs to the topic it ran in, not to a copy of its messages.
+  return metadata?.copied && isGoOperation(id) ? undefined : id;
+};
+
 export interface RowTail {
   /** The reply stopped on a tool call, with no text after it. */
   endsWithTool: boolean;
@@ -294,7 +312,7 @@ const getRowTail =
       failed: !!last?.error,
       messageId: last?.id ?? tailId,
       // Grouping lifts the steps' shared metadata onto the group message.
-      operationId: step?.metadata?.operationId ?? tail?.metadata?.operationId,
+      operationId: stampedOperationId(step?.metadata) ?? stampedOperationId(tail?.metadata),
     };
   };
 
@@ -379,6 +397,21 @@ const getVerifyOrdinal = (id: string) => (s: State) => {
   return ordinal || 1;
 };
 
+/**
+ * Whether steered follow-ups, and nothing else, sit below this row: its turn is
+ * the conversation's last one, and the reply to them has not started. A
+ * follow-up that was answered is inside the row (see `collectSteerChains`), so
+ * this looks below the row's tail.
+ */
+const hasOnlySteersBelow = (rowId: string) => (s: State) => {
+  const tailId = rowTailId(rowId)(s);
+  const index = s.displayMessages.findIndex((message) => message.id === tailId);
+  if (index === -1 || index === s.displayMessages.length - 1) return false;
+  return s.displayMessages
+    .slice(index + 1)
+    .every((message) => message.role === 'user' && !!message.metadata?.steer);
+};
+
 export const dataSelectors = {
   hasLaterMessages,
   isRefreshingAt,
@@ -402,10 +435,12 @@ export const dataSelectors = {
   getToolMessageCreatedAt,
   getToolsInBlock,
   hasNoRenderedReply,
+  hasOnlySteersBelow,
   hostRowOf,
   isSecondLastMessageFromUser,
   messagesInit,
   pendingInterventions,
+  rowForkAnchor,
   rowMemberIds,
   rowTailId,
   skipFetch,

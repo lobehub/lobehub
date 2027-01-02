@@ -3,6 +3,7 @@ import type {
   InboundWebhookData,
   InboundWebhookInsert,
   InboundWebhookKind,
+  InboundWebhookPlanLimit,
   InboundWebhookRow,
   InboundWebhookState,
   InboundWebhookStatus,
@@ -22,13 +23,11 @@ import {
   desc,
   eq,
   getTableColumns,
-  gt,
   inArray,
   isNull,
   lt,
   lte,
   ne,
-  or,
   sql,
 } from 'drizzle-orm';
 import { z } from 'zod';
@@ -78,6 +77,16 @@ export interface InboundWebhookQuery {
   topicId?: string;
 }
 
+/** How many webhooks of all kinds may exist, checked when one is created. `0` allows none. */
+export interface InboundWebhookLimits {
+  /** Subscriptions bound to one topic. */
+  topic: number;
+  /** One creator's rows in each scope: their personal space, or one workspace. */
+  user: number;
+  /** Rows in a workspace, of all its members together, however many they are. */
+  workspace: number;
+}
+
 export class InboundWebhookConfigConflictError extends Error {
   constructor() {
     super('Webhook configuration changed. Reload the webhook and retry your edit.');
@@ -85,12 +94,27 @@ export class InboundWebhookConfigConflictError extends Error {
   }
 }
 
-export class InboundWebhookLimitError extends Error {
-  readonly code = 'limit_reached';
+const planLimitMessage = ({ code, limit, scope }: InboundWebhookPlanLimit) => {
+  if (code === 'plan_unavailable')
+    return 'The current plan does not include webhooks or event subscriptions. Upgrade the plan to create one.';
+  const owner = scope === 'workspace' ? 'This workspace has' : 'You have';
+  return `${owner} reached the plan limit of ${limit} webhooks and event subscriptions. Delete one that is no longer used, or upgrade the plan.`;
+};
 
-  constructor(scope: 'topic' | 'user' | 'workspace') {
-    super(`Inbound webhook ${scope} subscription limit reached`);
+/** A new row was refused: by the plan, or because its topic holds as many as one topic may. */
+export class InboundWebhookLimitError extends Error {
+  readonly code: InboundWebhookPlanLimit['code'] | 'limit_reached';
+  readonly planLimit?: InboundWebhookPlanLimit;
+
+  constructor(reason: InboundWebhookPlanLimit | { limit: number; scope: 'topic' }) {
+    super(
+      'code' in reason
+        ? planLimitMessage(reason)
+        : `This topic has reached the limit of ${reason.limit} event subscriptions. Remove one first.`,
+    );
     this.name = 'InboundWebhookLimitError';
+    this.code = 'code' in reason ? reason.code : 'limit_reached';
+    if ('code' in reason) this.planLimit = reason;
   }
 }
 
@@ -178,14 +202,67 @@ export class InboundWebhookModel {
   create = async (input: CreateInboundWebhook): Promise<InboundWebhookView> =>
     this.insert(this.db, await this.prepare(input));
 
+  /** The plan limit that lets this user create no more rows here, if one does. */
+  findMetPlanLimit = async (
+    limits: InboundWebhookLimits,
+    db: LobeChatDatabase | Transaction = this.db,
+  ): Promise<InboundWebhookPlanLimit | null> => {
+    // Before counting: no deletion makes room in a plan without webhooks.
+    if (this.workspaceId && limits.workspace === 0)
+      return { code: 'plan_unavailable', limit: 0, scope: 'workspace' };
+    if (limits.user === 0) return { code: 'plan_unavailable', limit: 0, scope: 'user' };
+
+    if (this.workspaceId) {
+      const [workspaceCount] = await db
+        .select({ count: count() })
+        .from(inboundWebhooks)
+        .where(eq(inboundWebhooks.workspaceId, this.workspaceId));
+      if (workspaceCount.count >= limits.workspace)
+        return { code: 'plan_limit_reached', limit: limits.workspace, scope: 'workspace' };
+    }
+    const [userCount] = await db
+      .select({ count: count() })
+      .from(inboundWebhooks)
+      .where(
+        and(
+          eq(inboundWebhooks.userId, this.userId),
+          this.workspaceId
+            ? eq(inboundWebhooks.workspaceId, this.workspaceId)
+            : isNull(inboundWebhooks.workspaceId),
+        ),
+      );
+    if (userCount.count >= limits.user)
+      return { code: 'plan_limit_reached', limit: limits.user, scope: 'user' };
+    return null;
+  };
+
+  /** Refuse one more row once a quota is full. Call it under the locks of `createWithLimits`. */
+  private assertWithinLimits = async (
+    tx: Transaction,
+    limits: InboundWebhookLimits,
+    topicId: string | null | undefined,
+  ) => {
+    const planLimit = await this.findMetPlanLimit(limits, tx);
+    if (planLimit) throw new InboundWebhookLimitError(planLimit);
+    if (topicId) {
+      const [topicCount] = await tx
+        .select({ count: count() })
+        .from(inboundWebhooks)
+        .where(eq(inboundWebhooks.topicId, topicId));
+      if (topicCount.count >= limits.topic)
+        throw new InboundWebhookLimitError({ limit: limits.topic, scope: 'topic' });
+    }
+  };
+
   /**
    * Parent-row locks serialize the creator, workspace and topic quotas, including pending and
-   * deleting rows. All kinds count together. A creator has `user` rows in each scope (personal, or
-   * one workspace); a workspace has `perMember` rows for each active member.
+   * deleting rows. All kinds count together. Without limits nothing is counted, but the locks are
+   * still taken: `finalizeConfig` relies on them.
    */
   createWithLimits = async (
     input: CreateInboundWebhook,
-    limits = { perMember: 50, topic: 10, user: 50 },
+    /** `null` = no limit. */
+    limits: InboundWebhookLimits | null,
     /**
      * Settle the config under the same locks, for a value that depends on the rows already there
      * (a generic webhook's identifier, unique per agent): creations serialized by the locks cannot
@@ -205,16 +282,6 @@ export class InboundWebhookModel {
           .from(workspaces)
           .where(eq(workspaces.id, this.workspaceId))
           .for('update');
-        const [workspaceCount] = await tx
-          .select({ count: count() })
-          .from(inboundWebhooks)
-          .where(eq(inboundWebhooks.workspaceId, this.workspaceId));
-        const members = await InboundWebhookModel.activeMemberCount(
-          tx as unknown as LobeChatDatabase,
-          this.workspaceId,
-        );
-        if (workspaceCount.count >= limits.perMember * Math.max(1, members))
-          throw new InboundWebhookLimitError('workspace');
       }
       if (input.topicId) {
         await tx
@@ -223,25 +290,7 @@ export class InboundWebhookModel {
           .where(eq(topics.id, input.topicId))
           .for('update');
       }
-      const [userCount] = await tx
-        .select({ count: count() })
-        .from(inboundWebhooks)
-        .where(
-          and(
-            eq(inboundWebhooks.userId, this.userId),
-            this.workspaceId
-              ? eq(inboundWebhooks.workspaceId, this.workspaceId)
-              : isNull(inboundWebhooks.workspaceId),
-          ),
-        );
-      if (userCount.count >= limits.user) throw new InboundWebhookLimitError('user');
-      if (input.topicId) {
-        const [topicCount] = await tx
-          .select({ count: count() })
-          .from(inboundWebhooks)
-          .where(eq(inboundWebhooks.topicId, input.topicId));
-        if (topicCount.count >= limits.topic) throw new InboundWebhookLimitError('topic');
-      }
+      if (limits) await this.assertWithinLimits(tx, limits, input.topicId);
       if (!finalizeConfig) return this.insert(tx, payload);
       const config = INBOUND_WEBHOOK_KIND_SCHEMAS[input.kind].config.parse(
         await finalizeConfig(tx, payload.config),
@@ -530,14 +579,10 @@ export class InboundWebhookModel {
     return { row: toView(row), secret: (await resolvedGateKeeper.decrypt(row.secret)).plaintext };
   };
 
-  /**
-   * Rows due for maintenance, earliest first. `after` continues from the last row of a previous
-   * page, so a caller that skips rows can still reach the ones behind them.
-   */
+  /** Rows due for maintenance, earliest first. */
   static queryMaintenance = async (
     db: LobeChatDatabase,
     limit = 100,
-    after?: { id: string; nextMaintenanceAt: Date },
   ): Promise<InboundWebhookView[]> => {
     const rows = await db
       .select(viewColumns)
@@ -546,43 +591,11 @@ export class InboundWebhookModel {
         and(
           lte(inboundWebhooks.nextMaintenanceAt, new Date()),
           inArray(inboundWebhooks.status, ['active', 'error', 'deleting']),
-          after
-            ? or(
-                gt(inboundWebhooks.nextMaintenanceAt, after.nextMaintenanceAt),
-                and(
-                  eq(inboundWebhooks.nextMaintenanceAt, after.nextMaintenanceAt),
-                  gt(inboundWebhooks.id, after.id),
-                ),
-              )
-            : undefined,
         ),
       )
       .orderBy(inboundWebhooks.nextMaintenanceAt, inboundWebhooks.id)
       .limit(limit);
     return rows.map(validateView);
-  };
-
-  /**
-   * Push still-due rows to `until`, for rows a sweep cannot act on yet (their owner switched the
-   * feature off), so they stop filling the front of every scan. A row someone rescheduled since,
-   * or one being deleted, is left alone.
-   */
-  static deferMaintenance = async (
-    db: LobeChatDatabase,
-    ids: string[],
-    until: Date,
-  ): Promise<void> => {
-    if (!ids.length) return;
-    await db
-      .update(inboundWebhooks)
-      .set({ nextMaintenanceAt: until })
-      .where(
-        and(
-          inArray(inboundWebhooks.id, ids),
-          inArray(inboundWebhooks.status, ['active', 'error']),
-          lte(inboundWebhooks.nextMaintenanceAt, new Date()),
-        ),
-      );
   };
 
   /** Members of the workspace who have not left it. */

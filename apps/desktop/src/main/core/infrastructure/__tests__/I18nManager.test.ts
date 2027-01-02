@@ -186,40 +186,6 @@ describe('I18nManager', () => {
     });
   });
 
-  describe('t', () => {
-    beforeEach(async () => {
-      await manager.init();
-    });
-
-    it('should call i18next t function', () => {
-      mockI18nextInstance.t.mockReturnValue('translated');
-
-      const result = manager.t('test.key');
-
-      expect(mockI18nextInstance.t).toHaveBeenCalledWith('test.key', undefined);
-      expect(result).toBe('translated');
-    });
-
-    it('should pass options to i18next', () => {
-      mockI18nextInstance.t.mockReturnValue('translated with options');
-
-      const result = manager.t('test.key', { count: 5 });
-
-      expect(mockI18nextInstance.t).toHaveBeenCalledWith('test.key', { count: 5 });
-      expect(result).toBe('translated with options');
-    });
-
-    it('should warn when translation key is not found', () => {
-      // When translation is not found, i18next returns the key itself
-      mockI18nextInstance.t.mockImplementation((key: string) => key);
-
-      manager.t('missing.key');
-
-      // The warn should be logged (we can't verify the log content with our mock setup)
-      expect(mockI18nextInstance.t).toHaveBeenCalledWith('missing.key', undefined);
-    });
-  });
-
   describe('createNamespacedT', () => {
     beforeEach(async () => {
       await manager.init();
@@ -262,27 +228,9 @@ describe('I18nManager', () => {
     });
   });
 
-  describe('getCurrentLanguage', () => {
-    beforeEach(async () => {
-      await manager.init();
-    });
-
-    it('should return current i18next language', () => {
-      mockI18nextInstance.language = 'de-DE';
-
-      expect(manager.getCurrentLanguage()).toBe('de-DE');
-    });
-  });
-
   describe('changeLanguage', () => {
     beforeEach(async () => {
       await manager.init();
-    });
-
-    it('should call i18next changeLanguage', async () => {
-      await manager.changeLanguage('zh-CN');
-
-      expect(mockI18nextInstance.changeLanguage).toHaveBeenCalledWith('zh-CN');
     });
 
     it('should initialize if not already initialized', async () => {

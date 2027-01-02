@@ -1,3 +1,4 @@
+import { EXPERTISE_RETIRED_UNUSED } from '@lobechat/types';
 import { useTranslation } from 'react-i18next';
 
 import type { RuleGroup, RuleItem, RuleRevision, RuleScope } from '@/services/expertise';
@@ -86,6 +87,12 @@ export const mergedIntoId = (rule: Pick<RuleItem, 'rejectedReason'>) =>
   rule.rejectedReason?.startsWith('merged-into:')
     ? rule.rejectedReason.slice('merged-into:'.length)
     : null;
+
+/** Who archived a rule no merge folded away: the nightly upkeep, or the reader. */
+export const archivedReasonKey = (rule: Pick<RuleItem, 'rejectedReason'>) =>
+  rule.rejectedReason === EXPERTISE_RETIRED_UNUSED
+    ? ('rules.archived.unused' as const)
+    : ('rules.archived.byYou' as const);
 
 /**
  * Who made one edit. In a shared group any member can edit, so a human edit is "yours" only when

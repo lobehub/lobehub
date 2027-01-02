@@ -1,6 +1,8 @@
 import { AGENT_DOCUMENT_CATEGORY } from '@lobechat/const';
-import { Center, createStaticStyles, cx, Empty, Flexbox, Icon } from '@lobehub/ui';
+import { Center, Empty, Flexbox, Icon } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import {
   FilePlusIcon,
   FileTextIcon,
@@ -39,6 +41,7 @@ import type { AgentDocumentSort } from '@/store/global/initialState';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useDensityTokens } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
+import { sx } from '@/styles/sx';
 
 import { openConvertToSkillModal, slugifySkillName } from './ConvertToSkillModal';
 import DocumentExplorerToolbar from './DocumentExplorerToolbar';
@@ -82,53 +85,64 @@ const selectStemOfActiveRenameInput = (root: HTMLElement | null) => {
   input.setSelectionRange(0, dotIndex);
 };
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  tree: css`
-    --trees-bg-override: transparent;
-    --trees-border-color-override: transparent;
-    --trees-selected-bg-override: ${cssVar.colorFillSecondary};
-    --trees-selected-fg-override: ${cssVar.colorText};
-    --trees-bg-muted-override: ${cssVar.colorFillTertiary};
+const styles = stylex.create({
+  tree: {
+    '--trees-bg-override': 'transparent',
+    '--trees-border-color-override': 'transparent',
+    '--trees-selected-bg-override': cssVar.colorFillSecondary,
+    '--trees-selected-fg-override': cssVar.colorText,
+    '--trees-bg-muted-override': cssVar.colorFillTertiary,
 
     /* Every row is a document the user can open, so labels keep the primary
        text color; only the glyphs step back. Mirrors the sidebar NavItem, which
        pairs colorText titles with colorTextDescription icons. */
-    --trees-fg-override: ${cssVar.colorText};
-    --trees-fg-muted-override: ${cssVar.colorTextDescription};
-    --trees-accent-override: ${cssVar.colorPrimary};
+    '--trees-fg-override': cssVar.colorText,
+    '--trees-fg-muted-override': cssVar.colorTextDescription,
+    '--trees-accent-override': cssVar.colorPrimary,
 
     /* Nesting reads from indentation alone — no indent guides. */
-    --trees-indent-guide-bg-override: transparent;
+    '--trees-indent-guide-bg-override': 'transparent',
 
-    /* Documents are prose, not code: give rows the breathing room of a
-       Notion / 语雀 outline instead of the IDE density the Files tree wants.
-       Row height and label size match the sidebar NavItem (36px / 14px). */
-    --trees-font-size-override: ${DOCUMENT_TREE_LAYOUT.fontSize}px;
-    --trees-level-gap-override: ${DOCUMENT_TREE_LAYOUT.levelGap}px;
-    --trees-item-row-gap-override: ${DOCUMENT_TREE_LAYOUT.iconGap}px;
+    /* Font size, level gap and row gap derive from DOCUMENT_TREE_LAYOUT, which
+       StyleX cannot read: see DOCUMENT_TREE_LAYOUT_VARS. */
 
     /* No horizontal gutter of its own: a row's hover fill spans the panel's
        content edges, the same edges as the panel tabs (技能 / 文档) above. Rows
        pad their start (DOCUMENT_TREE_ROW_CSS) so the first glyph — file icon or
        chevron — lines up with the 「文档」 title. */
-    --trees-item-padding-x-override: 6px;
-    --trees-item-margin-x-override: 0px;
-    --trees-padding-inline-override: 0px;
-    --trees-border-radius-override: 8px;
+    '--trees-item-padding-x-override': '6px',
+    '--trees-item-margin-x-override': '0px',
+    '--trees-padding-inline-override': '0px',
+    '--trees-border-radius-override': '8px',
 
     /* Consumed by DOCUMENT_TREE_ICON_CSS inside the shadow root. */
-    --explorer-tree-icon-fg: ${cssVar.colorTextDescription};
-  `,
-  treeCompact: css`
-    --trees-fg-override: ${cssVar.colorTextSecondary};
-    --trees-fg-muted-override: ${cssVar.colorTextTertiary};
-    --trees-font-size-override: ${sidebarRow.textFontSize};
-    --trees-item-padding-x-override: ${sidebarRow.paddingInline};
-    --trees-padding-inline-override: ${sidebarRow.paneInline};
-    --trees-border-radius-override: ${sidebarRow.radius};
-    --explorer-tree-icon-fg: ${cssVar.colorTextTertiary};
-  `,
-}));
+    '--explorer-tree-icon-fg': cssVar.colorTextDescription,
+  },
+  treeCompact: {
+    '--trees-fg-override': cssVar.colorTextSecondary,
+    '--trees-fg-muted-override': cssVar.colorTextTertiary,
+    '--trees-font-size-override': sidebarRow.textFontSize,
+    '--trees-item-padding-x-override': sidebarRow.paddingInline,
+    '--trees-padding-inline-override': sidebarRow.paneInline,
+    '--trees-border-radius-override': sidebarRow.radius,
+    '--explorer-tree-icon-fg': cssVar.colorTextTertiary,
+  },
+});
+
+/* Documents are prose, not code: give rows the breathing room of a
+   Notion / 语雀 outline instead of the IDE density the Files tree wants.
+   Row height and label size match the sidebar NavItem (36px / 14px).
+   Inline because they derive from DOCUMENT_TREE_LAYOUT; spread before the
+   caller's style so it still wins, as it did over the stylesheet rule. The
+   compact font size stays in styles.treeCompact, so it is left out there. */
+const DOCUMENT_TREE_LAYOUT_VARS = {
+  '--trees-item-row-gap-override': `${DOCUMENT_TREE_LAYOUT.iconGap}px`,
+  '--trees-level-gap-override': `${DOCUMENT_TREE_LAYOUT.levelGap}px`,
+} as CSSProperties;
+
+const DOCUMENT_TREE_FONT_SIZE_VARS = {
+  '--trees-font-size-override': `${DOCUMENT_TREE_LAYOUT.fontSize}px`,
+} as CSSProperties;
 
 interface Props {
   agentId: string;
@@ -246,7 +260,15 @@ const DocumentExplorerTree = memo<Props>((props) => {
     [nodes],
   );
 
-  const treeStyle = useMemo(() => ({ ...style, ...treeStyleVars }), [style, treeStyleVars]);
+  const treeStyle = useMemo(
+    () => ({
+      ...DOCUMENT_TREE_LAYOUT_VARS,
+      ...(compact ? undefined : DOCUMENT_TREE_FONT_SIZE_VARS),
+      ...style,
+      ...treeStyleVars,
+    }),
+    [compact, style, treeStyleVars],
+  );
 
   const parentMap = useMemo(() => {
     const map = new Map<string, string | null>();
@@ -565,11 +587,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
   );
 
   return (
-    <div
-      className={cx(styles.tree, compact && styles.treeCompact)}
-      ref={containerRef}
-      style={treeStyle}
-    >
+    <div {...sx(styles.tree, compact && styles.treeCompact, treeStyle)} ref={containerRef}>
       <input
         hidden
         multiple

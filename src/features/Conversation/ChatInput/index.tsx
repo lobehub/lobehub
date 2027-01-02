@@ -16,6 +16,7 @@ import {
 } from '@/business/client/hooks/useBusinessChatInputSendAreaPrefix';
 import type { ActionKeys, ChatInputFeature } from '@/features/ChatInput';
 import { ChatInputProvider, DesktopChatInput } from '@/features/ChatInput';
+import { TurnContextTrigger } from '@/features/ChatInput/ActionBar/Token/turnContextTrigger';
 import {
   needsSendTimeGit,
   prepareComposerGitSend,
@@ -25,6 +26,7 @@ import {
   type SendButtonHandler,
   type SendButtonProps,
 } from '@/features/ChatInput/store/initialState';
+import dynamic from '@/libs/next/dynamic';
 import { useAgentStore } from '@/store/agent';
 import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
@@ -32,9 +34,12 @@ import { operationSelectors, topicSelectors } from '@/store/chat/selectors';
 import { selectCurrentTurnTodosFromMessages } from '@/store/chat/slices/message/selectors/dbMessage';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { fileChatSelectors, useFileStore } from '@/store/file';
+import { useUserStore } from '@/store/user';
+import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import WideScreenContainer from '../../WideScreenContainer';
 import { usePendingInterventions } from '../hooks/usePendingInterventions';
+import { useQueueView } from '../hooks/useQueueView';
 import { useRecoverClientMcpSteps } from '../hooks/useRecoverClientMcpSteps';
 import InterventionBar from '../InterventionBar';
 import { McpElicitationConnectionError } from '../InterventionBar/McpElicitationForm';
@@ -48,19 +53,25 @@ import TodoProgress from '../TodoProgress';
 import IdleCacheNotice from './IdleCacheNotice';
 import InputCompletionErrorAlert from './InputCompletionErrorAlert';
 import LinkedGoalTray from './LinkedGoalTray';
+import { registerConversationInput } from './mountedInputs';
 import OpStatusTray from './OpStatusTray';
 import { isOpStatusVisible } from './OpStatusTray/visibility';
 import QueueTray from './QueueTray';
+import RunSlotQueueActivity, { selectWaitingRunSlot } from './RunSlotQueueActivity';
 import { sendComposerDraft } from './sendComposerDraft';
 import SendErrorAlert from './SendErrorAlert';
 import { sendVoiceMessage } from './sendVoiceMessage';
 import { transcribeVoiceMessage } from './transcribeVoiceMessage';
 import { useConversationChatInputUiState } from './useConversationChatInputUiState';
 import { useRestoreServerQueue } from './useRestoreServerQueue';
+import { useThreadRun } from './useThreadRun';
+import { useTurnContextCommand } from './useTurnContextCommand';
 import {
   createSendPreflightGate,
+  doesFollowUpWaitForRunEnd,
   getContextWindow,
   getConversationSendButtonProps,
+  isLocalHeteroRunInContext,
   toChatInputMessages,
 } from './utils';
 import {
@@ -251,6 +262,7 @@ const ChatInput = memo<ChatInputProps>(
     );
     const updateInputMessage = useConversationStore((s) => s.updateInputMessage);
     const setEditor = useConversationStore((s) => s.setEditor);
+    const unregisterInputRef = useRef<() => void>(undefined);
     const setChatInputOverlayHeight = useConversationStore((s) => s.setChatInputOverlayHeight);
 
     // Observe the floating overlay's height (TodoProgress + QueueTray) and
@@ -277,7 +289,9 @@ const ChatInput = memo<ChatInputProps>(
     const isSendDispatchPending = useChatStore((s) =>
       operationSelectors.isSendDispatchPendingByContext(context)(s),
     );
+    const hasWaitingRunSlot = useChatStore((s) => Boolean(selectWaitingRunSlot(context)(s)));
     const isWorktreePending = useChatStore((s) => {
+      if (selectWaitingRunSlot(context)(s)) return true;
       const topic = topicId ? topicSelectors.getTopicById(topicId)(s) : undefined;
       return (
         topic?.status === 'scheduled' && topic.metadata?.scheduledRun?.kind === 'worktree_start'
@@ -296,9 +310,8 @@ const ChatInput = memo<ChatInputProps>(
     const contextList = useFileStore(fileChatSelectors.chatContextSelections(contextKey));
 
     // Queue state
-    const hasQueuedMessages = useChatStore(
-      (s) => operationSelectors.queuedMessageCount(context)(s) > 0,
-    );
+    // Follow-ups that join the running turn show in the conversation, not here.
+    const hasQueuedMessages = useQueueView().tray.length > 0;
 
     // Detect whether TodoProgress will render (mirrors its own gating) so we
     // can square the top corners of OpStatusTray when it sits flush below.
@@ -308,6 +321,26 @@ const ChatInput = memo<ChatInputProps>(
     // below it — can square its top corners and merge with the status strip instead
     // of showing a seam, and the send area can drop its duplicate running spinner.
     const hasOpStatus = useChatStore(isOpStatusVisible(context));
+
+    // A run known to take no message mid-run keeps every follow-up in the tray until
+    // it ends, unless "restart agents that can't steer" stops it for the message.
+    // While a runtime-dependent run's capability is still unknown, follow the user's
+    // setting instead of assuming it can't steer.
+    const restartUnsteerableRun = useUserStore(userGeneralSettingsSelectors.restartUnsteerableRun);
+    // So does a message ahead of it that waits, or an attachment/selection on a
+    // local CLI run whose live-steer pump only takes plain text.
+    const followUpBehavior = useUserStore(userGeneralSettingsSelectors.followUpBehavior);
+    const hasDraftAttachments = fileList.length > 0 || contextList.length > 0;
+    const followUpWaitsForRunEnd = useChatStore((s) =>
+      doesFollowUpWaitForRunEnd({
+        followUpBehavior,
+        hasDraftAttachments,
+        isLocalHeteroRun: isLocalHeteroRunInContext(context)(s),
+        queuedMessages: operationSelectors.getQueuedMessages(context)(s),
+        restartUnsteerableRun,
+        steerUnsupported: operationSelectors.isRunSteerUnsupported(context)(s),
+      }),
+    );
 
     // Computed state
     const isInputEmpty = !inputMessage.trim() && fileList.length === 0 && contextList.length === 0;
@@ -378,10 +411,18 @@ const ChatInput = memo<ChatInputProps>(
     const businessAlerts = useBusinessChatInputAlerts();
     const businessSendAreaPrefix = getBusinessChatInputSendAreaPrefix(sendAreaPrefix);
     const sendGate = useMemo(createSendPreflightGate, []);
+    const {
+      close: closeBudget,
+      intercept: inspectContext,
+      open: openBudget,
+      visible: showBudget,
+    } = useTurnContextCommand(context, contextKey);
+    useThreadRun(context);
 
     // Send handler - the composer's draft as it was when Send was pressed
     const handleSend: SendButtonHandler = useCallback(
       async (params) => {
+        if (inspectContext(params)) return;
         // Host surface is read-only (e.g. page locked) — block Enter too, not
         // just the grayed-out button.
         if (disableSend || isWorktreePending) return;
@@ -394,6 +435,7 @@ const ChatInput = memo<ChatInputProps>(
       },
       [
         contextKey,
+        inspectContext,
         sendGate,
         sendMessage,
         storeApi,
@@ -407,6 +449,7 @@ const ChatInput = memo<ChatInputProps>(
     const sendButtonProps: SendButtonProps = getConversationSendButtonProps(
       {
         disabled,
+        followUpWaitsForRunEnd,
         // While the message is still being created there is no run to stop yet:
         // Send shows as loading, and Stop takes over once the run starts.
         generating: showStopButton && !isSendDispatchPending,
@@ -491,12 +534,17 @@ const ChatInput = memo<ChatInputProps>(
                 so the whole floating column shares one pair of edges. */}
             {notices}
             <InputCompletionErrorAlert />
-            {!disableQueue && hasQueuedMessages && <QueueTray />}
+            {!disableQueue && <QueueTray key={contextKey} />}
             <TodoProgress topAttached={!disableQueue && hasQueuedMessages} />
             <OpStatusTray topAttached={(!disableQueue && hasQueuedMessages) || hasTodos} />
+            <RunSlotQueueActivity
+              topAttached={(!disableQueue && hasQueuedMessages) || hasTodos || hasOpStatus}
+            />
             {/* Goals this conversation planned; sits last so it rides flush on the input. */}
             <LinkedGoalTray
-              topAttached={(!disableQueue && hasQueuedMessages) || hasTodos || hasOpStatus}
+              topAttached={
+                (!disableQueue && hasQueuedMessages) || hasTodos || hasOpStatus || hasWaitingRunSlot
+              }
             />
           </Flexbox>
           <DesktopChatInput
@@ -538,6 +586,8 @@ const ChatInput = memo<ChatInputProps>(
         slashPlacement="top"
         topicId={topicId}
         chatInputEditorRef={(instance) => {
+          unregisterInputRef.current?.();
+          unregisterInputRef.current = instance ? registerConversationInput(instance) : undefined;
           if (instance) {
             setEditor(instance);
             onEditorReady?.(instance);
@@ -547,11 +597,16 @@ const ChatInput = memo<ChatInputProps>(
         onSend={handleSend}
         onVoiceMessageSend={handleVoiceMessageSend}
       >
-        {children ?? defaultContent}
+        <TurnContextTrigger.Provider value={openBudget}>
+          {children ?? defaultContent}
+          {showBudget && <ContextModal context={context} onClose={closeBudget} />}
+        </TurnContextTrigger.Provider>
       </ChatInputProvider>
     );
   },
 );
+
+const ContextModal = dynamic(() => import('./ContextModal'), { ssr: false });
 
 ChatInput.displayName = 'ConversationChatInput';
 

@@ -731,6 +731,7 @@ export const TaskRunStartedSchema = z
     autoStarted: z.boolean(),
     createdAt: dateTimeSchema,
     createdThreadId: z.string().optional(),
+    engine: z.enum(['legacy', 'go-v1']).optional(),
     error: z.string().optional(),
     errorData: z
       .object({
@@ -742,10 +743,21 @@ export const TaskRunStartedSchema = z
       })
       .strict()
       .optional(),
+    generation: z.number().int().nonnegative().optional(),
     groupMemberContinuation: z.boolean().optional(),
+    harnessUpgrade: z
+      .object({
+        at: z.string(),
+        by: z.string(),
+        source: z.enum(['agent', 'dc', 'rollout', 'user']),
+        to: z.enum(['go-v1', 'legacy']).optional(),
+      })
+      .optional(),
     heteroType: z.string().nullable().optional(),
+    historyRev: z.number().int().nonnegative().optional(),
     memberOperationId: z.string().optional(),
     message: z.string(),
+    liveSteer: z.boolean().optional(),
     messageId: z.string().optional(),
     operationId: z
       .string()
@@ -759,6 +771,7 @@ export const TaskRunStartedSchema = z
     timestamp: dateTimeSchema,
     token: z.string().optional(),
     topicId: z.string(),
+    turnId: z.string().min(1).optional(),
     userMessageId: z.string(),
   } satisfies Record<keyof ExecAgentResult | 'taskId' | 'taskIdentifier', z.ZodType>)
   .strict()

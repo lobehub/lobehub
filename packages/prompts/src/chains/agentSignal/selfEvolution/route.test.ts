@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  chainSelfEvolutionRouteDecision,
-  SELF_EVOLUTION_ROUTE_PROMPT_VERSION,
-  SELF_EVOLUTION_ROUTE_TARGETS,
-} from './route';
+import { chainSelfEvolutionRouteDecision, SELF_EVOLUTION_ROUTE_TARGETS } from './route';
 
 describe('chainSelfEvolutionRouteDecision', () => {
   it('asks one choice over every asset, so the threshold reads a spread distribution', () => {
@@ -27,9 +23,5 @@ describe('chainSelfEvolutionRouteDecision', () => {
     expect(criteria.memory).toContain('不包括');
     expect(criteria.memory).toContain('对工作成果的要求');
     expect(criteria.expertise).toContain('不包括操作步骤');
-  });
-
-  it('pins the prompt version the labelled evaluation was run against', () => {
-    expect(SELF_EVOLUTION_ROUTE_PROMPT_VERSION).toBe('v1');
   });
 });

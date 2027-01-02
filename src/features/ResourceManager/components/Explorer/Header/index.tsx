@@ -1,8 +1,8 @@
 'use client';
 
 import { ActionIcon, confirmModal, cssVar, Flexbox, toast } from '@lobehub/ui';
-import { BookMinusIcon, FileBoxIcon, Trash2Icon } from 'lucide-react';
-import { memo } from 'react';
+import { BookMinusIcon, FileBoxIcon, SearchIcon, Trash2Icon } from 'lucide-react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -17,6 +17,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useFileStore } from '@/store/file';
 import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
 import { useHeaderActionSize } from '@/styles/density';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import AddButton from '../../Header/AddButton';
 import BatchActionsDropdown from '../ToolBar/BatchActionsDropdown';
@@ -58,6 +59,8 @@ const Header = memo(() => {
   ]);
   const { allowed: canEditResources, reason } = usePermission('edit_own_content');
   const isMobile = useIsMobile();
+  const mobile = isMobileSurface();
+  const [searching, setSearching] = useState(false);
   const total = useFileStore((s) => s.total);
   const selectCount = getExplorerSelectedCount({
     selectAllState,
@@ -172,16 +175,23 @@ const Header = memo(() => {
       />
     </Flexbox>
   ) : !libraryId ? (
-    <Flexbox style={{ marginLeft: 4, minWidth: 0 }}>
-      <DriveCategoryTabs />
-    </Flexbox>
+    // On a phone the type switch has its own row below; the header names the page.
+    mobile ? undefined : (
+      <Flexbox style={{ marginLeft: 4, minWidth: 0 }}>
+        <DriveCategoryTabs />
+      </Flexbox>
+    )
   ) : (
     <Flexbox horizontal align={'center'} gap={4} style={{ marginLeft: 8 }}>
       <Breadcrumb category={category} knowledgeBaseId={libraryId} />
     </Flexbox>
   );
 
-  return (
+  const categoryRow = mobile && !libraryId && !hasSelected;
+  // The open field takes its own row, so what is selected in the results keeps its actions above.
+  const searchRow = isMobile && searching;
+
+  const header = (
     <NavHeader
       left={leftContent}
       right={
@@ -194,7 +204,15 @@ const Header = memo(() => {
             both views.
           */}
           {viewMode === 'list' && <SourceFilter />}
-          <SearchInput />
+          {!isMobile && <SearchInput />}
+          {isMobile && !searching && (
+            <ActionIcon
+              icon={SearchIcon}
+              size={headerActionSize}
+              title={t('FileManager.search.placeholder')}
+              onClick={() => setSearching(true)}
+            />
+          )}
           <SortDropdown />
           <BatchActionsDropdown selectCount={selectCount} onActionClick={onActionClick} />
           <ViewSwitcher />
@@ -204,10 +222,30 @@ const Header = memo(() => {
           </Flexbox>
         </>
       }
-      style={{
-        borderBottom: `1px solid ${cssVar.colorBorderSecondary}`,
-      }}
+      style={
+        categoryRow || searchRow
+          ? undefined
+          : { borderBottom: `1px solid ${cssVar.colorBorderSecondary}` }
+      }
     />
+  );
+
+  if (!categoryRow && !searchRow) return header;
+
+  return (
+    <>
+      {header}
+      <Flexbox
+        flex={'none'}
+        gap={8}
+        paddingBlock={'0 8px'}
+        paddingInline={16}
+        style={{ borderBottom: `1px solid ${cssVar.colorBorderSecondary}` }}
+      >
+        {searchRow && <SearchInput block onExpandedChange={setSearching} />}
+        {categoryRow && <DriveCategoryTabs />}
+      </Flexbox>
+    </>
   );
 });
 

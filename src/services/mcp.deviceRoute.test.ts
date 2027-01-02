@@ -20,7 +20,6 @@ const environment = vi.hoisted(() => ({ isDesktop: false }));
 
 vi.mock('@/store/serverConfig/store', () => ({
   getServerConfigStoreState: () => ({
-    featureFlags: { enableMcpApps: false },
     serverConfig: { deviceGatewayConfigured: true },
   }),
 }));

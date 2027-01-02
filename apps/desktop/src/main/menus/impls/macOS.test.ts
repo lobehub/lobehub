@@ -1,3 +1,5 @@
+import type * as fs from 'node:fs';
+
 import { app, Menu, shell } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -5,6 +7,21 @@ import type { App } from '@/core/App';
 import menuTranslations from '@/locales/default/menu';
 
 import { MacOSMenu } from './macOS';
+
+const remoteApp = vi.hoisted(() => ({ exists: true, opened: [] as string[][] }));
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof fs>();
+  return {
+    ...actual,
+    existsSync: vi.fn((target: string) =>
+      String(target).endsWith('LobeHub Remote.app') ? remoteApp.exists : actual.existsSync(target),
+    ),
+  };
+});
+vi.mock('@/modules/streaming/native/spawnHelper', () => ({
+  nativeViewerAppPath: () => '/Applications/LobeHub.app/Contents/Helpers/LobeHub Remote.app',
+  openNativeViewer: (args: string[]) => remoteApp.opened.push(args),
+}));
 
 // Mock Electron modules
 vi.mock('electron', () => ({
@@ -111,7 +128,7 @@ describe('MacOSMenu', () => {
 
       expect(Menu.buildFromTemplate).toHaveBeenCalled();
       expect(Menu.setApplicationMenu).toHaveBeenCalled();
-      expect(app.dock.setMenu).toHaveBeenCalled();
+      expect(app.dock!.setMenu).toHaveBeenCalled();
       expect(menu).toBeDefined();
     });
 
@@ -131,44 +148,6 @@ describe('MacOSMenu', () => {
       const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
       const devMenu = template.find((item: any) => item.label === 'Development');
       expect(devMenu).toBeUndefined();
-    });
-
-    it('should create menu with correct structure', () => {
-      macOSMenu.buildAndSetAppMenu();
-
-      const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
-      expect(template).toBeInstanceOf(Array);
-      expect(template.length).toBeGreaterThan(0);
-    });
-  });
-
-  describe('buildContextMenu', () => {
-    it('should build chat context menu', () => {
-      const menu = macOSMenu.buildContextMenu('chat');
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
-    it('should build editor context menu', () => {
-      const menu = macOSMenu.buildContextMenu('editor');
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
-    it('should build default context menu for unknown type', () => {
-      const menu = macOSMenu.buildContextMenu('unknown');
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
-    it('should pass data to chat context menu', () => {
-      const data = { selectionText: 'test selection', x: 100, y: 200 };
-      macOSMenu.buildContextMenu('chat', data);
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
     });
   });
 
@@ -209,13 +188,6 @@ describe('MacOSMenu', () => {
   });
 
   describe('buildTrayMenu', () => {
-    it('should build tray menu', () => {
-      const menu = macOSMenu.buildTrayMenu();
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-      expect(menu).toBeDefined();
-    });
-
     it('should include open and quit items in tray menu', () => {
       macOSMenu.buildTrayMenu();
 
@@ -229,7 +201,7 @@ describe('MacOSMenu', () => {
     it('should include the mini toolbar action in the dock menu', () => {
       macOSMenu.buildAndSetAppMenu();
 
-      const dockMenu = (app.dock.setMenu as any).mock.calls[0][0];
+      const dockMenu = (app.dock!.setMenu as any).mock.calls[0][0];
       expect(dockMenu.template.some((item: any) => item.label === 'Quick Composer')).toBe(true);
     });
 
@@ -243,7 +215,7 @@ describe('MacOSMenu', () => {
         recent: [],
       });
 
-      const labels = (app.dock.setMenu as any).mock.calls[0][0].template.map(
+      const labels = (app.dock!.setMenu as any).mock.calls[0][0].template.map(
         (item: any) => item.label,
       );
       expect(labels.slice(0, 2)).toEqual(['Running', 'Refactor auth']);
@@ -260,12 +232,6 @@ describe('MacOSMenu', () => {
       expect(Menu.buildFromTemplate).toHaveBeenCalled();
       expect(Menu.setApplicationMenu).toHaveBeenCalled();
     });
-
-    it('should pass options to rebuild', () => {
-      macOSMenu.refresh({ showDevItems: true });
-
-      expect(Menu.buildFromTemplate).toHaveBeenCalled();
-    });
   });
 
   describe('menu item click handlers', () => {
@@ -275,7 +241,7 @@ describe('MacOSMenu', () => {
       const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
       const appMenu = template[0];
       const checkUpdatesItem = appMenu.submenu.find(
-        (item: any) => item.label === 'Check for updates...',
+        (item: any) => item.label === 'Check for Updates…',
       );
 
       expect(checkUpdatesItem).toBeDefined();
@@ -283,12 +249,47 @@ describe('MacOSMenu', () => {
       expect(mockApp.updaterManager.checkForUpdates).toHaveBeenCalledWith({ manual: true });
     });
 
+    // As Xcode's app menu opens Simulator: the computers home page is its own app inside LobeHub.
+    it('opens LobeHub Remote from the app menu, right after Preferences', () => {
+      vi.stubGlobal('process', {
+        ...process,
+        resourcesPath: '/Applications/LobeHub.app/Contents/Resources',
+      });
+      remoteApp.exists = true;
+      remoteApp.opened = [];
+      macOSMenu.buildAndSetAppMenu();
+
+      const appMenu = (Menu.buildFromTemplate as any).mock.calls[0][0][0];
+      const labels = appMenu.submenu.map((item: any) => item.label ?? item.type);
+      const remote = appMenu.submenu.find((item: any) => item.label === 'Open LobeHub Remote');
+      expect(labels.indexOf('Open LobeHub Remote')).toBe(labels.indexOf('Settings…') + 1);
+      remote.click();
+      expect(remoteApp.opened).toEqual([
+        ['/Applications/LobeHub.app/Contents/Helpers/LobeHub Remote.app'],
+      ]);
+      vi.unstubAllGlobals();
+    });
+
+    it('leaves LobeHub Remote out when this build does not carry it', () => {
+      vi.stubGlobal('process', {
+        ...process,
+        resourcesPath: '/Applications/LobeHub.app/Contents/Resources',
+      });
+      remoteApp.exists = false;
+      macOSMenu.buildAndSetAppMenu();
+
+      const appMenu = (Menu.buildFromTemplate as any).mock.calls[0][0][0];
+      expect(appMenu.submenu.some((item: any) => item.label === 'Open LobeHub Remote')).toBe(false);
+      remoteApp.exists = true;
+      vi.unstubAllGlobals();
+    });
+
     it('should handle preferences click', async () => {
       macOSMenu.buildAndSetAppMenu();
 
       const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
       const appMenu = template[0];
-      const preferencesItem = appMenu.submenu.find((item: any) => item.label === 'Preferences...');
+      const preferencesItem = appMenu.submenu.find((item: any) => item.label === 'Settings…');
 
       expect(preferencesItem).toBeDefined();
       await preferencesItem.click();
@@ -385,7 +386,7 @@ describe('MacOSMenu', () => {
 
       const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
       const appMenu = template[0];
-      const preferencesItem = appMenu.submenu.find((item: any) => item.label === 'Preferences...');
+      const preferencesItem = appMenu.submenu.find((item: any) => item.label === 'Settings…');
 
       expect(preferencesItem.accelerator).toBe('Command+,');
     });

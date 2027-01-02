@@ -1,10 +1,22 @@
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 
 import type { StructureOutputParams } from '@lobechat/types';
 import type { Command } from 'commander';
 
 import { getTrpcClient } from '../../api/client';
 import { log } from '../../utils/logger';
+
+type MessageContent =
+  string | ({ text: string; type: 'text' } | { image_url: { url: string }; type: 'image_url' })[];
+
+const IMAGE_TYPES: Record<string, string> = {
+  '.gif': 'image/gif',
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
 
 type StructuredSchema = NonNullable<StructureOutputParams['schema']>;
 
@@ -37,11 +49,18 @@ export function registerJsonCommand(parent: Command) {
     )
     .option('--schema-name <name>', 'Schema name sent to the model', 'response')
     .option('--strict', 'Require the model to adhere strictly to the schema')
+    .option(
+      '--image <path|url>',
+      'Image the model looks at, a local file or an http(s) URL; repeat it for several, they keep their order',
+      (value: string, previous: string[]) => [...previous, value],
+      [] as string[],
+    )
     .option('--pipe', 'Pipe mode: read additional context from stdin')
     .action(
       async (
         prompt: string,
         options: {
+          image: string[];
           model: string;
           pipe?: boolean;
           provider?: string;
@@ -78,11 +97,26 @@ export function registerJsonCommand(parent: Command) {
           }
         }
 
-        const messages: Array<{ content: string; role: string }> = [];
+        const images = await readImages(options.image);
+        if ('error' in images) {
+          log.error(images.error);
+          process.exit(1);
+          return;
+        }
+
+        const messages: Array<{ content: MessageContent; role: 'system' | 'user' }> = [];
         if (options.system) {
           messages.push({ content: options.system, role: 'system' });
         }
-        messages.push({ content: fullPrompt, role: 'user' });
+        messages.push({
+          content: images.value.length
+            ? [
+                { text: fullPrompt, type: 'text' },
+                ...images.value.map((url) => ({ image_url: { url }, type: 'image_url' as const })),
+              ]
+            : fullPrompt,
+          role: 'user',
+        });
 
         // Structured output runs through the `aiChat.outputJSON` mutation rather
         // than `/webapi/chat`: the server owns the provider-specific handling
@@ -116,6 +150,25 @@ export function registerJsonCommand(parent: Command) {
         console.log(JSON.stringify(result.data, null, 2));
       },
     );
+}
+
+/** Local files travel inside the request as `data:` URLs; an http(s) URL is passed on as it is. */
+async function readImages(images: string[]): Promise<{ error: string } | { value: string[] }> {
+  const value: string[] = [];
+  for (const image of images) {
+    if (/^https?:\/\//i.test(image)) {
+      value.push(image);
+      continue;
+    }
+    const type = IMAGE_TYPES[path.extname(image).toLowerCase()];
+    if (!type) return { error: `"${image}" is not a png, jpg, webp or gif image.` };
+    try {
+      value.push(`data:${type};base64,${await readFile(image, 'base64')}`);
+    } catch {
+      return { error: `Cannot read image "${image}".` };
+    }
+  }
+  return { value };
 }
 
 /**

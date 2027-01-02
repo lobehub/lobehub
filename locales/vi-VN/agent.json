@@ -767,8 +767,6 @@
   "share.entry": "Chia sẻ Agent này",
   "share.settings.modelRestriction.description": "Để chọn một mô hình từ nhà cung cấp khác, hãy tắt chia sẻ trước.",
   "share.settings.modelRestriction.title": "Chia sẻ đang bật: các mô hình bị giới hạn ở nhà cung cấp LobeHub",
-  "share.visitor.upload.creatorStorageBlocked": "Dung lượng tải lên của Ajan này đã đầy. Hãy yêu cầu người tạo giải phóng dung lượng hoặc tăng giới hạn.",
-  "share.visitor.upload.fileTooLarge": "Các tệp phải nhỏ hơn {{max}}.",
   "transfer.button": "Chuyển",
   "transfer.confirm.botChannels": "Kết nối kênh bot có thể cần được làm mới sau khi chuyển",
   "transfer.confirm.chatGroups": "Liên kết nhóm nhiều tác nhân sẽ bị xóa",

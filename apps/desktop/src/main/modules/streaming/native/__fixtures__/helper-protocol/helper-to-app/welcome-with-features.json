@@ -1,0 +1,7 @@
+{
+  "features": ["stream-identity", "consent-panel"],
+  "helperVersion": "2.4.0",
+  "pid": 4242,
+  "protocol": 1,
+  "type": "welcome"
+}

@@ -5,6 +5,11 @@ import {
   installAgentCredential,
   removeAgentCredential,
 } from '@lobechat/device-control/agent-credentials';
+import {
+  defaultVaultFilesRootDir,
+  executeOwnCredentialCommand,
+  sweepStaleVaultFiles,
+} from '@lobechat/device-control/vault-files';
 import { app as electronApp } from 'electron';
 
 import type { App } from '@/core/App';
@@ -16,21 +21,27 @@ import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
 
+import { redeemCredentialCommand, type ServerAuth } from './gatewayDeviceServerCalls';
 import HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
 import LocalFileCtr from './LocalFileCtr';
 import McpCtr from './McpCtr';
 
 const logger = createLogger('controllers:GatewayConnectionCtr');
+const sweptVaultRoots = new Set<string>();
 
 /**
  * Desktop handlers for the shared `@lobechat/device-control` dispatcher, the
  * device RPCs a server sends this machine through the device gateway. Each
  * handler looks its controller up when it runs.
  */
-export const createDesktopDeviceControlDeps = (app: App): DeviceControlDeps => {
+export const createDesktopDeviceControlDeps = (
+  app: App,
+  getServerAuth?: () => Promise<ServerAuth | null>,
+): DeviceControlDeps => {
   const localFileCtr = () => app.getController(LocalFileCtr);
   const service = () => app.getService(GatewayConnectionService);
   const deviceSecret = () => app.getService(DeviceSecretSrv).gatewayDeps();
+  let credentialCommandBusy = false;
 
   // Provider credentials for heterogeneous agent runs. The store is shared with
   // `lh connect` on this machine, and `executeGatewayAgentRun` applies it.
@@ -39,8 +50,16 @@ export const createDesktopDeviceControlDeps = (app: App): DeviceControlDeps => {
     return {
       homeDir,
       rootDir: defaultAgentCredentialRootDir(homeDir),
+      vaultFilesRootDir: defaultVaultFilesRootDir(homeDir),
     };
   };
+
+  // Sweep any staged vault files left behind by a prior crash once per root.
+  const vaultRoot = credentialStore().vaultFilesRootDir;
+  if (!sweptVaultRoots.has(vaultRoot)) {
+    sweptVaultRoots.add(vaultRoot);
+    void sweepStaleVaultFiles(vaultRoot).catch(() => {});
+  }
 
   return {
     approveProjectRoot: async (root) => {
@@ -64,6 +83,29 @@ export const createDesktopDeviceControlDeps = (app: App): DeviceControlDeps => {
     // File RPCs refuse paths inside the store (and moving the trees around it).
     // The terminal and agent tools are not file RPCs and are not covered.
     agentCredentialRootDir: credentialStore().rootDir,
+    vaultFilesRootDir: credentialStore().vaultFilesRootDir,
+    ...(getServerAuth
+      ? {
+          runManagedCredentialCommand: async (ticket: string) => {
+            const failure = { error: 'Managed credential command unavailable', success: false };
+            if (credentialCommandBusy) return failure;
+            credentialCommandBusy = true;
+            try {
+              const auth = await getServerAuth().catch(() => null);
+              if (!auth?.token) return failure;
+              const redeemed = await redeemCredentialCommand(ticket, auth);
+              if (!redeemed) return failure;
+              return await executeOwnCredentialCommand(redeemed, {
+                vaultFilesRootDir: credentialStore().vaultFilesRootDir,
+              });
+            } catch {
+              return failure;
+            } finally {
+              credentialCommandBusy = false;
+            }
+          },
+        }
+      : {}),
     checkAgentCredential: (params) => checkAgentCredential(params, credentialStore()),
     installAgentCredential: (params) => installAgentCredential(params, credentialStore()),
     removeAgentCredential: (params) => removeAgentCredential(params, credentialStore()),

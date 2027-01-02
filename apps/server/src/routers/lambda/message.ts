@@ -20,10 +20,12 @@ import {
 import { MESSAGE_KEYWORD_SEARCH_MAX_LIMIT, MessageModel } from '@/database/models/message';
 import { TopicShareModel } from '@/database/models/topicShare';
 import {
+  CompressionBranchBusyError,
   CompressionGroupScopeError,
   CompressionRepository,
 } from '@/database/repositories/compression';
 import { TopicDoctorRepo } from '@/database/repositories/topicDoctor';
+import { servesGo } from '@/database/utils/agentEngine';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { assertCurrentToolDispatch } from '@/server/services/contextReplay/toolDispatch';
@@ -41,6 +43,7 @@ import {
 } from './_helpers/conversationResourceGuard';
 import { getMessagesPageSizeSchema } from './_helpers/getMessagesPageSize';
 import { guestRunMessageModel, guestRunMessages } from './_helpers/guestRunReader';
+import { assertLegacyMessageTargets, assertUnheld, readGoTopics } from './_helpers/legacyTurnGuard';
 import {
   assertCanViewMessageFilters,
   filterViewableMessageRows,
@@ -54,6 +57,11 @@ import {
 } from './_helpers/shareVisitorTargetGuard';
 import { readTopicPreviews, topicPreviewsInputSchema } from './_helpers/topicPreviews';
 import { basicContextSchema } from './_schema/context';
+import {
+  clientMetadataSchema,
+  heterogeneousToolStateSnapshotSchema,
+  messageBatchOperationSchema,
+} from './_schema/messageMutation';
 
 const { logTiming, runTimedStage } = createTimingHelpers('lobe-server:chat:lobehub:timing');
 
@@ -111,34 +119,6 @@ const messageAnalyticsSchema = z.object({
   startDate: z.string().optional(),
   topicId: z.string().optional(),
 });
-
-const heterogeneousToolStateSnapshotSchema = z.object({
-  operationId: z.string().min(1),
-  snapshotSeq: z.number().int().positive(),
-});
-
-const messageBatchOperationSchema = z.discriminatedUnion('type', [
-  z.object({
-    message: CreateNewMessageParamsSchema,
-    type: z.literal('createMessage'),
-  }),
-  z.object({
-    id: z.string(),
-    type: z.literal('updateMessage'),
-    value: UpdateMessageParamsSchema,
-  }),
-  z.object({
-    id: z.string(),
-    type: z.literal('updateToolMessage'),
-    value: z.object({
-      content: z.string().optional(),
-      heterogeneousToolState: heterogeneousToolStateSnapshotSchema.optional(),
-      metadata: z.object({}).passthrough().optional(),
-      pluginError: z.any().optional(),
-      pluginState: z.record(z.string(), z.any()).optional(),
-    }),
-  }),
-]);
 
 export const messageRouter = router({
   assertToolDispatch: messageProcedure
@@ -243,11 +223,9 @@ export const messageRouter = router({
       // Creates carry no message id, but they DO name a topic: refuse to
       // append creator rows into a visitor transcript (the workspace guard
       // above is a no-op in personal mode, where every share lives).
-      await assertCreatorTopicTargets(
+      await assertLegacyMessageTargets(
         guardCtx(ctx),
-        operations.flatMap((op) =>
-          op.type === 'createMessage' && op.message.topicId ? [op.message.topicId] : [],
-        ),
+        operations.flatMap((op) => (op.type === 'createMessage' ? [op.message] : [])),
       );
 
       return ctx.messageService.batchMutate(operations);
@@ -354,16 +332,23 @@ export const messageRouter = router({
       await assertCanUseTopicTargets(guardCtx(ctx), [topicId]);
       // Same visitor guard as `addFilesToMessage` above, plus the message ids
       // themselves — compression reads and rewrites their content.
-      await assertCreatorTopicTargets(guardCtx(ctx), [topicId]);
+      const [goTopic] = await readGoTopics(guardCtx(ctx), [topicId]);
       await assertCreatorMessageTargets(guardCtx(ctx), messageIds);
 
-      return ctx.messageService.createCompressionGroup(topicId, messageIds, {
-        agentId,
-        groupId,
-        sourceGroupIds,
-        threadId,
-        topicId,
-      });
+      try {
+        return await ctx.messageService.createCompressionGroup(topicId, messageIds, {
+          agentId,
+          groupId,
+          requireIdleBranch: !!goTopic && servesGo(),
+          sourceGroupIds,
+          threadId,
+          topicId,
+        });
+      } catch (error) {
+        if (error instanceof CompressionBranchBusyError)
+          throw new TRPCError({ code: 'PRECONDITION_FAILED', message: error.message });
+        throw error;
+      }
     }),
 
   createMessage: messageProcedure
@@ -384,7 +369,14 @@ export const messageRouter = router({
         await assertCanUseTopicTargets(guardCtx(ctx), [input.topicId]);
         // Visitor topics carry the creator's userId, so ownership alone would
         // let the creator write into a visitor's private transcript.
-        await assertCreatorTopicTargets(guardCtx(ctx), [input.topicId]);
+        await assertLegacyMessageTargets(guardCtx(ctx), [
+          {
+            agentId: resolved.agentId,
+            role: input.role,
+            threadId: input.threadId,
+            topicId: input.topicId,
+          },
+        ]);
       }
 
       // Create message with the resolved agentId. The input is passthrough, so
@@ -611,9 +603,9 @@ export const messageRouter = router({
         // no messages for workspace topics.
         const shareWorkspaceId = share.workspaceId ?? undefined;
         // Legacy `share.topicId` (chat share) is a creator topic. Agent-share
-        // visitor topics have their own router (`shareChat.ts`), and this
-        // path is only entered when a creator publishes their own conversation
-        // via the classic share link — so we do NOT opt into visitor scope.
+        // visitor topics are never read through here, and this path is only
+        // entered when a creator publishes their own conversation via the
+        // classic share link — so we do NOT opt into visitor scope.
         const messageModel = new MessageModel(ctx.serverDB, share.ownerId, shareWorkspaceId);
         const fileService = new FileService(ctx.serverDB, share.ownerId, shareWorkspaceId);
 
@@ -992,6 +984,7 @@ export const messageRouter = router({
       const { id, value, agentId, ...options } = input;
       await assertCanUseMessageTargets(guardCtx(ctx), [id]);
       await assertCreatorMessageTargets(guardCtx(ctx), [id]);
+      if (value.intervention) await assertUnheld(guardCtx(ctx), id);
       const resolved = await resolveContext(
         { agentId, ...options },
         ctx.serverDB,
@@ -1160,7 +1153,7 @@ export const messageRouter = router({
           value: z.object({
             content: z.string().optional(),
             heterogeneousToolState: heterogeneousToolStateSnapshotSchema.optional(),
-            metadata: z.object({}).passthrough().optional(),
+            metadata: clientMetadataSchema.optional(),
             pluginError: z.any().optional(),
             pluginState: z.object({}).passthrough().optional(),
           }),

@@ -3,7 +3,9 @@
 import type { IEditor } from '@lobehub/editor';
 import { ReactMentionPlugin, ReactTablePlugin, ReactToolbarPlugin } from '@lobehub/editor';
 import { Editor } from '@lobehub/editor/react';
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- the editor's contenteditable has no prop
 import { ActionIcon, Block, createStaticStyles, Flexbox, toast } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { CodeXmlIcon, LetterTextIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -21,6 +23,7 @@ import { EMPTY_EDITOR_STATE } from '@/libs/editor/constants';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
 import { installTableObserverTeardownFix } from '@/libs/editor/tableObserverTeardown';
 import { useAgentStore } from '@/store/agent';
+import { sx } from '@/styles/sx';
 
 import { useMentionOptions } from '../ProfileEditor/MentionList';
 import { useProfileStore, useStoreApi } from '../store';
@@ -29,17 +32,15 @@ import { selectors as profileSelectors } from '../store/selectors';
 import TypoBar from './TypoBar';
 import { useSlashItems } from './useSlashItems';
 
-const styles = createStaticStyles(({ css }) => ({
-  editorShell: css`
-    min-height: 300px;
+const styles = stylex.create({
+  editorShell: { minHeight: '300px' },
+});
 
+const fallback = createStaticStyles(({ css }) => ({
+  editorShell: css`
     [contenteditable] {
       min-height: 300px;
     }
-  `,
-  sourceEditor: css`
-    min-height: 300px;
-    background: transparent;
   `,
 }));
 
@@ -466,10 +467,11 @@ const AgentEditorCanvas = memo<AgentEditorCanvasProps>(({ agentId, description, 
       </Flexbox>
       <Block padding={16} variant={'outlined'}>
         <div
-          className={styles.editorShell}
-          style={
-            editable ? undefined : { cursor: 'not-allowed', opacity: 0.65, pointerEvents: 'none' }
-          }
+          {...sx(
+            styles.editorShell,
+            fallback.editorShell,
+            editable ? {} : { cursor: 'not-allowed', opacity: 0.65, pointerEvents: 'none' },
+          )}
           onClick={(e) => {
             e.stopPropagation();
           }}
@@ -504,9 +506,9 @@ const AgentEditorCanvas = memo<AgentEditorCanvasProps>(({ agentId, description, 
           </div>
           {activeEditorMode === 'source' && contentInit && (
             <CodeEditorPane
-              className={styles.sourceEditor}
               language={'markdown'}
               readOnly={!editable || streamingInProgress}
+              style={{ background: 'transparent', minHeight: 300 }}
               value={sourceMarkdown}
               onChange={handleSourceChange}
             />

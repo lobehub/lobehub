@@ -14,5 +14,6 @@ export const codexDefinition = {
     tokenHeader: 'bearer',
   },
   sessionInitialModel: false,
+  steer: 'runtime',
   type: 'codex',
 } as const satisfies HarnessDefinition;

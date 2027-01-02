@@ -12,6 +12,7 @@ import { ChatAssistSectionSkeleton } from '@/components/Skeleton/Settings/tabs/C
 import { FORM_STYLE } from '@/const/layoutTokens';
 import ModelSelect from '@/features/ModelSelect';
 import { SettingsSearchAnchor } from '@/features/SettingsSearch/anchor';
+import { useNextMessageSuggestionAvailable } from '@/hooks/useNextMessageSuggestionAvailable';
 import { useUserStore } from '@/store/user';
 import { settingsSelectors } from '@/store/user/selectors';
 import { PERSONAL_SYSTEM_AGENT_KEYS, type PersonalSystemAgentKey } from '@/types/user/settings';
@@ -70,7 +71,7 @@ const ChatAssistControl = memo<ChatAssistControlProps>(({ itemKey }) => {
 ChatAssistControl.displayName = 'ChatAssistControl';
 
 /**
- * The chat-assist entries (follow-up chips, input completion) shown on the
+ * The chat-assist entries (next message suggestion, follow-up chips, input completion) shown on the
  * Conversation settings page. They are personal, so unlike `ServiceModelForm`
  * nothing here is gated on workspace permissions: every member configures
  * their own.
@@ -83,6 +84,7 @@ const ChatAssistForm = memo(() => {
     s.isUserStateInitError,
     s.refreshUserState,
   ]);
+  const nextMessageSuggestionAvailable = useNextMessageSuggestionAvailable();
   const form = useForm();
 
   if (!isUserStateInit) {
@@ -99,7 +101,9 @@ const ChatAssistForm = memo(() => {
     return <ChatAssistSectionSkeleton />;
   }
 
-  const items: FormFieldProps[] = PERSONAL_SYSTEM_AGENT_KEYS.map((key) => {
+  const items: FormFieldProps[] = PERSONAL_SYSTEM_AGENT_KEYS.filter(
+    (key) => key !== 'nextMessageSuggestion' || nextMessageSuggestionAvailable,
+  ).map((key) => {
     const featureDisabled = systemAgentSettings[key].enabled === false;
 
     return {

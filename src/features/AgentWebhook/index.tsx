@@ -2,10 +2,9 @@
 
 import { Button, Center, Empty, Flexbox, Text } from '@lobehub/ui';
 import { PlusIcon, WebhookIcon } from 'lucide-react';
-import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import urlJoin from 'url-join';
 
+import WebhookPlanUpgrade from '@/business/client/features/WebhookPlanUpgrade';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import AgentBreadcrumb from '@/features/AgentBreadcrumb';
@@ -13,9 +12,9 @@ import AgentProfileTabs, { AGENT_PROFILE_TABS_CENTER_STYLE } from '@/features/Ag
 import ExecutionReadinessBanner from '@/features/ExecutionTargetPicker/ExecutionReadinessBanner';
 import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
-import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
+import { planLimitTitle, useWebhookPlanLimit } from './planLimit';
+import PlanLimitNotice from './PlanLimitNotice';
 import { useAgentWebhooks } from './useAgentWebhooks';
 import { openWebhookFormModal } from './WebhookFormModal';
 import WebhookList from './WebhookList';
@@ -36,27 +35,33 @@ interface AgentWebhookProps {
 const WebhookPage = ({ agentId, disabled }: AgentWebhookProps) => {
   // The `agent` namespace loads lazily; painting before it arrives would show raw keys.
   const { t, ready } = useTranslation('agent');
-  const navigate = useWorkspaceAwareNavigate();
-  const enabled = useServerConfigStore(serverConfigSelectors.enableWebhook);
-  const configLoaded = useServerConfigStore((s) => s.serverConfigLoaded);
   const { addRow, data, error, isLoading, reload, removeRow, replaceRow } =
     useAgentWebhooks(agentId);
+  // A failed read holds nothing back: the server still refuses the creation, with the reason.
+  const {
+    data: planLimit,
+    isLoading: planLimitLoading,
+    mutate: reloadPlanLimit,
+  } = useWebhookPlanLimit();
   const rows = data ?? [];
-  // Until the server config loads, the flag reads as its default, not as the deployment's answer.
-  const unavailable = configLoaded && !enabled;
+  // A read-only member creates nothing here, so the plan is not their concern.
+  const blocked = disabled ? undefined : planLimit;
 
-  useEffect(() => {
-    if (unavailable) navigate(urlJoin('/agent', agentId, 'profile'), { replace: true });
-  }, [agentId, navigate, unavailable]);
-
-  if (unavailable) return null;
   if (!ready) return <PageSkeleton />;
 
   const create = () =>
     openWebhookFormModal({
       agentId,
-      onSaved: addRow,
+      onRefused: () => void reloadPlanLimit(),
+      onSaved: (item) => {
+        void addRow(item);
+        void reloadPlanLimit();
+      },
     });
+  const remove = (id: string) => {
+    void removeRow(id);
+    void reloadPlanLimit();
+  };
 
   return (
     <Flexbox height={'100%'} width={'100%'}>
@@ -66,7 +71,13 @@ const WebhookPage = ({ agentId, disabled }: AgentWebhookProps) => {
         style={{ position: 'relative' }}
         right={
           !disabled && rows.length > 0 ? (
-            <Button icon={PlusIcon} size={'small'} variant={'primary'} onClick={create}>
+            <Button
+              disabled={!!blocked}
+              icon={PlusIcon}
+              size={'small'}
+              variant={'primary'}
+              onClick={create}
+            >
               {t('webhook.create')}
             </Button>
           ) : undefined
@@ -82,35 +93,44 @@ const WebhookPage = ({ agentId, disabled }: AgentWebhookProps) => {
         <WideScreenContainer>
           <Flexbox gap={16} paddingBlock={16}>
             <Text type={'secondary'}>{t('webhook.desc')}</Text>
-            <ExecutionReadinessBanner agentId={agentId} />
+            {/* Where runs happen does not matter while the page only offers an upgrade. */}
+            {!(blocked && rows.length === 0) && <ExecutionReadinessBanner agentId={agentId} />}
+            {blocked && rows.length > 0 && <PlanLimitNotice planLimit={blocked} />}
             <AsyncBoundary
-              data={data}
+              data={rows.length === 0 && planLimitLoading ? undefined : data}
               error={error}
               errorVariant={'block'}
               isEmpty={rows.length === 0}
-              isLoading={isLoading}
+              // The first screen of an empty page depends on the plan: create, or upgrade.
+              isLoading={isLoading || (rows.length === 0 && planLimitLoading)}
               empty={
                 <Center gap={16} paddingBlock={48}>
                   <Empty
-                    description={t('webhook.empty.desc')}
                     descriptionProps={{ style: { maxWidth: '48ch' } }}
                     icon={WebhookIcon}
-                    title={t('webhook.empty.title')}
+                    title={blocked ? planLimitTitle(t, blocked) : t('webhook.empty.title')}
+                    description={
+                      blocked
+                        ? t(
+                            blocked.code === 'plan_unavailable'
+                              ? 'webhook.planLimit.unavailableDesc'
+                              : 'webhook.planLimit.reachedHint',
+                          )
+                        : t('webhook.empty.desc')
+                    }
                   />
-                  {!disabled && (
-                    <Button icon={PlusIcon} variant={'primary'} onClick={create}>
-                      {t('webhook.create')}
-                    </Button>
-                  )}
+                  {!disabled &&
+                    (blocked ? (
+                      <WebhookPlanUpgrade code={blocked.code} />
+                    ) : (
+                      <Button icon={PlusIcon} variant={'primary'} onClick={create}>
+                        {t('webhook.create')}
+                      </Button>
+                    ))}
                 </Center>
               }
               loading={
-                <WebhookList
-                  loading
-                  agentId={agentId}
-                  onChange={replaceRow}
-                  onRemoved={removeRow}
-                />
+                <WebhookList loading agentId={agentId} onChange={replaceRow} onRemoved={remove} />
               }
               onRetry={() => void reload()}
             >
@@ -118,7 +138,7 @@ const WebhookPage = ({ agentId, disabled }: AgentWebhookProps) => {
                 agentId={agentId}
                 dataSource={rows}
                 onChange={replaceRow}
-                onRemoved={removeRow}
+                onRemoved={remove}
               />
             </AsyncBoundary>
           </Flexbox>

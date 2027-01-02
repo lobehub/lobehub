@@ -29,7 +29,8 @@ const PRIORITY = { active: 3, all: 1, pending: 2 } as const;
 export const supportsHighlightApi = () =>
   typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined';
 
-const setRegistry = (name: string, ranges: Range[], priority: number) => {
+/** Paints `ranges` under a registry name, or clears it when there are none. */
+export const setRegistry = (name: string, ranges: Range[], priority: number) => {
   if (!supportsHighlightApi()) return;
   if (ranges.length === 0) {
     CSS.highlights.delete(name);

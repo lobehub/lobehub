@@ -767,8 +767,6 @@
   "share.entry": "分享此代理",
   "share.settings.modelRestriction.description": "要選擇其他提供商的模型，請先關閉共享。",
   "share.settings.modelRestriction.title": "共享已開啟：模型僅限於 LobeHub 提供商",
-  "share.visitor.upload.creatorStorageBlocked": "此 Agent 的上傳空間已滿。請要求其創建者釋放空間或提高上限。",
-  "share.visitor.upload.fileTooLarge": "檔案大小必須小於 {{max}}。",
   "transfer.button": "轉移",
   "transfer.confirm.botChannels": "轉移後可能需要重新刷新機器人頻道連接",
   "transfer.confirm.chatGroups": "多代理群組關聯將被移除",

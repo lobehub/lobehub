@@ -71,6 +71,12 @@ const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel
     target ? aiModelSelectors.modelExtendParams(target.model, target.provider)(s) : undefined,
   );
 
+  const hasAgentParams = !!extendParams?.some((param) => param !== 'preserveThinking');
+  const hasPreserveThinking = useAiInfraStore(
+    (s) =>
+      !!target && aiModelSelectors.isModelHasPreserveThinking(target.model, target.provider)(s),
+  );
+
   const modelInfo = useMemo(() => {
     if (!target) return undefined;
     for (const provider of enabledModels) {
@@ -164,11 +170,11 @@ const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel
           onChange={(value) => setTopP(value as number)}
         />
       </Flexbox>
-      {target && extendParams && extendParams.length > 0 && (
+      {target && (hasAgentParams || hasPreserveThinking) && (
         <Flexbox gap={6}>
           <Text weight={500}>{t('lobeBench.contender.modelSettings')}</Text>
           {/* The chat form reads its Agent from a chat input; this one edits no Agent. */}
-          {extendParams.some((param) => param !== 'preserveThinking') && (
+          {hasAgentParams && (
             <ChatInputStoreProvider createStore={() => createChatInputStore({ agentId: '' })}>
               <ControlsForm
                 chatConfig={settings}
@@ -185,7 +191,7 @@ const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel
             </ChatInputStoreProvider>
           )}
           {/* In chat this is the user's setting for the model, so the form above has no control for it. */}
-          {extendParams.includes('preserveThinking') && (
+          {hasPreserveThinking && (
             <Flexbox horizontal align={'center'} justify={'space-between'}>
               <Text>{tChat('extendParams.preserveThinking.title')}</Text>
               <Switch

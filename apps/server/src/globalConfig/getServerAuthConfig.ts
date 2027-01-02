@@ -5,6 +5,7 @@ import { appEnv } from '@/envs/app';
 import { authEnv } from '@/envs/auth';
 import { normalizeOrigin } from '@/libs/better-auth/utils/config';
 import { parseSSOProviders } from '@/libs/better-auth/utils/server';
+import { isTrustedClientEnabled } from '@/libs/trusted-client';
 import { type GlobalServerConfig } from '@/types/serverConfig';
 
 const getBetterAuthSSOProviders = () => {
@@ -20,9 +21,7 @@ export const getServerAuthConfig = (): GlobalServerConfig => {
     enableEmailVerification: authEnv.AUTH_EMAIL_VERIFICATION,
     enableLegacyPasskey: !!getPasskeyRelyingParty()?.legacyRpID,
     enableMagicLink: authEnv.AUTH_ENABLE_MAGIC_LINK,
-    enableMarketTrustedClient: !!(
-      appEnv.MARKET_TRUSTED_CLIENT_SECRET && appEnv.MARKET_TRUSTED_CLIENT_ID
-    ),
+    enableMarketTrustedClient: isTrustedClientEnabled(),
     oAuthSSOProviders: getBetterAuthSSOProviders(),
     telemetry: {},
   };

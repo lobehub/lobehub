@@ -544,5 +544,36 @@ describe('UserPersonaModel', () => {
         .where(eq(documents.id, doc.id));
       expect(remaining).toHaveLength(0);
     });
+
+    it('finds a persona by id across updates, isolates owners, and returns undefined after deletion', async () => {
+      const { document: created } = await personaModel.upsertPersona({
+        persona: 'Initial persona',
+        recordLegacyHistory: false,
+        tagline: 'v1',
+      });
+
+      expect(await personaModel.findById(created.id)).toMatchObject({
+        id: created.id,
+        persona: 'Initial persona',
+      });
+
+      const { document: updated } = await personaModel.upsertPersona({
+        persona: 'Updated persona',
+        recordLegacyHistory: false,
+        tagline: 'v2',
+      });
+      expect(updated.id).toBe(created.id);
+      expect(await personaModel.findById(created.id)).toMatchObject({
+        id: created.id,
+        persona: 'Updated persona',
+        version: updated.version,
+      });
+
+      const otherModel = new UserPersonaModel(serverDB, 'other-persona-user');
+      expect(await otherModel.findById(created.id)).toBeUndefined();
+
+      await personaModel.deletePersona();
+      expect(await personaModel.findById(created.id)).toBeUndefined();
+    });
   });
 });

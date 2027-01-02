@@ -1,4 +1,4 @@
-import { index, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
+import { index, integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
 
 import { createNanoId } from '../utils/idGenerator';
 import { timestamptz, varchar255 } from './_helpers';
@@ -21,7 +21,12 @@ export const documentHistories = pgTable(
       .notNull(),
     workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
 
-    editorData: jsonb('editor_data').$type<Record<string, any>>().notNull(),
+    /** Inline editor body; `NULL` when the version's body lives at `body_key`. */
+    editorData: jsonb('editor_data').$type<Record<string, any>>(),
+    /** Object-storage key of a version body too large to keep inline. */
+    bodyKey: text('body_key'),
+    /** Serialized size of the body stored at `body_key`, in bytes. */
+    bodyBytes: integer('body_bytes'),
     saveSource: text('save_source', {
       enum: ['autosave', 'manual', 'restore', 'system', 'llm_call'],
     }).notNull(),

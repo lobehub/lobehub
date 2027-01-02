@@ -13,6 +13,13 @@ export type InterfaceDensity = 'compact' | 'loose';
  */
 export type FollowUpBehavior = 'queue' | 'steer';
 
+/**
+ * How the heterogeneous agent model selector looks: `simple` is the menu of
+ * rows, `advanced` (labelled "Creative") the dial. The value names what the mode
+ * is rather than how it looks, so a restyle keeps the stored preference.
+ */
+export type HeteroModelSelectorStyle = 'simple' | 'advanced';
+
 /** The Follow-up behavior of a user who never picked one. */
 export const DEFAULT_FOLLOW_UP_BEHAVIOR: FollowUpBehavior = 'steer';
 
@@ -62,6 +69,11 @@ export interface UserGeneralConfig {
    */
   fontAntialiasing?: boolean;
   fontSize: number;
+  /**
+   * Model selector of heterogeneous (CLI) agents in the chat input.
+   * @default 'simple'
+   */
+  heteroModelSelectorStyle?: HeteroModelSelectorStyle;
   highlighterTheme?: HighlighterProps['theme'];
   interfaceDensity?: InterfaceDensity;
   isLiteMode: boolean;

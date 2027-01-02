@@ -1,6 +1,6 @@
 'use client';
 
-import { Flexbox, Input, Spin } from '@lobehub/ui';
+import { Center, Flexbox, Input, Spin } from '@lobehub/ui';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -34,9 +34,9 @@ const FullNameRow = () => {
 
   return (
     <ProfileRow anchor={'profile-full-name'} label={t('profile.fullName')}>
-      <Flexbox horizontal align="center" gap={8}>
-        {saving && <Spin size="small" style={{ opacity: 0.5 }} />}
+      <Flexbox horizontal align="center" gap={8} style={{ minWidth: 0 }}>
         <Input
+          aria-busy={saving}
           defaultValue={fullName || ''}
           disabled={saving}
           key={fullName}
@@ -46,6 +46,9 @@ const FullNameRow = () => {
           onBlur={handleSave}
           onPressEnter={handleSave}
         />
+        <Center flex={'none'} width={14}>
+          {saving && <Spin size="small" style={{ opacity: 0.5 }} />}
+        </Center>
       </Flexbox>
     </ProfileRow>
   );

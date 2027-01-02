@@ -13,6 +13,7 @@ import {
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
 import {
+  buildTaskChannelReadGuide,
   CHANNEL_CLI_INSTRUCTIONS,
   formatContextSelections,
   formatPageSelections,
@@ -74,6 +75,7 @@ export const prepareHeteroRun = async (
     | 'agentConfig'
     | 'appContext'
     | 'assistantMessageId'
+    | 'botContext'
     | 'prompt'
     | 'shareGate'
     | 'topicId'
@@ -138,14 +140,13 @@ export const prepareHeteroRun = async (
       userMessageMetadata?.botSender ||
       userMessageMetadata?.externalOrigin
     ),
+    botGuest: !!ctx.botContext && !ctx.botContext.isOwner,
     channel: isChannelOperation,
     channelsEnabled:
-      isUserTurn &&
-      !operationTaskId &&
-      !shareGate &&
-      (await isChannelEnabled(deps.userId).catch(() => false)),
+      !isChannelOperation && !shareGate && (await isChannelEnabled(deps.userId).catch(() => false)),
     shareVisitor: !!shareGate,
     taskId: operationTaskId,
+    taskRun: !!operationTaskId && ctx.trigger === RequestTrigger.Task,
     userTurn: isUserTurn,
   });
 
@@ -425,8 +426,9 @@ export const prepareHeteroRun = async (
         formatSentAtTag(userMessageMetadata?.sentAt),
         formatSourceDeviceContext(userMessageMetadata?.sourceDevice),
         isChannelOperation ? CHANNEL_CLI_INSTRUCTIONS : undefined,
+        capabilities.includes('channel:browse') ? buildTaskChannelReadGuide('cli') : undefined,
         capabilities.includes('channel:post')
-          ? 'When asked to send a message, use `lh channel list --json` to find destinations and `lh channel post --user <userId> -c "…"` or `--channel <channelId>` to post as yourself. Confirm ambiguous recipients. Private replies go to direct Channel conversations with you and never wake this Topic.'
+          ? 'When asked to send a message, use `lh channel list --json` to find destinations and `lh channel post --user <userId> -c "…"` or `--channel <channelId>` to post as yourself (attach A2UI cards with `--card <card.json>` after `lh card guide`, or carry cards drawn in this run; `-c` may be omitted with cards). Confirm ambiguous recipients. Private replies go to direct Channel conversations with you and never wake this Topic.'
           : undefined,
         callerToolPlan.turnContext,
       );
@@ -510,7 +512,7 @@ export const prepareHeteroRun = async (
     // (refused in `index.ts`).
     denyToolPermissions: shareGate ? true : undefined,
     // The Codex Plan switch before the runtime is known; the device dispatch
-    // narrows it (`forDeviceRuntime`), and the cloud sandbox (`codex exec`) ignores it.
+    // narrows it (`forDeviceRuntime`), and the cloud sandbox does not take it.
     collaborationMode: await collaborationModePromise,
     githubToken,
     imageList: heteroImageList,
@@ -557,11 +559,13 @@ export const prepareHeteroRun = async (
     callerToolConflict: callerToolPlan.conflict,
     channelPost: capabilities.includes('channel:post'),
     conversationHistory,
+    credentialRequests: capabilities.includes('vault:request'),
     expertiseContext,
     heteroExecArgs,
     heteroParams,
     resumeSessionId,
     sandbox,
+    selectedSkillIds: userMessageMetadata?.selectedSkillIds,
     topic,
     topicRepos,
     unansweredUserTurns,
