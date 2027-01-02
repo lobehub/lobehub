@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createMockResponse } from '../../test-utils';
-import { NetworkConnectionError, PageNotFoundError, TimeoutError } from '../../utils/errorType';
-import { contextdev } from '../contextdev';
+import { createMockResponse } from '../test-utils';
+import { NetworkConnectionError, PageNotFoundError, TimeoutError } from '../utils/errorType';
+import { contextdev } from './contextdev';
 
-vi.mock('../../utils/withTimeout', () => ({
+vi.mock('../utils/withTimeout', () => ({
   DEFAULT_TIMEOUT: 30000,
   withTimeout: vi.fn(),
 }));
@@ -36,7 +36,7 @@ describe('contextdev crawler', () => {
       request_id: 'req-123',
     });
 
-    const { withTimeout } = await import('../../utils/withTimeout');
+    const { withTimeout } = await import('../utils/withTimeout');
     vi.mocked(withTimeout).mockResolvedValue(mockResponse as any);
 
     const result = await contextdev('https://example.com', { filterOptions: {} });
@@ -62,7 +62,7 @@ describe('contextdev crawler', () => {
       },
     });
 
-    const { withTimeout } = await import('../../utils/withTimeout');
+    const { withTimeout } = await import('../utils/withTimeout');
     vi.mocked(withTimeout).mockResolvedValue(mockResponse as any);
 
     const result = await contextdev('https://example.com', { filterOptions: {} });
@@ -81,7 +81,7 @@ describe('contextdev crawler', () => {
       },
     });
 
-    const { withTimeout } = await import('../../utils/withTimeout');
+    const { withTimeout } = await import('../utils/withTimeout');
     vi.mocked(withTimeout).mockResolvedValue(mockResponse as any);
 
     const result = await contextdev('https://example.com', { filterOptions: {} });
@@ -93,7 +93,7 @@ describe('contextdev crawler', () => {
   it('should throw PageNotFoundError on 404', async () => {
     const mockResponse = new Response('Not Found', { status: 404, statusText: 'Not Found' });
 
-    const { withTimeout } = await import('../../utils/withTimeout');
+    const { withTimeout } = await import('../utils/withTimeout');
     vi.mocked(withTimeout).mockResolvedValue(mockResponse as any);
 
     await expect(contextdev('https://example.com', { filterOptions: {} })).rejects.toThrow(
@@ -102,7 +102,7 @@ describe('contextdev crawler', () => {
   });
 
   it('should propagate timeout and network errors', async () => {
-    const { withTimeout } = await import('../../utils/withTimeout');
+    const { withTimeout } = await import('../utils/withTimeout');
     vi.mocked(withTimeout).mockRejectedValueOnce(new TimeoutError('Request timed out'));
 
     await expect(contextdev('https://example.com', { filterOptions: {} })).rejects.toThrow(
