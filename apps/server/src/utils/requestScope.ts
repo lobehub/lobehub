@@ -13,6 +13,8 @@ interface QueuedAfterTask {
 interface RequestScope {
   afterTasks: QueuedAfterTask[];
   flushed: boolean;
+  /** Runs something in the async context the request came in. */
+  outside: <T>(fn: () => T) => T;
   request: Request;
 }
 
@@ -36,7 +38,10 @@ export const requestCookies = (): Map<string, string> => {
 };
 
 export const runWithRequestScope = <T>(request: Request, fn: () => T): T =>
-  storage.run({ afterTasks: [], flushed: false, request }, fn);
+  storage.run(
+    { afterTasks: [], flushed: false, outside: AsyncLocalStorage.snapshot(), request },
+    fn,
+  );
 
 const pendingAfterTasks = new Set<Promise<void>>();
 let queuedAfterTasks = 0;
@@ -113,6 +118,20 @@ export const afterResponse = (
   void runAfterTask(task, origin);
 };
 
+/**
+ * Starts a task now, next to the request, and waits for it at shutdown like for any other. It runs
+ * in the async context that tasks have after the response: nothing the request set up applies.
+ */
+export const besideResponse = (
+  task: () => unknown | Promise<unknown>,
+  origin: Error = captureAfterTaskOrigin(besideResponse),
+): void => {
+  const start = () => void runAfterTask(task, origin);
+  const scope = storage.getStore();
+  if (scope) scope.outside(start);
+  else start();
+};
+
 export const drainAfterTasks = async () => {
   while (pendingAfterTasks.size > 0) await Promise.allSettled(pendingAfterTasks);
 };
@@ -154,7 +173,12 @@ const flushWhenBodyEnds = (body: ReadableStream<Uint8Array>, scope: RequestScope
 };
 
 export const requestScope = (): MiddlewareHandler => async (c, next) => {
-  const scope: RequestScope = { afterTasks: [], flushed: false, request: c.req.raw };
+  const scope: RequestScope = {
+    afterTasks: [],
+    flushed: false,
+    outside: AsyncLocalStorage.snapshot(),
+    request: c.req.raw,
+  };
 
   await storage.run(scope, next);
 

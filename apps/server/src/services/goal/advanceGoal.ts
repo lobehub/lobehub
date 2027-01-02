@@ -4,6 +4,7 @@ import debug from 'debug';
 
 import { GoalModel } from '@/database/models/goal';
 import { getServerDB } from '@/database/server';
+import { runAsLongWork, startEarlyAfter } from '@/server/utils/scheduleAfterResponse';
 
 import { GoalAdvanceRecorder, TERMINAL_GOAL_STATUSES } from './goalTraceRecorder';
 import { GoalService } from './index';
@@ -56,8 +57,14 @@ export interface AdvanceGoalOutcome {
  * This is the server-side driver: a goal moves because something happened to
  * it, not because a client is holding a loop open. Runs as the goal's own
  * owner, so it sees exactly what that user's coordinator would see.
+ *
+ * The ticks after one that started a run can take long, and that run does not
+ * wait for them.
  */
-export const advanceGoal = async ({
+export const advanceGoal = (params: AdvanceGoalParams): Promise<AdvanceGoalOutcome> =>
+  runAsLongWork(() => advance(params));
+
+const advance = async ({
   goalId,
   trigger = 'unknown',
   userId,
@@ -97,7 +104,7 @@ export const advanceGoal = async ({
     for (let ticks = 1; ticks <= MAX_TICKS_PER_ADVANCE; ticks++) {
       startedRun = false;
       ticksRun = ticks;
-      result = await service.tick(goalId, { onDecision });
+      result = await startEarlyAfter(() => service.tick(goalId, { onDecision }));
       log('goal %s tick %d → %s (%s)', goalId, ticks, result.outcome, result.message);
       if (startedRun && result.outcome === 'waiting_external') {
         lastStart = result;

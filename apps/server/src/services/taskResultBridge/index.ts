@@ -16,6 +16,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import type { AgentHook } from '@/server/services/agentRuntime/hooks/types';
 import type { BotCallbackBody } from '@/server/services/bot/BotCallbackService';
 import { BotCallbackService } from '@/server/services/bot/BotCallbackService';
+import { startEarlyAfter } from '@/server/utils/scheduleAfterResponse';
 
 import { AiAgentService } from '../aiAgent';
 import { resolveForegroundInterventionConfig } from '../aiAgent/foregroundIntervention';
@@ -205,6 +206,10 @@ export class TaskResultBridgeService {
 
   /** Claim and start one aggregated creator wakeup for the topic. */
   async drain(agentId: string, originTopicId: string): Promise<void> {
+    return startEarlyAfter(() => this.wakeCreator(agentId, originTopicId));
+  }
+
+  private async wakeCreator(agentId: string, originTopicId: string): Promise<void> {
     const callbackStore = new TaskResultCallbackRedisStore(
       this.userId,
       originTopicId,

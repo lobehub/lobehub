@@ -470,7 +470,10 @@ async function accept(
     });
     throw error;
   }
-  for (const work of afterCommit) afterUnscoped(work);
+  // All rows are committed. The steps of the previous engine or an advance of a goal can start a
+  // turn long before their request ends, and the turn does not wait for that.
+  const startEarly = { startEarly: true };
+  for (const work of afterCommit) afterUnscoped(work, startEarly);
   afterUnscoped(async () => {
     await metered;
     await signalRunMeter({ operationId: turnId, state: 'working', userId });
@@ -488,7 +491,7 @@ async function accept(
       source,
       hooks.map(({ type }) => type),
     );
-  });
+  }, startEarly);
   return resultOf(accepted);
 }
 

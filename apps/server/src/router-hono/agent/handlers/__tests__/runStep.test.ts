@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AiAgentService } from '@/server/services/aiAgent';
 import { getInvocationDeadline } from '@/server/utils/invocationDeadline';
+import { runWithRequestScope } from '@/server/utils/requestScope';
 import type * as ScheduleAfterResponseModule from '@/server/utils/scheduleAfterResponse';
-import { after } from '@/server/utils/scheduleAfterResponse';
+import { after, afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { STEP_INVOCATION_MAX_DURATION_MS } from '../../invocationBudget';
 import { runStep, runStepHealth } from '../runStep';
@@ -940,6 +941,24 @@ describe('runStep inline step loop', () => {
     await runStep(ctx);
 
     expect(events).toEqual(['step 2 done', 'step 2 settled', 'step 3 started']);
+  });
+
+  it('lets what a step starts for somebody else begin while the steps go on', async () => {
+    const started = vi.fn();
+    mockExecuteStep
+      .mockImplementationOnce(async () => {
+        afterUnscoped(started, { startEarly: true });
+        return runningStepResult(continuationFor(3));
+      })
+      .mockImplementationOnce(async () => {
+        expect(started).toHaveBeenCalledOnce();
+        return { nextStepScheduled: false, state: doneState, success: true };
+      });
+
+    const { ctx, getCaptures } = buildContext({ body: validBody });
+    await runWithRequestScope(new Request('http://127.0.0.1/'), () => runStep(ctx));
+
+    expect(getCaptures()[0].body).toMatchObject({ inlinedSteps: 1 });
   });
 
   it('ignores a parked envelope that is not ahead of the delivered step', async () => {

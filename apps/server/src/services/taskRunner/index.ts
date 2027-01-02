@@ -37,6 +37,7 @@ import { resolveMissingTaskModelConfig } from '@/server/services/task/modelSnaps
 import { createTaskRunHooks } from '@/server/services/task/runHooks';
 import { getBriefMode } from '@/server/services/taskLifecycle/synthesize';
 import { readTaskSkillIds } from '@/server/services/userSkill';
+import { startEarlyAfter } from '@/server/utils/scheduleAfterResponse';
 
 import { hostCommandId } from '../goAgentRuntime/identity';
 import { wasAccepted } from '../goAgentRuntime/start/command';
@@ -188,7 +189,12 @@ export class TaskRunnerService {
     throw new Error(`Topic ${topicId} execution kept changing while this run was starting`);
   }
 
+  /** The run begins once the Task has it on record: it may end as soon as it began. */
   async runTask(params: RunTaskParams): Promise<RunTaskResult> {
+    return startEarlyAfter(() => this.startRun(params));
+  }
+
+  private async startRun(params: RunTaskParams): Promise<RunTaskResult> {
     const {
       additionalPluginIds,
       taskId,
