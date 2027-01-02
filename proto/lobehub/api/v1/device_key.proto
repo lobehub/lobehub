@@ -50,6 +50,10 @@ message RegisterDeviceKeyRequest {
   string level = 6;
   // Why the level is not hardware. Empty when it is.
   string degraded_reason = 7;
+  // The id the device has in the person's own list of devices (`device_id` in the
+  // table `devices`), not the one it has in a workspace. Empty when the app is
+  // too old to send it.
+  string device_id = 8;
 }
 
 message RegisterDeviceKeyResponse {
@@ -75,4 +79,6 @@ message DeviceKey {
   string level = 4;
   string degraded_reason = 5;
   google.protobuf.Timestamp registered_at = 6;
+  // Empty when it was registered without one.
+  string device_id = 7;
 }

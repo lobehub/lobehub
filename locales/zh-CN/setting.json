@@ -666,7 +666,7 @@
   "defaultAgent.model.title": "模型",
   "defaultAgent.title": "新建助理",
   "deviceSecurity.account.action": "登记",
-  "deviceSecurity.account.desc": "账号中已有这台电脑的公钥、名称和安全等级。",
+  "deviceSecurity.account.desc": "账号中已有这台电脑的公钥、设备 ID、名称和安全等级。",
   "deviceSecurity.account.failed": "无法确认这台电脑是否已登记到账号。",
   "deviceSecurity.account.missing": "当前账号还没有这台电脑的公钥，登记后才算加入完成。",
   "deviceSecurity.account.registered": "已登记",

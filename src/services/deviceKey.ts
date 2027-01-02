@@ -7,6 +7,8 @@ import { createGoApiClient } from '@/libs/trpc/goApi/client';
 export interface DeviceKeyRegistration {
   challenge: string;
   degradedReason?: string;
+  /** The one the device has in the person's own list of devices. */
+  deviceId?: string;
   level: string;
   name: string;
   platform: string;

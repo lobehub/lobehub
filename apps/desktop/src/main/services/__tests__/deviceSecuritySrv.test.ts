@@ -44,7 +44,12 @@ vi.mock('@lobechat/electron-device-key', () => {
   };
 });
 
-const createService = () => new DeviceSecuritySrv({} as App);
+vi.mock('../gatewayConnectionSrv', () => ({ default: class {} }));
+
+const createService = () =>
+  new DeviceSecuritySrv({
+    getService: () => ({ resolveCurrentDeviceId: async () => 'personal-id' }),
+  } as unknown as App);
 
 describe('DeviceSecuritySrv', () => {
   const platform = process.platform;
@@ -103,6 +108,7 @@ describe('DeviceSecuritySrv', () => {
     const { proof } = (await service.prove(toBase64Url(payload))) as { proof: any };
     expect(proof).toMatchObject({
       degradedReason: 'linux',
+      deviceId: 'personal-id',
       level: 'system',
       name: 'desk',
       platform: 'linux',

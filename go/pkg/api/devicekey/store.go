@@ -30,6 +30,7 @@ type registration struct {
 	Platform       string    `json:"platform"`
 	Level          string    `json:"level"`
 	DegradedReason string    `json:"degradedReason,omitempty"`
+	DeviceID       string    `json:"deviceId,omitempty"`
 	RegisteredAt   time.Time `json:"registeredAt"`
 }
 

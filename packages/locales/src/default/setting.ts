@@ -22,7 +22,7 @@ export default {
   'connectorMarket.source': 'Source',
   'deviceSecurity.account.action': 'Register',
   'deviceSecurity.account.desc':
-    "Your account has this computer's public key, name and security level.",
+    "Your account has this computer's public key, device ID, name and security level.",
   'deviceSecurity.account.failed':
     "Couldn't check whether this computer is registered with your account.",
   'deviceSecurity.account.missing':

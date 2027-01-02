@@ -100,6 +100,7 @@ func (d device) request(t *testing.T, challenge string) *apiv1.RegisterDeviceKey
 	return &apiv1.RegisterDeviceKeyRequest{
 		Challenge: challenge, PublicKey: d.public, Signature: encoding.EncodeToString(signature),
 		Name: "Laptop", Platform: "linux", Level: "system", DegradedReason: "linux",
+		DeviceId: "0a1b2c",
 	}
 }
 
@@ -185,17 +186,19 @@ func TestRegisterListRemove(t *testing.T) {
 	// The same key again is an update, and another account can have it too.
 	again := first.request(t, challengeFor(t, s, "ada"))
 	again.Name, again.Level, again.DegradedReason = " Desk ", levelHardware, ""
+	// As an older app on the same computer does it.
+	again.DeviceId = ""
 	answer, err := s.RegisterDeviceKey(as(t, "ada"), again)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := answer.Key; got.Name != "Desk" || got.Level != levelHardware || got.DegradedReason != "" || got.RegisteredAt.AsTime().Second() != 1 {
+	if got := answer.Key; got.Name != "Desk" || got.Level != levelHardware || got.DegradedReason != "" || got.DeviceId != "0a1b2c" || got.RegisteredAt.AsTime().Second() != 1 {
 		t.Errorf("got %v", got)
 	}
 	if _, err := s.RegisterDeviceKey(as(t, "bob"), first.request(t, challengeFor(t, s, "bob"))); err != nil {
 		t.Fatal(err)
 	}
-	if got := keysOf(t, s, "ada"); len(got) != 2 || got[0].PublicKey != first.public || got[1].DegradedReason != "linux" {
+	if got := keysOf(t, s, "ada"); len(got) != 2 || got[0].PublicKey != first.public || got[1].DegradedReason != "linux" || got[1].DeviceId != "0a1b2c" {
 		t.Errorf("got %v", got)
 	}
 
@@ -326,6 +329,7 @@ func TestWhatIsNotAccepted(t *testing.T) {
 		"no name":             func(r *apiv1.RegisterDeviceKeyRequest) { r.Name = " " },
 		"long name":           func(r *apiv1.RegisterDeviceKeyRequest) { r.Name = strings.Repeat("ö", maxName+1) },
 		"no platform":         func(r *apiv1.RegisterDeviceKeyRequest) { r.Platform = "" },
+		"bad device id":       func(r *apiv1.RegisterDeviceKeyRequest) { r.DeviceId = "a b" },
 		"unknown level":       func(r *apiv1.RegisterDeviceKeyRequest) { r.Level = "best" },
 		"reason for hardware": func(r *apiv1.RegisterDeviceKeyRequest) { r.Level = levelHardware },
 	} {

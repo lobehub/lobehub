@@ -121,8 +121,12 @@ type RegisterDeviceKeyRequest struct {
 	Level string `protobuf:"bytes,6,opt,name=level,proto3" json:"level,omitempty"`
 	// Why the level is not hardware. Empty when it is.
 	DegradedReason string `protobuf:"bytes,7,opt,name=degraded_reason,json=degradedReason,proto3" json:"degraded_reason,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The id the device has in the person's own list of devices (`device_id` in the
+	// table `devices`), not the one it has in a workspace. Empty when the app is
+	// too old to send it.
+	DeviceId      string `protobuf:"bytes,8,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RegisterDeviceKeyRequest) Reset() {
@@ -200,6 +204,13 @@ func (x *RegisterDeviceKeyRequest) GetLevel() string {
 func (x *RegisterDeviceKeyRequest) GetDegradedReason() string {
 	if x != nil {
 		return x.DegradedReason
+	}
+	return ""
+}
+
+func (x *RegisterDeviceKeyRequest) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
 	}
 	return ""
 }
@@ -416,8 +427,10 @@ type DeviceKey struct {
 	Level          string                 `protobuf:"bytes,4,opt,name=level,proto3" json:"level,omitempty"`
 	DegradedReason string                 `protobuf:"bytes,5,opt,name=degraded_reason,json=degradedReason,proto3" json:"degraded_reason,omitempty"`
 	RegisteredAt   *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=registered_at,json=registeredAt,proto3" json:"registered_at,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Empty when it was registered without one.
+	DeviceId      string `protobuf:"bytes,7,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DeviceKey) Reset() {
@@ -492,6 +505,13 @@ func (x *DeviceKey) GetRegisteredAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *DeviceKey) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
+
 var File_lobehub_api_v1_device_key_proto protoreflect.FileDescriptor
 
 const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
@@ -499,7 +519,7 @@ const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
 	"\x1flobehub/api/v1/device_key.proto\x12\x0elobehub.api.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"!\n" +
 	"\x1fCreateDeviceKeyChallengeRequest\"@\n" +
 	" CreateDeviceKeyChallengeResponse\x12\x1c\n" +
-	"\tchallenge\x18\x01 \x01(\tR\tchallenge\"\xe4\x01\n" +
+	"\tchallenge\x18\x01 \x01(\tR\tchallenge\"\x81\x02\n" +
 	"\x18RegisterDeviceKeyRequest\x12\x1c\n" +
 	"\tchallenge\x18\x01 \x01(\tR\tchallenge\x12\x1d\n" +
 	"\n" +
@@ -508,7 +528,8 @@ const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x12\x1a\n" +
 	"\bplatform\x18\x05 \x01(\tR\bplatform\x12\x14\n" +
 	"\x05level\x18\x06 \x01(\tR\x05level\x12'\n" +
-	"\x0fdegraded_reason\x18\a \x01(\tR\x0edegradedReason\"H\n" +
+	"\x0fdegraded_reason\x18\a \x01(\tR\x0edegradedReason\x12\x1b\n" +
+	"\tdevice_id\x18\b \x01(\tR\bdeviceId\"H\n" +
 	"\x19RegisterDeviceKeyResponse\x12+\n" +
 	"\x03key\x18\x01 \x01(\v2\x19.lobehub.api.v1.DeviceKeyR\x03key\"\x17\n" +
 	"\x15ListDeviceKeysRequest\"G\n" +
@@ -517,7 +538,7 @@ const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
 	"\x16RemoveDeviceKeyRequest\x12\x1d\n" +
 	"\n" +
 	"public_key\x18\x01 \x01(\tR\tpublicKey\"\x19\n" +
-	"\x17RemoveDeviceKeyResponse\"\xda\x01\n" +
+	"\x17RemoveDeviceKeyResponse\"\xf7\x01\n" +
 	"\tDeviceKey\x12\x1d\n" +
 	"\n" +
 	"public_key\x18\x01 \x01(\tR\tpublicKey\x12\x12\n" +
@@ -525,7 +546,8 @@ const file_lobehub_api_v1_device_key_proto_rawDesc = "" +
 	"\bplatform\x18\x03 \x01(\tR\bplatform\x12\x14\n" +
 	"\x05level\x18\x04 \x01(\tR\x05level\x12'\n" +
 	"\x0fdegraded_reason\x18\x05 \x01(\tR\x0edegradedReason\x12?\n" +
-	"\rregistered_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\fregisteredAt2\xc0\x03\n" +
+	"\rregistered_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\fregisteredAt\x12\x1b\n" +
+	"\tdevice_id\x18\a \x01(\tR\bdeviceId2\xc0\x03\n" +
 	"\x10DeviceKeyService\x12}\n" +
 	"\x18CreateDeviceKeyChallenge\x12/.lobehub.api.v1.CreateDeviceKeyChallengeRequest\x1a0.lobehub.api.v1.CreateDeviceKeyChallengeResponse\x12h\n" +
 	"\x11RegisterDeviceKey\x12(.lobehub.api.v1.RegisterDeviceKeyRequest\x1a).lobehub.api.v1.RegisterDeviceKeyResponse\x12_\n" +

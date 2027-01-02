@@ -13,6 +13,7 @@ import { native } from '@lobechat/electron-device-key';
 import { isDev } from '@/const/env';
 import { createLogger } from '@/utils/logger';
 
+import GatewayConnectionService from './gatewayConnectionSrv';
 import { ServiceModule } from './index';
 
 const logger = createLogger('services:DeviceSecuritySrv');
@@ -63,6 +64,7 @@ export default class DeviceSecuritySrv extends ServiceModule {
       return {
         proof: {
           degradedReason,
+          deviceId: await this.app.getService(GatewayConnectionService).resolveCurrentDeviceId(),
           level,
           name: hostname(),
           platform: process.platform,
