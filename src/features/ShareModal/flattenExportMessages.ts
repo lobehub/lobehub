@@ -35,8 +35,11 @@ export const flattenExportMessages = (
     return [
       {
         content: tool.result.content ?? '',
+        contentLength: tool.result.contentLength,
         createdAt: group.createdAt,
         id,
+        // A folded result has no omission mark, but it keeps the stored length.
+        payloadOmitted: !tool.result.content && tool.result.contentLength ? 'render' : undefined,
         plugin: tool,
         role: 'tool',
         tool_call_id: tool.id,

@@ -2,6 +2,8 @@ import { parse } from '@lobechat/conversation-flow';
 import { type UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
+import { selectProjectedToolIds } from '@/services/message/hydrateProjectedTools';
+
 import { flattenExportMessages } from './flattenExportMessages';
 import { generateMarkdown } from './ShareText/template';
 
@@ -115,6 +117,22 @@ describe('flattenExportMessages', () => {
       role: 'tool',
     });
   });
+
+  it.each([
+    { content: '', contentLength: 18, omitted: ['tool-1'] },
+    { content: '', contentLength: 0, omitted: [] },
+    { content: 'restored', contentLength: 8, omitted: [] },
+  ])(
+    'marks a folded result for the export read only if its text is missing ($contentLength)',
+    ({ content, contentLength, omitted }) => {
+      const rows = rawMessages.map((m) =>
+        m.id === 'tool-1' ? { ...m, content, contentLength } : m,
+      );
+      const flat = flattenExportMessages(parse(rows as any).flatList as UIChatMessage[]);
+      expect(flat.find((m) => m.id === 'tool-1')).toMatchObject({ content, contentLength });
+      expect(selectProjectedToolIds(flat)).toEqual(omitted);
+    },
+  );
 
   it('builds the tool row from the folded result when the raw row is not loaded', () => {
     const flat = flattenExportMessages(displayMessages);

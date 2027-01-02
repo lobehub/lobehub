@@ -135,7 +135,10 @@ const FullscreenContent = memo<FullscreenContentProps>(({ pdfDataUri, initialPag
       <div {...stylex.props(styles.fullscreenContent)}>
         <Document
           file={pdfDataUri}
-          onLoadSuccess={({ numPages: total }: { numPages: number }) => setNumPages(total)}
+          onLoadSuccess={({ numPages: total }: { numPages: number }) => {
+            setNumPages(total);
+            setPageNumber((page) => Math.min(page, total));
+          }}
         >
           <Page
             pageNumber={pageNumber}
@@ -203,10 +206,11 @@ const openPdfFullscreenModal = (pdfDataUri: string, initialPage: number) =>
   });
 
 interface PdfPreviewProps {
+  isUpdating: boolean;
   pdfData: string | null;
 }
 
-const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
+const PdfPreview = memo<PdfPreviewProps>(({ isUpdating, pdfData }) => {
   const { t } = useTranslation('chat');
   const pageWidth = useIsMobile() ? 300 : 400;
 
@@ -252,13 +256,14 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
   const pdfDataUri = `data:application/pdf;base64,${pdfData}`;
 
   const handleFullscreen = () => {
-    if (pdfData) openPdfFullscreenModal(pdfDataUri, pageNumber);
+    if (!isUpdating) openPdfFullscreenModal(pdfDataUri, pageNumber);
   };
 
   return (
     <div {...stylex.props(styles.containerWrapper)}>
       <Button
         className={stylex.props(styles.expandButton).className}
+        disabled={isUpdating}
         icon={<Expand size={ICON_SIZE.md} />}
         size="small"
         variant="ghost"

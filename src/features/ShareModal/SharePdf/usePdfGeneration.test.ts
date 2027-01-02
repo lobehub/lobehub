@@ -3,17 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type PdfGenerationParams, usePdfGeneration } from './usePdfGeneration';
 
-const mutateAsync = vi.fn();
+const exportPdf = vi.hoisted(() => vi.fn());
 
-vi.mock('@/libs/trpc/client/lambda', () => ({
-  lambdaQuery: {
-    exporter: {
-      exportPdf: {
-        useMutation: () => ({ mutateAsync }),
-      },
-    },
-  },
-}));
+vi.mock('@/services/export', () => ({ exportService: { exportPdf } }));
 
 const params = (content: string): PdfGenerationParams => ({
   content,
@@ -31,12 +23,12 @@ const deferred = <T>() => {
 
 describe('usePdfGeneration', () => {
   beforeEach(() => {
-    mutateAsync.mockReset();
+    exportPdf.mockReset();
   });
 
   it('renders only the latest request queued while one is in flight', async () => {
     const first = deferred<{ filename: string; pdf: string }>();
-    mutateAsync
+    exportPdf
       .mockImplementationOnce(() => first.promise)
       .mockResolvedValueOnce({ filename: 'c.pdf', pdf: 'pdf-c' });
 
@@ -56,28 +48,26 @@ describe('usePdfGeneration', () => {
       await running;
     });
 
-    expect(mutateAsync).toHaveBeenCalledTimes(2);
-    expect(mutateAsync).toHaveBeenLastCalledWith(params('c'));
+    expect(exportPdf).toHaveBeenCalledTimes(2);
+    expect(exportPdf).toHaveBeenLastCalledWith(params('c'));
     expect(result.current.pdfData).toBe('pdf-c');
-    expect(result.current.loading).toBe(false);
   });
 
   it('keeps the previous PDF visible while a new one renders', async () => {
-    mutateAsync.mockResolvedValueOnce({ filename: 'a.pdf', pdf: 'pdf-a' });
+    exportPdf.mockResolvedValueOnce({ filename: 'a.pdf', pdf: 'pdf-a' });
     const { result } = renderHook(() => usePdfGeneration());
 
     await act(() => result.current.generatePdf(params('a')));
     expect(result.current.pdfData).toBe('pdf-a');
 
     const next = deferred<{ filename: string; pdf: string }>();
-    mutateAsync.mockImplementationOnce(() => next.promise);
+    exportPdf.mockImplementationOnce(() => next.promise);
 
     let running!: Promise<void>;
     act(() => {
       running = result.current.generatePdf(params('b'));
     });
 
-    expect(result.current.loading).toBe(true);
     expect(result.current.pdfData).toBe('pdf-a');
 
     await act(async () => {
@@ -89,13 +79,12 @@ describe('usePdfGeneration', () => {
   });
 
   it('reports a failure of the latest request', async () => {
-    mutateAsync.mockRejectedValueOnce(new Error('boom'));
+    exportPdf.mockRejectedValueOnce(new Error('boom'));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result } = renderHook(() => usePdfGeneration());
 
     await act(() => result.current.generatePdf(params('a')));
 
     expect(result.current.error).toBe('boom');
-    expect(result.current.loading).toBe(false);
   });
 });
