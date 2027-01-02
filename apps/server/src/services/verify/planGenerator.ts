@@ -21,6 +21,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { AiGenerationService } from '@/server/services/aiGeneration';
 
 import { VERIFY_PLAN_MODEL_CONFIG } from './modelConfig';
+import { ensureRequiredChecks } from './requiredChecks';
 import { resolveVerifyResponseLanguage } from './responseLanguage';
 import { RawGeneratedCriteriaSchema } from './schema';
 
@@ -208,8 +209,8 @@ export class VerifyPlanGeneratorService {
       return [];
     }
 
-    return withoutProgrammaticTests(parsed.data.criteria.slice(0, maxCriteria)).map(
-      (criterion) => ({
+    return ensureRequiredChecks(
+      withoutProgrammaticTests(parsed.data.criteria.slice(0, maxCriteria)).map((criterion) => ({
         description: criterion.description,
         instruction: criterion.instruction,
         onFail: criterion.onFail ?? 'manual',
@@ -217,7 +218,7 @@ export class VerifyPlanGeneratorService {
         required: criterion.required ?? true,
         title: criterion.title,
         verifierType: criterion.verifierType,
-      }),
+      })),
     );
   }
 
@@ -293,6 +294,7 @@ export class VerifyPlanGeneratorService {
     // 3. AI-generate complementary criteria (the "auto-create verify" path).
     if (params.enableAiGeneration) {
       try {
+        const hasRequiredExisting = items.some((i) => i.required);
         const generated = await this.generateCriteriaWithAi({
           context: params.context,
           existingTitles: items.map((i) => i.title),
@@ -300,7 +302,8 @@ export class VerifyPlanGeneratorService {
           maxCriteria: params.maxAiCriteria ?? DEFAULT_MAX_AI_CRITERIA,
           operationId: params.operationId,
         });
-        for (const item of generated) {
+        const normalized = hasRequiredExisting ? generated : ensureRequiredChecks(generated);
+        for (const item of normalized) {
           items.push({ ...item, index: items.length });
         }
       } catch (error) {
