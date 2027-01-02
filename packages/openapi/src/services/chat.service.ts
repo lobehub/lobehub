@@ -24,6 +24,7 @@ import type {
   MessageGenerationParams,
   TranslateServiceParams,
 } from '../types/chat.type';
+import { chatModelError } from './model-error';
 
 /**
  * Chat service class
@@ -455,7 +456,7 @@ export class ChatService extends BaseService {
         model,
         provider,
       });
-      throw this.createCommonError(`聊天对话失败: ${this.extractErrorMessage(error)}`);
+      throw chatModelError(error);
     }
   }
 
@@ -540,6 +541,7 @@ export class ChatService extends BaseService {
 
       return response.content;
     } catch (error) {
+      if (error instanceof Error && error.name === 'TRPCError') throw error;
       this.handleServiceError(error, '翻译文本');
     }
   }
@@ -640,7 +642,7 @@ export class ChatService extends BaseService {
         error: error instanceof Error ? error.message : String(error),
         hasUserChatConfig: !!params.chatConfig,
       });
-      throw this.createCommonError('生成回复失败');
+      throw error;
     }
   }
 
