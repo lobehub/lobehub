@@ -264,6 +264,8 @@ ENV SANDBOX_PROVIDER="" \
 
 # Model Variables
 ENV \
+    # Ablitera
+    ABLITERA_API_KEY="" ABLITERA_MODEL_LIST="" \
     # AI21
     AI21_API_KEY="" AI21_MODEL_LIST="" \
     # Ai360

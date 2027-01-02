@@ -1,3 +1,4 @@
+import { LobeAbliteraAI } from './providers/ablitera';
 import { LobeAi21AI } from './providers/ai21';
 import { Lobe302AI } from './providers/ai302';
 import { LobeAi360AI } from './providers/ai360';
@@ -95,6 +96,7 @@ export const providerRuntimeMap = {
   ai302: Lobe302AI,
   ai360: LobeAi360AI,
   aihubmix: LobeAiHubMixAI,
+  ablitera: LobeAbliteraAI,
   akashchat: LobeAkashChatAI,
   antgroup: LobeAntGroupAI,
   anthropic: LobeAnthropicAI,

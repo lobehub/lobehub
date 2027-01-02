@@ -45,6 +45,7 @@ export {
   type SpecErrorCode,
 } from './errors';
 export * from './helpers';
+export { LobeAbliteraAI } from './providers/ablitera';
 export { LobeAkashChatAI } from './providers/akashchat';
 export { LobeAntGroupAI } from './providers/antgroup';
 export { LobeAnthropicAI } from './providers/anthropic';

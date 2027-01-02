@@ -1,0 +1,40 @@
+---
+title: 在 LobeHub 中使用 Ablitera API Key
+description: 学习如何在 LobeHub 中配置和使用 Ablitera 模型，获取 API 密钥并开始对话。
+tags:
+  - LobeHub
+  - Ablitera
+  - API密钥
+  - Web UI
+---
+
+# 在 LobeHub 中使用 Ablitera
+
+[Ablitera](https://ablitera.ai) 是一家捷克 AI 服务，提供聊天以及兼容 OpenAI 的 API，可调用 DeepSeek、GLM、Kimi、Qwen 等去除拒绝倾向（abliterated / 无审查）的开源权重模型，费用以捷克克朗（CZK）结算。
+
+本文档将指导你如何在 LobeHub 中使用 Ablitera：
+
+要在 LobeHub 中配置此提供商，请打开 **App Settings → AI Providers**，选择该提供商并打开开关。
+
+<Steps>
+  ### 步骤一：获取 Ablitera API 密钥
+
+  - 登录或注册 [Ablitera 控制台](https://ablitera.ai/en/console)
+  - 首次付款或充值后创建 API 密钥
+
+  <Callout type={'warning'}>
+    请妥善保存 API 密钥。你可以在控制台随时创建新的密钥。
+  </Callout>
+
+  ### 步骤二：在 LobeHub 中配置 Ablitera
+
+  - 打开 **App Settings → AI Providers**
+  - 选择 **Ablitera**，启用并粘贴你的 API 密钥
+  - 选择模型，例如 `deepseek-v4.1-flash-abliterated-fast` 或 `glm-5.4-abliterated`
+
+  <Callout type={'info'}>
+    该提供商使用兼容 OpenAI 的端点 `https://api.ablitera.ai/v1`。模型、限制及最新价格（捷克克朗）见 [Ablitera 网站](https://ablitera.ai/en#models)。
+  </Callout>
+</Steps>
+
+现在你可以在 LobeHub 中使用 Ablitera 提供的模型开始对话了。
