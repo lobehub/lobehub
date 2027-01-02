@@ -52,6 +52,14 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private var lastCursor: ControlMessage.Cursor?
   var waitingForDesktop = false
   var rdp: RdpClient?
+  /// The sign-in the running RDP connection used (switching it to UDP reuses it).
+  var rdpLogin: RdpLogin?
+  /// A switch to UDP from the weak-network hint, till its tunnel carries the picture.
+  var rdpUdpSwitching = false
+  /// The weak-network hints: the readings and which were given (RemoteWindow+NetworkHint).
+  var networkWatch = NetworkWatch()
+  var networkTimer: Timer?
+  var hintPopover: NSPopover?
   /// The PC opened the rdp-udp track for this session (asked for in the hello).
   var rdpUdpOpen = false
   /// When RDP came back by itself after Windows' display driver crashed (RdpRecovery).
@@ -243,6 +251,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       deliver {
         $0.rttMs = message.rttMs
         $0.network = message.network
+        $0.networkStats(message)
         if let route = message.link { $0.route = route }
       }
     }
@@ -255,6 +264,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     wireRdp()
     wireRdpDragOut()
     wireDropTargets()
+    watchNetwork()
     session.onFileUpdate = { [weak self] update in self?.fileUpdated(update) }
     session.onClipboardFailed = { [weak self] reason, message in self?.clipboardFailed(reason, message) }
     session.onPasteDropped = { [weak self] in self?.showToast(String(localized: "The clipboard did not reach the other computer in time, so nothing was pasted.")) }
@@ -696,6 +706,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     updateSystemKeys()
     if let keyUpMonitor { NSEvent.removeMonitor(keyUpMonitor) }
     statsTimer?.invalidate()
+    networkTimer?.invalidate()
+    hintPopover?.close()
     session.close()
     link.close()
   }

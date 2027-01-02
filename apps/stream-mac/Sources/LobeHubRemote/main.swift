@@ -142,6 +142,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               let top = NSScreen.screens.first?.frame.maxY else { return }
         remote.click(atScreen: NSPoint(x: x, y: top - y))
       }
+      // Screenshots: a weak-network hint now, without a slow network ("rdpUdp" or "qualityAuto").
+      DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.lobehub.remote.test-hint"),
+                                                          object: Bundle.main.bundleIdentifier, queue: .main) { note in
+        guard UserDefaults.standard.bool(forKey: "LHRemoteTestInput"), let hint = note.userInfo?["hint"] as? String else { return }
+        remote.previewHint(hint == "rdpUdp" ? .rdpUdp : .qualityAuto)
+      }
+      DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.lobehub.remote.test-hint-press"),
+                                                          object: Bundle.main.bundleIdentifier, queue: .main) { note in
+        guard UserDefaults.standard.bool(forKey: "LHRemoteTestInput") else { return }
+        remote.pressHint(primary: note.userInfo?["hint"] as? String == "primary")
+      }
       #endif
       remote.start(retrust: CommandLine.arguments.contains("--retrust"))
     }

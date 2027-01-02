@@ -118,6 +118,7 @@ extension RemoteWindow {
     view.acceptsFiles = true
     session.setInStream(false)
     rdp = client
+    rdpLogin = login
     takeRdpDragsOut(true)
     rdpView = RdpViewState(scale: RdpScalePreference(deviceId: deviceId).read(), pixelsPerPoint: login.layout.pixelsPerPoint,
                            streamPixels: sourcePixels)
@@ -148,6 +149,10 @@ extension RemoteWindow {
     client.onUdp = { [weak self, weak client] ready in
       guard let self, let client, self.rdp === client else { return }
       udpActive = ready
+      if ready, self.rdpUdpSwitching {
+        self.rdpUdpSwitching = false
+        self.showToast(T("streaming.hint.rdpUdpOn"))
+      }
     }
     client.onFrame = { [weak self, weak client] frame in
       guard let self, let client, self.rdp === client else { return }
@@ -236,6 +241,7 @@ extension RemoteWindow {
     view.releaseKeys()
     dropTargets.end()
     rdp = nil
+    rdpLogin = nil
     takeRdpDragsOut(false)
     link.queue.async { [link] in
       link.onRdp = nil

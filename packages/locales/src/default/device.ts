@@ -307,6 +307,18 @@ export default {
   'streaming.files.reveal': 'Show in Finder',
   'streaming.files.revealPc': 'Show in File Explorer',
   'streaming.files.title': 'File transfer',
+  'streaming.hint.later': 'Not Now',
+  'streaming.hint.openQuality': 'Open Picture Quality',
+  'streaming.hint.quality':
+    'Pixel density is set to Sharp (2×), which sends every pixel of the screen and stalls first on a slow network. Automatic sends no more than this window shows.',
+  'streaming.hint.qualityAuto': 'Use Automatic',
+  'streaming.hint.qualityAutoDone': 'Pixel density is back to Automatic.',
+  'streaming.hint.rdpSwitching': 'Reconnecting high-performance mode over UDP…',
+  'streaming.hint.rdpUdp':
+    'High-performance mode runs over TCP now, so the picture can stall. UDP is smoother; reconnecting takes about 2 seconds.',
+  'streaming.hint.rdpUdpOn': 'Now over UDP',
+  'streaming.hint.slowTitle': 'The network is slow',
+  'streaming.hint.switchUdp': 'Switch to UDP',
   'streaming.home.cancel': 'Cancel',
   'streaming.home.noPicture': 'A picture shows here after the first session',
   'streaming.home.pair': 'Pair…',
