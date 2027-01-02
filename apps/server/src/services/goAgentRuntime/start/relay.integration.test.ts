@@ -35,15 +35,9 @@ import { openPlayers, type Players } from './players.testHelper';
 import { runShare } from './share.testHelper';
 
 const { database, ports } = await vi.hoisted(async () => {
-  const { createServer } = process.getBuiltinModule('node:net');
-  const free = () =>
-    new Promise<number>((resolve) => {
-      const server = createServer().listen(0, '127.0.0.1', () => {
-        const { port } = server.address() as { port: number };
-        server.close(() => resolve(port));
-      });
-    });
-  const ports = { gateway: await free(), store: await free() };
+  const { freePorts } = await import('./freePorts.testHelper');
+  const [gateway, store] = await freePorts(2);
+  const ports = { gateway, store };
   Object.assign(process.env, {
     AGENT_LLM_RELAY_CLIENT_WAIT_MS: '10000',
     ENABLE_AGENT_S3_TRACING: '1',
