@@ -3,6 +3,8 @@
 import { type MarkdownProps } from '@lobehub/ui';
 import { useMemo } from 'react';
 
+import { GlossaryLinkElement } from '@/features/GlossaryPreview';
+
 import EntityLinkElement from './element';
 
 /**
@@ -19,10 +21,20 @@ import EntityLinkElement from './element';
  * plugin set needs chat context these hosts do not provide.
  */
 export const useEntityMarkdown = (): Partial<MarkdownProps> => {
-  const components = useMemo(() => ({ [EntityLinkElement.tag]: EntityLinkElement.Component }), []);
+  const components = useMemo(
+    () => ({
+      [EntityLinkElement.tag]: EntityLinkElement.Component,
+      [GlossaryLinkElement.tag]: GlossaryLinkElement.Component,
+    }),
+    [],
+  );
 
   return useMemo(
-    () => ({ components, rehypePlugins: [EntityLinkElement.rehypePlugin] }),
+    () => ({
+      components,
+      rehypePlugins: [EntityLinkElement.rehypePlugin],
+      remarkPlugins: [GlossaryLinkElement.remarkPlugin],
+    }),
     [components],
   );
 };

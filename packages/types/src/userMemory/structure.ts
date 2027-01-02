@@ -36,6 +36,8 @@ export type UserMemoryEntityType =
   | 'repo'
   | 'project'
   | 'place'
+  | 'concept'
+  | 'term'
   | 'other';
 
 /** `former` is an old name (LobeChat → LobeHub); `wrong` must never be used again. */

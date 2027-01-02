@@ -213,6 +213,7 @@ export default {
   'docs.section.artboards': 'Artboards',
   'docs.section.attachments': 'Attachments & generations',
   'docs.section.drive': 'Drive',
+  'docs.section.glossary': 'Glossary',
   'docs.section.home': 'Home',
   'docs.section.library': 'Knowledge bases',
   'drive.migration.current':

@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  BookTextIcon,
   ClipboardListIcon,
   FilePenIcon,
   FilesIcon,
@@ -18,6 +19,7 @@ import type { RouteObject } from 'react-router';
 
 import { BusinessResourceRoutes } from '@/business/client/BusinessDesktopRoutes';
 import FileViewerSkeleton from '@/components/Skeleton/FileViewer';
+import MemoryContextsSkeleton from '@/components/Skeleton/MemoryContexts';
 import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import ResourceHomeSkeleton from '@/components/Skeleton/ResourceHome';
 import { createResourcePermissionSkeleton } from '@/components/Skeleton/ResourcePermission';
@@ -124,6 +126,22 @@ export const resourceRoute: RouteObject = {
             meta: routeMeta({ icon: PaperclipIcon, titleKey: 'navigation.resourceAttachments' }),
           },
           path: 'attachments',
+        },
+        // Glossary: shared & personal terms built on structured memory entities.
+        {
+          element: dynamicElement(
+            () => import('@/routes/(main)/resource/(home)/glossary'),
+            'Desktop > Resource > Glossary',
+            { preloadId: 'resource' },
+          ),
+          handle: {
+            meta: routeMeta({
+              icon: BookTextIcon,
+              Skeleton: MemoryContextsSkeleton,
+              titleKey: 'navigation.resourceGlossary',
+            }),
+          },
+          path: 'glossary',
         },
         // Artboards: every board the user can reach, each on its own page.
         {

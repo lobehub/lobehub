@@ -2,6 +2,7 @@
 
 import { Flexbox } from '@lobehub/ui';
 import {
+  BookTextIcon,
   ClipboardListIcon,
   FrameIcon,
   HardDriveIcon,
@@ -27,6 +28,7 @@ import {
   ARTBOARDS_PATH,
   ATTACHMENTS_PATH,
   DRIVE_PATH,
+  GLOSSARY_PATH,
   isDocsPath,
   LIBRARY_INDEX_PATH,
   resolveDocsSection,
@@ -78,6 +80,12 @@ const CategoryMenu = memo(() => {
         key: 'library',
         title: t('docs.section.library'),
         url: LIBRARY_INDEX_PATH,
+      },
+      {
+        icon: BookTextIcon,
+        key: 'glossary',
+        title: t('docs.section.glossary'),
+        url: GLOSSARY_PATH,
       },
       ...(showArtboards
         ? [

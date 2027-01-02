@@ -1,6 +1,7 @@
 export * from './activity';
 export * from './base';
 export * from './contextStory';
+export * from './entity';
 export * from './identity';
 export * from './layers';
 export * from './list';
