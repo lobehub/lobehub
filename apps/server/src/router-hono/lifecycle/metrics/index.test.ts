@@ -304,7 +304,7 @@ describe('createServerMetrics', () => {
 
     await vi.waitFor(() => expect(warnings).toHaveLength(1));
     expect(warnings[0]).toMatch(
-      /^\[metrics\] event loop blocked for \d+ ms \(threshold 500 ms\); in flight: POST \/webapi\/chat\/\[provider\] \d+ms$/,
+      /^\[metrics\] event loop blocked for \d+ ms \(threshold 500 ms\); in flight: POST \/webapi\/chat\/\[provider\] \d+ms; cpu \d+ ms, heap \d+\/\d+ MB$/,
     );
     const body = await metrics.render();
     expect(value(body, 'lobehub_eventloop_stalls_total')).toBe(1);
