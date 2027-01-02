@@ -25,6 +25,7 @@
     "./bailianCodingPlan": "./src/aiModels/bailianCodingPlan.ts",
     "./bedrock": "./src/aiModels/bedrock.ts",
     "./bfl": "./src/aiModels/bfl.ts",
+    "./brocoding": "./src/aiModels/brocoding.ts",
     "./cerebras": "./src/aiModels/cerebras.ts",
     "./chatGPT": "./src/aiModels/chatGPT.ts",
     "./cloudflare": "./src/aiModels/cloudflare.ts",
