@@ -1,4 +1,5 @@
 import type { TopicReferenceItem } from '../../providers/TopicReferenceContextInjector';
+import { truncateSurrogateSafe } from '../../utils/truncateSurrogateSafe';
 
 /**
  * Parsed refer_topic tag info
@@ -98,7 +99,7 @@ export function parseReferTopicTags(
 
 function truncate(text: string, max: number): string {
   if (text.length <= max) return text;
-  return text.slice(0, max) + '...';
+  return truncateSurrogateSafe(text, max) + '...';
 }
 
 /**

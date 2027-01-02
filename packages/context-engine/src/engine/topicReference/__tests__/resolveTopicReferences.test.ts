@@ -192,6 +192,17 @@ describe('resolveTopicReferences', () => {
     expect(result![0].recentMessages![0].content).toHaveLength(303); // 300 + '...'
   });
 
+  it('does not split an emoji before the ellipsis in a recent message', async () => {
+    const prefix = 'x'.repeat(299);
+    const result = await resolveTopicReferences(
+      [{ content: '<refer_topic id="t1" />' }],
+      async () => ({ historySummary: null }),
+      async () => [{ content: prefix + '😀', role: 'user' }],
+    );
+
+    expect(result?.[0].recentMessages?.[0].content).toBe(prefix + '...');
+  });
+
   it('should take only last 5 messages', async () => {
     const lookup = vi.fn().mockResolvedValue({ historySummary: null, title: 'T' });
     const messages = Array.from({ length: 10 }, (_, i) => ({

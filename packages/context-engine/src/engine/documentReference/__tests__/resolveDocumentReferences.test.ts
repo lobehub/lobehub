@@ -75,6 +75,17 @@ describe('resolveDocumentReferences', () => {
     expect(refs?.[0].title).toBe('Long');
   });
 
+  it('does not split an emoji at the document budget', async () => {
+    const prefix = 'x'.repeat(MAX_DOCUMENT_REFERENCE_CHARS - 1);
+    const refs = await resolveDocumentReferences(
+      [{ content: '<refer_document id="doc-1" />' }],
+      async () => ({ content: prefix + '😀' }),
+    );
+
+    expect(refs?.[0].content).toBe(prefix);
+    expect(refs?.[0].truncated).toBe(true);
+  });
+
   it('keeps a reference without content when the lookup misses or throws', async () => {
     const refs = await resolveDocumentReferences(
       [
