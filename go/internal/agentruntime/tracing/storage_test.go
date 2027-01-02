@@ -2,6 +2,7 @@ package tracing
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 
 	"github.com/lobehub/lobehub/go/internal/agentruntime/tracing/s3test"
 )
@@ -153,6 +156,87 @@ func TestObjectsAreWrittenOnce(t *testing.T) {
 		if err := objects.Put(f.ctx, wrong, nil); !errors.Is(err, errInvalid) {
 			t.Errorf("%s: %v", wrong, err)
 		}
+	}
+}
+
+// The name of an object is that of its content before it was compressed. Two versions
+// of this program can compress the same content to different bytes, and both can write
+// it: one goes on with what the other began.
+func TestAnotherVersionWroteTheSameObject(t *testing.T) {
+	f := setup(t)
+	recordings := f.service().recordings
+	plain := bytes.Repeat([]byte(`{"role":"user","content":"a step of a turn"}`), 5000)
+	other, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedBestCompression))
+	f.ok(err)
+	theirs, ours := other.EncodeAll(plain, nil), compress(plain)
+	if bytes.Equal(theirs, ours) {
+		t.Fatal("both versions wrote the same bytes")
+	}
+	for name, put := range map[string]func(context.Context, string, []byte) error{"a recording": recordings.Put, "a part of a turn": contents{recordings}.Put} {
+		key := rootOf(name[:3]) + fingerprint(plain) + ".zst"
+		f.ok(put(f.ctx, key, theirs))
+		if err := put(f.ctx, key, ours); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if body := f.s3.Body(key); !bytes.Equal(body, theirs) {
+			t.Errorf("%s was replaced", name)
+		}
+		if err := put(f.ctx, key, compress(plain[1:])); !errors.Is(err, errConflict) {
+			t.Errorf("%s with other content: %v", name, err)
+		}
+	}
+}
+
+// A worker of another version died after it had stored the parts of a turn and before
+// latest.json named them. The next one writes the same parts, and the trace is whole.
+func TestAnotherVersionBeganATrace(t *testing.T) {
+	f := setup(t)
+	s := f.service()
+	p := f.play(s, "op_1798459200000_agt_a_tpc_1_go_0123456789abcdef")
+	p.ask("one")
+	p.use("found")
+	p.ask("two")
+	f.s3.Break(func(r s3test.Request) *s3test.Fault {
+		if r.Op == "Put" && strings.HasSuffix(r.Key, latestName) {
+			return &s3test.Fault{Status: 503, Code: "SlowDown"}
+		}
+		return nil
+	})
+	f.now(p.id, "upload")
+	if err := s.ship(f.ctx, p.id); err == nil {
+		t.Fatal("latest.json was written")
+	}
+	f.s3.Break(nil)
+	other, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedBestCompression))
+	f.ok(err)
+	theirs := map[string][]byte{}
+	for _, key := range f.s3.Keys("") {
+		plain, err := decompress(f.s3.Body(key))
+		f.ok(err)
+		theirs[key] = other.EncodeAll(plain, nil)
+		if bytes.Equal(theirs[key], f.s3.Body(key)) {
+			t.Fatal("both versions wrote the same bytes")
+		}
+		f.s3.Remove(key)
+		f.ok(s.recordings.Put(f.ctx, key, theirs[key]))
+	}
+	p.finish()
+	f.store(s, p.id)
+	again := 0
+	for key, body := range theirs {
+		if bytes.Equal(f.s3.Body(key), body) && f.s3.Count("Put", key) == 3 {
+			again++
+		}
+	}
+	if again == 0 {
+		t.Fatal("nothing was written a second time")
+	}
+	got := f.snapshot(p.id)
+	if got.Total != 4 || len(got.Steps) != 4 || got.Turn["state"] != "ready" || got.Turn["missingSteps"] != nil {
+		t.Fatalf("snapshot: %+v", got)
+	}
+	if got := got.messages(t, 2); got != "system:<Be> kind & brief|user:one|assistant:answer one|tool:found|user:two|" {
+		t.Fatalf("messages: %s", got)
 	}
 }
 

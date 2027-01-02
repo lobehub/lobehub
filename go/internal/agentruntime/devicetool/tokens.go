@@ -3,6 +3,7 @@ package devicetool
 import (
 	"context"
 	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,7 +51,8 @@ func (c *call) signedIn(ctx context.Context) signIn {
 			c.tokens.known = map[[2]string]signed{}
 		}
 		maps.DeleteFunc(c.tokens.known, func(_ [2]string, old signed) bool { return !now.Before(old.renew) })
-		c.tokens.known[key] = signed{as, now.Add(time.UnixMilli(int64(expires)).Sub(now) / 2)}
+		// Both were read from the call, which must not stay with its token.
+		c.tokens.known[[2]string{strings.Clone(c.turn), strings.Clone(c.id)}] = signed{as, now.Add(time.UnixMilli(int64(expires)).Sub(now) / 2)}
 	}
 	return as
 }

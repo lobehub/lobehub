@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lobehub/lobehub/go/internal/observe"
+	"github.com/lobehub/lobehub/go/internal/testutil/testheap"
 )
 
 // scrape returns the samples without the label engine.
@@ -96,6 +97,17 @@ func TestTheStreamThatBothEnginesReport(t *testing.T) {
 		if strings.Contains(name, "somebody") || strings.Contains(name, "client") && strings.Contains(name, "trigger=\"a") {
 			t.Errorf("a value from outside became a label: %s", name)
 		}
+	}
+}
+
+// A series stays for the life of the process. Its labels must not keep the document
+// that one of them was read from.
+func TestASeriesDoesNotKeepADocument(t *testing.T) {
+	m := New(observe.NewRegistry(observe.Info{}).Registerer())
+	provider, kept := testheap.Part("openai")
+	m.Replied(Reply{Provider: provider, Attempts: 1, Complete: true})
+	if kept(m) {
+		t.Error("the document is still in memory")
 	}
 }
 

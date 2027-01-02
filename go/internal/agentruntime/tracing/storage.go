@@ -178,7 +178,8 @@ func checksumRefused(err error) bool {
 }
 
 // Put stores an object once. It returns after the store or a second look at the
-// object confirmed the content.
+// object confirmed the content. Another version of this program may have compressed
+// the same content to other bytes: what it wrote stays.
 func (s *segments) Put(ctx context.Context, key string, body []byte) error {
 	if !validObject(key) || len(body) > objectLimit {
 		return errInvalid
@@ -217,7 +218,14 @@ func (s *segments) Put(ctx context.Context, key string, body []byte) error {
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(stored, body) {
+	if bytes.Equal(stored, body) {
+		return nil
+	}
+	theirs, err := decompress(stored)
+	if err != nil {
+		return errConflict
+	}
+	if ours, err := decompress(body); err != nil || !bytes.Equal(theirs, ours) {
 		return errConflict
 	}
 	return nil
