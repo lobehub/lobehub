@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/redis/go-redis/v9"
 
 	apiv1 "github.com/lobehub/lobehub/go/gen/lobehub/api/v1"
 )
@@ -172,6 +173,75 @@ func TestMasterKey(t *testing.T) {
 		if !strings.HasPrefix(key, prefix) {
 			t.Errorf("%q is not below %q", key, prefix)
 		}
+	}
+}
+
+// before runs once, just before the next command with this name.
+type before struct {
+	command string
+	run     func()
+}
+
+func (b *before) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (b *before) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func (b *before) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, command redis.Cmder) error {
+		if run := b.run; run != nil && command.Name() == b.command {
+			b.run = nil
+			run()
+		}
+		return next(ctx, command)
+	}
+}
+
+func TestShareForADeviceThatIsBeingRemoved(t *testing.T) {
+	for name, command := range map[string]string{
+		"while it is removed":               "hdel",
+		"after the check, before the write": "evalsha",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, server := open(t)
+			first, second := newDevice(t), newDevice(t)
+			first.register(t, s, "ada")
+			second.register(t, s, "ada")
+			if _, err := s.CreateMasterKey(as(t, "ada"), &apiv1.CreateMasterKeyRequest{Share: first.share(t, "ada", "a", first)}); err != nil {
+				t.Fatal(err)
+			}
+			give := func() error {
+				_, err := s.ShareMasterKey(as(t, "ada"), &apiv1.ShareMasterKeyRequest{Share: first.share(t, "ada", "a", second)})
+				return err
+			}
+			remove := func(it device) {
+				if _, err := s.RemoveDeviceKey(as(t, "ada"), &apiv1.RemoveDeviceKeyRequest{PublicKey: it.public}); err != nil {
+					t.Error(err)
+				}
+			}
+
+			hook := &before{command: command}
+			s.store.redis.AddHook(hook)
+			if command == "hdel" {
+				hook.run = func() {
+					if err := give(); err != nil {
+						t.Error(err)
+					}
+				}
+				remove(second)
+			} else {
+				hook.run = func() { remove(second) }
+				refused(t, "share for a removed device", give(), connect.CodeFailedPrecondition)
+			}
+			if got := sharesOf(t, s, "ada"); len(got) != 1 || got[0].PublicKey != first.public {
+				t.Errorf("got %v", got)
+			}
+			remove(first)
+			if server.Exists(masterKeys + "ada") {
+				t.Error("kept a master key that no device can open")
+			}
+		})
 	}
 }
 

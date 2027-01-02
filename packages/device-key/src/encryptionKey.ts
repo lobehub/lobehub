@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { link, readFile, rm, writeFile } from 'node:fs/promises';
+import { link, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
@@ -66,8 +66,7 @@ export class EncryptionKeyStore {
   async ensure(deviceKey: string, kept: DeviceKeyBackend): Promise<string> {
     const existing = await this.read(deviceKey);
     if (existing) return existing.publicKey;
-    // Nothing can use a damaged record any more.
-    await rm(this.recordPath(deviceKey), { force: true });
+    await this.clearDamaged(deviceKey);
 
     const record = await this.create(deviceKey, AGREEMENT_BACKENDS[kept]);
     if (await this.save(record)) return record.publicKey;
@@ -102,10 +101,35 @@ export class EncryptionKeyStore {
     return createAgreementDriver(backend, this.options);
   }
 
-  private async read(deviceKey: string): Promise<EncryptionKeyRecord | null> {
+  /**
+   * Nothing can use a damaged record any more, but by now the other app may have put a good one
+   * there. So look at what was really taken away, and put a good one back.
+   */
+  private async clearDamaged(deviceKey: string) {
+    const file = this.recordPath(deviceKey);
+    const taken = `${file}.${randomUUID()}`;
+    try {
+      await rename(file, taken);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
+    }
+    try {
+      if (await this.read(deviceKey, taken)) await link(taken, file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    } finally {
+      await rm(taken, { force: true });
+    }
+  }
+
+  private async read(
+    deviceKey: string,
+    file = this.recordPath(deviceKey),
+  ): Promise<EncryptionKeyRecord | null> {
     let text: string;
     try {
-      text = await readFile(this.recordPath(deviceKey), 'utf8');
+      text = await readFile(file, 'utf8');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw error;

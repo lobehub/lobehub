@@ -101,7 +101,7 @@ func (s *Service) checkShare(ctx context.Context, user string, r *apiv1.MasterKe
 	}
 	for _, key := range []string{r.PublicKey, r.SealedBy} {
 		if _, registered := keys[key]; !registered {
-			return share{}, connect.NewError(connect.CodeFailedPrecondition, errors.New("the device is not registered"))
+			return share{}, errNotRegistered
 		}
 	}
 	return share{Sealed: r.Sealed, SealedBy: r.SealedBy, Signature: r.Signature}, nil

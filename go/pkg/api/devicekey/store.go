@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -25,6 +26,8 @@ const (
 	// A string for each user who chose how the tag of a quantum-resistant key looks.
 	tagStyles = prefix + "tag-style:"
 )
+
+var errNotRegistered = connect.NewError(connect.CodeFailedPrecondition, errors.New("the device is not registered"))
 
 type store struct {
 	redis *redis.Client
@@ -117,12 +120,20 @@ func (s store) put(ctx context.Context, user, publicKey string, it registration)
 }
 
 // remove takes the master key from the device first. If the rest fails, the device is
-// still listed, and removing it can be repeated.
+// still listed, and removing it can be repeated. It does so again at the end, for a
+// share that came in between. One that comes even later finds no device, see write.
 func (s store) remove(ctx context.Context, user, publicKey string) error {
-	if err := withdraw.Run(ctx, s.redis, []string{masterKeys + user}, publicKey).Err(); err != nil {
+	if err := s.withdraw(ctx, user, publicKey); err != nil {
 		return err
 	}
-	return s.redis.HDel(ctx, registered+user, publicKey).Err()
+	if err := s.redis.HDel(ctx, registered+user, publicKey).Err(); err != nil {
+		return err
+	}
+	return s.withdraw(ctx, user, publicKey)
+}
+
+func (s store) withdraw(ctx context.Context, user, publicKey string) error {
+	return withdraw.Run(ctx, s.redis, []string{masterKeys + user}, publicKey).Err()
 }
 
 // tagStyle is empty when the user has not chosen one.
@@ -174,7 +185,23 @@ func (s store) write(ctx context.Context, script *redis.Script, user, id, public
 	if err != nil {
 		return false, err
 	}
-	return script.Run(ctx, s.redis, []string{masterKeys + user}, id, publicKey, value).Bool()
+	written, err := script.Run(ctx, s.redis, []string{masterKeys + user}, id, publicKey, value).Bool()
+	if err != nil || !written {
+		return false, err
+	}
+	// The device may have been removed since it was checked. Its share would stay for
+	// good, and with it a master key that no device can open.
+	there, err := s.redis.HExists(ctx, registered+user, publicKey).Result()
+	if err != nil {
+		return false, err
+	}
+	if !there {
+		if err := s.withdraw(ctx, user, publicKey); err != nil {
+			return false, err
+		}
+		return false, errNotRegistered
+	}
+	return true, nil
 }
 
 func (s store) removeMasterKey(ctx context.Context, user, id string) error {
