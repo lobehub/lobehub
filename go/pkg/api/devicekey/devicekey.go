@@ -74,7 +74,7 @@ func (s *Service) CreateDeviceKeyChallenge(ctx context.Context, _ *apiv1.CreateD
 func (s *Service) RegisterDeviceKey(ctx context.Context, r *apiv1.RegisterDeviceKeyRequest) (*apiv1.RegisterDeviceKeyResponse, error) {
 	key, err := parsePublicKey(r.PublicKey)
 	if err != nil {
-		return nil, invalid("public_key is not a point on P-256")
+		return nil, invalid("public_key is neither a point on P-256 nor an ML-DSA-65 key")
 	}
 	challenge, err := encoding.DecodeString(r.Challenge)
 	if err != nil || len(challenge) != challengeBytes {

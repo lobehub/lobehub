@@ -3,20 +3,26 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { p256 } from '@noble/curves/nist.js';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { DeviceKeyErrorCode, NativeDeviceKey } from './driver';
-import { verifySignature } from './protocol';
+import { keyAlgorithm, verifySignature } from './protocol';
 import { DeviceKeyStore } from './store';
 import type { DeviceKeyBackend } from './types';
 
 const failure = (code: DeviceKeyErrorCode) => Object.assign(new Error(code), { code });
 
-/** The stores of one computer; `fail` makes a store refuse, at creation or when signing. */
+/**
+ * The stores of one computer; `fail` makes a store refuse, at creation or when signing. A Mac here
+ * is older than macOS 26, unless a test lets it have `secure-enclave-ml-dsa`.
+ */
 const createMachine = () => {
   const keys = new Map<string, Uint8Array>();
   const secrets = new Map<string, string>();
-  const fail: Partial<Record<DeviceKeyBackend, DeviceKeyErrorCode>> = {};
+  const fail: Partial<Record<DeviceKeyBackend, DeviceKeyErrorCode>> = {
+    'secure-enclave-ml-dsa': 'UNSUPPORTED',
+  };
   const failSign: typeof fail = {};
   const refuse = (rules: typeof fail, backend: DeviceKeyBackend) => {
     const code = rules[backend];
@@ -27,6 +33,7 @@ const createMachine = () => {
       refuse(fail, backend);
       const secret = p256.utils.randomSecretKey();
       keys.set(keyId, secret);
+      if (backend === 'secure-enclave-ml-dsa') return ml_dsa65.keygen(secret).publicKey;
       return p256.getPublicKey(secret, false);
     },
     deleteKey: async (backend, keyId) => {
@@ -48,6 +55,8 @@ const createMachine = () => {
       refuse(failSign, backend);
       const secret = keys.get(keyId);
       if (!secret) throw failure('NOT_FOUND');
+      if (backend === 'secure-enclave-ml-dsa')
+        return ml_dsa65.sign(digest, ml_dsa65.keygen(secret).secretKey);
       const windows = backend === 'tpm' || backend === 'cng';
       return p256.sign(digest, secret, { format: windows ? 'compact' : 'der', prehash: false });
     },
@@ -87,13 +96,36 @@ describe('DeviceKeyStore', () => {
     expect(await store.status()).toEqual(status);
   });
 
-  it('should sign so that the public key verifies', async () => {
+  it.each([
+    ['ES256', 'UNSUPPORTED'],
+    ['ML-DSA-65', undefined],
+  ] as const)('should sign with %s so that the public key verifies', async (algorithm, code) => {
+    machine.fail['secure-enclave-ml-dsa'] = code;
     const store = open('darwin');
     const status = await store.enroll();
+    expect(status).toMatchObject({ level: 'hardware', state: 'enrolled' });
+    expect(status).toHaveProperty('degradedReason', undefined);
     const payload = new Uint8Array([1, 2, 3]);
     const signature = await store.sign('test', payload);
     const { publicKey } = status as { publicKey: string };
+    expect(keyAlgorithm(publicKey)).toBe(algorithm);
     expect(verifySignature({ context: 'test', payload, publicKey, signature })).toBe(true);
+  });
+
+  it('should use P-256 in the chip when its ML-DSA key cannot sign', async () => {
+    machine.fail['secure-enclave-ml-dsa'] = undefined;
+    machine.failSign['secure-enclave-ml-dsa'] = 'FAILED';
+    const status = (await open('darwin').enroll()) as { publicKey: string };
+    expect(status).toMatchObject({ level: 'hardware', state: 'enrolled' });
+    expect(status).toHaveProperty('degradedReason', undefined);
+    expect(keyAlgorithm(status.publicKey)).toBe('ES256');
+    expect(machine.keys.size).toBe(1);
+  });
+
+  it('should keep the P-256 key of a Mac that can have ML-DSA by now', async () => {
+    const before = await open('darwin').enroll();
+    machine.fail['secure-enclave-ml-dsa'] = undefined;
+    expect(await open('darwin').enroll()).toEqual(before);
   });
 
   it.each([
@@ -148,6 +180,7 @@ describe('DeviceKeyStore', () => {
     ['linux', 'keyring', 'LOCKED'],
     ['linux', 'keyring', 'FAILED'],
     ['darwin', 'secure-enclave', 'LOCKED'],
+    ['darwin', 'secure-enclave-ml-dsa', 'LOCKED'],
   ] as const)('should not enrol lower on %s when %s is %s', async (platform, backend, code) => {
     machine.fail[backend] = code;
     const store = open(platform);
@@ -207,6 +240,8 @@ describe('DeviceKeyStore', () => {
   });
 
   it('should keep a new key enrolled by the other app while the old one is being deleted', async () => {
+    // Otherwise the slow app is held up when it enrols, giving up on ML-DSA.
+    machine.fail['secure-enclave-ml-dsa'] = undefined;
     let started = () => {};
     let finish = () => {};
     const deleting = new Promise<void>((resolve) => (started = resolve));

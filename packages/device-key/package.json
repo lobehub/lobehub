@@ -2,7 +2,7 @@
   "name": "@lobechat/device-key",
   "version": "0.1.0",
   "private": true,
-  "description": "One P-256 identity key per computer: security code, signatures, and the store LobeHub and Lobot share",
+  "description": "One identity key per computer: security code, signatures, and the store LobeHub and Lobot share",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -13,7 +13,8 @@
   },
   "dependencies": {
     "@noble/curves": "2.4.0",
-    "@noble/hashes": "2.4.0"
+    "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.8.1"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

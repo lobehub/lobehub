@@ -11,6 +11,7 @@ import {
 } from './driver';
 import {
   encodePublicKey,
+  keyAlgorithm,
   securityCode,
   signatureDigest,
   toBase64Url,
@@ -40,12 +41,13 @@ const LEVELS: Record<DeviceKeyBackend, DeviceKeyLevel> = {
   'keychain': 'system',
   'keyring': 'system',
   'secure-enclave': 'hardware',
+  'secure-enclave-ml-dsa': 'hardware',
   'tpm': 'hardware',
 };
 
 /** Best first. Windows has no `file`: its software key store is part of the system. */
 const BACKENDS: Partial<Record<NodeJS.Platform, DeviceKeyBackend[]>> = {
-  darwin: ['secure-enclave', 'keychain', 'file'],
+  darwin: ['secure-enclave-ml-dsa', 'secure-enclave', 'keychain', 'file'],
   linux: ['keyring', 'file'],
   win32: ['tpm', 'cng'],
 };
@@ -210,7 +212,10 @@ export class DeviceKeyStore {
     let signature: string;
     try {
       signature = toBase64Url(
-        await this.driver(record.backend).sign(record.keyId, signatureDigest(context, payload)),
+        await this.driver(record.backend).sign(
+          record.keyId,
+          signatureDigest(keyAlgorithm(record.publicKey), context, payload),
+        ),
       );
     } catch (error) {
       throw toDeviceKeyError(error);
@@ -273,6 +278,8 @@ export class DeviceKeyStore {
       } catch (cause) {
         const error = toDeviceKeyError(cause);
         await this.discard(backend, keyId);
+        // Before macOS 26, or a chip without it. What comes next is just as well kept.
+        if (backend === 'secure-enclave-ml-dsa' && error.code !== 'LOCKED') continue;
         const reason = nextReason(backend, error.code);
         if (!reason) throw error;
         degradedReason = reason;

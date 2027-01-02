@@ -1,5 +1,5 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { securityCode } from '@lobechat/device-key';
+import { isQuantumResistant, securityCode } from '@lobechat/device-key';
 import { DeviceKeyService as DeviceKeyRpc } from '@lobechat/proto/api/device_key';
 
 import { createGoApiClient } from '@/libs/trpc/goApi/client';
@@ -21,6 +21,8 @@ export interface RegisteredDevice {
   name: string;
   platform: string;
   publicKey: string;
+  /** Read from the public key, unlike the level. */
+  quantumResistant: boolean;
   /** In milliseconds. */
   registeredAt: number;
   /** Made here from the public key, so it is the one the device itself shows. */
@@ -50,6 +52,7 @@ class DeviceKeyService {
       name,
       platform,
       publicKey,
+      quantumResistant: isQuantumResistant(publicKey),
       registeredAt: registeredAt ? timestampMs(registeredAt) : 0,
       securityCode: securityCode(publicKey),
     }));

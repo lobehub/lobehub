@@ -1,5 +1,6 @@
 'use client';
 
+import { isQuantumResistant } from '@lobechat/device-key';
 import type { DeviceKeyDegradedReason, DeviceKeyProblem } from '@lobechat/electron-client-ipc';
 import { Alert, Button, confirmModal, CopyButton, Flexbox, Skeleton, Tag, Text } from '@lobehub/ui';
 import { Form, type FormFieldProps, useForm } from '@lobehub/ui/form';
@@ -10,6 +11,7 @@ import { AdvancedSecurityFormSkeleton } from '@/components/Skeleton/Settings/tab
 import { FORM_STYLE } from '@/const/layoutTokens';
 
 import LevelTag from './LevelTag';
+import QuantumResistantTag from './QuantumResistantTag';
 import RegisteredDevices from './RegisteredDevices';
 import { type ActionFailure, useDeviceSecurity } from './useDeviceSecurity';
 
@@ -145,7 +147,12 @@ const DeviceSecurity = () => {
     fields.push(
       codeField(status.securityCode),
       {
-        children: <LevelTag level={status.level} />,
+        children: (
+          <Flexbox horizontal align={'center'} gap={8}>
+            <LevelTag level={status.level} />
+            {isQuantumResistant(status.publicKey) && <QuantumResistantTag />}
+          </Flexbox>
+        ),
         desc: status.degradedReason
           ? t(DEGRADED_KEYS[status.degradedReason])
           : t('deviceSecurity.level.hardwareDesc'),

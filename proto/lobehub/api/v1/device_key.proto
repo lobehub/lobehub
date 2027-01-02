@@ -34,11 +34,13 @@ message CreateDeviceKeyChallengeResponse {
 
 message RegisterDeviceKeyRequest {
   string challenge = 1;
-  // An uncompressed point on P-256.
+  // An uncompressed point on P-256 (65 bytes), or an ML-DSA-65 key (1952
+  // bytes). The length tells which.
   string public_key = 2;
-  // r and s of ECDSA, 32 bytes each, over the digest that
-  // packages/device-key/src/protocol.ts describes: the purpose is
-  // "register", the payload the bytes of the challenge.
+  // r and s of ECDSA, 32 bytes each, or an ML-DSA-65 signature without a
+  // context, over the digest that packages/device-key/src/protocol.ts
+  // describes: the purpose is "register", the payload the bytes of the
+  // challenge.
   string signature = 3;
   // What follows is what the device says. Nobody can check it.
   string name = 4;

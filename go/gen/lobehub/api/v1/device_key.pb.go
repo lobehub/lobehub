@@ -105,11 +105,13 @@ func (x *CreateDeviceKeyChallengeResponse) GetChallenge() string {
 type RegisterDeviceKeyRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Challenge string                 `protobuf:"bytes,1,opt,name=challenge,proto3" json:"challenge,omitempty"`
-	// An uncompressed point on P-256.
+	// An uncompressed point on P-256 (65 bytes), or an ML-DSA-65 key (1952
+	// bytes). The length tells which.
 	PublicKey string `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
-	// r and s of ECDSA, 32 bytes each, over the digest that
-	// packages/device-key/src/protocol.ts describes: the purpose is
-	// "register", the payload the bytes of the challenge.
+	// r and s of ECDSA, 32 bytes each, or an ML-DSA-65 signature without a
+	// context, over the digest that packages/device-key/src/protocol.ts
+	// describes: the purpose is "register", the payload the bytes of the
+	// challenge.
 	Signature string `protobuf:"bytes,3,opt,name=signature,proto3" json:"signature,omitempty"`
 	// What follows is what the device says. Nobody can check it.
 	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`

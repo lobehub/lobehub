@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -29,29 +30,37 @@ func TestSignaturesAsInTypeScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	var shared struct {
-		Context, PublicKey string
-		Cases              []struct {
-			Name, Challenge, Signature string
-			Valid                      bool
+		Context string
+		Keys    []struct {
+			Algorithm, PublicKey string
+			Cases                []struct {
+				Name, Challenge, Signature string
+				Valid                      bool
+			}
 		}
 	}
 	if err := json.Unmarshal(raw, &shared); err != nil {
 		t.Fatal(err)
 	}
-	if shared.Context != registering || len(shared.Cases) == 0 {
-		t.Fatalf("the file is for %q and has %d cases", shared.Context, len(shared.Cases))
+	if shared.Context != registering || len(shared.Keys) != 2 {
+		t.Fatalf("the file is for %q and has %d keys", shared.Context, len(shared.Keys))
 	}
-	key, err := parsePublicKey(shared.PublicKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, it := range shared.Cases {
-		challenge, err := encoding.DecodeString(it.Challenge)
+	for _, one := range shared.Keys {
+		key, err := parsePublicKey(one.PublicKey)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := signed(key, registering, challenge, it.Signature); got != it.Valid {
-			t.Errorf("%s: got %v", it.Name, got)
+		if len(one.Cases) == 0 {
+			t.Errorf("%s: no cases", one.Algorithm)
+		}
+		for _, it := range one.Cases {
+			challenge, err := encoding.DecodeString(it.Challenge)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := signed(key, registering, challenge, it.Signature); got != it.Valid {
+				t.Errorf("%s, %s: got %v", one.Algorithm, it.Name, got)
+			}
 		}
 	}
 }
@@ -81,7 +90,7 @@ func (d device) request(t *testing.T, challenge string) *apiv1.RegisterDeviceKey
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, s, err := ecdsa.Sign(rand.Reader, d.private, digest(registering, payload))
+	r, s, err := ecdsa.Sign(rand.Reader, d.private, digest(es256, registering, payload))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +100,35 @@ func (d device) request(t *testing.T, challenge string) *apiv1.RegisterDeviceKey
 	return &apiv1.RegisterDeviceKeyRequest{
 		Challenge: challenge, PublicKey: d.public, Signature: encoding.EncodeToString(signature),
 		Name: "Laptop", Platform: "linux", Level: "system", DegradedReason: "linux",
+	}
+}
+
+// An ML-DSA key is much longer than a point, and is kept and listed like one.
+func TestRegisterMLDSA(t *testing.T) {
+	s, _ := open(t)
+	private, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := newDevice(t).request(t, challengeFor(t, s, "ada"))
+	request.PublicKey = encoding.EncodeToString(private.PublicKey().Bytes())
+	_, err = s.RegisterDeviceKey(as(t, "ada"), request)
+	refused(t, "signature of another key", err, connect.CodeInvalidArgument)
+
+	payload, err := encoding.DecodeString(request.Challenge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := private.Sign(nil, digest(mldsa65, registering, payload), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Signature = encoding.EncodeToString(signature)
+	if _, err := s.RegisterDeviceKey(as(t, "ada"), request); err != nil {
+		t.Fatal(err)
+	}
+	if got := keysOf(t, s, "ada"); len(got) != 1 || got[0].PublicKey != request.PublicKey {
+		t.Errorf("got %v", got)
 	}
 }
 

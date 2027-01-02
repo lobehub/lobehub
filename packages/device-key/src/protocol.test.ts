@@ -1,6 +1,7 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 
 import { p256 } from '@noble/curves/nist.js';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { describe, expect, it } from 'vitest';
 
 import shared from './bothLanguages/signatures.json';
@@ -8,6 +9,8 @@ import {
   derToCompact,
   encodePublicKey,
   fromBase64Url,
+  isQuantumResistant,
+  keyAlgorithm,
   REGISTER_CONTEXT,
   securityCode,
   signatureDigest,
@@ -17,13 +20,19 @@ import {
 
 const secret = new Uint8Array(32).fill(7);
 const publicKey = encodePublicKey(p256.getPublicKey(secret, false));
+const mlDsa = ml_dsa65.keygen(secret);
+const mlDsaPublicKey = encodePublicKey(mlDsa.publicKey);
 const payload = new TextEncoder().encode('hello');
 const signFor = (context: string) =>
-  p256.sign(signatureDigest(context, payload), secret, { format: 'compact', prehash: false });
+  p256.sign(signatureDigest('ES256', context, payload), secret, {
+    format: 'compact',
+    prehash: false,
+  });
 
 describe('securityCode', () => {
   it('should stay the same for a key, whatever the version of this code', () => {
     expect(securityCode(publicKey)).toBe('43469 00797 62461 95692 89593 06976');
+    expect(securityCode(mlDsaPublicKey)).toBe('98973 76600 08821 49301 39841 25735');
   });
 
   it('should differ for another key and refuse what is not a key', () => {
@@ -31,13 +40,25 @@ describe('securityCode', () => {
     expect(securityCode(encodePublicKey(other))).not.toBe(securityCode(publicKey));
     expect(() => securityCode(toBase64Url(new Uint8Array(65).fill(4)))).toThrow();
     expect(() => encodePublicKey(p256.getPublicKey(secret, true))).toThrow();
+    expect(() => encodePublicKey(mlDsa.publicKey.slice(1))).toThrow();
+  });
+
+  it('should tell the algorithm from the key', () => {
+    expect(keyAlgorithm(publicKey)).toBe('ES256');
+    expect(keyAlgorithm(mlDsaPublicKey)).toBe('ML-DSA-65');
+    expect(isQuantumResistant(publicKey)).toBe(false);
+    expect(isQuantumResistant(mlDsaPublicKey)).toBe(true);
   });
 });
 
 describe('verifySignature', () => {
-  it.each(shared.cases)('should decide as the server does: $name', (it) => {
+  it.each(
+    shared.keys.flatMap(({ algorithm, cases, publicKey }) =>
+      cases.map((it) => ({ ...it, algorithm, publicKey })),
+    ),
+  )('should decide as the server does: $algorithm, $name', ({ publicKey, ...it }) => {
     const payload = fromBase64Url(it.challenge);
-    const { publicKey } = shared;
+    expect(keyAlgorithm(publicKey)).toBe(it.algorithm);
     expect(shared.context).toBe(REGISTER_CONTEXT);
     expect(
       verifySignature({
@@ -63,7 +84,9 @@ describe('verifySignature', () => {
 
   it('should not let bytes move between purpose and payload', () => {
     const encode = (text: string) => new TextEncoder().encode(text);
-    expect(signatureDigest('ab', encode('c'))).not.toEqual(signatureDigest('a', encode('bc')));
+    expect(signatureDigest('ES256', 'ab', encode('c'))).not.toEqual(
+      signatureDigest('ES256', 'a', encode('bc')),
+    );
   });
 
   it('should accept the high-s form chips may return', () => {

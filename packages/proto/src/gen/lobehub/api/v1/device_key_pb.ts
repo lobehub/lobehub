@@ -54,16 +54,18 @@ export type RegisterDeviceKeyRequest = Message<"lobehub.api.v1.RegisterDeviceKey
   challenge: string;
 
   /**
-   * An uncompressed point on P-256.
+   * An uncompressed point on P-256 (65 bytes), or an ML-DSA-65 key (1952
+   * bytes). The length tells which.
    *
    * @generated from field: string public_key = 2;
    */
   publicKey: string;
 
   /**
-   * r and s of ECDSA, 32 bytes each, over the digest that
-   * packages/device-key/src/protocol.ts describes: the purpose is
-   * "register", the payload the bytes of the challenge.
+   * r and s of ECDSA, 32 bytes each, or an ML-DSA-65 signature without a
+   * context, over the digest that packages/device-key/src/protocol.ts
+   * describes: the purpose is "register", the payload the bytes of the
+   * challenge.
    *
    * @generated from field: string signature = 3;
    */

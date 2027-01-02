@@ -9,6 +9,7 @@ import { FORM_STYLE } from '@/const/layoutTokens';
 import { getDeviceIcon, getPlatformLabel } from '@/features/DeviceManager/getDeviceIcon';
 
 import LevelTag from './LevelTag';
+import QuantumResistantTag from './QuantumResistantTag';
 import { useRegisteredDevices } from './useRegisteredDevices';
 
 interface RegisteredDevicesProps {
@@ -74,6 +75,7 @@ const RegisteredDevices = ({ except, others = false }: RegisteredDevicesProps) =
         <Flexbox horizontal align={'center'} gap={8}>
           <Text ellipsis>{device.name || t('deviceSecurity.devices.unnamed')}</Text>
           <LevelTag level={device.level} />
+          {device.quantumResistant && <QuantumResistantTag />}
         </Flexbox>
       ),
       minWidth: undefined,
