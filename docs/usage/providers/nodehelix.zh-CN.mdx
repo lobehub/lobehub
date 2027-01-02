@@ -1,0 +1,44 @@
+---
+title: 在 LobeHub 中使用 NodeHelix
+description: 在 LobeHub 中配置 NodeHelix，通过 OpenAI 兼容网关调用 DeepSeek、GLM 和 Seed 模型，支持印尼盾预付费计费。
+tags:
+  - LobeHub
+  - NodeHelix
+  - 服务商配置
+  - 配置指南
+---
+
+# 在 LobeHub 中使用 NodeHelix
+
+[NodeHelix](https://nodehelix.io) 是一个 AI 推理网关，通过 OpenAI 兼容 API（`https://nodehelix.io/api/v1`）与 Anthropic Messages API 提供 DeepSeek、GLM 和 Seed 模型，并支持通过 QRIS 与虚拟账户进行印尼盾（IDR）预付费计费。实时模型目录与当前费率请参阅 [NodeHelix 模型页](https://nodehelix.io/models) 与 [定价页](https://nodehelix.io/pricing)。
+
+<Steps>
+  ### 步骤 1：创建 NodeHelix API 密钥
+
+  - 登录 [nodehelix.io](https://nodehelix.io) 并在控制台充值预付费余额。
+  - 打开 [NodeHelix AI 控制台](https://nodehelix.io/dashboard/ai) 创建 API 密钥（通常以 `nh_sk_` 或 `nh-` 开头）。
+
+  ### 步骤 2：在 LobeHub 中配置 NodeHelix
+
+  - 打开 **设置 → AI 服务商**，选择 **NodeHelix**。
+  - 启用服务商并粘贴你的 API 密钥。
+  - **API 代理地址** 留空即可使用默认地址 `https://nodehelix.io/api/v1`。
+  - 点击 **检查**，使用 `deepseek-v4.1-flash` 验证连通性。
+
+  ### 步骤 3：选择或获取模型
+
+  - 列表已内置当前可用的对话模型。点击 **获取模型列表** 可从 `GET /api/v1/models` 同步后续新增的对话模型。
+  - 在对话页面的模型选择器中选中 NodeHelix 模型即可开始对话。
+</Steps>
+
+## 请求模式与服务端配置
+
+- 由于 NodeHelix API 不返回跨源浏览器响应头，LobeHub 会通过服务端发起请求。
+- 自部署实例可通过 `NODEHELIX_API_KEY` 配置共享密钥，通过 `NODEHELIX_PROXY_URL` 覆盖默认接口地址，或通过 `NODEHELIX_MODEL_LIST` 自定义模型列表。详见 [模型服务商环境变量](/zh/docs/self-hosting/environment-variables/model-provider#nodehelix)。
+- LobeHub 通过 OpenAI 兼容的 Chat Completions 接口（`https://nodehelix.io/api/v1`）接入 NodeHelix 对话模型；`/api/v1/models` 中的非对话媒体模型会自动从对话模型列表中过滤。
+
+## 常见问题
+
+- **401 Unauthorized**：请确认在 [NodeHelix AI 控制台](https://nodehelix.io/dashboard/ai) 中创建的密钥处于启用状态，且粘贴时没有多余空格。
+- **402 或余额不足**：请在 NodeHelix 控制台中补充印尼盾预付费余额。
+- **模型不存在**：请在服务商设置中重新点击 **获取模型列表**，或查看 [nodehelix.io/models](https://nodehelix.io/models) 确认当前可用模型 ID。

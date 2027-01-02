@@ -44,3 +44,17 @@ describe('LobeBase enablement', () => {
     expect(getLLMConfig().ENABLED_LOBEBASE).toBe(false);
   });
 });
+
+describe('NodeHelix deployment credentials', () => {
+  it('exposes the configured key to model runtime and enables the provider', () => {
+    vi.stubEnv('NODEHELIX_API_KEY', 'nh_sk_test_key');
+    const config = getLLMConfig();
+    expect(config.ENABLED_NODEHELIX).toBe(true);
+    expect(config.NODEHELIX_API_KEY).toBe('nh_sk_test_key');
+  });
+
+  it.each([undefined, ''])('keeps NodeHelix disabled without a key (%s)', (key) => {
+    vi.stubEnv('NODEHELIX_API_KEY', key);
+    expect(getLLMConfig().ENABLED_NODEHELIX).toBe(false);
+  });
+});
