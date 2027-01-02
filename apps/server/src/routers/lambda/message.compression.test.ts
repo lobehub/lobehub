@@ -27,23 +27,24 @@ vi.mock('./_helpers/shareVisitorTargetGuard', () => ({
 }));
 vi.mock('@/server/services/file', () => ({ FileService: class {} }));
 const createCompressionGroup = vi.hoisted(() => vi.fn());
+const finalizeCompression = vi.hoisted(() =>
+  vi.fn(async (_id: string, _content: string, input: { sourceGroupIds?: string[] }) => ({
+    messages: input.sourceGroupIds?.includes('prior-summary')
+      ? [{ id: 'new-summary' }]
+      : [{ id: 'prior-summary' }, { id: 'new-summary' }],
+    success: true,
+  })),
+);
 vi.mock('@/server/services/message', () => ({
   MessageService: class {
     createCompressionGroup = createCompressionGroup;
-    finalizeCompression = async (
-      _id: string,
-      _content: string,
-      input: { sourceGroupIds?: string[] },
-    ) => ({
-      messages: input.sourceGroupIds?.includes('prior-summary')
-        ? [{ id: 'new-summary' }]
-        : [{ id: 'prior-summary' }, { id: 'new-summary' }],
-      success: true,
-    });
+    finalizeCompression = finalizeCompression;
   },
 }));
 
 const { messageRouter } = await import('./message');
+const { CompressionSourceRevokedError } = await import('@/server/services/message/errors');
+
 it('passes the selected prior groups through the public compression endpoint', async () => {
   const caller = messageRouter.createCaller({ userId: 'owner' } as never);
   const result = await caller.finalizeCompression({
@@ -72,10 +73,24 @@ it('asks for an idle branch only in a conversation of the Go engine', async () =
 it.each([
   [new CompressionGroupScopeError('unavailable', 'gone'), 'INTERNAL_SERVER_ERROR'],
   [new CompressionBranchBusyError(), 'PRECONDITION_FAILED'],
+  [new CompressionSourceRevokedError(), 'UNPROCESSABLE_CONTENT'],
 ])('reports %s as %s', async (error, code) => {
   createCompressionGroup.mockRejectedValue(error);
   const caller = messageRouter.createCaller({ userId: 'owner' } as never);
   await expect(
     caller.createCompressionGroup({ agentId: 'agent', messageIds: ['msg'], topicId: 'topic' }),
   ).rejects.toMatchObject({ code });
+});
+
+it('reports a source lost while the summary was written the same way', async () => {
+  finalizeCompression.mockRejectedValueOnce(new CompressionSourceRevokedError());
+  const caller = messageRouter.createCaller({ userId: 'owner' } as never);
+  await expect(
+    caller.finalizeCompression({
+      agentId: 'agent',
+      content: 'summary',
+      messageGroupId: 'group',
+      topicId: 'topic',
+    }),
+  ).rejects.toMatchObject({ code: 'UNPROCESSABLE_CONTENT' });
 });

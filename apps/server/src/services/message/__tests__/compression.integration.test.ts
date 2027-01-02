@@ -8,20 +8,25 @@ import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import type { MessageModel } from '@/database/models/message';
 import {
   agents,
+  files,
   messageGroups,
   messagePlugins,
   messages,
+  messagesFiles,
   threads,
   topics,
   users,
+  workspaces,
 } from '@/database/schemas';
 import { redisService } from '@/server/services/redis';
 
+import { CompressionSourceRevokedError } from '../errors';
 import { MessageService } from '../index';
 
 vi.mock('@/server/services/file', () => ({
   FileService: class {
     getFullFileUrl = async (path: string) => path;
+    getFileAccessUrl = async ({ url }: { url: string }) => url;
   },
 }));
 const db = await getTestDB();
@@ -85,6 +90,48 @@ it('refuses revoked input before returning text to the compression model', async
   expect(
     await db.select().from(messageGroups).where(eq(messageGroups.topicId, 'compression-topic')),
   ).toEqual([]);
+});
+
+it('refuses a conversation with an attachment that only its owner can open', async () => {
+  const memberId = 'compression-service-member';
+  const workspaceId = 'compression-workspace';
+  await db.insert(users).values({ id: memberId });
+  try {
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, name: 'Team', primaryOwnerId: userId, slug: workspaceId });
+    await db.insert(topics).values({ id: 'shared-topic', userId, workspaceId });
+    await db.insert(messages).values({
+      content: 'see the file',
+      id: 'shared-u',
+      role: 'user',
+      topicId: 'shared-topic',
+      userId,
+      workspaceId,
+    });
+    await db.insert(files).values({
+      fileType: 'text/plain',
+      id: 'private-file',
+      name: 'notes.txt',
+      size: 1,
+      url: 'notes.txt',
+      userId,
+      visibility: 'private',
+      workspaceId,
+    });
+    await db
+      .insert(messagesFiles)
+      .values({ fileId: 'private-file', messageId: 'shared-u', userId, workspaceId });
+
+    const compress = (caller: string) =>
+      new MessageService(db, caller, workspaceId).createCompressionGroup('shared-topic', [
+        'shared-u',
+      ]);
+    await expect(compress(memberId)).rejects.toBeInstanceOf(CompressionSourceRevokedError);
+    await expect(compress(userId)).resolves.toMatchObject({ success: true });
+  } finally {
+    await db.delete(users).where(eq(users.id, memberId));
+  }
 });
 
 it('rechecks source permissions before committing the generated summary', async () => {

@@ -20,7 +20,6 @@ import {
 import { MESSAGE_KEYWORD_SEARCH_MAX_LIMIT, MessageModel } from '@/database/models/message';
 import { TopicShareModel } from '@/database/models/topicShare';
 import {
-  CompressionBranchBusyError,
   CompressionGroupScopeError,
   CompressionRepository,
 } from '@/database/repositories/compression';
@@ -33,6 +32,7 @@ import { FileService } from '@/server/services/file';
 import { createFtsSearchRepo } from '@/server/services/ftsSearch';
 import { type MessageBatchOperation, MessageService } from '@/server/services/message';
 
+import { rethrowCompressionError } from './_helpers/compressionErrors';
 import {
   assertCanUseConversationTargets,
   assertCanUseCreateMessageTargets,
@@ -345,9 +345,7 @@ export const messageRouter = router({
           topicId,
         });
       } catch (error) {
-        if (error instanceof CompressionBranchBusyError)
-          throw new TRPCError({ code: 'PRECONDITION_FAILED', message: error.message });
-        throw error;
+        return rethrowCompressionError(error);
       }
     }),
 
@@ -411,7 +409,11 @@ export const messageRouter = router({
       // Same visitor guard as `addFilesToMessage` above.
       await assertCreatorTopicTargets(guardCtx(ctx), [params.topicId]);
 
-      return ctx.messageService.finalizeCompression(messageGroupId, content, params);
+      try {
+        return await ctx.messageService.finalizeCompression(messageGroupId, content, params);
+      } catch (error) {
+        return rethrowCompressionError(error);
+      }
     }),
 
   /**

@@ -557,6 +557,8 @@ export default {
   'compression.failedReason': 'Summary generation failed: {{reason}}',
   'compression.history': 'Original conversation',
   'compression.loadEarlier': 'Show earlier messages',
+  'compression.sourceRevoked':
+    'This conversation refers to content you can no longer open, such as another member’s private file, so it cannot be compressed.',
   'compression.summary': 'History summary',
   'confirmClearCurrentMessages':
     'You are about to clear the current conversation messages. Once cleared, they cannot be retrieved. Please confirm your action.',
