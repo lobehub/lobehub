@@ -21,8 +21,6 @@ type prompt struct {
 	activations object
 	offer       *agentruntime.ToolOffer
 	accounting  object
-	// sources are what the added context was made from.
-	sources []string
 	// replays is set when the model reads its earlier reasoning again.
 	replays bool
 }
@@ -262,9 +260,6 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 		return nil, nil, buildFailed(ctx, err)
 	}
 	p := &prompt{payload: t.payload(built.Messages, offer, params), activations: activations, offer: offer, accounting: accounting, replays: replays}
-	for _, id := range list(built.Snapshot.Get("sourceIds")) {
-		p.sources = append(p.sources, str(id))
-	}
 	if !summary {
 		t.assembled(input, built, p.payload)
 	}
@@ -348,9 +343,6 @@ func (t *turn) request(ctx context.Context, p *prompt) (_ *modelReply, err error
 	asked := t.inquire()
 	defer func() { asked.over(err) }()
 	for away := firstAway; ; {
-		if err := t.stillReadable(ctx, p.sources); err != nil {
-			return nil, err
-		}
 		started := t.Now()
 		t.Call = t.name(t.plan.route, llmCall{ID: t.NewID(), Started: started.UnixMilli(), Epoch: t.claim.Epoch, Model: t.model()}, t.Failed+1)
 		if err := t.commit(ctx); err != nil {
@@ -433,15 +425,6 @@ func (t *turn) seed() object {
 		seed.Set("threadId", scope.GetThreadId())
 	}
 	return seed.Set("topicId", scope.GetTopicId())
-}
-
-// stillReadable fails when the turn lost access to something in its request.
-func (t *turn) stillReadable(ctx context.Context, sources []string) error {
-	revoked, err := t.revoked(ctx, sources)
-	if err == nil && len(revoked) > 0 {
-		err = &failure{thrown("Error", "Context source access revoked before dispatch")}
-	}
-	return err
 }
 
 // call runs one attempt while signals keep arriving. A request for a summary

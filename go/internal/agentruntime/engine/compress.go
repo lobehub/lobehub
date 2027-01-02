@@ -274,13 +274,12 @@ func (t *turn) summarize(ctx context.Context, plan *agentruntime.SummaryPlan, wa
 		return nil, t.handOver(ctx)
 	}
 	request := &Request{Turn: t.id, Step: t.Steps, Start: t.plan.start, Route: t.plan.route, Model: way.Model.ID, Attempt: 1, MaxAttempts: 1, Summary: true}
-	var sources []string
 	if way.Strategy == "warm_prefix" {
 		p, _, err := t.build(ctx, messages, true)
 		if err != nil {
 			return nil, err
 		}
-		sources, request.Activations = p.sources, p.activations
+		request.Activations = p.activations
 		asked := append(append([]any{}, list(p.payload.Get("messages"))...), js.Obj("content", plan.Instruction(), "role", "user"))
 		request.Payload = p.payload.With("messages", asked, "stream", true)
 	} else {
@@ -304,9 +303,6 @@ func (t *turn) summarize(ctx context.Context, plan *agentruntime.SummaryPlan, wa
 			payload.Set("apiMode", mode)
 		}
 		request.Payload = payload
-	}
-	if err := t.stillReadable(ctx, sources); err != nil {
-		return nil, err
 	}
 	request.StartedAt = t.Now()
 	t.Call = t.name(request.Route, llmCall{ID: t.NewID(), Started: request.StartedAt.UnixMilli(), Epoch: t.claim.Epoch, Model: way.Model}, 1)
