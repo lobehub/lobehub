@@ -51,6 +51,31 @@ const minimaxCodingPlanChatModels: AIChatModelCard[] = [
     },
     type: 'chat',
   },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_000_000,
+    description:
+      'DeepSeek Flash is a MiniMax Token Plan multimodal model with a 1M context window and tunable thinking depth.',
+    displayName: 'DeepSeek Flash',
+    enabled: true,
+    family: 'minimax',
+    generation: 'deepseek-flash',
+    id: 'DeepSeek-Flash',
+    maxOutput: 393_216,
+    organization: 'MiniMax',
+    releasedAt: '2026-12-13',
+    settings: {
+      reasoningEffort: {
+        default: 'max',
+        levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+      },
+    },
+    type: 'chat',
+  },
   // MiniMax retired the M2 line upstream (404 / 2069); kept for existing
   // conversations but no longer enabled by default.
   {
