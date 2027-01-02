@@ -1,6 +1,7 @@
 import type { ModelTokensUsage, ModelUsage } from '@lobechat/types';
 import debug from 'debug';
 import type { Pricing } from 'model-bank';
+import { ModelProvider } from 'model-bank';
 
 import { withUsageCost } from './utils/withUsageCost';
 
@@ -72,9 +73,9 @@ export const isFishAudioSpeechModel = (model?: string) =>
 const FISH_AUDIO_GATEWAY_PREFIX = /^fish-audio\//i;
 
 /**
- * Whether a request on a generic (OpenAI-compatible) runtime goes to Fish Audio. Only a
- * gateway id (`fish-audio/s1`) proves it: a bare id such as `s1` may be any custom
- * provider's own model, so it counts only on the Fish Audio provider itself.
+ * Whether a request on a generic (OpenAI-compatible) runtime goes to Fish Audio. A gateway
+ * id (`fish-audio/s1`) always proves it; a bare id such as `s1` may be any custom
+ * provider's own model, so it counts only on the Fish Audio and LobeHub catalog providers.
  */
 export const isFishAudioSpeechRoute = (
   provider: string | undefined,
@@ -83,7 +84,9 @@ export const isFishAudioSpeechRoute = (
   models.some(
     (model) =>
       isFishAudioSpeechModel(model) &&
-      (FISH_AUDIO_GATEWAY_PREFIX.test(model!) || provider === 'fishaudio'),
+      (FISH_AUDIO_GATEWAY_PREFIX.test(model!) ||
+        provider === ModelProvider.FishAudio ||
+        provider === ModelProvider.LobeHub),
   );
 
 /** The Fish Audio catalog id of a model id, without the gateway prefix. */

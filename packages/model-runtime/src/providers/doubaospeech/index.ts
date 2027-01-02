@@ -15,6 +15,10 @@ import {
 
 export interface LobeDoubaoSpeechAIParams extends DoubaoSpeechCredentials, ModelIdMappingOptions {
   baseURL?: string | null;
+  /** Headers sent on every synthesis request; per-call headers and auth headers take precedence. */
+  defaultHeaders?: Record<string, string>;
+  /** Custom fetch implementation for channel-level transport customization. */
+  fetch?: typeof globalThis.fetch;
   /** Provider id for pricing and error payloads; custom providers pass their own id. */
   id?: string;
 }
@@ -26,6 +30,8 @@ export interface LobeDoubaoSpeechAIParams extends DoubaoSpeechCredentials, Model
 export class LobeDoubaoSpeechAI implements LobeRuntimeAI {
   baseURL: string;
   private credentials: DoubaoSpeechCredentials;
+  private customFetch?: typeof globalThis.fetch;
+  private defaultHeaders?: Record<string, string>;
   private id: string;
   private modelIdMapping?: ModelIdMappingOptions['modelIdMapping'];
 
@@ -34,6 +40,8 @@ export class LobeDoubaoSpeechAI implements LobeRuntimeAI {
     apiKey,
     appId,
     baseURL,
+    defaultHeaders,
+    fetch: customFetch,
     id,
     modelIdMapping,
   }: LobeDoubaoSpeechAIParams = {}) {
@@ -46,6 +54,8 @@ export class LobeDoubaoSpeechAI implements LobeRuntimeAI {
 
     this.credentials = credentials;
     this.baseURL = normalizeDoubaoSpeechBaseURL(baseURL);
+    this.defaultHeaders = defaultHeaders;
+    this.customFetch = customFetch;
     this.id = id || ModelProvider.DoubaoSpeech;
     this.modelIdMapping = modelIdMapping;
   }
@@ -55,6 +65,8 @@ export class LobeDoubaoSpeechAI implements LobeRuntimeAI {
       ...options,
       ...this.credentials,
       baseURL: this.baseURL,
+      defaultHeaders: this.defaultHeaders,
+      fetch: this.customFetch,
       modelIdMapping: this.modelIdMapping,
       provider: this.id,
     });

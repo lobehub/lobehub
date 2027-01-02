@@ -60,6 +60,10 @@ export interface DoubaoSpeechOptions
   extends DoubaoSpeechCredentials, ModelIdMappingOptions, TextToSpeechOptions {
   /** API host, e.g. `https://openspeech.bytedance.com`. */
   baseURL: string;
+  /** Headers sent on every synthesis request; per-call, auth and protocol headers take precedence. */
+  defaultHeaders?: Record<string, string>;
+  /** Custom fetch implementation for channel-level transport customization. */
+  fetch?: typeof globalThis.fetch;
   /** Provider id used for pricing lookup and error payloads. */
   provider: string;
 }
@@ -80,6 +84,28 @@ const trimTrailing = (value: string, char: string) => {
   let end = value.length;
   while (end > 0 && value[end - 1] === char) end--;
   return value.slice(0, end);
+};
+
+/**
+ * Merge header layers case-insensitively so later layers (per-call, auth, protocol headers)
+ * replace earlier ones regardless of casing, preventing Fetch from joining duplicate keys.
+ */
+const mergeHeaders = (
+  ...layers: Array<Record<string, string> | undefined>
+): Record<string, string> => {
+  const result: Record<string, string> = {};
+  const keyByLower = new Map<string, string>();
+  for (const layer of layers) {
+    if (!layer) continue;
+    for (const [key, value] of Object.entries(layer)) {
+      const lower = key.toLowerCase();
+      const prev = keyByLower.get(lower);
+      if (prev && prev !== key) delete result[prev];
+      result[key] = value;
+      keyByLower.set(lower, key);
+    }
+  }
+  return result;
 };
 
 /** Accepts the host with or without a trailing `/api/v3`, since users often paste either. */
@@ -447,16 +473,15 @@ export async function createDoubaoSpeech(
 
     log('tts request: resource=%s speaker=%s format=%s', resource, speaker, format);
 
-    const response = await fetch(`${baseURL}/api/v3/tts/unidirectional`, {
+    const fetchFn = options.fetch ?? fetch;
+    const response = await fetchFn(`${baseURL}/api/v3/tts/unidirectional`, {
       body: JSON.stringify(body),
-      headers: {
-        ...options.headers,
-        ...authHeaders,
+      headers: mergeHeaders(options.defaultHeaders, options.headers, authHeaders, {
         'Content-Type': 'application/json',
         'X-Api-Request-Id': crypto.randomUUID(),
         'X-Api-Resource-Id': resource,
         'X-Control-Require-Usage-Tokens-Return': 'text_words',
-      },
+      }),
       method: 'POST',
       signal: options.signal,
     });

@@ -94,6 +94,35 @@ describe('LobeDoubaoSpeechAI', () => {
     expect(getModelPricing).toHaveBeenCalledWith('seed-tts-2.0', 'my-doubao', undefined);
   });
 
+  it('forwards defaultHeaders and custom fetch, with per-call and auth headers taking precedence case-insensitively', async () => {
+    const customFetch = vi.fn(async () => streamResponse());
+    const runtime = new LobeDoubaoSpeechAI({
+      apiKey: 'real-key',
+      baseURL: 'https://proxy.example.com/doubaospeech',
+      defaultHeaders: {
+        'X-Custom-Header': 'from-default',
+        'x-api-key': 'ignored-lowercase-default',
+        'x-override': 'from-default',
+      },
+      fetch: customFetch as unknown as typeof fetch,
+    });
+
+    await runtime.textToSpeech(
+      { input: 'Hello', model: 'seed-tts-2.0', voice: VOICE },
+      { headers: { 'X-Override': 'from-call' } },
+    );
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(customFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = customFetch.mock.calls[0] as any;
+    expect(url).toBe('https://proxy.example.com/doubaospeech/api/v3/tts/unidirectional');
+    expect(init.headers['X-Custom-Header']).toBe('from-default');
+    expect(init.headers['X-Override']).toBe('from-call');
+    expect(init.headers).not.toHaveProperty('x-override');
+    expect(init.headers['X-Api-Key']).toBe('real-key');
+    expect(init.headers).not.toHaveProperty('x-api-key');
+  });
+
   describe('via ModelRuntime', () => {
     it("is registered in the runtime map under 'doubaospeech'", () => {
       expect(providerRuntimeMap.doubaospeech).toBe(LobeDoubaoSpeechAI);
